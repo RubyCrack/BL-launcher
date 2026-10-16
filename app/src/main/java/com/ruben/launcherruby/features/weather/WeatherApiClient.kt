@@ -16,6 +16,7 @@ import kotlin.coroutines.resumeWithException
 /** Owns only HTTP requests; cancellation follows the caller's coroutine. */
 internal class WeatherApiClient(private val callFactory: Call.Factory = HTTP_CLIENT) {
     suspend fun fetch(latitude: Double, longitude: Double): WeatherFetchResult {
+        require(WeatherLocationPolicy.Coordinates(latitude, longitude).isValid())
         val url = String.format(Locale.US, URL_TEMPLATE, latitude, longitude)
         val request = Request.Builder().url(url).build()
         return ejecutarConsultaAsync(request)
@@ -55,6 +56,7 @@ internal class WeatherApiClient(private val callFactory: Call.Factory = HTTP_CLI
         private const val URL_TEMPLATE = "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current_weather=true"
         // Shared process-wide; individual managers must not close its dispatcher or pool.
         private val HTTP_CLIENT = OkHttpClient.Builder()
+            .callTimeout(20, TimeUnit.SECONDS)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

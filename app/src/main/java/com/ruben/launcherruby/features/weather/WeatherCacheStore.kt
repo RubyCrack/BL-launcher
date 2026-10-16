@@ -4,26 +4,38 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 
 internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
-    fun load(): WeatherCacheRecord? = prefs?.let { WeatherCacheDecoder.decode(SharedPrefsValues(it)) }
+    fun load(): WeatherCacheRecord? = try {
+        prefs?.let { WeatherCacheDecoder.decode(SharedPrefsValues(it)) }
+    } catch (_: ClassCastException) {
+        null
+    }
 
-    fun lastFetchMs(): Long = prefs?.getLong(WeatherCacheKeys.LAST_FETCH, 0L) ?: 0L
+    fun lastFetchMs(): Long = timestamp(WeatherCacheKeys.LAST_FETCH)
 
-    fun lastAttemptMs(): Long = prefs?.getLong(WeatherCacheKeys.LAST_ATTEMPT, 0L) ?: 0L
+    fun lastAttemptMs(): Long = timestamp(WeatherCacheKeys.LAST_ATTEMPT)
+
+    private fun timestamp(key: String): Long = try {
+        prefs?.getLong(key, 0L) ?: 0L
+    } catch (_: ClassCastException) {
+        0L
+    }
 
     fun recordAttempt(nowMs: Long) {
         prefs?.edit { putLong(WeatherCacheKeys.LAST_ATTEMPT, nowMs) }
     }
 
-    fun saveSuccess(nowMs: Long, tempCelsius: Int, state: WeatherManager.WeatherState) {
+    fun saveSuccess(state: WeatherManager.WeatherState, coordinates: WeatherLocationPolicy.Coordinates) {
         prefs?.edit {
-            putLong(WeatherCacheKeys.LAST_FETCH, nowMs)
-            putLong(WeatherCacheKeys.LAST_ATTEMPT, nowMs)
+            putLong(WeatherCacheKeys.LAST_FETCH, state.updatedAtMs)
+            putLong(WeatherCacheKeys.LAST_ATTEMPT, state.updatedAtMs)
             putInt(WeatherCacheKeys.TEMP_DISPLAY, state.temperatura)
-            putInt(WeatherCacheKeys.TEMP_CELSIUS, tempCelsius)
+            putInt(WeatherCacheKeys.TEMP_CELSIUS, requireNotNull(state.tempCelsius))
             putString(WeatherCacheKeys.EMOJI, state.emoji)
             putInt(WeatherCacheKeys.CODE, state.weathercode)
             putString(WeatherCacheKeys.UNIT, state.unidad)
             putString(WeatherCacheKeys.CITY, state.cityName)
+            putString(WeatherCacheKeys.LATITUDE, coordinates.latitude.toString())
+            putString(WeatherCacheKeys.LONGITUDE, coordinates.longitude.toString())
         }
     }
 

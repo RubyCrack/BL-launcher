@@ -9,6 +9,8 @@ internal object WeatherCacheKeys {
     const val CODE = "weather_cache_code"
     const val UNIT = "weather_cache_unit"
     const val CITY = "weather_cache_city"
+    const val LATITUDE = "weather_cache_latitude"
+    const val LONGITUDE = "weather_cache_longitude"
 }
 
 internal interface WeatherCacheValues {
@@ -27,7 +29,8 @@ internal data class WeatherCacheRecord(
     val weathercode: Int,
     val cityName: String,
     val lastFetchMs: Long,
-    val lastAttemptMs: Long
+    val lastAttemptMs: Long,
+    val coordinates: WeatherLocationPolicy.Coordinates? = null
 ) {
     val diagnosticTempText: String
         get() = if (hasCanonicalCelsius) "$tempCelsius°C" else "$savedDisplayTemp$savedDisplayUnit"
@@ -57,7 +60,14 @@ internal object WeatherCacheDecoder {
             weathercode = values.getInt(WeatherCacheKeys.CODE, -1),
             cityName = values.getString(WeatherCacheKeys.CITY, "--"),
             lastFetchMs = values.getLong(WeatherCacheKeys.LAST_FETCH, 0L),
-            lastAttemptMs = values.getLong(WeatherCacheKeys.LAST_ATTEMPT, 0L)
+            lastAttemptMs = values.getLong(WeatherCacheKeys.LAST_ATTEMPT, 0L),
+            coordinates = decodeCoordinates(values)
         )
+    }
+
+    private fun decodeCoordinates(values: WeatherCacheValues): WeatherLocationPolicy.Coordinates? {
+        val latitude = values.getString(WeatherCacheKeys.LATITUDE, "").toDoubleOrNull() ?: return null
+        val longitude = values.getString(WeatherCacheKeys.LONGITUDE, "").toDoubleOrNull() ?: return null
+        return WeatherLocationPolicy.Coordinates(latitude, longitude).takeIf { it.isValid() }
     }
 }

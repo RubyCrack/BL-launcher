@@ -19,7 +19,7 @@ class WeatherCityEnrichmentTest {
         assertEquals(units.visibleState.copy(cityName = "Madrid"), enriched.visibleState)
         assertEquals(units.apiState?.copy(cityName = "Madrid"), enriched.apiState)
         assertEquals("77°F", enriched.visibleState.textoCorto)
-        assertEquals(20, enriched.apiTemperatureCelsius)
+        assertEquals(20, enriched.apiState?.tempCelsius)
         val fallback = WeatherStateReducer.reduce(enriched, WeatherStateReducer.Event.CanbusUpdate(null))
         assertEquals("68°F", fallback.visibleState.textoCorto)
         assertEquals("Madrid", fallback.visibleState.cityName)
@@ -45,6 +45,6 @@ class WeatherCityEnrichmentTest {
     }
 
     private fun api(previous: WeatherStateReducer.State, temp: Int) = WeatherStateReducer.reduce(previous,
-        WeatherStateReducer.Event.ApiUpdate(temp, WeatherStateFactory.fromApi(
+        WeatherStateReducer.Event.ApiUpdate(WeatherStateFactory.fromApi(
             temp, "☀️", 0, "--", false, 1234L)))
 }

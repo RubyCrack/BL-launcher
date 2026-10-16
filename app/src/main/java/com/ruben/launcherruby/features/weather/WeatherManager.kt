@@ -12,64 +12,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * WeatherManager v4.6 — Geocoder-Async Edition
- *
- * FIXES v4.6:
- *
- * FIX-GEOCODER-ASYNC: Geocoder.getFromLocation() aislado en un executor dedicado
- *   con timeout externo de 3 segundos. En el AC8257 con GMS parcheado
- *   (head units chinas con GMS stub parcial), getFromLocation() puede bloquear
- *   el hilo Binder del sistema indefinidamente — no 5s sino hasta el timeout
- *   del Binder (~20s). Con un pool de IO limitado (4-8 hilos Kotlin), bloquear
- *   un slot durante el Geocoder congela peticiones de red concurrentes. El
- *   timeout limita la espera aunque Binder no coopere con la cancelación. El trabajo
- *   bloqueado queda en un único hilo dedicado y no consume Dispatchers.IO.
- *
- *
- * FIX-STALE-CONDITION: restaurada la condición `||` original en
- *   marcarEstadoActualComoCacheSiViejo(). La versión anterior (&&) no hacía
- *   early-return cuando current.stale==true e isTimestampStale==true, relanzando
- *   scope.launch + publicarEstadoActual en cada fallo de red aunque el estado
- *   no cambiara. Redundante: coroutines innecesarias en hot-path de error de red.
- *
- * FIX-OFFLINE-PARSE: el rescate de caché offline reemplaza el parsing regex de
- *   texto formateado ("25°C" → regex → 25) por lectura directa de KEY_CACHE_TEMP_C
- *   (Int Celsius puro guardado por guardarEnCache()). El parsing era frágil con
- *   Fahrenheit: "60°F" extraía 60 y lo pasaba como Celsius a convertirTemp(),
- *   produciendo colores de fondo incorrectos en resolveBackgroundColor(). Con la
- *   lectura directa + convertirTemp(), la conversión de unidad es siempre correcta.
- *
- * FIXES v4.4 sobre v4.3:
- *
- * FIX-ASYNC-INIT: la carga inicial de caché, unidad y timestamps se ejecuta en
- *   ioDispatcher. Las peticiones esperan una barrera interna antes de validar
- *   el throttle, evitando lecturas de SharedPreferences desde el hilo llamador
- *   y evitando que una caché tardía pise una respuesta nueva.
- *
- * FIX-PROFILE-UNIT: la temperatura API se persiste también en Celsius y la
- *   unidad se mantiene en memoria. Al cambiar de perfil o volver de Ajustes,
- *   el estado visible se reconstruye con la unidad actual sin pedir de nuevo
- *   a la API ni consultar preferencias en cada actualización CANbus.
- *
- * FIX-MEMORY-THROTTLE: el coordinador compara timestamps en memoria,
- *   inicializados desde preferencias y actualizados al registrar intentos y
- *   respuestas correctas.
- *
- * Mantenidas las correcciones anteriores de cancelación, caché y OkHttp.
- */
+/** Coordinates weather sources, serialized requests and publication; owns no Activity. */
 class WeatherManager internal constructor(
     context: Context,
-    // FIX-C2/C3 (completado): ProfilePrefsManager recibido por constructor para compartir
-    // la MISMA instancia que CarTelemetryManager/MusicManager (HomeViewModel/MainActivity).
-    // Antes WeatherManager creaba la suya con ProfilePrefsManager(appContext): tras un
-    // setActiveProfile() en la instancia compartida, la suya quedaba con el perfil viejo
-    // y leía UNIDAD_TEMP/LAT_DEFAULT/LON_DEFAULT (claves perfiladas) del perfil equivocado.
     private val profilePrefs: ProfilePrefsManager,
-    private val ioDispatcher: CoroutineDispatcher,
+    ioDispatcher: CoroutineDispatcher,
     private val mainDispatcher: CoroutineDispatcher,
     private val apiClient: WeatherApiClient,
-    private val cityResolver: WeatherCityResolver
+    private val cityResolver: WeatherCityResolver,
+    private val nowMs: () -> Long = System::currentTimeMillis
 ) {
     constructor(
         context: Context,
@@ -105,7 +56,7 @@ class WeatherManager internal constructor(
     private val cacheStore = WeatherCacheStore(
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     )
-    private var scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _state = MutableStateFlow(WeatherState())
     val state: StateFlow<WeatherState> = _state.asStateFlow()
 
@@ -126,7 +77,7 @@ class WeatherManager internal constructor(
     @Volatile private var lastGpsCoordinates: WeatherLocationPolicy.Coordinates? = null
     @Volatile private var lastFetchCoordinates: WeatherLocationPolicy.Coordinates? = null
 
-    // Flag para bloquear reconstrucción del scope tras liberar() definitivo.
+    // A released manager cannot restart work.
     private val liberado = AtomicBoolean(false)
 
     init {
@@ -154,6 +105,7 @@ class WeatherManager internal constructor(
         )
 
         private const val THROTTLE_MS      = 900_000L
+        private const val GPS_THROTTLE_MS = 300_000L
         private const val STALE_AFTER_MS   = 3_600_000L
 
         // Delegado a WeatherFormat (pura/testeable); se mantiene aquí por compatibilidad de API.
@@ -176,22 +128,19 @@ class WeatherManager internal constructor(
             WeatherPolicy.isStale(System.currentTimeMillis(), timestampMs, STALE_AFTER_MS)
     }
 
-    private data class CachedWeather(val tempCelsius: Int, val state: WeatherState)
-
     fun actualizarTemperaturaCanbus(tempCanbus: Int?) {
         if (liberado.get()) return
-        val (previous, next) = synchronized(weatherReducerLock) {
+        val changed = synchronized(weatherReducerLock) {
             val previous = weatherReducerState
+            if (previous.canbusTemperatureCelsius == tempCanbus) return
             val next = WeatherStateReducer.reduce(
                 previous,
                 WeatherStateReducer.Event.CanbusUpdate(tempCanbus)
             )
             weatherReducerState = next
-            previous to next
+            _state.value != next.visibleState
         }
-
-        // FIX-CANBUS-SPAM: un sample duplicado no publica ni encola trabajo en Main.
-        if (next == previous || _state.value == next.visibleState) return
+        if (!changed) return
 
         scope.launch(mainDispatcher) {
             // Main can be delayed while CAN/API/unit/city events advance the reducer.
@@ -201,24 +150,25 @@ class WeatherManager internal constructor(
     }
 
     fun actualizarPosicionGps(location: Location) {
+        if (liberado.get()) return
         val coordinates = WeatherLocationPolicy.Coordinates(location.latitude, location.longitude)
+        if (!coordinates.isValid()) return
         lastGpsCoordinates = coordinates
-        val prevFetch = lastFetchCoordinates ?: return
-
-        // Si nos hemos movido > 10km
-        if (WeatherLocationPolicy.hasMovedBeyond(coordinates, prevFetch, 10_000f)) {
-            val ahora = System.currentTimeMillis()
-            // Throttle de 5 minutos (300,000 ms) para GPS, con protección ante rollback.
-            if (WeatherPolicy.puedePedir(ahora, ultimaConsultaOkMs, ultimoIntentoMs, 300_000L, ignorarThrottle = false)) {
-                pedir(coordinates.latitude, coordinates.longitude, ignorarThrottle = true)
+        val previous = lastFetchCoordinates
+        if (previous == null || WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)) {
+            if (WeatherPolicy.puedePedir(nowMs(), ultimaConsultaOkMs,
+                    ultimoIntentoMs, GPS_THROTTLE_MS, ignorarThrottle = false)) {
+                lanzarPeticion(ignorarThrottle = false, throttleMs = GPS_THROTTLE_MS) {
+                    lastGpsCoordinates ?: coordinates
+                }
             }
         }
     }
 
     fun pedir(lat: Double, lon: Double, ignorarThrottle: Boolean = false) {
-        lanzarPeticion(ignorarThrottle) {
-            WeatherLocationPolicy.Coordinates(lat, lon)
-        }
+        val coordinates = WeatherLocationPolicy.Coordinates(lat, lon)
+        if (!coordinates.isValid()) return
+        lanzarPeticion(ignorarThrottle) { coordinates }
     }
 
     private fun marcarEstadoActualComoCacheSiViejo() {
@@ -226,6 +176,7 @@ class WeatherManager internal constructor(
         if (current.visibleState.tempCelsius != null &&
             (current.visibleState.stale || !isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs))) return
         val cached = if (current.visibleState.tempCelsius == null) cacheStore.load() else null
+        if (current.visibleState.tempCelsius == null && cached == null) return
         scope.launch(mainDispatcher) {
             synchronized(weatherReducerLock) {
                 val current = weatherReducerState
@@ -269,25 +220,27 @@ class WeatherManager internal constructor(
 
     private fun lanzarPeticion(
         ignorarThrottle: Boolean,
+        throttleMs: Long = THROTTLE_MS,
         coordinates: suspend () -> WeatherLocationPolicy.Coordinates
     ) {
         if (liberado.get()) return
-        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
         scope.launch {
             inicializacion.await()
             refrescarPreferenciasInterno()
+            marcarEstadoActualComoCacheSiViejo()
             if (!isActive) return@launch
             val lease = requestCoordinator.tryStart(
-                nowMs = System.currentTimeMillis(),
+                nowMs = nowMs(),
                 lastOkMs = ultimaConsultaOkMs,
                 lastAttemptMs = ultimoIntentoMs,
-                throttleMs = THROTTLE_MS,
+                throttleMs = throttleMs,
                 ignoreThrottle = ignorarThrottle
             ) ?: return@launch
             try {
-                registrarIntento()
                 val target = coordinates()
+                if (!target.isValid()) return@launch
+                registrarIntento()
                 realizarConsultaApi(target.latitude, target.longitude)
             } catch (e: CancellationException) {
                 throw e
@@ -305,6 +258,7 @@ class WeatherManager internal constructor(
         scope.launch {
             inicializacion.await()
             refrescarPreferenciasInterno()
+            marcarEstadoActualComoCacheSiViejo()
         }
     }
 
@@ -331,14 +285,14 @@ class WeatherManager internal constructor(
             weathercode = rawData.weatherCode,
             cityName = cityResolver.cachedCity(lat, lon) ?: "--",
             fahrenheit = usarFahrenheit,
-            nowMs = System.currentTimeMillis()
+            nowMs = nowMs()
         )
 
         val generation = withContext(mainDispatcher) {
-            aplicarNuevoEstadoApi(rawData.tempCelsius, newState)
+            aplicarNuevoEstadoApi(newState)
         }
         currentCoroutineContext().ensureActive()
-        guardarEnCache(rawData.tempCelsius, newState)
+        guardarEnCache(newState, WeatherLocationPolicy.Coordinates(lat, lon))
 
         // Keep the request lease while resolving: no overlapping API/cache writers.
         // The reading is already visible and survives a failed or canceled geocoder.
@@ -355,23 +309,23 @@ class WeatherManager internal constructor(
         if (accepted) cacheStore.saveCity(city)
     }
 
-    private fun aplicarNuevoEstadoApi(tempCelsius: Int, newState: WeatherState): Long {
-        val next = reducirEstado(WeatherStateReducer.Event.ApiUpdate(tempCelsius, newState))
+    private fun aplicarNuevoEstadoApi(newState: WeatherState): Long {
+        val next = reducirEstado(WeatherStateReducer.Event.ApiUpdate(newState))
         publicarEstadoActual()
         return next.apiGeneration
     }
 
     private fun registrarIntento() {
-        val now = System.currentTimeMillis()
+        val now = nowMs()
         ultimoIntentoMs = now
         cacheStore.recordAttempt(now)
     }
 
-    private fun guardarEnCache(tempCelsius: Int, newState: WeatherState) {
+    private fun guardarEnCache(newState: WeatherState, coordinates: WeatherLocationPolicy.Coordinates) {
         val now = newState.updatedAtMs
         ultimaConsultaOkMs = now
         ultimoIntentoMs = now
-        cacheStore.saveSuccess(now, tempCelsius, newState)
+        cacheStore.saveSuccess(newState, coordinates)
     }
 
     /**
@@ -388,32 +342,23 @@ class WeatherManager internal constructor(
     private suspend fun cargarPreferenciasIniciales() {
         val fahrenheit =
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        ultimaConsultaOkMs = cacheStore.lastFetchMs()
+        val record = cacheStore.load()
+        ultimaConsultaOkMs = record?.lastFetchMs ?: 0L
         ultimoIntentoMs = cacheStore.lastAttemptMs()
-        val cached = cargarUltimoEstado(fahrenheit)
+        lastFetchCoordinates = record?.coordinates
+        val cached = record?.let {
+            WeatherStateFactory.fromCache(it, fahrenheit, isTimestampStale(it.lastFetchMs))
+        }
 
         withContext(mainDispatcher) {
             reducirEstado(WeatherStateReducer.Event.UnitChanged(fahrenheit))
             cached?.let {
                 reducirEstado(
-                    WeatherStateReducer.Event.InitialCacheRestored(
-                        temperatureCelsius = it.tempCelsius,
-                        state = it.state
-                    )
+                    WeatherStateReducer.Event.InitialCacheRestored(it)
                 )
             }
             publicarEstadoActual()
         }
-    }
-
-    private fun cargarUltimoEstado(fahrenheit: Boolean): CachedWeather? {
-        val record = cacheStore.load() ?: return null
-        val state = WeatherStateFactory.fromCache(
-            record = record,
-            fahrenheit = fahrenheit,
-            stale = isTimestampStale(record.lastFetchMs)
-        )
-        return CachedWeather(record.tempCelsius, state)
     }
 
     private fun reducirEstado(event: WeatherStateReducer.Event): WeatherStateReducer.State =
@@ -424,7 +369,7 @@ class WeatherManager internal constructor(
         }
 
     private fun isTimestampStale(timestampMs: Long): Boolean =
-        isWeatherTimestampStale(timestampMs)
+        WeatherPolicy.isStale(nowMs(), timestampMs, STALE_AFTER_MS)
 
     private fun publicarEstadoActual() = synchronized(weatherReducerLock) {
         val current = weatherReducerState.visibleState

@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType
+import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -25,6 +26,22 @@ import java.util.Locale
 /** Real Android JsonReader and coroutine bridge, with controlled HTTP callbacks and no network. */
 @RunWith(AndroidJUnit4::class)
 class WeatherApiClientTest {
+    @Test fun rejectsInvalidCoordinatesBeforeCreatingHttpCall() = runBlocking {
+        var calls = 0
+        val client = WeatherApiClient(Call.Factory { calls++; error("Invalid coordinates reached HTTP") })
+        for ((latitude, longitude) in listOf(Double.NaN to 0.0, 91.0 to 0.0, 0.0 to Double.NEGATIVE_INFINITY, 0.0 to 181.0)) {
+            assertTrue(runCatching { client.fetch(latitude, longitude) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals(0, calls)
+    }
+
+    @Test fun sharedClientHasATotalDeadlineAsWellAsReadAndConnectTimeouts() {
+        val client = WeatherApiClient::class.java.getDeclaredField("HTTP_CLIENT")
+            .apply { isAccessible = true }.get(null) as OkHttpClient
+        assertEquals(20_000, client.callTimeoutMillis)
+        assertEquals(10_000, client.readTimeoutMillis)
+        assertEquals(10_000, client.connectTimeoutMillis)
+    }
     @Test
     fun requestUsesUsCoordinatesAndSuccessRoundsTemperatureAndClosesBody() = runBlocking {
         val original = Locale.getDefault()

@@ -52,9 +52,10 @@ class WeatherStalePublicationTest {
         }.get(null) as Unsafe).allocateInstance(WeatherManager::class.java) as WeatherManager
         init {
             val reduced = WeatherStateReducer.reduce(WeatherStateReducer.State(),
-                WeatherStateReducer.Event.ApiUpdate(20, old))
+                WeatherStateReducer.Event.ApiUpdate(old))
             for ((name, value) in mapOf("weatherReducerLock" to Any(), "weatherReducerState" to reduced,
-                "_state" to state, "scope" to scope, "mainDispatcher" to main, "liberado" to AtomicBoolean(false))) {
+                "_state" to state, "scope" to scope, "mainDispatcher" to main, "liberado" to AtomicBoolean(false),
+                "nowMs" to { System.currentTimeMillis() })) {
                 WeatherManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
             }
         }
@@ -64,8 +65,8 @@ class WeatherStalePublicationTest {
             .getDeclaredMethod("reducirEstado", WeatherStateReducer.Event::class.java)
             .apply { isAccessible = true }.invoke(manager, event)
         fun publishApi(state: WeatherState) = WeatherManager::class.java
-            .getDeclaredMethod("aplicarNuevoEstadoApi", Int::class.javaPrimitiveType, WeatherState::class.java)
-            .apply { isAccessible = true }.invoke(manager, state.tempCelsius, state)
+            .getDeclaredMethod("aplicarNuevoEstadoApi", WeatherState::class.java)
+            .apply { isAccessible = true }.invoke(manager, state)
         fun close() = scope.cancel()
     }
     private class QueuedDispatcher : CoroutineDispatcher() {

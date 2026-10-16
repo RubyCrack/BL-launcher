@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherCacheDecoderTest {
+    @Test fun cachedCoordinatesRemainOptionalForLegacyRecordsAndRejectInvalidValues() {
+        val temperature = WeatherCacheKeys.TEMP_CELSIUS to 20
+        assertNull(WeatherCacheDecoder.decode(FakeCacheValues(temperature))!!.coordinates)
+        for ((latitude, longitude) in listOf("NaN" to "0", "91" to "0", "0" to "Infinity", "0" to "-181", "bad" to "0")) {
+            assertNull(WeatherCacheDecoder.decode(FakeCacheValues(temperature,
+                WeatherCacheKeys.LATITUDE to latitude, WeatherCacheKeys.LONGITUDE to longitude))!!.coordinates)
+        }
+        assertEquals(WeatherLocationPolicy.Coordinates(40.4168, -3.7038),
+            WeatherCacheDecoder.decode(FakeCacheValues(temperature,
+                WeatherCacheKeys.LATITUDE to "40.4168", WeatherCacheKeys.LONGITUDE to "-3.7038"))!!.coordinates)
+    }
     @Test fun zeroDegreeCacheWithoutAConditionRemainsValidAndDoesNotInventSunshine() {
         val record = WeatherCacheDecoder.decode(FakeCacheValues(WeatherCacheKeys.TEMP_CELSIUS to 0))!!
         val state = WeatherStateFactory.fromCache(record, fahrenheit = false, stale = true)
@@ -64,8 +75,8 @@ class WeatherCacheDecoderTest {
         private val values = mapOf(*values)
 
         override fun contains(key: String): Boolean = values.containsKey(key)
-        override fun getInt(key: String, fallback: Int): Int = values[key] as? Int ?: fallback
-        override fun getLong(key: String, fallback: Long): Long = values[key] as? Long ?: fallback
-        override fun getString(key: String, fallback: String): String = values[key] as? String ?: fallback
+        override fun getInt(key: String, fallback: Int): Int = values[key]?.let { it as Int } ?: fallback
+        override fun getLong(key: String, fallback: Long): Long = values[key]?.let { it as Long } ?: fallback
+        override fun getString(key: String, fallback: String): String = values[key]?.let { it as String } ?: fallback
     }
 }

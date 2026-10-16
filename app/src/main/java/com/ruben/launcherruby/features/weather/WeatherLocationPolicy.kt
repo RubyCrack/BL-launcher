@@ -7,7 +7,10 @@ import kotlin.math.sqrt
 
 /** Coordenadas inmutables y cálculo de distancia independiente de Location mutable. */
 internal object WeatherLocationPolicy {
-    data class Coordinates(val latitude: Double, val longitude: Double)
+    data class Coordinates(val latitude: Double, val longitude: Double) {
+        fun isValid(): Boolean = latitude.isFinite() && longitude.isFinite() &&
+            latitude in -90.0..90.0 && longitude in -180.0..180.0
+    }
 
     fun hasMovedBeyond(
         current: Coordinates,

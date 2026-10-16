@@ -4,6 +4,7 @@ import com.ruben.launcherruby.features.weather.WeatherManager.WeatherState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class WeatherStateReducerTest {
@@ -45,7 +46,7 @@ class WeatherStateReducerTest {
         val fahrenheit = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.UnitChanged(true))
         val cache = apiState(20, "Madrid").copy(stale = true, fromCache = true)
         for (event in listOf(
-            WeatherStateReducer.Event.InitialCacheRestored(20, cache),
+            WeatherStateReducer.Event.InitialCacheRestored(cache),
             WeatherStateReducer.Event.OfflineCacheRestored(cache)
         )) {
             val restored = reduce(fahrenheit, event)
@@ -59,7 +60,7 @@ class WeatherStateReducerTest {
         val can = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.CanbusUpdate(25))
         val lost = reduce(can, WeatherStateReducer.Event.CanbusUpdate(null))
         val cache = apiState(18, "Madrid").copy(fromCache = true)
-        val event = WeatherStateReducer.Event.InitialCacheRestored(18, cache)
+        val event = WeatherStateReducer.Event.InitialCacheRestored(cache)
         val fallback = reduce(lost, event)
         assertEquals(cache, fallback.visibleState)
         val active = reduce(can, event)
@@ -71,7 +72,7 @@ class WeatherStateReducerTest {
     @Test
     fun staleApiRemainsStaleAcrossUnitsCanAndCityUntilNewApiArrives() {
         val api = reduce(WeatherStateReducer.State(),
-            WeatherStateReducer.Event.ApiUpdate(20, apiState(20, "Madrid")))
+            WeatherStateReducer.Event.ApiUpdate(apiState(20, "Madrid")))
         val stale = reduce(api, WeatherStateReducer.Event.MarkStale)
         val can = reduce(stale, WeatherStateReducer.Event.CanbusUpdate(30))
         val units = reduce(can, WeatherStateReducer.Event.UnitChanged(true))
@@ -83,7 +84,7 @@ class WeatherStateReducerTest {
         assertEquals(68, fallback.visibleState.temperatura)
         assertTrue(fallback.visibleState.stale)
         assertTrue(fallback.visibleState.fromCache)
-        val fresh = reduce(fallback, WeatherStateReducer.Event.ApiUpdate(21, apiState(21, "León")))
+        val fresh = reduce(fallback, WeatherStateReducer.Event.ApiUpdate(apiState(21, "León")))
         assertFalse(fresh.visibleState.stale)
         assertFalse(fresh.visibleState.fromCache)
     }
@@ -93,7 +94,6 @@ class WeatherStateReducerTest {
         val reduced = WeatherStateReducer.reduce(
             WeatherStateReducer.State(),
             WeatherStateReducer.Event.ApiUpdate(
-                temperatureCelsius = 20,
                 state = apiState(tempCelsius = 20, cityName = "Madrid")
             )
         )
@@ -102,7 +102,7 @@ class WeatherStateReducerTest {
         assertEquals(20, reduced.visibleState.tempCelsius)
         assertEquals("Madrid", reduced.visibleState.cityName)
         assertFalse(reduced.visibleState.fuenteCanbus)
-        assertEquals(20, reduced.apiTemperatureCelsius)
+        assertEquals(20, reduced.apiState?.tempCelsius)
     }
 
     @Test
@@ -111,7 +111,6 @@ class WeatherStateReducerTest {
             reduce(
                 WeatherStateReducer.State(),
                 WeatherStateReducer.Event.ApiUpdate(
-                    temperatureCelsius = 18,
                     state = apiState(tempCelsius = 18, cityName = "Madrid", weathercode = 1)
                 )
             ),
@@ -121,7 +120,6 @@ class WeatherStateReducerTest {
         val refreshed = WeatherStateReducer.reduce(
             withCanbus,
             WeatherStateReducer.Event.ApiUpdate(
-                temperatureCelsius = 19,
                 state = apiState(tempCelsius = 19, cityName = "Leon", weathercode = 63)
             )
         )
@@ -131,7 +129,7 @@ class WeatherStateReducerTest {
         assertTrue(refreshed.visibleState.fuenteCanbus)
         assertEquals("Leon", refreshed.visibleState.cityName)
         assertEquals(63, refreshed.visibleState.weathercode)
-        assertEquals(19, refreshed.apiTemperatureCelsius)
+        assertEquals(19, refreshed.apiState?.tempCelsius)
     }
 
     @Test
@@ -139,7 +137,6 @@ class WeatherStateReducerTest {
         val api = reduce(
             WeatherStateReducer.State(),
             WeatherStateReducer.Event.ApiUpdate(
-                temperatureCelsius = 18,
                 state = apiState(tempCelsius = 18, cityName = "Madrid")
             )
         )
@@ -157,7 +154,6 @@ class WeatherStateReducerTest {
         val api = reduce(
             WeatherStateReducer.State(),
             WeatherStateReducer.Event.ApiUpdate(
-                temperatureCelsius = 20,
                 state = apiState(tempCelsius = 20, cityName = "Madrid")
             )
         )
@@ -170,7 +166,7 @@ class WeatherStateReducerTest {
         assertTrue(fahrenheit.visibleState.fuenteCanbus)
         assertEquals(68, fahrenheit.apiState?.temperatura)
         assertEquals("68°F", fahrenheit.apiState?.textoCorto)
-        assertEquals(20, fahrenheit.apiTemperatureCelsius)
+        assertEquals(20, fahrenheit.apiState?.tempCelsius)
         assertEquals(25, fahrenheit.canbusTemperatureCelsius)
     }
 
@@ -179,7 +175,6 @@ class WeatherStateReducerTest {
         val liveApi = reduce(
             WeatherStateReducer.State(),
             WeatherStateReducer.Event.ApiUpdate(
-                temperatureCelsius = 21,
                 state = apiState(tempCelsius = 21, cityName = "Toledo", weathercode = 2)
             )
         )
@@ -188,7 +183,6 @@ class WeatherStateReducerTest {
         val restored = WeatherStateReducer.reduce(
             liveCanbus,
             WeatherStateReducer.Event.InitialCacheRestored(
-                temperatureCelsius = 5,
                 state = apiState(tempCelsius = 5, cityName = "Old cache", weathercode = 65)
             )
         )
@@ -203,14 +197,13 @@ class WeatherStateReducerTest {
         val restored = WeatherStateReducer.reduce(
             WeatherStateReducer.State(),
             WeatherStateReducer.Event.InitialCacheRestored(
-                temperatureCelsius = 16,
                 state = apiState(tempCelsius = 16, cityName = "Madrid")
             )
         )
 
         assertEquals(16, restored.visibleState.tempCelsius)
         assertEquals("Madrid", restored.visibleState.cityName)
-        assertEquals(16, restored.apiTemperatureCelsius)
+        assertEquals(16, restored.apiState?.tempCelsius)
         assertEquals(restored.visibleState, restored.apiState)
     }
 
@@ -219,7 +212,6 @@ class WeatherStateReducerTest {
         val api = reduce(
             WeatherStateReducer.State(),
             WeatherStateReducer.Event.ApiUpdate(
-                temperatureCelsius = 18,
                 state = apiState(tempCelsius = 18, cityName = "Madrid")
             )
         )
@@ -229,7 +221,14 @@ class WeatherStateReducerTest {
             WeatherStateReducer.Event.CanbusUpdate(25)
         )
 
-        assertEquals(withCanbus, duplicate)
+        assertSame(withCanbus, duplicate)
+    }
+
+    @Test fun duplicateMissingCanDoesNotRebuildTheState() {
+        val empty = WeatherStateReducer.State()
+        assertSame(empty, reduce(empty, WeatherStateReducer.Event.CanbusUpdate(null)))
+        val api = reduce(empty, WeatherStateReducer.Event.ApiUpdate(apiState(20, "Madrid")))
+        assertSame(api, reduce(api, WeatherStateReducer.Event.CanbusUpdate(null)))
     }
 
     private fun reduce(

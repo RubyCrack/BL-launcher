@@ -12,17 +12,13 @@ internal object WeatherStateReducer {
     data class State(
         val visibleState: WeatherState = WeatherState(),
         val apiState: WeatherState? = null,
-        val apiTemperatureCelsius: Int? = null,
         val canbusTemperatureCelsius: Int? = null,
         val fahrenheit: Boolean = false,
         val apiGeneration: Long = 0L
     )
 
     sealed class Event {
-        data class ApiUpdate(
-            val temperatureCelsius: Int,
-            val state: WeatherState
-        ) : Event()
+        data class ApiUpdate(val state: WeatherState) : Event()
 
         data class CanbusUpdate(val temperatureCelsius: Int?) : Event()
 
@@ -34,10 +30,7 @@ internal object WeatherStateReducer {
         data object MarkStale : Event()
 
         /** Initial disk state. It fills an empty API baseline without replacing live data. */
-        data class InitialCacheRestored(
-            val temperatureCelsius: Int,
-            val state: WeatherState
-        ) : Event()
+        data class InitialCacheRestored(val state: WeatherState) : Event()
 
         /** Offline cache is a retained API baseline, independent of the display unit. */
         data class OfflineCacheRestored(val state: WeatherState) : Event()
@@ -57,7 +50,7 @@ internal object WeatherStateReducer {
     }
 
     private fun reduceApi(previous: State, event: Event.ApiUpdate): State {
-        val api = WeatherStateFactory.redisplay(event.state, event.temperatureCelsius, previous.fahrenheit)
+        val api = WeatherStateFactory.redisplay(event.state, requireNotNull(event.state.tempCelsius), previous.fahrenheit)
         val visible = previous.canbusTemperatureCelsius?.let { canbusTemperature ->
             WeatherStateFactory.fromCanbus(
                 tempCelsius = canbusTemperature,
@@ -69,7 +62,6 @@ internal object WeatherStateReducer {
         return previous.copy(
             visibleState = visible,
             apiState = api,
-            apiTemperatureCelsius = event.temperatureCelsius,
             apiGeneration = previous.apiGeneration + 1L
         )
     }
@@ -84,6 +76,7 @@ internal object WeatherStateReducer {
     }
 
     private fun reduceCanbus(previous: State, temperatureCelsius: Int?): State {
+        if (previous.canbusTemperatureCelsius == temperatureCelsius) return previous
         val visible = if (temperatureCelsius == null) {
             previous.apiState ?: previous.visibleState.let {
                 // Retaining a CAN value must not claim the source is still live.
@@ -104,9 +97,9 @@ internal object WeatherStateReducer {
     }
 
     private fun reduceUnit(previous: State, fahrenheit: Boolean): State {
-        val apiState = previous.apiTemperatureCelsius?.let { apiTemperature ->
+        val apiState = previous.apiState?.tempCelsius?.let { apiTemperature ->
             WeatherStateFactory.redisplay(
-                state = previous.apiState ?: WeatherState(),
+                state = previous.apiState,
                 tempCelsius = apiTemperature,
                 fahrenheit = fahrenheit
             )
@@ -139,7 +132,7 @@ internal object WeatherStateReducer {
         // overwrite a live response or its active CAN projection.
         if (previous.apiState != null) return previous
 
-        val cache = WeatherStateFactory.redisplay(event.state, event.temperatureCelsius, previous.fahrenheit)
+        val cache = WeatherStateFactory.redisplay(event.state, requireNotNull(event.state.tempCelsius), previous.fahrenheit)
         val visible = previous.canbusTemperatureCelsius?.let {
             WeatherStateFactory.fromCanbus(
                 tempCelsius = it,
@@ -150,15 +143,13 @@ internal object WeatherStateReducer {
 
         return previous.copy(
             visibleState = visible,
-            apiState = cache,
-            apiTemperatureCelsius = event.temperatureCelsius
+            apiState = cache
         )
     }
 
     private fun reduceOfflineCache(previous: State, state: WeatherState): State {
         if (previous.visibleState.tempCelsius != null) return previous
-        return reduceInitialCache(previous, Event.InitialCacheRestored(
-            state.tempCelsius ?: return previous, state
-        ))
+        if (state.tempCelsius == null) return previous
+        return reduceInitialCache(previous, Event.InitialCacheRestored(state))
     }
 }
