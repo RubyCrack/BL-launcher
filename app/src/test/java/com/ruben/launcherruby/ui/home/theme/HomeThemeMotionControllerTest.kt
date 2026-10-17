@@ -148,7 +148,6 @@ class HomeThemeMotionControllerTest {
             listOf(
                 "theme:Sky Glass:REGULAR:true",
                 "clearPalette",
-                "canvas:medium:true",
                 "reevaluateBackdrop",
                 "canvas:medium:true",
                 "resumeBackground",
@@ -158,6 +157,18 @@ class HomeThemeMotionControllerTest {
             ),
             port.actions
         )
+    }
+
+    @Test
+    fun unchangedThemeKeepsArtworkPaletteButReevaluatesMotion() {
+        val port = FakePort().apply { themeChanged = false }
+        val controller = controller(port)
+        controller.onResume()
+        port.actions.clear()
+        controller.applyTheme("Dark")
+        assertFalse(port.actions.contains("clearPalette"))
+        assertEquals(1, port.actions.count { it == "canvas:medium:true" })
+        assertTrue(port.actions.contains("manageRadioWave"))
     }
 
     @Test
@@ -181,7 +192,6 @@ class HomeThemeMotionControllerTest {
             listOf(
                 "theme:Paused:REGULAR:true",
                 "clearPalette",
-                "canvas:medium:true",
                 "reevaluateBackdrop",
                 "canvas:medium:true",
                 "pauseBackground",
@@ -339,13 +349,16 @@ class HomeThemeMotionControllerTest {
 
     private class FakePort : HomeThemeMotionPort {
         val actions = mutableListOf<String>()
+        var themeChanged = true
 
         override fun renderTheme(
             theme: String,
             reason: HomeThemeApplyReason,
-            animatedBackgroundEnabled: Boolean
-        ) {
+            animatedBackgroundEnabled: Boolean,
+            onlyIfChanged: Boolean
+        ): Boolean {
             actions += "theme:$theme:$reason:$animatedBackgroundEnabled"
+            return themeChanged
         }
 
         override fun clearDynamicPalette() { actions += "clearPalette" }
@@ -381,8 +394,9 @@ class HomeThemeMotionControllerTest {
         override fun renderTheme(
             theme: String,
             reason: HomeThemeApplyReason,
-            animatedBackgroundEnabled: Boolean
-        ) = Unit
+            animatedBackgroundEnabled: Boolean,
+            onlyIfChanged: Boolean
+        ) = true
 
         override fun clearDynamicPalette() = Unit
         override fun reevaluateBackdropTransition() = Unit

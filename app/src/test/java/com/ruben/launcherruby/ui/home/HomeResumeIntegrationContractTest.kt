@@ -8,12 +8,10 @@ import org.junit.Test
 /** Compiled wiring checks complement the coordinator's behavioral sequence tests. */
 class HomeResumeIntegrationContractTest {
     @Test
-    fun themeAccentsAreRestoredBeforeAlbumPaletteWithoutALaterOverwrite() {
-        JavapBytecode.assertInOrder(
-            JavapBytecode.method(PORT, "public void resumeAlbum();"),
-            JavapBytecode.invocation("HomeActivity.access\$applyThemeAccents:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onResume:")
-        )
+    fun albumResumeDoesNotOverwriteThePreservedArtworkAccent() {
+        val resumeAlbum = JavapBytecode.method(PORT, "public void resumeAlbum();")
+        assertTrue(resumeAlbum.contains("HomeAlbumArtController.onResume:"))
+        assertFalse(resumeAlbum.contains("applyThemeAccents:"))
         assertFalse(
             JavapBytecode.method(HOME, "protected void onResume();")
                 .contains("applyThemeAccents:")

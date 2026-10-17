@@ -266,8 +266,6 @@ class HomeActivity : AppCompatActivity() {
             override fun applyTheme() = themeMotionController.applyTheme(prefsCache.uiTheme)
             override fun notifyAlbumProfile() = albumArtController.onActiveProfileChanged()
             override fun resumeAlbum() {
-                // Apply the base accent before the cached album palette can restore its colors.
-                applyThemeAccents()
                 albumArtController.onResume()
             }
             override fun reapplyAlbum() = albumArtController.reaplicarFondoMusicalActual()
@@ -466,6 +464,7 @@ class HomeActivity : AppCompatActivity() {
                     if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
             },
             aplicarNivelesTermicos = { level ->
+                classicDashboard?.setThermalLevel(level)
                 vinylController.setThermalLevel(level)
                 updateMiniEqualizerMotion()
                 radioWaveController.setThermalLevel(level)
@@ -1539,7 +1538,7 @@ class HomeActivity : AppCompatActivity() {
         publishFrameMetricsSection()
         actualizarFallbackMapa()
         thermalBudgetController.reaplicar()
-        themeMotionController.applyTheme(prefsCache.uiTheme)
+        themeMotionController.applyTheme(prefsCache.uiTheme, onlyIfChanged = true)
         aplicarWowModeEfectos()
         val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,

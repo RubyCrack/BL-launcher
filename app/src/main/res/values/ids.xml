@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="tag_home_surface_style" type="id" />
     <item name="tag_settings_surface_kind" type="id" />
     <item name="tag_settings_press_feedback" type="id" />
     <item name="settings_image_request" type="id" />

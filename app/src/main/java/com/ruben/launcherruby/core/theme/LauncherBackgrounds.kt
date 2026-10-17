@@ -109,6 +109,9 @@ object LauncherBackgrounds {
     fun isWallpaperActive(profilePrefs: ProfilePrefsManager): Boolean =
         wallpaperPath(profilePrefs) != null
 
+    internal fun wallpaperKey(profilePrefs: ProfilePrefsManager): String? =
+        resolveWallpaper(profilePrefs)?.let { claveCache(it.path) }
+
     /**
      * Applies only a live process-cache hit. This is safe in the first-frame
      * shell because it never decodes an image or launches asynchronous work.

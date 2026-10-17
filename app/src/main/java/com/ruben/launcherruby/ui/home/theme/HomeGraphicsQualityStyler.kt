@@ -25,6 +25,13 @@ internal object HomeGraphicsQualityStyler {
     private const val PERFORMANCE_RIM_ALPHA = 0x99
     private const val ENTRY_FEEDBACK_DURATION_MS = 160L
 
+    private data class SurfaceStyle(
+        val dashboard: String,
+        val enhanced: Boolean,
+        val accent: Int,
+        val artworkAccent: Boolean
+    )
+
     fun apply(
         root: View,
         dashboardType: String,
@@ -54,10 +61,14 @@ internal object HomeGraphicsQualityStyler {
         }
         ThemeManager.applyAccentColor(artworkAccentViews, safeAccentColor)
         ThemeManager.applyAccentToView(root.findViewById(R.id.btnHome), homeButtonAccent)
-        when (dashboardType) {
-            "classic" -> styleClassic(root, enhanced, surfaceAccent, artworkAccentApplied)
-            "card" -> styleCard(root, enhanced, surfaceAccent, artworkAccentApplied)
-            "performance" -> stylePerformance(root, enhanced, surfaceAccent, artworkAccentApplied)
+        val style = SurfaceStyle(dashboardType, enhanced, surfaceAccent, artworkAccentApplied)
+        if (root.getTag(R.id.tag_home_surface_style) != style) {
+            when (dashboardType) {
+                "classic" -> styleClassic(root, enhanced, surfaceAccent, artworkAccentApplied)
+                "card" -> styleCard(root, enhanced, surfaceAccent, artworkAccentApplied)
+                "performance" -> stylePerformance(root, enhanced, surfaceAccent, artworkAccentApplied)
+            }
+            root.setTag(R.id.tag_home_surface_style, style)
         }
         applyEntryFeedback(root, dashboardType, enhanced && allowEntryFeedback)
     }

@@ -13,6 +13,8 @@ import android.util.TypedValue
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.ui.home.dashboard.ClassicCompassTapeResolver
 import com.ruben.launcherruby.ui.home.dashboard.ClassicNeedleMotionPolicy
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
@@ -132,14 +134,25 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     private var motionActive = true
     private var motionVisible = false
+    private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
+
+    fun setThermalLevel(level: ThermalLevel) {
+        val interval = ThermalRenderBudget.intervalMs(level)
+        if (frameIntervalMs == interval) return
+        frameIntervalMs = interval
+        syncMotionVisibility()
+        if (canRender()) invalidate()
+    }
 
     fun setMotionActive(active: Boolean) {
         motionActive = active
         if (isAttachedToWindow) syncMotionVisibility()
     }
 
-    private fun canAnimate(): Boolean =
+    private fun canRender(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
+
+    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null
 
     private fun stopMotion() {
         speedAnimator?.cancel()
@@ -193,7 +206,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
                 hasData = next.displayText != "--",
             )
         }
-        if (canAnimate()) invalidate()
+        if (canRender()) invalidate()
     }
 
     fun setSpeedUnit(inKm: Boolean) {
@@ -237,7 +250,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
                 if (!canAnimate()) return@addUpdateListener
                 renderedNeedleFraction = animator.animatedValue as Float
                 val now = android.os.SystemClock.uptimeMillis()
-                if (animator.animatedFraction < 1f && now - lastSpeedFrameTime < FRAME_INTERVAL_MS) return@addUpdateListener
+                if (animator.animatedFraction < 1f && now - lastSpeedFrameTime < (frameIntervalMs ?: return@addUpdateListener)) return@addUpdateListener
                 lastSpeedFrameTime = now
                 invalidate()
             }
@@ -256,6 +269,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         targetBearing = normalizedTarget
         if (!canAnimate()) {
             stopMotion()
+            if (canRender()) invalidate()
             return
         }
 
@@ -273,7 +287,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
                 val fraction = anim.animatedFraction
                 renderedBearing = ((start + delta * fraction) % 360f + 360f) % 360f
                 val now = android.os.SystemClock.uptimeMillis()
-                if (fraction < 1f && now - lastBearingFrameTime < FRAME_INTERVAL_MS) return@addUpdateListener
+                if (fraction < 1f && now - lastBearingFrameTime < (frameIntervalMs ?: return@addUpdateListener)) return@addUpdateListener
                 lastBearingFrameTime = now
                 invalidate()
             }
@@ -521,7 +535,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private companion object {
         private const val PREVIEW_SPEED_KMH = 56
         private const val FONT_CONDENSED = "sans-serif-condensed"
-        private const val FRAME_INTERVAL_MS = 33L // ~30 FPS para instrumentación de cabina
 
         private const val ARC_START_DEGREES = 180f
         private const val ARC_SWEEP_DEGREES = 180f

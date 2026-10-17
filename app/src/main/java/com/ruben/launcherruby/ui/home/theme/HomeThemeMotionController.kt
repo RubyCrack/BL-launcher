@@ -18,8 +18,9 @@ internal interface HomeThemeMotionPort {
     fun renderTheme(
         theme: String,
         reason: HomeThemeApplyReason,
-        animatedBackgroundEnabled: Boolean
-    )
+        animatedBackgroundEnabled: Boolean,
+        onlyIfChanged: Boolean
+    ): Boolean
     fun clearDynamicPalette()
     fun reevaluateBackdropTransition()
     fun applyCanvas(intensity: String, active: Boolean)
@@ -58,17 +59,18 @@ internal class HomeThemeMotionController(
     fun applyTheme(
         theme: String,
         applyMotion: Boolean = true,
-        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR
+        reason: HomeThemeApplyReason = HomeThemeApplyReason.REGULAR,
+        onlyIfChanged: Boolean = false
     ) {
         if (destroyed) return
-        port.renderTheme(theme, reason, animatedBackgroundEnabled())
+        val changed = port.renderTheme(theme, reason, animatedBackgroundEnabled(), onlyIfChanged)
         if (!applyMotion) {
             port.pauseAnimatedBackground()
             return
         }
         val snapshot = environment()
-        port.clearDynamicPalette()
-        applyCanvasMode(snapshot)
+        if (changed) port.clearDynamicPalette()
+        if (!snapshot.startupMotionAllowed) applyCanvasMode(snapshot)
         applyMotionPreference(snapshot)
     }
 
@@ -178,13 +180,35 @@ internal class AndroidHomeThemeMotionPort(
     private val hideRadioWaveAction: () -> Unit,
     private val mapDecorativeMotionAction: (Boolean) -> Unit
 ) : HomeThemeMotionPort {
+    private data class ThemePresentation(
+        val theme: String,
+        val profile: String,
+        val animatedBackgroundEnabled: Boolean,
+        val animatedMode: Int,
+        val backgroundStyle: String,
+        val globalDynamicBackground: Boolean,
+        val wallpaperKey: String?,
+        val coldShell: Boolean,
+        val accentViews: List<View>
+    )
+
+    private var lastPresentation: ThemePresentation? = null
 
     override fun renderTheme(
         theme: String,
         reason: HomeThemeApplyReason,
-        animatedBackgroundEnabled: Boolean
-    ) {
+        animatedBackgroundEnabled: Boolean,
+        onlyIfChanged: Boolean
+    ): Boolean {
         val coldShell = reason == HomeThemeApplyReason.COLD_SHELL
+        val presentation = ThemePresentation(
+            theme, profilePrefs.activeProfile, animatedBackgroundEnabled,
+            profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE),
+            profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE),
+            profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND),
+            LauncherBackgrounds.wallpaperKey(profilePrefs), coldShell, accentViews()
+        )
+        if (onlyIfChanged && presentation == lastPresentation) return false
         val wallpaperActive = !coldShell && LauncherBackgrounds.isWallpaperActive(profilePrefs)
         val wallpaperVisible = if (coldShell) {
             LauncherBackgrounds.renderCachedWallpaper(views.backgroundGradient, profilePrefs)
@@ -202,8 +226,8 @@ internal class AndroidHomeThemeMotionPort(
         }
 
         views.musicAnimatedBackground?.setStaticPresentation(MusicBackgroundStylePolicy.isStaticPaletteEnabled(
-            profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE),
-            profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE)
+            presentation.animatedMode,
+            presentation.backgroundStyle
         ))
         views.musicAnimatedBackground?.setMaxColorChannel(76)
         views.animatedBackground
@@ -213,7 +237,7 @@ internal class AndroidHomeThemeMotionPort(
             theme,
             views.animatedBackground,
             if (wallpaperVisible) null else views.backgroundGradient,
-            accentViews()
+            presentation.accentViews
         )
         views.musicAnimatedBackground
             ?.takeIf { it !== views.animatedBackground }
@@ -229,6 +253,8 @@ internal class AndroidHomeThemeMotionPort(
             ?.takeIf { it !== views.animatedBackground }
             ?.visibility = if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
         notifyMapThemeChanged()
+        lastPresentation = presentation
+        return true
     }
 
     override fun clearDynamicPalette() = clearDynamicPaletteAction()
