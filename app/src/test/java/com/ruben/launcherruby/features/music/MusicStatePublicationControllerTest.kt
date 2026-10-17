@@ -30,17 +30,15 @@ class MusicStatePublicationControllerTest {
         val originalPublication = publicationFlow.value
         stateFlow.value = originalState
 
-        publisher.publishController(
+        publisher.publish(
             generation = 6L,
             packageName = "com.spotify.music",
-            result = MusicStateBuilder.Result(
-                state = MusicManager.MusicState(
-                    titulo = "new",
-                    playbackStatus = PlaybackStatus.PLAYING,
-                    metadataOrigin = MetadataOrigin.MEDIA_SESSION
-                ),
-                caratula = null
-            )
+            state = MusicManager.MusicState(
+                titulo = "new",
+                playbackStatus = PlaybackStatus.PLAYING,
+                metadataOrigin = MetadataOrigin.MEDIA_SESSION
+            ),
+            artwork = null
         )
 
         assertEquals(originalState, stateFlow.value)
@@ -48,18 +46,16 @@ class MusicStatePublicationControllerTest {
         assertEquals(emptyList<String>(), logs)
     }
 
-    @Test fun controllerResult_appliesOptimismAndLogsPublishedMetadata() {
-        publisher.publishController(
+    @Test fun normalState_appliesOptimismAndLogsPublishedMetadata() {
+        publisher.publish(
             generation = 7L,
             packageName = "com.spotify.music",
-            result = MusicStateBuilder.Result(
-                state = MusicManager.MusicState(
-                    titulo = "Track",
-                    playbackStatus = PlaybackStatus.PLAYING,
-                    metadataOrigin = MetadataOrigin.MEDIA_SESSION
-                ),
-                caratula = null
-            )
+            state = MusicManager.MusicState(
+                titulo = "Track",
+                playbackStatus = PlaybackStatus.PLAYING,
+                metadataOrigin = MetadataOrigin.MEDIA_SESSION
+            ),
+            artwork = null
         )
 
         assertEquals("optimistic:Track", stateFlow.value.titulo)
@@ -72,13 +68,13 @@ class MusicStatePublicationControllerTest {
     }
 
     @Test fun bluetoothFallback_clearsArtworkAndLogsPreferredPackage() {
-        publisher.publishWithoutController(
+        publisher.publish(
             generation = 7L,
             state = MusicManager.MusicState(
-                titulo = "Bt Track",
-                paqueteApp = "com.jancar.bluetooth",
-                playbackStatus = PlaybackStatus.PLAYING,
-                metadataOrigin = MetadataOrigin.OEM_BLUETOOTH
+            titulo = "Bt Track",
+            paqueteApp = "com.jancar.bluetooth",
+            playbackStatus = PlaybackStatus.PLAYING,
+            metadataOrigin = MetadataOrigin.OEM_BLUETOOTH
             ),
             packageName = "com.jancar.bluetooth"
         )
@@ -92,33 +88,29 @@ class MusicStatePublicationControllerTest {
     }
 
     @Test fun sequentialPublications_keepStateAndTrackIdentityFromTheSameRevision() {
-        publisher.publishController(
+        publisher.publish(
             generation = 7L,
             packageName = "com.spotify.music",
-            result = MusicStateBuilder.Result(
-                state = MusicManager.MusicState(
-                    titulo = "First",
-                    artista = "Artist A",
-                    album = "Album A",
-                    paqueteApp = "com.spotify.music"
-                ),
-                caratula = null
-            )
+            state = MusicManager.MusicState(
+                titulo = "First",
+                artista = "Artist A",
+                album = "Album A",
+                paqueteApp = "com.spotify.music"
+            ),
+            artwork = null
         )
         val first = publicationFlow.value
 
-        publisher.publishController(
+        publisher.publish(
             generation = 7L,
             packageName = "deezer.android.app",
-            result = MusicStateBuilder.Result(
-                state = MusicManager.MusicState(
-                    titulo = "Second",
-                    artista = "Artist B",
-                    album = "Album B",
-                    paqueteApp = "deezer.android.app"
-                ),
-                caratula = null
-            )
+            state = MusicManager.MusicState(
+                titulo = "Second",
+                artista = "Artist B",
+                album = "Album B",
+                paqueteApp = "deezer.android.app"
+            ),
+            artwork = null
         )
         val second = publicationFlow.value
 
@@ -133,20 +125,17 @@ class MusicStatePublicationControllerTest {
     }
 
     @Test fun identicalIdleCallbacks_keepRevisionStableForReplay() {
-        val idle = MusicStateBuilder.Result(
-            state = MusicManager.MusicState(
-                titulo = "Track",
-                artista = "Artist",
-                album = "Album",
-                paqueteApp = "com.spotify.music",
-                playbackStatus = PlaybackStatus.IDLE
-            ),
-            caratula = null
+        val idle = MusicManager.MusicState(
+            titulo = "Track",
+            artista = "Artist",
+            album = "Album",
+            paqueteApp = "com.spotify.music",
+            playbackStatus = PlaybackStatus.IDLE
         )
 
-        publisher.publishController(7L, "com.spotify.music", idle)
+        publisher.publish(7L, idle, "com.spotify.music")
         val first = publicationFlow.value
-        publisher.publishController(7L, "com.spotify.music", idle)
+        publisher.publish(7L, idle, "com.spotify.music")
         val replay = publicationFlow.value
 
         assertEquals(first.source, replay.source)

@@ -21,7 +21,7 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicPresentationPolicy
  * música (mini-player) y la de tiempo (temp + hora + fuente + estado de conectividad).
  *
  * Reutiliza la infra existente en vez de reconstruirla: música desde los mismos colectores
- * globales que el widget "card" (musicUiState → [onMusicUi]; MusicState → [onMusicState]);
+ * globales que el widget "card" (presentación musical → [onMusicUi]; MusicState → [onMusicState]);
  * tiempo desde weatherUiState ([onWeatherUi]); acciones directas
  * a [MusicManager]. La hora la pinta el ticker compartido vía views.txtClock. Sigue el patrón
  * Home*Controller (regla #5).

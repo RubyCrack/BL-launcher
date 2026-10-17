@@ -20,7 +20,7 @@ class HomeMusicStateCoordinatorTest {
         assertEquals(1_000L, coordinator.lastTimestampMs)
         assertEquals(14_000L, PlaybackPositionEstimator.estimate(legacy.posicion, legacy.duracion,
             legacy.playbackStatus, legacy.playbackSpeed, 0L, coordinator.lastTimestampMs, 5_000L))
-        assertEquals(20, events.size)
+        assertEquals(11, events.size)
     }
 
     @Test fun presentationOnlyChangeKeepsIdentityAndAnchor() {
@@ -67,7 +67,7 @@ class HomeMusicStateCoordinatorTest {
         coordinator.onMusicStateChanged(state, 42L, allowRadioWave = true)
         assertEquals(
             listOf(
-                "controls", "nativeRadio", "wave", "icon", "progress", "background",
+                "text", "controls", "nativeRadio", "wave", "icon", "progress", "background",
                 "modes", "vinyl", "cruise", "diagnostic"
             ),
             events
@@ -79,25 +79,82 @@ class HomeMusicStateCoordinatorTest {
         val events = mutableListOf<String>()
         HomeMusicStateCoordinator(output(events))
             .onMusicStateChanged(state, 7L, allowRadioWave = false)
-        assertEquals("waveHidden", events[2])
+        assertEquals("waveHidden", events[3])
     }
 
     @Test
-    fun repeatedPausedStatesAreDeliveredWithoutDeduplication() {
+    fun repeatedPausedStatesDoNotRepeatPresentation() {
         val events = mutableListOf<String>()
         val coordinator = HomeMusicStateCoordinator(output(events))
         val paused = state.copy(reproduciendo = false)
         coordinator.onMusicStateChanged(paused, 10L, allowRadioWave = true)
         coordinator.onMusicStateChanged(paused, 11L, allowRadioWave = true)
-        assertEquals(20, events.size)
+        assertEquals(11, events.size)
         assertSame(paused, coordinator.currentState)
         assertEquals(10L, coordinator.lastTimestampMs)
+    }
+
+    @Test fun positionSamplesSkipStaticPresentationButKeepCurrentStateTimingAndIconRetry() {
+        val events = mutableListOf<String>()
+        val coordinator = HomeMusicStateCoordinator(output(events))
+        val playing = state.copy(playbackStatus = PlaybackStatus.PLAYING, playbackSpeed = 1f)
+        coordinator.onMusicStateChanged(playing, 100L, true)
+        events.clear()
+        val moved = playing.copy(posicion = 500L, positionUpdatedAtMs = 200L)
+        coordinator.onMusicStateChanged(moved, 200L, true)
+        assertEquals(listOf("icon", "progress", "vinyl"), events)
+        assertSame(moved, coordinator.currentState)
+        assertEquals(200L, coordinator.lastTimestampMs)
+    }
+
+    @Test fun positionUpdateCanRetryAnIconWhosePreviousLoadFailed() {
+        var loads = 0
+        var finish: ((Boolean) -> Unit)? = null
+        val icon = HomeMusicAppIconController(object : HomeMusicAppIconPort {
+            override fun renderCached(packageName: String) = false
+            override fun load(packageName: String, onLoaded: (Boolean) -> Unit) { loads++; finish = onLoaded }
+            override fun cancelPending() = Unit
+            override fun renderDefault() = Unit
+        }, {})
+        val coordinator = HomeMusicStateCoordinator(output(mutableListOf()).copy(
+            updateAppIcon = { icon.render(it.paqueteApp) }
+        ))
+        val first = state.copy(paqueteApp = "player")
+        coordinator.onMusicStateChanged(first, 100L, true)
+        finish!!(false)
+        coordinator.onMusicStateChanged(first.copy(posicion = 1_000L), 200L, true)
+        assertEquals(2, loads)
+    }
+
+    @Test fun returningFromSettingsReplaysPresentationWithoutMovingPositionAnchor() {
+        val events = mutableListOf<String>()
+        val coordinator = HomeMusicStateCoordinator(output(events))
+        coordinator.onMusicStateChanged(state, 100L, true)
+        val first = events.toList()
+        events.clear()
+        coordinator.invalidatePresentation()
+        coordinator.onMusicStateChanged(state, 200L, true)
+        assertEquals(first, events)
+        assertEquals(100L, coordinator.lastTimestampMs)
+    }
+
+    @Test fun radioWaveBudgetChangeIsAppliedEvenWithUnchangedMusicState() {
+        val events = mutableListOf<String>()
+        val coordinator = HomeMusicStateCoordinator(output(events))
+        coordinator.onMusicStateChanged(state, 100L, true)
+        events.clear()
+        coordinator.onMusicStateChanged(state, 200L, false)
+        assertEquals(listOf("waveHidden"), events)
+        events.clear()
+        coordinator.onMusicStateChanged(state, 300L, true)
+        assertEquals(listOf("wave"), events)
     }
 
     private fun output(
         events: MutableList<String>,
         assertPublished: () -> Unit = {}
     ) = HomeMusicStateCoordinator.Output(
+        updateText = { events += "text" },
         updateControls = { events += "controls"; assertPublished() },
         updateNativeRadio = { events += "nativeRadio" },
         manageRadioWave = { events += "wave" },

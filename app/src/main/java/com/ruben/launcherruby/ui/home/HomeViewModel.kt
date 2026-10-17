@@ -36,13 +36,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _weatherUiState = MutableStateFlow(WeatherUiState())
     val weatherUiState: StateFlow<WeatherUiState> = _weatherUiState.asStateFlow()
 
-    private val _musicUiState = MutableStateFlow(MusicUiState())
-    val musicUiState: StateFlow<MusicUiState> = _musicUiState.asStateFlow()
-
     init {
         observarCarManager()
         observarWeatherManager()
-        observarMusicManager()
     }
 
     private fun observarCarManager() {
@@ -75,19 +71,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun observarMusicManager() {
-        viewModelScope.launch(DispatcherProvider.default) {
-            musicManager.state.collect { state ->
-                publishMusicUiState(state)
-            }
-        }
-    }
-
-    fun refreshMusicPresentation() {
-        publishMusicUiState(musicManager.state.value)
-    }
-
-    private fun publishMusicUiState(state: MusicManager.MusicState) {
+    fun musicPresentation(state: MusicManager.MusicState): MusicUiState {
         val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
             notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
             hasActiveMedia = state.paqueteApp.isNotBlank() || state.playbackStatus != PlaybackStatus.IDLE
@@ -123,7 +107,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
 
-        _musicUiState.value = MusicUiState(
+        return MusicUiState(
             tituloMostrable = tituloMostrable,
             subtituloMostrable = subtituloMostrable,
             isPlaying = state.reproduciendo

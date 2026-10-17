@@ -20,23 +20,7 @@ internal class MusicStatePublicationController(
 ) {
     private val artworkRevisionState = MusicArtworkRevisionState()
 
-    fun publishController(
-        generation: Long,
-        packageName: String,
-        result: MusicStateBuilder.Result
-    ) {
-        synchronized(publicationLock) {
-            if (generation != currentGeneration()) return
-
-            // Consumers react to artwork and read state.value, so state must be updated first.
-            val publishedState = applyOptimism(result.state)
-            stateSink.value = publishedState
-            publishArtwork(packageName, publishedState, result.caratula)
-            logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
-        }
-    }
-
-    fun publishWithoutController(
+    fun publish(
         generation: Long,
         state: MusicManager.MusicState,
         packageName: String,
@@ -46,6 +30,7 @@ internal class MusicStatePublicationController(
             if (generation != currentGeneration()) return
 
             val publishedState = applyOptimism(state)
+            // Artwork consumers must observe the corresponding state first.
             stateSink.value = publishedState
             publishArtwork(packageName, publishedState, artwork)
             logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)

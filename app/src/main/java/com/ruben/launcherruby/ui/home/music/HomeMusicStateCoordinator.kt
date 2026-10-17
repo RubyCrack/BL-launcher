@@ -8,6 +8,7 @@ internal class HomeMusicStateCoordinator(
 ) {
 
     data class Output(
+        val updateText: (MusicState) -> Unit,
         val updateControls: (MusicState) -> Unit,
         val updateNativeRadio: (MusicState) -> Unit,
         val manageRadioWave: (MusicState) -> Unit,
@@ -27,6 +28,11 @@ internal class HomeMusicStateCoordinator(
     var lastTimestampMs: Long = 0L
         private set
 
+    private var lastPresentation: MusicState? = null
+    private var lastRadioWaveAllowed: Boolean? = null
+
+    fun invalidatePresentation() { lastPresentation = null }
+
     fun onMusicStateChanged(
         state: MusicState,
         timestampMs: Long,
@@ -39,19 +45,30 @@ internal class HomeMusicStateCoordinator(
         ) lastTimestampMs = timestampMs
         currentState = state
 
-        output.updateControls(state)
-        output.updateNativeRadio(state)
-        if (allowRadioWave) {
-            output.manageRadioWave(state)
-        } else {
-            output.hideRadioWave()
+        val presentation = state.copy(posicion = 0L, positionUpdatedAtMs = 0L, playbackSpeed = 0f)
+        val presentationChanged = presentation != lastPresentation
+        val timingChanged = previous != state
+        if (presentationChanged) {
+            output.updateText(state)
+            output.updateControls(state)
+            output.updateNativeRadio(state)
         }
-        output.updateAppIcon(state)
-        output.updateProgress(state)
-        output.updateAnimatedBackground()
-        output.updateModes(state)
-        output.updateVinyl(state)
-        output.updateCruisePanel(state)
-        output.recordControlsLayout(state)
+        if (presentationChanged || allowRadioWave != lastRadioWaveAllowed) {
+            if (allowRadioWave) output.manageRadioWave(state) else output.hideRadioWave()
+        }
+        // The icon owner deduplicates packages and retries failed loads on later states.
+        if (presentationChanged || timingChanged) output.updateAppIcon(state)
+        if (presentationChanged || timingChanged) output.updateProgress(state)
+        if (presentationChanged) {
+            output.updateAnimatedBackground()
+            output.updateModes(state)
+        }
+        if (presentationChanged || timingChanged) output.updateVinyl(state)
+        if (presentationChanged) {
+            output.updateCruisePanel(state)
+            output.recordControlsLayout(state)
+        }
+        lastPresentation = presentation
+        lastRadioWaveAllowed = allowRadioWave
     }
 }

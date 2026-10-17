@@ -89,8 +89,9 @@ class HomeMusicProgressRuntimeTest {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, id)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, 300_000L).build()
             session.setMetadata(metadata("A"))
+            // Keep time fixed: this verifies seek ownership across tracks, not clock progression.
             session.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_SEEK_TO)
-                .setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
+                .setState(PlaybackState.STATE_PAUSED, 0L, 0f).build())
             val connection = (manager.javaClass.getDeclaredField("sessionConnectionController\$delegate")
                 .apply { isAccessible = true }.get(manager) as Lazy<*>).value!!
             connection.javaClass.getDeclaredField("activeController").apply { isAccessible = true }

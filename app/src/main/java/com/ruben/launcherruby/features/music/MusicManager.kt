@@ -50,7 +50,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
 
@@ -290,12 +289,12 @@ class MusicManager(
 
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
 
-    private val updateSignal = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val updateCoalescer = MusicUpdateCoalescer()
 
     // FIX-SCOPE: metaDebounceJob ahora se lanza dentro de `scope` en lugar de
     // crear un CoroutineScope huérfano por cada callback de metadatos.
     private var metaDebounceJob: Job? = null
-    private var debounceJob: Job?     = null
+    private var publicationJob: Job? = null
     private var optimisticRollbackJob: Job? = null
 
     // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
@@ -475,15 +474,18 @@ class MusicManager(
     }
 
     fun iniciar() {
-        if (sessionConnectionController.isStarted) return
+        if (sessionConnectionController.isStarted && publicationJob?.isActive == true) return
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
-        val generation = lifecycleGeneration.incrementAndGet()
+        val startObservers = publicationJob?.isActive != true
+        val generation = if (startObservers) lifecycleGeneration.incrementAndGet() else lifecycleGeneration.get()
 
         val result = MusicSessionStartGuard.run(sessionConnectionController::start)
         // Las fuentes OEM son pasivas e independientes del permiso MediaSession.
         // Mantener sus snapshots y el publicador activos también sin Notification Listener.
-        iniciarDebounce(generation)
-        nativeSourceCoordinator.start(generation)
+        if (startObservers) {
+            startPublication(generation)
+            nativeSourceCoordinator.start(generation)
+        }
         when (result) {
             MusicSessionStartResult.Started -> Unit
             is MusicSessionStartResult.PermissionDenied -> {
@@ -508,8 +510,9 @@ class MusicManager(
         playbackContextRevision++
         metaDebounceJob?.cancel()
         metaDebounceJob = null
-        debounceJob?.cancel()
-        debounceJob = null
+        publicationJob?.cancel()
+        publicationJob = null
+        updateCoalescer.clear()
         optimisticRollbackJob?.cancel()
         optimisticRollbackJob = null
         autoResumeWaitController.clear()
@@ -811,23 +814,15 @@ class MusicManager(
     // Sin reflexión sobre mSessionId para máxima compatibilidad con ROMs chinas.
     fun getAudioSessionId(): Int = 0
 
-    @OptIn(FlowPreview::class)
-    private fun iniciarDebounce(generation: Long) {
-        debounceJob?.cancel() // FIX-DOUBLE-INIT: evita job huérfano si iniciar() se llama dos veces
-        // FIX-THREAD-CONFINEMENT: publicarEstado() se ejecuta en Main, igual que los callbacks
-        // de MusicSessionConnectionController y los getters que invoca la UI. Así el estado mutable
-        // compartido entero (controladorActivo, sourceProfileResolver, ultimo*Radio*, lastRegex*, albumArt, radioDetector)
-        // se toca desde un único hilo → se elimina la carrera de datos que existía cuando esto
-        // corría en Default. El escalado de bitmap es CPU barata y está cache-gated (identidad
-        // del bitmap), así que no produce jank perceptible en el AC8257.
-        debounceJob = scope.launch(DispatcherProvider.main) {
-            // FIX-DEBOUNCE-FREEZE: sample(100L) asegura actualización fluida bajo bombardeo RDS.
-            // SharedFlow no se cierra nunca, evitando bugs de reconexión.
-            updateSignal.sample(100L).collect { publicarEstado(generation) }
+    private fun startPublication(generation: Long) {
+        publicationJob?.cancel()
+        // Resolve on Main with session callbacks; continuous RDS still publishes every window.
+        publicationJob = scope.launch(DispatcherProvider.main) {
+            updateCoalescer.collect { publicarEstado(generation) }
         }
     }
 
-    private fun requestUpdate() { updateSignal.tryEmit(Unit) }
+    private fun requestUpdate() { updateCoalescer.request() }
 
     private fun onSessionControllerChanged(nuevo: MediaController?) {
         synchronized(publicationLock) {
@@ -978,7 +973,7 @@ class MusicManager(
         if (localMetadata != null) {
             playbackSnapshotResolver.reset()
             albumArt.reset()
-            statePublisher.publishWithoutController(generation,
+            statePublisher.publish(generation,
                 OemLocalMusic.state(localMetadata, playbackContextRevision), OemLocalMusic.PACKAGE_NAME,
                 oemAlbumArt.artwork(localMetadata, scope))
             return
@@ -1077,7 +1072,7 @@ class MusicManager(
             )
             val track = snapshot.metadata
             val status = snapshot.playbackStatus
-            statePublisher.publishWithoutController(
+            statePublisher.publish(
                 generation = generation,
                 state = MusicState(
                     playbackContextRevision = playbackContextRevision,
@@ -1166,10 +1161,13 @@ class MusicManager(
             )
         )
 
-        statePublisher.publishController(generation = generation, packageName = pkg, result = result.copy(
+        statePublisher.publish(
+            generation = generation,
+            packageName = pkg,
             state = result.state.copy(playbackContextRevision = playbackContextRevision,
-                mediaId = mediaId.takeIf { snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION }.orEmpty())
-        ))
+                mediaId = mediaId.takeIf { snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION }.orEmpty()),
+            artwork = result.caratula
+        )
     }
 
     private fun synchronizePlaybackContext(): Boolean {
