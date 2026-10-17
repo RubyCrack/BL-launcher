@@ -28,15 +28,14 @@ internal class BlurOperationScope internal constructor(
 }
 
 /**
- * Process-lifetime FIFO for every operation that can touch BlurUtils global resources.
+ * Process-lifetime FIFO that bounds simultaneous artwork rendering.
  *
  * Each operation keeps the queue until its suspend block returns, including any Main-thread
  * publication. Cancelling a queued handle prevents its block from starting; cancelling running
- * synchronous work lets that work finish before the next queued operation or release begins.
+ * synchronous work lets that work finish before the next queued operation begins.
  */
 internal class BlurOperationDispatcher(
-    dispatcher: CoroutineDispatcher,
-    private val release: () -> Unit
+    dispatcher: CoroutineDispatcher
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val stateLock = Any()
@@ -51,7 +50,6 @@ internal class BlurOperationDispatcher(
         enqueue(
             QueuedOperation(
                 job = job,
-                isRelease = false,
                 onFailure = onFailure,
                 operation = operation
             )
@@ -59,36 +57,17 @@ internal class BlurOperationDispatcher(
         return BlurOperationHandle(job)
     }
 
-    fun requestRelease() {
-        enqueue(
-            operation = QueuedOperation(
-                job = Job(),
-                isRelease = true,
-                onFailure = ::reportReleaseFailure,
-                operation = { release() }
-            ),
-            coalesceAdjacentRelease = true
-        )
-    }
-
-    private fun enqueue(
-        operation: QueuedOperation,
-        coalesceAdjacentRelease: Boolean = false
-    ) {
-        var shouldSchedule = false
-        val enqueued = synchronized(stateLock) {
-            if (coalesceAdjacentRelease && queue.peekLast()?.isRelease == true) {
+    private fun enqueue(operation: QueuedOperation) {
+        val shouldSchedule = synchronized(stateLock) {
+            queue.addLast(operation)
+            if (workerScheduled) {
                 false
             } else {
-                queue.addLast(operation)
-                if (!workerScheduled) {
-                    workerScheduled = true
-                    shouldSchedule = true
-                }
+                workerScheduled = true
                 true
             }
         }
-        if (enqueued && shouldSchedule) scope.launch { drainQueue() }
+        if (shouldSchedule) scope.launch { drainQueue() }
     }
 
     private suspend fun drainQueue() {
@@ -114,19 +93,18 @@ internal class BlurOperationDispatcher(
             // Cancellation is the queue's pre-start and post-producer freshness barrier.
         } catch (failure: Throwable) {
             runCatching { operation.onFailure(failure) }
-                .onFailure(::reportReleaseFailure)
+                .onFailure(::reportFailure)
         } finally {
             operation.job.complete()
         }
     }
 
-    private fun reportReleaseFailure(failure: Throwable) {
+    private fun reportFailure(failure: Throwable) {
         scope.launch { throw failure }
     }
 
     private data class QueuedOperation(
         val job: CompletableJob,
-        val isRelease: Boolean,
         val onFailure: (Throwable) -> Unit,
         val operation: suspend BlurOperationScope.() -> Unit
     )

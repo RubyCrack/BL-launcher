@@ -43,7 +43,6 @@ class HomeMusicBackdropProcessingContractTest {
     fun musicBackdropIsViewportBoundAndCopiesAnOpaqueBaseBeforeProfileScrims() {
         val musicBackdrop = extractKotlinBlock(blurUtils, "fun createMusicBackdrop(")
 
-        assertTrue(musicBackdrop.contains("synchronized(lock)"))
         assertTrue(musicBackdrop.contains("geometry.viewportWidth"))
         assertTrue(musicBackdrop.contains("HomeMusicBackdropRenderingPolicy.outputSize("))
         assertTrue(musicBackdrop.contains("HomeMusicBackdropRenderingPolicy.centerCrop("))
@@ -107,12 +106,10 @@ class HomeMusicBackdropProcessingContractTest {
     }
 
     @Test
-    fun blurReleaseUsesProcessLifetimeDefaultDispatcherAndExistingLock() {
+    fun backdropUsesProcessLifetimeDefaultDispatcherWithoutGlobalResourceRelease() {
         assertTrue(blurUtils.contains("BlurOperationDispatcher("))
         assertTrue(blurUtils.contains("dispatcher = DispatcherProvider.default"))
-        assertTrue(blurUtils.contains("fun releaseAsync()"))
-        assertTrue(blurUtils.contains("operationDispatcher.requestRelease()"))
-        assertTrue(blurUtils.contains("synchronized(lock)"))
+        assertFalse(blurUtils.contains("fun releaseAsync()"))
         assertTrue(controller.contains("BlurUtils.operationDispatcher.submit("))
     }
 

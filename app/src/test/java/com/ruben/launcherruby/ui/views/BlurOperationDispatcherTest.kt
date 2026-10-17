@@ -13,28 +13,12 @@ import org.junit.Test
 
 class BlurOperationDispatcherTest {
     @Test
-    fun releaseIsQueuedInsteadOfRunningOnTheCaller() {
-        val dispatcher = QueuedDispatcher()
-        val events = mutableListOf<String>()
-        val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
-
-        operations.requestRelease()
-
-        assertTrue(events.isEmpty())
-        assertEquals(1, dispatcher.queuedCount)
-
-        dispatcher.runAll()
-
-        assertEquals(listOf("release"), events)
-    }
-
-    @Test
-    fun cancelledQueuedWorkDoesNotMutateAndReleaseWaitsForRunningWork() = runBlocking {
+    fun cancelledQueuedWorkDoesNotMutateAndFreshWorkWaitsForRunningWork() = runBlocking {
         val dispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
+        val operations = BlurOperationDispatcher(dispatcher)
 
         val stale = operations.submit(onFailure = { throw it }) {
             events += "stale-start"
@@ -51,28 +35,11 @@ class BlurOperationDispatcherTest {
 
         stale.cancel()
         operations.submit(onFailure = { throw it }) { events += "obsolete-mutation" }.cancel()
-        operations.requestRelease()
         operations.submit(onFailure = { throw it }) { events += "fresh" }
 
         finish.complete(Unit)
         dispatcher.runAll()
-        assertEquals(listOf("stale-start", "stale-finish", "release", "fresh"), events)
-    }
-
-    @Test
-    fun adjacentReleaseRequestsCoalesceButWorkPreservesRequestOrder() {
-        val dispatcher = QueuedDispatcher()
-        val events = mutableListOf<String>()
-        val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
-
-        operations.requestRelease()
-        operations.requestRelease()
-        operations.submit(onFailure = { throw it }) { events += "work" }
-        operations.requestRelease()
-
-        dispatcher.runAll()
-
-        assertEquals(listOf("release", "work", "release"), events)
+        assertEquals(listOf("stale-start", "stale-finish", "fresh"), events)
     }
 
     @Test
@@ -80,7 +47,7 @@ class BlurOperationDispatcherTest {
         val dispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val failure = AssertionError("fatal")
-        val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
+        val operations = BlurOperationDispatcher(dispatcher)
 
         operations.submit(onFailure = { events += requireNotNull(it.message) }) {
             throw failure

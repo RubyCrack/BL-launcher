@@ -12,7 +12,6 @@ import android.view.View
 import android.view.ViewTreeObserver
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.ui.views.BlurUtils
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -80,7 +79,6 @@ class HomeAlbumArtController(
         unschedule = { views.imgAlbum?.removeCallbacks(it) }
     )
     private val backdropController = HomeMusicBackdropController(
-        context = appContext,
         views = views,
         animatedBackgroundMode = { prefsCache.animatedBgMode },
         backgroundStyle = { prefsCache.musicBackgroundStyle },
@@ -112,8 +110,7 @@ class HomeAlbumArtController(
         cancelBackdropWork = backdropController::onTrimMemory,
         onVisualEffectsUiHidden = visualEffectsController::onMemoryPressure,
         onVisualEffectsLowMemory = visualEffectsController::onMemoryPressure,
-        onVisualEffectsDestroy = visualEffectsController::onDestroy,
-        requestBlurRelease = BlurUtils::releaseAsync
+        onVisualEffectsDestroy = visualEffectsController::onDestroy
     )
     private val backdropHostGlobalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
         refreshBackdropForHostPresentationChange()

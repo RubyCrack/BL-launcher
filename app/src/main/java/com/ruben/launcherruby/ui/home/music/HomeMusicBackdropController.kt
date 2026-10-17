@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.home.music
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.TransitionDrawable
@@ -16,14 +15,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 class HomeMusicBackdropController(
-    context: Context,
     private val views: HomeViews,
     private val animatedBackgroundMode: () -> Int,
     private val backgroundStyle: () -> String,
     private val isActivityDestroyed: () -> Boolean,
     private val transitionAllowed: () -> Boolean = { true }
 ) {
-    private val appContext = context.applicationContext
     private val backdropState = HomeMusicBackdropState(initiallyActive = false)
 
     private var backdropOperation: BlurOperationHandle? = null
@@ -90,7 +87,6 @@ class HomeMusicBackdropController(
         backdropOperation?.cancel()
         backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = { throw it }) {
             val processed = BlurUtils.createMusicBackdrop(
-                appContext,
                 bitmap,
                 requestKey.geometry
             )

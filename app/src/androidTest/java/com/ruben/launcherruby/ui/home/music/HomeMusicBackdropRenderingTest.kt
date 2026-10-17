@@ -45,7 +45,7 @@ class HomeMusicBackdropRenderingTest {
         val views = HomeViews().apply { musicAlbumBackdrop = image }
         var mode = Prefs.BG_MODE_MUSIC
         var style = MusicBackgroundStylePolicy.ARTWORK
-        val controller = HomeMusicBackdropController(context, views,
+        val controller = HomeMusicBackdropController(views,
             { mode }, { style }, { false })
         val bitmaps = mutableListOf<Bitmap>()
         fun present(crossfade: Boolean = false): Bitmap {

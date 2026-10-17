@@ -96,7 +96,7 @@ class MusicPanelPresentationTest {
                     val backdrop = requireNotNull(views.musicAlbumBackdrop)
                     val parent = backdrop.parent as ViewGroup
                     val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, requireNotNull(views.musicBackdropForegroundAnchors), density))
-                    val output = requireNotNull(BlurUtils.createMusicBackdrop(activity, source, geometry))
+                    val output = requireNotNull(BlurUtils.createMusicBackdrop(source, geometry))
                     assertTrue("Colors remain visible", maxChannel(output, .08f, .5f) > 0)
                     backdrop.setImageBitmap(output)
                     backdrop.visibility = View.VISIBLE
@@ -458,7 +458,7 @@ class MusicPanelPresentationTest {
     ): Bitmap {
         val parent = backdrop.parent as? ViewGroup ?: error("Backdrop lacks its measured parent")
         val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, anchors, density))
-        val output = requireNotNull(BlurUtils.createMusicBackdrop(instrumentation.targetContext, source, geometry))
+        val output = requireNotNull(BlurUtils.createMusicBackdrop(source, geometry))
         val whitePixels = IntArray(output.width * output.height)
         output.getPixels(whitePixels, 0, output.width, 0, 0, output.width, output.height)
         assertTrue("White artwork has no dark or bright bands", whitePixels.all { it == whitePixels[0] })

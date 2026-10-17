@@ -15,7 +15,7 @@ import org.junit.Test
 
 class HomeMusicBlurResourceOwnerTest {
     @Test
-    fun foregroundLowMemory_cancelsVisualEffectsBeforeReleaseButKeepsTheDisplayedBackdrop() {
+    fun foregroundLowMemory_cancelsVisualEffectsButKeepsTheDisplayedBackdrop() {
         val events = mutableListOf<String>()
         val backdrop = HomeMusicBackdropState()
         val shownArtwork = request(ArtworkIdentity(1, 1))
@@ -28,19 +28,18 @@ class HomeMusicBlurResourceOwnerTest {
             },
             onVisualEffectsUiHidden = {},
             onVisualEffectsLowMemory = { events += "lowMemory" },
-            onVisualEffectsDestroy = {},
-            requestBlurRelease = { events += "release" }
+            onVisualEffectsDestroy = {}
         )
 
         owner.onLowMemory()
 
-        assertEquals(listOf("backdrop", "lowMemory", "release"), events)
+        assertEquals(listOf("backdrop", "lowMemory"), events)
         assertFalse(backdrop.isPending(pending))
         assertTrue(backdrop.hasCurrent(shownArtwork))
     }
 
     @Test
-    fun lifecycleEventsCancelBackdropAndVisualEffectsBeforeSingleRelease() {
+    fun lifecycleEventsCancelBackdropAndVisualEffects() {
         listOf(
             "uiHidden" to HomeMusicBlurResourceOwner::onUiHidden,
             "lowMemory" to HomeMusicBlurResourceOwner::onLowMemory,
@@ -51,27 +50,27 @@ class HomeMusicBlurResourceOwnerTest {
 
             invoke(owner)
 
-            assertEquals(listOf("backdrop", event, "release"), events)
+            assertEquals(listOf("backdrop", event), events)
         }
     }
 
     @Test
-    fun uiHidden_cancelsVisualEffectsBeforeRequestingRelease() {
+    fun uiHidden_cancelsBackdropAndVisualEffects() {
         val events = mutableListOf<String>()
         val owner = resourceOwner(events)
 
         owner.onUiHidden()
 
-        assertEquals(listOf("backdrop", "uiHidden", "release"), events)
+        assertEquals(listOf("backdrop", "uiHidden"), events)
     }
 
     @Test
-    fun destroyReturnsImmediatelyWhileReleaseWaitsForRunningBlurCompletion() = runBlocking {
+    fun destroyReturnsImmediatelyWhileCancelledBlurFinishesWithoutPublishing() = runBlocking {
         val dispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        val operations = BlurOperationDispatcher(dispatcher) { events += "release" }
+        val operations = BlurOperationDispatcher(dispatcher)
         val runningBackdrop = operations.submit(onFailure = { throw it }) {
             events += "backdrop-start"
             withContext(NonCancellable) {
@@ -95,8 +94,7 @@ class HomeMusicBlurResourceOwnerTest {
             onVisualEffectsDestroy = {
                 events += "cancel-effects"
                 queuedAura.cancel()
-            },
-            requestBlurRelease = operations::requestRelease
+            }
         )
 
         owner.onDestroy()
@@ -114,8 +112,7 @@ class HomeMusicBlurResourceOwnerTest {
                 "backdrop-start",
                 "cancel-backdrop",
                 "cancel-effects",
-                "backdrop-finish",
-                "release"
+                "backdrop-finish"
             ),
             events
         )
@@ -125,8 +122,7 @@ class HomeMusicBlurResourceOwnerTest {
         cancelBackdropWork = { events += "backdrop" },
         onVisualEffectsUiHidden = { events += "uiHidden" },
         onVisualEffectsLowMemory = { events += "lowMemory" },
-        onVisualEffectsDestroy = { events += "destroy" },
-        requestBlurRelease = { events += "release" }
+        onVisualEffectsDestroy = { events += "destroy" }
     )
 
     private fun request(artwork: ArtworkIdentity) = HomeMusicBackdropRequestKey(

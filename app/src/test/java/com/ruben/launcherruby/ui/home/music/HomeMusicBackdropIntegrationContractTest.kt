@@ -193,7 +193,7 @@ class HomeMusicBackdropIntegrationContractTest {
     }
 
     @Test
-    fun blurReleaseLifecycleWiringDelegatesThroughResourceOwner() {
+    fun memoryPressureCancelsPresentationWorkThroughResourceOwner() {
         val trim = kotlinBlock(albumController, "fun onTrimMemory()")
         val lowMemory = kotlinBlock(albumController, "fun onLowMemory()")
         val destroy = kotlinBlock(albumController, "fun onDestroy()")
@@ -211,15 +211,6 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(albumController.contains(
             "onVisualEffectsDestroy = visualEffectsController::onDestroy"
         ))
-        assertTrue(albumController.contains("requestBlurRelease = BlurUtils::releaseAsync"))
-        assertTrue(kotlinBlock(blurResourceOwner, "fun onUiHidden()")
-            .contains("requestBlurRelease()"))
-        assertTrue(kotlinBlock(blurResourceOwner, "fun onLowMemory()")
-            .contains("requestBlurRelease()"))
-        assertTrue(kotlinBlock(blurResourceOwner, "fun onDestroy()")
-            .contains("requestBlurRelease()"))
-        assertTrue(albumController.countMatches("BlurUtils::releaseAsync") == 1)
-        assertFalse(albumController.contains("BlurUtils.releaseAsync()"))
         assertFalse(albumController.contains("cancelAuraWork ="))
         assertFalse(albumController.contains("cancelPaletteWork ="))
         assertFalse(blurResourceOwner.contains("\n    constructor("))
