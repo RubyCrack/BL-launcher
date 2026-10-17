@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
 
 internal const val CLASSIC_CONNECTIVITY_REFRESH_INTERVAL_MS = 3_000L
 
@@ -68,15 +69,17 @@ internal class ClassicConnectivitySamplingGate(
 internal object ClassicConnectivityRowPolicy {
     const val NEUTRAL_DETAIL = "No disponible"
 
-    fun sampleBluetooth(
-        oemConnected: Boolean?,
-        deviceName: String,
-        sampleAndroid: () -> ClassicConnectionRow
-    ): ClassicConnectionRow = if (oemConnected == true) {
-        ClassicConnectionRow("Bluetooth", deviceName.trim().ifBlank { "Conectado" }, ClassicSignalLevel.GOOD)
-    } else {
-        sampleOrNeutral("Bluetooth", sampleAndroid)
-    }
+    fun bluetooth(state: BluetoothConnectionState, deviceName: String): ClassicConnectionRow =
+        ClassicConnectionRow(
+            "Bluetooth",
+            when (state) {
+                BluetoothConnectionState.CONNECTED -> deviceName.trim().ifBlank { "Conectado" }
+                BluetoothConnectionState.OFF -> "Apagado"
+                BluetoothConnectionState.AVAILABLE -> "Disponible"
+                BluetoothConnectionState.UNKNOWN -> NEUTRAL_DETAIL
+            },
+            if (state == BluetoothConnectionState.CONNECTED) ClassicSignalLevel.GOOD else ClassicSignalLevel.NONE
+        )
 
     fun neutral(title: String) =
         ClassicConnectionRow(title, NEUTRAL_DETAIL, ClassicSignalLevel.NONE)

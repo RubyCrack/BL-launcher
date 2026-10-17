@@ -6,6 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
 
 class HomeClassicConnectivityControllerTest {
 
@@ -87,17 +89,22 @@ class HomeClassicConnectivityControllerTest {
 
     @Test
     fun connectedOemBluetoothDoesNotConsultMissingDisabledOrDeniedAndroidStack() {
-        val row = ClassicConnectivityRowPolicy.sampleBluetooth(true, "  Mi móvil  ") {
+        val connected = BluetoothConnectionResolver.resolve(true) {
             error("OEM connection must not depend on Android Bluetooth")
         }
+        val row = ClassicConnectivityRowPolicy.bluetooth(connected, "  Mi móvil  ")
         assertEquals(ClassicConnectionRow("Bluetooth", "Mi móvil", ClassicSignalLevel.GOOD), row)
-        assertEquals("Conectado", ClassicConnectivityRowPolicy.sampleBluetooth(true, " ") { error("unused") }.detail)
+        assertEquals("Conectado", ClassicConnectivityRowPolicy.bluetooth(connected, " ").detail)
         for (oem in listOf(false, null)) {
-            val fallback = ClassicConnectionRow("Bluetooth", "Apagado", ClassicSignalLevel.NONE)
-            assertEquals(fallback, ClassicConnectivityRowPolicy.sampleBluetooth(oem, "old") { fallback })
+            for (fallback in BluetoothConnectionState.values()) {
+                assertEquals(fallback, BluetoothConnectionResolver.resolve(oem) { fallback })
+            }
+            val denied = BluetoothConnectionResolver.resolve(oem) { throw SecurityException() }
             assertEquals(ClassicConnectivityRowPolicy.neutral("Bluetooth"),
-                ClassicConnectivityRowPolicy.sampleBluetooth(oem, "old") { throw SecurityException() })
+                ClassicConnectivityRowPolicy.bluetooth(denied, "old"))
         }
+        assertEquals("Apagado", ClassicConnectivityRowPolicy.bluetooth(BluetoothConnectionState.OFF, "old").detail)
+        assertEquals("Disponible", ClassicConnectivityRowPolicy.bluetooth(BluetoothConnectionState.AVAILABLE, "old").detail)
     }
 
     @Test

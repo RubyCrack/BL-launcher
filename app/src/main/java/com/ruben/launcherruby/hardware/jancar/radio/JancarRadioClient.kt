@@ -280,9 +280,11 @@ object JancarRadioClient {
                 .map(JancarMediaSourceClient::isRadioSource)
                 .distinctUntilChanged()
                 .collectLatest { active ->
-                    while (isActive) {
+                    // Keep a snapshot at connection/source changes; only FM needs periodic reads.
+                    readRadio()
+                    while (active && isActive) {
+                        delay(POLL_INTERVAL_MS)
                         readRadio()
-                        delay(if (active) POLL_INTERVAL_MS else INACTIVE_POLL_INTERVAL_MS)
                     }
                 }
         }
@@ -421,6 +423,5 @@ object JancarRadioClient {
     private const val FM_MIN_RAW_KHZ = 65_000
     private const val FM_MAX_RAW_KHZ = 110_000
     private const val POLL_INTERVAL_MS = 1_000L
-    private const val INACTIVE_POLL_INTERVAL_MS = 10_000L
     private const val SEEK_TIMEOUT_MS = 3_000L
 }

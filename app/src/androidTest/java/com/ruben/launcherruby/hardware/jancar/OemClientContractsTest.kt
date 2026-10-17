@@ -53,7 +53,7 @@ class OemClientContractsTest {
         } finally { binderField.set(client, previous) }
     }
 
-    @Test fun radioPollsSlowlyWhenInactiveAndImmediatelyWhenItsSourceBecomesActive() {
+    @Test fun radioOnlyPollsActiveSourceButKeepsExplicitInactiveCaptures() {
         val client = JancarRadioClient
         val binderField = field(client, "binder")
         val jobField = field(client, "pollJob")
@@ -76,6 +76,14 @@ class OemClientContractsTest {
             source.value = 1
             await { tuner.reads.get() >= 2 }
             await { tuner.reads.get() >= 3 }
+            val activeReads = tuner.reads.get()
+            source.value = -1
+            await { tuner.reads.get() > activeReads }
+            val inactiveReads = tuner.reads.get()
+            client.captureSnapshot()
+            await { tuner.reads.get() == inactiveReads + 1 }
+            SystemClock.sleep(10_250L)
+            assertEquals(inactiveReads + 1, tuner.reads.get())
             assertEquals(0, tuner.commands.get())
         } finally {
             runBlocking { (jobField.get(client) as? Job)?.cancelAndJoin() }

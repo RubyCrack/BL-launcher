@@ -1,9 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.res.ColorStateList
 import android.net.wifi.WifiManager
@@ -17,6 +14,7 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -83,38 +81,10 @@ class HomeClassicConnectivityController(
             gps = sampleGpsRow(gnssSignal)
         )
 
-    @SuppressLint("MissingPermission")
-    private fun sampleBluetoothRow(): ClassicConnectionRow {
-        val nativeSnapshot = JancarBluetoothClient.snapshot.value
-        return ClassicConnectivityRowPolicy.sampleBluetooth(
-            nativeSnapshot.a2dpConnected,
-            nativeSnapshot.connDeviceName
-        ) {
-            val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
-                ?.adapter
-                ?: return@sampleBluetooth ClassicConnectivityRowPolicy.neutral(BLUETOOTH_TITLE)
-            if (!adapter.isEnabled) {
-                return@sampleBluetooth ClassicConnectionRow(
-                    BLUETOOTH_TITLE,
-                    OFF_DETAIL,
-                    ClassicSignalLevel.NONE
-                )
-            }
-
-            val connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
-                adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
-            val detail = if (connected) {
-                nativeSnapshot.connDeviceName.trim().ifBlank { CONNECTED_DETAIL }
-            } else {
-                AVAILABLE_DETAIL
-            }
-            ClassicConnectionRow(
-                title = BLUETOOTH_TITLE,
-                detail = detail,
-                level = if (connected) ClassicSignalLevel.GOOD else ClassicSignalLevel.NONE
-            )
-        }
-    }
+    private fun sampleBluetoothRow(): ClassicConnectionRow = ClassicConnectivityRowPolicy.bluetooth(
+        BluetoothConnectionResolver.sample(appContext),
+        JancarBluetoothClient.snapshot.value.connDeviceName
+    )
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
@@ -230,12 +200,10 @@ class HomeClassicConnectivityController(
     private companion object {
         const val MIN_VALID_RSSI = -126
         const val MAX_VALID_RSSI = 0
-        const val BLUETOOTH_TITLE = "Bluetooth"
         const val WIFI_TITLE = "Wi-Fi"
         const val GPS_TITLE = "GPS"
         const val OFF_DETAIL = "Apagado"
         const val AVAILABLE_DETAIL = "Disponible"
-        const val CONNECTED_DETAIL = "Conectado"
         const val DETAIL_SEPARATOR = " | "
         val SIGNAL_NONE_COLOR = "#6F7882".toColorInt()
         val SIGNAL_WEAK_COLOR = "#FFB020".toColorInt()
