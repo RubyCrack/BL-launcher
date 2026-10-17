@@ -23,15 +23,19 @@ class HomeClassicConnectivityControllerTest {
         assertTrue(gate.stop())
         assertFalse(gate.accepts(firstRequest))
         gate.onCadence()
-        gate.requestFullSampleNow()
         assertEquals(1, requests.size)
         assertFalse(gate.stop())
 
         assertTrue(gate.start())
+        assertEquals(1, requests.size)
+        gate.complete(firstRequest)
         val secondRequest = requests.last()
         assertTrue(firstRequest.generation != secondRequest.generation)
         assertFalse(gate.accepts(firstRequest))
         assertTrue(gate.accepts(secondRequest))
+        gate.complete(firstRequest)
+        gate.onCadence()
+        assertEquals(2, requests.size)
     }
 
     @Test
@@ -50,6 +54,7 @@ class HomeClassicConnectivityControllerTest {
         )
 
         gate.start()
+        gate.complete(requests.single())
         assertTrue(gate.onGnssSignal(snapshot))
         assertEquals(1, requests.size)
         assertFalse(gate.onGnssSignal(snapshot))
@@ -58,6 +63,41 @@ class HomeClassicConnectivityControllerTest {
         gate.onCadence()
         assertEquals(2, requests.size)
         assertEquals(snapshot, requests.last().gnssSignal)
+    }
+
+    @Test
+    fun slowSampleCoalescesRefreshesAndUsesLatestGnssWithoutOverlap() {
+        val requests = mutableListOf<ClassicConnectivitySampleRequest>()
+        val gate = ClassicConnectivitySamplingGate(requests::add)
+        gate.start()
+        val running = requests.single()
+        repeat(20) {
+            gate.onCadence()
+        }
+        val latest = GnssSignalSnapshot(quality = GnssFixQuality.LOCKED, satellitesUsedInFix = 8)
+        gate.onGnssSignal(latest)
+        assertEquals(1, requests.size)
+        gate.complete(running)
+        assertEquals(2, requests.size)
+        assertEquals(latest, requests.last().gnssSignal)
+        gate.stop()
+        gate.complete(requests.last())
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun connectedOemBluetoothDoesNotConsultMissingDisabledOrDeniedAndroidStack() {
+        val row = ClassicConnectivityRowPolicy.sampleBluetooth(true, "  Mi móvil  ") {
+            error("OEM connection must not depend on Android Bluetooth")
+        }
+        assertEquals(ClassicConnectionRow("Bluetooth", "Mi móvil", ClassicSignalLevel.GOOD), row)
+        assertEquals("Conectado", ClassicConnectivityRowPolicy.sampleBluetooth(true, " ") { error("unused") }.detail)
+        for (oem in listOf(false, null)) {
+            val fallback = ClassicConnectionRow("Bluetooth", "Apagado", ClassicSignalLevel.NONE)
+            assertEquals(fallback, ClassicConnectivityRowPolicy.sampleBluetooth(oem, "old") { fallback })
+            assertEquals(ClassicConnectivityRowPolicy.neutral("Bluetooth"),
+                ClassicConnectivityRowPolicy.sampleBluetooth(oem, "old") { throw SecurityException() })
+        }
     }
 
     @Test

@@ -15,6 +15,8 @@ internal class ClassicConnectivitySamplingGate(
     private var generation = 0L
     private var started = false
     private var latestGnssSignal = GnssSignalSnapshot()
+    private var inFlight: ClassicConnectivitySampleRequest? = null
+    private var refreshPending = false
 
     fun start(): Boolean {
         if (started) return false
@@ -27,6 +29,7 @@ internal class ClassicConnectivitySamplingGate(
     fun stop(): Boolean {
         if (!started) return false
         started = false
+        refreshPending = false
         return true
     }
 
@@ -38,24 +41,42 @@ internal class ClassicConnectivitySamplingGate(
 
     fun onCadence() = dispatchFullSample()
 
-    fun requestFullSampleNow() = dispatchFullSample()
-
     fun accepts(request: ClassicConnectivitySampleRequest): Boolean =
         started && request.generation == generation
 
+    fun complete(request: ClassicConnectivitySampleRequest) {
+        if (inFlight !== request) return
+        inFlight = null
+        if (refreshPending) {
+            refreshPending = false
+            dispatchFullSample()
+        }
+    }
+
     private fun dispatchFullSample() {
         if (!started) return
-        onFullSampleRequested(
-            ClassicConnectivitySampleRequest(
-                generation = generation,
-                gnssSignal = latestGnssSignal
-            )
-        )
+        if (inFlight != null) {
+            refreshPending = true
+            return
+        }
+        val request = ClassicConnectivitySampleRequest(generation, latestGnssSignal)
+        inFlight = request
+        onFullSampleRequested(request)
     }
 }
 
 internal object ClassicConnectivityRowPolicy {
     const val NEUTRAL_DETAIL = "No disponible"
+
+    fun sampleBluetooth(
+        oemConnected: Boolean?,
+        deviceName: String,
+        sampleAndroid: () -> ClassicConnectionRow
+    ): ClassicConnectionRow = if (oemConnected == true) {
+        ClassicConnectionRow("Bluetooth", deviceName.trim().ifBlank { "Conectado" }, ClassicSignalLevel.GOOD)
+    } else {
+        sampleOrNeutral("Bluetooth", sampleAndroid)
+    }
 
     fun neutral(title: String) =
         ClassicConnectionRow(title, NEUTRAL_DETAIL, ClassicSignalLevel.NONE)

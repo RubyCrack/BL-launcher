@@ -40,7 +40,6 @@ class HomeClassicConnectivityController(
     private val samplingGate = ClassicConnectivitySamplingGate(::launchFullRefresh)
     private var lastRenderedState: ClassicConnectivityState? = null
     private var periodicJob: Job? = null
-    private var refreshJob: Job? = null
 
     fun start() {
         if (!samplingGate.start()) return
@@ -56,17 +55,16 @@ class HomeClassicConnectivityController(
         samplingGate.onGnssSignal(snapshot)
     }
 
-    fun refresh() {
-        samplingGate.requestFullSampleNow()
-    }
-
     private fun launchFullRefresh(request: ClassicConnectivitySampleRequest) {
-        refreshJob?.cancel()
-        refreshJob = lifecycleScope.launch {
-            val state = withContext(DispatcherProvider.io) {
-                sampleState(request.gnssSignal)
+        lifecycleScope.launch {
+            try {
+                val state = withContext(DispatcherProvider.io) {
+                    sampleState(request.gnssSignal)
+                }
+                if (samplingGate.accepts(request)) render(state)
+            } finally {
+                samplingGate.complete(request)
             }
-            if (samplingGate.accepts(request)) render(state)
         }
     }
 
@@ -74,8 +72,7 @@ class HomeClassicConnectivityController(
         if (!samplingGate.stop()) return
         periodicJob?.cancel()
         periodicJob = null
-        refreshJob?.cancel()
-        refreshJob = null
+        // A synchronous Binder read must finish before another sample can start.
     }
 
     @SuppressLint("MissingPermission")
@@ -87,22 +84,24 @@ class HomeClassicConnectivityController(
         )
 
     @SuppressLint("MissingPermission")
-    private fun sampleBluetoothRow(): ClassicConnectionRow =
-        ClassicConnectivityRowPolicy.sampleOrNeutral(BLUETOOTH_TITLE) {
+    private fun sampleBluetoothRow(): ClassicConnectionRow {
+        val nativeSnapshot = JancarBluetoothClient.snapshot.value
+        return ClassicConnectivityRowPolicy.sampleBluetooth(
+            nativeSnapshot.a2dpConnected,
+            nativeSnapshot.connDeviceName
+        ) {
             val adapter = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
                 ?.adapter
-                ?: return@sampleOrNeutral ClassicConnectivityRowPolicy.neutral(BLUETOOTH_TITLE)
+                ?: return@sampleBluetooth ClassicConnectivityRowPolicy.neutral(BLUETOOTH_TITLE)
             if (!adapter.isEnabled) {
-                return@sampleOrNeutral ClassicConnectionRow(
+                return@sampleBluetooth ClassicConnectionRow(
                     BLUETOOTH_TITLE,
                     OFF_DETAIL,
                     ClassicSignalLevel.NONE
                 )
             }
 
-            val nativeSnapshot = JancarBluetoothClient.snapshot.value
-            val connected = nativeSnapshot.a2dpConnected == true ||
-                adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
+            val connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
                 adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
             val detail = if (connected) {
                 nativeSnapshot.connDeviceName.trim().ifBlank { CONNECTED_DETAIL }
@@ -115,6 +114,7 @@ class HomeClassicConnectivityController(
                 level = if (connected) ClassicSignalLevel.GOOD else ClassicSignalLevel.NONE
             )
         }
+    }
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")

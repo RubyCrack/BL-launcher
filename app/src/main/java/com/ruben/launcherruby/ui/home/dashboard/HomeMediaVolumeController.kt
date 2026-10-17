@@ -49,16 +49,14 @@ class HomeMediaVolumeController(
     }
 
     fun start() {
-        if (released) return
-        if (!receiverRegistered) {
-            ContextCompat.registerReceiver(
-                appContext,
-                volumeReceiver,
-                IntentFilter(VOLUME_CHANGED_ACTION),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            receiverRegistered = true
-        }
+        if (released || receiverRegistered) return
+        ContextCompat.registerReceiver(
+            appContext,
+            volumeReceiver,
+            IntentFilter(VOLUME_CHANGED_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
         refresh()
     }
 

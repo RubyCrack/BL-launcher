@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
@@ -28,6 +29,7 @@ class HomeClassicDashboardController(
 ) : HomeDashboardPresentation {
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
+    private var lastThemeColors: Triple<Int, Int, Int>? = null
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         val update = speedSource.onTelemetry(state.speed)
@@ -187,6 +189,10 @@ class HomeClassicDashboardController(
         binding.classicSpeedometer.setBearing(bearingDeg)
     }
 
+    fun setThermalLevel(level: ThermalLevel) {
+        binding.classicSpeedometer.setThermalLevel(level)
+    }
+
     fun setSpeedVisible(visible: Boolean) {
         binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
@@ -208,6 +214,8 @@ class HomeClassicDashboardController(
     }
 
     fun applyThemeColors(primary: Int, secondary: Int, accent: Int) {
+        val colors = Triple(primary, secondary, accent)
+        if (colors == lastThemeColors) return
         val style = ClassicSpeedThemeStyleResolver.resolve(primary, secondary, accent)
         binding.classicSpeedThemeBackground.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -227,6 +235,7 @@ class HomeClassicDashboardController(
         binding.btnVolumeUp.imageTintList = tint
         binding.txtWeatherCity.setTextColor(accent)
         binding.txtPhoneStatus.setTextColor(accent)
+        lastThemeColors = colors
     }
 
     override fun start() {
@@ -235,13 +244,7 @@ class HomeClassicDashboardController(
         connectivityController.start()
     }
 
-    override fun resume() {
-        binding.classicSpeedometer.setMotionActive(true)
-        volumeController.start()
-        volumeController.refresh()
-        connectivityController.start()
-        connectivityController.refresh()
-    }
+    override fun resume() = start()
 
     override fun pause() {
         binding.classicSpeedometer.setMotionActive(false)
