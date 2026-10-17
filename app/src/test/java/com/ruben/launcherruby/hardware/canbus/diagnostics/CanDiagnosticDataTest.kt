@@ -3,12 +3,30 @@ package com.ruben.launcherruby.hardware.canbus.diagnostics
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
 
 class CanDiagnosticDataTest {
+    @Test fun `signal report distinguishes a valid zero from unknown and states the delivery clock`() {
+        val lines = signalDiagnosticLines(
+            com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState(
+                speed = 0, lastDashboardAtMs = 200L, lastSpeedAtMs = 200L
+            ),
+            com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient.CarServiceState(
+                steeringAngle = -120, batteryVoltage = Float.NaN
+            ),
+            300L
+        )
+        assertTrue(lines[0].contains("deliveryAgeMs=100 speedKmh=0 speedAgeMs=100 rpm=-- rpmAgeMs=--"))
+        assertTrue(lines[0].contains("valueValidation=unvalidated"))
+        assertTrue(lines[0].contains("timestampScope=oem_delivery"))
+        assertTrue(lines[1].contains("steering=-120"))
+        assertFalse(lines.joinToString().contains(Int.MIN_VALUE.toString()))
+    }
+
     @Test fun `fuel continuity reports observed repetition without claiming ECU age`() {
         val state = com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState(
             fuelValueChangedAtMs = 1000L, repeatedFuelCallbacks = 40
@@ -27,23 +45,10 @@ class CanDiagnosticDataTest {
     }
 
     @Test
-    fun `trip state signature ignores fuel fluctuations but tracks trip state`() {
-        val original = DashboardDiagnosticData(
-            gear = 3,
-            tripOneKm = 321,
-            rangeKm = 740,
-            averageFuel = 5.4f,
-            instantaneousFuel = 4.8f,
-            ambientStored = 73f
-        )
-        val changedFuel = original.copy(averageFuel = 5.5f, instantaneousFuel = 5.2f)
-
-        assertEquals(original.toTripStateSignature(), changedFuel.toTripStateSignature())
-        assertEquals(
-            "gear=D trip1Km=321 rangeKm=740 ambientC=33.0",
-            original.toTripStateSignature()
-        )
-        assertFalse(original.copy(rangeKm = 741).toTripStateSignature() == original.toTripStateSignature())
+    fun `trip state keeps distance and ambient without unsupported gear or average fuel`() {
+        val original = DashboardDiagnosticData(tripOneKm = 321, rangeKm = 740, ambientStored = 73f)
+        assertEquals("trip1Km=321 rangeKm=740 ambientC=33.0", original.toTripLog())
+        assertNotEquals(original.toTripLog(), original.copy(rangeKm = 741).toTripLog())
     }
 
     @Test
@@ -83,61 +88,14 @@ class CanDiagnosticDataTest {
     }
 
     @Test
-    fun `partial dashboard update preserves known supported values`() {
-        val previous = DashboardDiagnosticData(
-            gear = 3,
-            tripOneKm = 321,
-            rangeKm = 740,
-            averageFuel = 5.4f,
-            instantaneousFuel = 4.8f,
-            ambientStored = 73f
-        )
-
-        val merged = previous.merge(
-            DashboardDiagnosticData(instantaneousFuel = 3.1f)
-        )
-
-        assertEquals(3, merged.gear)
-        assertEquals(321, merged.tripOneKm)
-        assertEquals(740, merged.rangeKm)
-        assertEquals(5.4f, merged.averageFuel)
-        assertEquals(3.1f, merged.instantaneousFuel)
+    fun `partial dashboard update preserves known values without inventing unsupported telemetry`() {
+        val previous = DashboardDiagnosticData(tripOneKm = 9999, rangeKm = 740, ambientStored = 73f)
+        val merged = previous.merge(DashboardDiagnosticData(rangeKm = 720))
+        assertEquals(9999, merged.tripOneKm)
+        assertEquals(720, merged.rangeKm)
         assertEquals(73f, merged.ambientStored)
-    }
-
-    @Test
-    fun `trip log contains only supported PSA fields`() {
-        val dashboard = DashboardDiagnosticData(
-            gear = 1,
-            tripOneKm = 9999,
-            rangeKm = 740,
-            averageFuel = 5.4f,
-            instantaneousFuel = 4.8f,
-            ambientStored = 73f
-        )
-        val log = dashboard.toTripLogWithSample(
-            speedKmh = 72,
-            averageFuelSample = 5.4f,
-            instantaneousFuelSample = 4.8f
-        )
-
-        assertEquals(
-            "gear=R trip1Km=9999 rangeKm=740 avgFuel=5.4 instFuel=4.8 ambientC=33.0 " +
-                "speedKmh=72 avgFuelSample=5.4 instFuelSample=4.8",
-            log
-        )
-        assertFalse(log.contains("rpm="))
-        assertFalse(log.contains(Int.MIN_VALUE.toString()))
-        assertFalse(dashboard.toTripLog().contains("speedKmh="))
-    }
-
-    @Test
-    fun `trip log distinguishes unavailable current sample from retained values`() {
-        val log = DashboardDiagnosticData(instantaneousFuel = 4.8f)
-            .toTripLogWithSample(Int.MIN_VALUE, Float.NaN, Float.NaN)
-        assertTrue(log.contains("speedKmh=--"))
-        assertTrue(log.contains("instFuel=4.8"))
-        assertTrue(log.contains("instFuelSample=NaN"))
+        assertEquals("trip1Km=9999 rangeKm=720 ambientC=33.0", merged.toTripLog())
+        assertEquals("trip1Km=-- rangeKm=-- ambientC=--", DashboardDiagnosticData().toTripLog())
     }
 
     @Test

@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -32,7 +31,8 @@ import java.util.concurrent.atomic.AtomicReference
 object JancarCanBusClient {
 
     data class CallbackDiagnostics(
-        val counts: Map<String, Int> = emptyMap()
+        val counts: Map<String, Int> = emptyMap(),
+        val outcomes: Map<String, CallbackOutcome> = emptyMap()
     ) {
         fun toDiagnosticLines(): List<String> =
             if (counts.isEmpty()) {
@@ -40,13 +40,19 @@ object JancarCanBusClient {
             } else {
                 counts.toSortedMap().map { (name, count) -> "$name=$count" }
             }
+
+        fun outcomeLines(): List<String> = outcomes.toSortedMap().map { (name, outcome) ->
+            "CALLBACK_OUTCOME family=$name received=${counts[name] ?: 0} " +
+                "decoded=${outcome.decoded} null=${outcome.nulls} invalid=${outcome.invalid}"
+        }
     }
+
+    data class CallbackOutcome(val decoded: Int, val nulls: Int, val invalid: Int)
 
     data class NativeCanState(
         val connected: Boolean = false,
         val rpm: Int = UNKNOWN_INT,
         val speed: Int = UNKNOWN_INT,
-        val gear: Int = UNKNOWN_INT,
         val rangeKm: Int = UNKNOWN_INT,
         val coolantTemp: Int = UNKNOWN_INT,
         val ambientTemp: Int = UNKNOWN_INT,
@@ -132,7 +138,7 @@ object JancarCanBusClient {
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
     private val _state = MutableStateFlow(NativeCanState())
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
-    private val callbackCounts = ConcurrentHashMap<String, AtomicInteger>()
+    private val callbackCounts = ConcurrentHashMap<String, CanCallbackCounter>()
     private val dashboardLogGate = ChangedOrHeartbeatGate(DASHBOARD_HEARTBEAT_MS)
     private val fuelSampleLogGate = FuelSampleDiagnosticGate()
     private val steerLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
@@ -141,7 +147,7 @@ object JancarCanBusClient {
     private val unsupportedLogGates = ConcurrentHashMap<String, ChangedOrHeartbeatGate>()
     private val dashboardDiagnostics = AtomicReference(DashboardDiagnosticData())
     private val alarmResourceCache = ConcurrentHashMap<Int, String>()
-    private val lastAlarmDiagnostic = AtomicReference("")
+    private val lastAlarmDiagnostic = AtomicReference<String?>(null)
     @Volatile
     private var hvacSetpointCalibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
     private var appContext: Context? = null
@@ -178,8 +184,8 @@ object JancarCanBusClient {
                     CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
                     CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
                     CALLBACK_ALARM -> {
-                        countCallback("ALARM")
-                        if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data)
+                        val counter = countCallback("ALARM")
+                        if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data, counter)
                     }
                     CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
                     else -> return@runCatching super.onTransact(code, data, reply, flags)
@@ -200,7 +206,9 @@ object JancarCanBusClient {
         onBinderReady = { binder ->
             val config = JancarCanBoxConfigReader.read(requireNotNull(appContext))
             hvacSetpointCalibration = PsaHvacSetpointCalibration.from(config)
-            _state.update { it.copy(fuelUnit = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy.unitFor(config)) }
+            val unit = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy.unitFor(config)
+            _state.update { it.copy(fuelUnit = unit) }
+            CanBusDiagnosticLogger.log("FUEL_CONTRACT ${fuelContractLog(unit)}")
             registerListener(binder)
             readInitialState(binder)
         },
@@ -233,7 +241,7 @@ object JancarCanBusClient {
         steerLogGate.reset()
         radarLogGate.reset()
         hvacLogGate.reset()
-        lastAlarmDiagnostic.set("")
+        lastAlarmDiagnostic.set(null)
         unsupportedLogGates.clear()
     }
 
@@ -261,8 +269,13 @@ object JancarCanBusClient {
         }
     }
 
-    fun callbackDiagnostics(): CallbackDiagnostics =
-        CallbackDiagnostics(callbackCounts.mapValues { (_, count) -> count.get() })
+    fun callbackDiagnostics(): CallbackDiagnostics {
+        val snapshots = callbackCounts.mapValues { (_, counter) -> counter.snapshot() }
+        return CallbackDiagnostics(
+            snapshots.mapValues { it.value.received },
+            snapshots.mapValues { (_, count) -> CallbackOutcome(count.decoded, count.nulls, count.invalid) }
+        )
+    }
 
     private fun getCanService(uiBinder: IBinder): IBinder? {
         val reply = transact(uiBinder, CAN_UI_DESCRIPTOR, TRANSACTION_GET_CAN_SERVICE) { data ->
@@ -279,7 +292,7 @@ object JancarCanBusClient {
         val reply = transact(binder, CAN_BUS_DESCRIPTOR, TRANSACTION_REGISTER_LISTENER) { data ->
             data.writeStrongBinder(listener)
         }
-        reply?.recycle()
+        checkNotNull(reply) { "CAN listener registration rejected" }.recycle()
         CanBusDiagnosticLogger.log("LISTENER_REGISTERED")
     }
 
@@ -300,9 +313,12 @@ object JancarCanBusClient {
         reader: (Parcel) -> Unit
     ) {
         runCatching {
-            val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: return@runCatching
+            val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: run {
+                CanBusDiagnosticLogger.log("INITIAL_${name}_UNSUPPORTED")
+                return@runCatching
+            }
             try {
-                val present = reply.readInt()
+                val present = reply.readRequiredInt()
                 if (present != 0) {
                     reader(reply)
                 } else {
@@ -348,14 +364,19 @@ object JancarCanBusClient {
     }
 
     private fun logParcelable(name: String, data: Parcel, reader: (Parcel) -> Unit) {
-        countCallback(name)
-        val present = data.readInt()
-        if (present != 0) {
-            reader(data)
-        } else {
-            if (CanBusDiagnosticLogger.isAcceptingEvents) {
+        val counter = countCallback(name)
+        try {
+            val present = data.readRequiredInt()
+            if (present != 0) {
+                reader(data)
+                counter.decoded()
+            } else {
+                counter.absent()
                 CanBusDiagnosticLogger.log("CALLBACK_$name null")
             }
+        } catch (error: Exception) {
+            counter.invalid()
+            throw error
         }
     }
 
@@ -373,9 +394,8 @@ object JancarCanBusClient {
         )
     }
 
-    private fun countCallback(name: String) {
-        callbackCounts.getOrPut(name) { AtomicInteger(0) }.incrementAndGet()
-    }
+    private fun countCallback(name: String): CanCallbackCounter =
+        callbackCounts.getOrPut(name) { CanCallbackCounter() }.also { it.receive() }
 
     private fun parcelHexPreview(parcel: Parcel): String {
         val bytes = runCatching { parcel.marshall() }.getOrNull() ?: return "unavailable"
@@ -394,7 +414,8 @@ object JancarCanBusClient {
     }
 
     private fun readDashboard(parcel: Parcel, isCallback: Boolean) {
-        val gear = parcel.readInt()
+        require(parcel.dataAvail() >= 72) { "truncated DashboardInfo: ${parcel.dataAvail()} bytes, expected at least 72" }
+        parcel.readInt() // Gear is not a validated manual-gear signal on this profile.
         val odo = parcel.readInt()
         val range = parcel.readInt()
         val rpm = parcel.readInt()
@@ -404,7 +425,7 @@ object JancarCanBusClient {
 
         parcel.readFloat() // fuel: unavailable for this PSA profile
         parcel.readFloat() // fuel percentage: unavailable for this PSA profile
-        val avgFuel = parcel.readFloat()
+        parcel.readFloat() // Average consumption is not used by the launcher.
         val instFuel = parcel.readFloat()
         val coolant = parcel.readFloat()
         parcel.readFloat() // oil temperature: unavailable for this PSA profile
@@ -422,7 +443,6 @@ object JancarCanBusClient {
                 (instFuel == it.instantFuelSample || (instFuel.isNaN() && it.instantFuelSample.isNaN()))
             it.copy(
                 connected = true,
-                gear = gear.validNonNegativeOr(it.gear),
                 rangeKm = range.validNonNegativeOr(it.rangeKm),
                 rpm = rpm.validNonNegativeOr(it.rpm),
                 speed = speed.validNonNegativeOr(it.speed),
@@ -442,11 +462,8 @@ object JancarCanBusClient {
         }
 
         val update = DashboardDiagnosticData(
-            gear = gear.takeIf { it >= 0 } ?: UNKNOWN_INT,
             tripOneKm = odo.takeIf { it >= 0 } ?: UNKNOWN_INT,
             rangeKm = range.takeIf { it >= 0 } ?: UNKNOWN_INT,
-            averageFuel = avgFuel,
-            instantaneousFuel = instFuel,
             ambientStored = ambient
         )
         val merged = dashboardDiagnostics.updateAndGet { current -> current.merge(update) }
@@ -455,14 +472,10 @@ object JancarCanBusClient {
         }
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             val rawCanDebug = rawCanLoggingEnabled()
-            // La velocidad procede del mismo DashboardInfo. No usar el valor fusionado:
-            // podría conservar una muestra anterior y falsear la validación de consumo.
-            val decision = dashboardLogGate.evaluate(merged.toTripStateSignature(), now, rawCanDebug)
+            val decision = dashboardLogGate.evaluate(merged.toTripLog(), now, rawCanDebug)
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
-                    "PSA_TRIP ${merged.toTripLogWithSample(speed, avgFuel, instFuel)} " +
-                        "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(observed.fuelUnit)} " +
-                        "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContinuityLog(observed, now)} " +
+                    "PSA_TRIP ${merged.toTripLog()} " +
                         "sampleElapsedMs=$now suppressed=${decision.suppressed} " +
                         "source=${if (isCallback) "dashboard_callback" else "dashboard_getter"} " +
                         "logMode=${if (rawCanDebug) "raw_debug" else "state_change_or_10s_heartbeat"}"
@@ -471,6 +484,7 @@ object JancarCanBusClient {
 
             // Fuel samples use their own bounded cadence. Enabling raw callback diagnostics
             // keeps PSA_TRIP verbose, but never bypasses this 1 Hz sample limit.
+            // Speed is from this DashboardInfo, so a retained fused value cannot hide a missing signal.
             if (isCallback) {
                 val sampleDecision = fuelSampleLogGate.evaluate(now)
                 if (sampleDecision.shouldLog) {
@@ -479,8 +493,7 @@ object JancarCanBusClient {
                             "sampleElapsedMs=$now sampleGapMs=${sampleDecision.sampleGapMs} " +
                             "callbacksSuppressed=${sampleDecision.callbacksSuppressed} " +
                             "speedKmh=${speed.asDiagnosticLogValue()} " +
-                            "avgFuelSample=$avgFuel instFuelSample=$instFuel " +
-                            "${com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContractLog(observed.fuelUnit)} " +
+                            "instFuelSample=$instFuel " +
                             com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContinuityLog(observed, now)
                     )
                 }
@@ -670,7 +683,7 @@ object JancarCanBusClient {
         }
     }
 
-    private fun readAlarmList(parcel: Parcel) {
+    private fun readAlarmList(parcel: Parcel, counter: CanCallbackCounter) {
         runCatching {
             val groupCount = parcel.readRequiredInt()
             require(isValidAlarmGroupCount(groupCount)) { "invalid group count=$groupCount" }
@@ -681,10 +694,12 @@ object JancarCanBusClient {
                 }
             }
             val diagnostic = groups.toAlertLog().orEmpty()
+            counter.decoded()
             if (lastAlarmDiagnostic.getAndSet(diagnostic) == diagnostic) return
             val event = if (diagnostic.isBlank()) "state=clear" else diagnostic
             CanBusDiagnosticLogger.log("PSA_ALERTS $event")
         }.onFailure { error ->
+            counter.invalid()
             logDecodeError("ALARM", error)
         }
     }

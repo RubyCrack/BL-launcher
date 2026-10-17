@@ -13,40 +13,21 @@ internal fun fuelContinuityLog(state: com.ruben.launcherruby.hardware.canbus.cli
 }
 
 internal data class DashboardDiagnosticData(
-    val gear: Int = UNKNOWN_INT,
     val tripOneKm: Int = UNKNOWN_INT,
     val rangeKm: Int = UNKNOWN_INT,
-    val averageFuel: Float = UNKNOWN_FLOAT,
-    val instantaneousFuel: Float = UNKNOWN_FLOAT,
     val ambientStored: Float = UNKNOWN_FLOAT
 ) {
     fun merge(update: DashboardDiagnosticData): DashboardDiagnosticData =
         DashboardDiagnosticData(
-            gear = update.gear.knownOr(gear),
             tripOneKm = update.tripOneKm.knownOr(tripOneKm),
             rangeKm = update.rangeKm.knownOr(rangeKm),
-            averageFuel = update.averageFuel.knownOr(averageFuel),
-            instantaneousFuel = update.instantaneousFuel.knownOr(instantaneousFuel),
             ambientStored = update.ambientStored.knownOr(ambientStored)
         )
 
     fun toTripLog(): String =
-        "gear=${gear.asGearLogValue()} " +
-            "trip1Km=${tripOneKm.asDiagnosticLogValue()} " +
-            "rangeKm=${rangeKm.asDiagnosticLogValue()} " +
-            "avgFuel=${averageFuel.asDiagnosticLogValue()} " +
-            "instFuel=${instantaneousFuel.asDiagnosticLogValue()} " +
-            "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
-
-    fun toTripStateSignature(): String =
-        "gear=${gear.asGearLogValue()} " +
-            "trip1Km=${tripOneKm.asDiagnosticLogValue()} " +
+        "trip1Km=${tripOneKm.asDiagnosticLogValue()} " +
             "rangeKm=${rangeKm.asDiagnosticLogValue()} " +
             "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
-
-    fun toTripLogWithSample(speedKmh: Int, averageFuelSample: Float, instantaneousFuelSample: Float): String =
-        "${toTripLog()} speedKmh=${speedKmh.asDiagnosticLogValue()} " +
-            "avgFuelSample=$averageFuelSample instFuelSample=$instantaneousFuelSample"
 }
 
 internal class FuelSampleDiagnosticGate(
@@ -233,18 +214,6 @@ private fun Float.toAmbientCelsius(): Float =
 
 internal fun Int.asDiagnosticLogValue(): String = if (this == UNKNOWN_INT) "--" else toString()
 
-private fun Int.asGearLogValue(): String = when (this) {
-    UNKNOWN_INT -> "--"
-    0 -> "P"
-    1 -> "R"
-    2 -> "N"
-    3 -> "D"
-    4 -> "S"
-    5 -> "M"
-    6 -> "L"
-    else -> toString()
-}
-
 internal fun Float.asDiagnosticLogValue(): String =
     if (!isKnownTelemetry()) "--" else String.format(Locale.US, "%.1f", this)
 
@@ -261,3 +230,27 @@ private const val PSA_RAISE_SETPOINT_OFFSET_C = 2f
 private const val INVALID_FLOAT_SENTINEL = -500f
 internal const val UNKNOWN_INT = Int.MIN_VALUE
 internal val UNKNOWN_FLOAT = Float.NaN
+
+internal fun signalDiagnosticLines(
+    can: com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState,
+    icar: com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient.CarServiceState,
+    now: Long
+): List<String> = listOf(
+        "CAN_SIGNALS source=dashboard deliveryAgeMs=${diagnosticAge(now, can.lastDashboardAtMs)} " +
+            "speedKmh=${can.speed.asDiagnosticLogValue()} speedAgeMs=${diagnosticAge(now, can.lastSpeedAtMs)} " +
+            "rpm=${can.rpm.asDiagnosticLogValue()} rpmAgeMs=${diagnosticAge(now, can.lastRpmAtMs)} " +
+            "coolantC=${can.coolantTemp.asDiagnosticLogValue()} coolantAgeMs=${diagnosticAge(now, can.lastCoolantAtMs)} " +
+            "fuelDeliveryAgeMs=${diagnosticAge(now, can.lastFuelSampleAtMs)} valueValidation=unvalidated " +
+            "leftTurn=${can.leftTurn.asDiagnosticLogValue()} rightTurn=${can.rightTurn.asDiagnosticLogValue()} " +
+            "hazard=${can.hazard.asDiagnosticLogValue()} doorMask=${can.cabin.simpleDoorMask().asDiagnosticLogValue()} " +
+            "timestampScope=oem_delivery",
+        "ICAR_SIGNALS source=icar_cache deliveryAgeMs=${diagnosticAge(now, icar.lastSampleAtMs)} " +
+            "speedKmh=${icar.speed.asDiagnosticLogValue()} speedAgeMs=${diagnosticAge(now, icar.lastSpeedAtMs)} " +
+            "rpm=${icar.rpm.asDiagnosticLogValue()} rpmAgeMs=${diagnosticAge(now, icar.lastRpmAtMs)} " +
+            "steering=${icar.steeringAngle.asDiagnosticLogValue()} battery=${icar.batteryVoltage.asBatteryVoltageLogValue()} " +
+            "batteryAgeMs=${diagnosticAge(now, icar.lastBatteryAtMs)} doorMask=${icar.doorMask.asDiagnosticLogValue()} " +
+            "lightMask=${icar.lightMask.asDiagnosticLogValue()} valueValidation=unvalidated timestampScope=oem_delivery",
+)
+
+internal fun diagnosticAge(nowMs: Long, eventMs: Long): String =
+    if (eventMs <= 0L) "--" else (nowMs - eventMs).coerceAtLeast(0L).toString()

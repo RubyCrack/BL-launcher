@@ -181,15 +181,47 @@ class OemClientContractsTest {
         assertTrue("Timed out waiting for client", condition())
     }
 
+    @Test fun icarGetterPreservesSignedSteeringAndTheMissingSentinel() {
+        val client = JancarCarServiceClient
+        val binderField = field(client, "binder")
+        @Suppress("UNCHECKED_CAST")
+        val state = field(client, "_state").get(client) as MutableStateFlow<JancarCarServiceClient.CarServiceState>
+        val originalBinder = binderField.get(client)
+        val originalState = state.value
+        val metadataBinder = field(client, "metadataBinder")
+        val metadataAt = field(client, "metadataReadAtMs")
+        val originalMetadataBinder = metadataBinder.get(client)
+        val originalMetadataAt = metadataAt.getLong(client)
+        val read = client.javaClass.getDeclaredMethod("readSnapshot").apply { isAccessible = true }
+        val service = CarBinder()
+        try {
+            binderField.set(client, service)
+            for ((angle, expected) in listOf(-120f to -120, -1f to Int.MIN_VALUE, 120f to 120)) {
+                service.steering = angle
+                read.invoke(client)
+                assertEquals(expected, state.value.steeringAngle)
+            }
+            assertFalse(service.extraIds.contains(3))
+        } finally {
+            binderField.set(client, originalBinder)
+            metadataBinder.set(client, originalMetadataBinder)
+            metadataAt.setLong(client, originalMetadataAt)
+            state.value = originalState
+        }
+    }
+
     private class CarBinder : Binder() {
         val calls = mutableMapOf<Int, Int>()
+        val extraIds = mutableListOf<Int>()
+        var steering = 12f
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             data.enforceInterface("com.jancar.services.car.ICar")
             calls[code] = (calls[code] ?: 0) + 1
             reply!!.writeNoException()
             when (code) {
                 1, 40, 53, 63, 66 -> reply.writeString("")
-                9, 26 -> { data.readInt(); reply.writeFloat(12f) }
+                9 -> { val id = data.readInt(); reply.writeFloat(if (id == 4) steering else 12f) }
+                26 -> { extraIds.add(data.readInt()); reply.writeFloat(12f) }
                 else -> reply.writeInt(1)
             }
             return true

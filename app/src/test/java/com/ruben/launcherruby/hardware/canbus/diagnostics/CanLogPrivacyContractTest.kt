@@ -29,7 +29,7 @@ class CanLogPrivacyContractTest {
     fun sessionAndMcuContractsPreserveStructuredDiagnostics() {
         val logger = source("hardware/canbus/diagnostics/CanBusDiagnosticLogger.kt")
         val mcu = source("utils/JancarMcuEventMonitor.kt")
-        assertTrue(logger.contains("SESSION_CONFIG schema=2"))
+        assertTrue(logger.contains("SESSION_CONFIG schema=3"))
         assertTrue(logger.contains("SESSION_STOP_REASON value="))
         assertTrue(logger.contains("canAgeMs="))
         assertTrue(logger.contains("icarAgeMs="))
