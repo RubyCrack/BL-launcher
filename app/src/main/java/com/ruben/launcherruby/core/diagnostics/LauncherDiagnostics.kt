@@ -345,7 +345,6 @@ object LauncherDiagnostics {
         appendLine("lastCabinAgeMs=${ageMs(snapshot.nativeCan.lastCabinAtMs)}")
         appendLine("rpm=${snapshot.nativeCan.rpm.asDiagnosticValue()}")
         appendLine("speed=${snapshot.nativeCan.speed.asDiagnosticValue()}")
-        appendLine("gear=${snapshot.nativeCan.gear.asDiagnosticValue()}")
         appendLine("coolantTemp=${snapshot.nativeCan.coolantTemp.asDiagnosticValue()}")
         appendLine("ambientTemp=${snapshot.nativeCan.ambientTemp.asDiagnosticValue()}")
         appendLine("cabinOpen=${snapshot.nativeCan.cabin.openParts()}")

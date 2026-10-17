@@ -43,6 +43,10 @@ object CanBusDiagnosticLogger {
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "CanBusDiagnosticLogger").apply { isDaemon = true }
     }
+    private val exportExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "CanBusDiagnosticExport").apply { isDaemon = true }
+    }
+    private val backupInFlight = java.util.concurrent.atomic.AtomicBoolean()
     private val sessionAdmission = DiagnosticSessionAdmission { command -> executor.execute(command) }
     private val backupScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "CanBusDiagnosticAutoBackup").apply { isDaemon = true }
@@ -242,7 +246,6 @@ object CanBusDiagnosticLogger {
     ) {
         // Commands admitted before stop retain their generation and drain in FIFO order. A stale
         // stop must never close or export a writer opened for a later generation.
-        val ownsFile = currentFileOwnerToken == token
         val source = resourceForSession(currentFile, currentFileOwnerToken, token)
         val ownsWriter = writerOwnerToken == token
         val context = sessionContext
@@ -252,6 +255,8 @@ object CanBusDiagnosticLogger {
             val reasonWritten = writeLine(token, "SESSION_STOP_REASON value=${sanitizeReason(reason)}")
             val exportIntentWritten = writeLine(token, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
             val stopWritten = writeLine(token, "SESSION_STOP_MANUAL")
+            JancarCanBusClient.callbackDiagnostics().outcomeLines().forEach { writeLine(token, it) }
+            writeCanSignals(token, SystemClock.elapsedRealtime())
             val summaryWritten = writeLine(token, buildSessionSummary(token))
             val queue = sessionAdmission.stats(token)
             val flushed = flushWriter(token)
@@ -263,33 +268,31 @@ object CanBusDiagnosticLogger {
         } else {
             false
         }
-        val exportResult = exportStoppedSession(context, source, token)
-        recordStoppedSessionExport(context, source, exportResult)
-        val completed = isCompleteSessionExport(locallyFinalized, exportResult)
-        if (ownsFile || sessionAdmission.activeToken == token) {
-            _state.value = SessionState(
-                active = false,
-                fileName = source?.name,
-                exportStatus = sessionStopStatus(locallyFinalized, exportResult)
-            )
+        exportExecutor.execute {
+            val exportResult = exportStoppedSession(context, source)
+            recordStoppedSessionExport(context, source, exportResult)
+            val completed = isCompleteSessionExport(locallyFinalized, exportResult)
+            executor.execute {
+                if (sessionAdmission.isCurrent(token)) {
+                    _state.value = SessionState(
+                        active = false,
+                        fileName = source?.name,
+                        exportStatus = sessionStopStatus(locallyFinalized, exportResult)
+                    )
+                }
+                onExport?.let { callback -> mainHandler.post { callback(completed) } }
+            }
         }
-        onExport?.let { callback -> mainHandler.post { callback(completed) } }
     }
 
-    private fun exportStoppedSession(
-        context: Context?,
-        source: File?,
-        token: Long
-    ): DiagnosticExportResult =
+    private fun exportStoppedSession(context: Context?, source: File?): DiagnosticExportResult =
         if (source != null && context != null) {
-            exportToDestination(context, source, token)
+            DiagnosticLogStorage.export(context, source)
         } else {
             DiagnosticExportResult(
-                success = false,
-                verified = false,
+                success = false, verified = false,
                 destination = DiagnosticExportDestination.DOWNLOADS,
-                usedFallback = false,
-                preferredConfigured = false,
+                usedFallback = false, preferredConfigured = false,
                 message = "No se encontró el archivo de sesión"
             )
         }
@@ -398,20 +401,6 @@ object CanBusDiagnosticLogger {
             "Error al exportar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
         }
 
-    /**
-     * Export an already-written file to the user's chosen SAF/MediaStore/Downloads
-     * destination, reusing this logger's resolved destination chain. Lets the
-     * temporary PerfProbe share the USB target without duplicating export logic or
-     * touching CAN's own filename/retention. Returns a human-readable status.
-     */
-    fun exportFileToDestination(context: Context, file: File): String =
-        exportFileToDestinationResult(context, file).message
-
-    internal fun exportFileToDestinationResult(
-        context: Context,
-        file: File
-    ): DiagnosticExportResult = exportToDestination(context.applicationContext, file)
-
     private fun writeLine(token: Long, event: String, occurredAtMs: Long = SystemClock.elapsedRealtime()): Boolean {
         if (writerOwnerToken != token) return false
         val currentWriter = writer ?: return false
@@ -495,10 +484,11 @@ object CanBusDiagnosticLogger {
                 "versionCode=$versionCode sdk=${Build.VERSION.SDK_INT} " +
                 "manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} device=${Build.DEVICE}"
         )
+        writeLine(token, "FUEL_CONTRACT ${fuelContractLog(JancarCanBusClient.state.value.fuelUnit)}")
         val profilePrefs = ProfilePrefsManager(context)
         writeLine(
             token,
-            "SESSION_CONFIG schema=2 profile=${sanitizeReason(profilePrefs.activeProfile)} " +
+            "SESSION_CONFIG schema=3 profile=${sanitizeReason(profilePrefs.activeProfile)} " +
                 "telemetrySource=${sanitizeReason(profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE))} " +
                 "clockSane=${!ClockSanity.isImplausible(System.currentTimeMillis())} " +
                 "uptimeMs=${SystemClock.elapsedRealtime()}"
@@ -693,16 +683,19 @@ object CanBusDiagnosticLogger {
         val can = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
         val radio = JancarRadioClient.snapshot.value
-        val callbacks = JancarCanBusClient.callbackDiagnostics().toDiagnosticLines().joinToString(",")
+        val callbackDiagnostics = JancarCanBusClient.callbackDiagnostics()
+        val callbacks = callbackDiagnostics.toDiagnosticLines().joinToString(",")
         writeLine(
             token,
-            "HEALTH_SUMMARY canConnected=${can.connected} dashboardAgeMs=${age(now, can.lastDashboardAtMs)} " +
-                "icarConnected=${icar.connected} icarAgeMs=${age(now, icar.lastSampleAtMs)} " +
+            "HEALTH_SUMMARY canConnected=${can.connected} dashboardAgeMs=${diagnosticAge(now, can.lastDashboardAtMs)} " +
+                "icarConnected=${icar.connected} icarAgeMs=${diagnosticAge(now, icar.lastSampleAtMs)} " +
                 "mediaSource=${JancarMediaSourceClient.source.value} " +
                 "radioFreq=${radio.freqRaw} fileBytes=" +
                 "${resourceForSession(currentFile, currentFileOwnerToken, token)?.length() ?: 0L} " +
                 "callbacks=$callbacks"
         )
+        callbackDiagnostics.outcomeLines().forEach { writeLine(token, it) }
+        writeCanSignals(token, now)
         // PERF_CPU: atribución térmica sin adb — temp del SoC + top de hilos del proceso
         // (androidmapsapi-* = mapa, RenderThread = Canvas/GPU, main). Ya estamos en el
         // executor del logger, fuera del Main. Ver CpuThreadSampler.
@@ -716,8 +709,8 @@ object CanBusDiagnosticLogger {
         val now = SystemClock.elapsedRealtime()
         val can = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
-        return "SESSION_SUMMARY canConnected=${can.connected} canAgeMs=${age(now, can.lastDashboardAtMs)} " +
-            "icarConnected=${icar.connected} icarAgeMs=${age(now, icar.lastSampleAtMs)} durationMs=" +
+        return "SESSION_SUMMARY canConnected=${can.connected} canAgeMs=${diagnosticAge(now, can.lastDashboardAtMs)} " +
+            "icarConnected=${icar.connected} icarAgeMs=${diagnosticAge(now, icar.lastSampleAtMs)} durationMs=" +
             "$durationMs fileBytes=${resourceForSession(currentFile, currentFileOwnerToken, token)?.length() ?: 0L} " +
             "events=${eventCounter.summary()}"
     }
@@ -725,42 +718,48 @@ object CanBusDiagnosticLogger {
     private fun sanitizeReason(value: String?): String =
         value?.replace(Regex("[^A-Za-z0-9_.:-]"), "_")?.take(80)?.ifBlank { "unspecified" } ?: "unspecified"
 
-    private fun age(nowMs: Long, eventMs: Long): String =
-        if (eventMs <= 0L) "--" else (nowMs - eventMs).coerceAtLeast(0L).toString()
-
     private fun exportActiveSnapshot(token: Long, reason: String) {
         if (writerOwnerToken != token) return
         val context = sessionContext ?: return
         val source = resourceForSession(currentFile, currentFileOwnerToken, token) ?: return
+        if (!backupInFlight.compareAndSet(false, true)) return
         val snapshot = createBackupSnapshotFile(context, source)
-        val exportResult = runCatching {
+        try {
             check(writeLine(token, reason) && flushWriter(token)) {
                 "No se pudo vaciar el registro activo antes del autoguardado"
             }
             source.copyTo(snapshot, overwrite = true)
-            exportToDestination(context, snapshot, token)
-        }.getOrElse { error ->
-            DiagnosticExportResult(
-                success = false,
-                verified = false,
-                destination = DiagnosticExportDestination.DOWNLOADS,
-                usedFallback = false,
-                preferredConfigured = DiagnosticLogStorage.preferredTreeUri(context) != null,
-                message = "Error en copia automática: ${error.message ?: error.javaClass.simpleName}"
-            )
+            val snapshotBytes = snapshot.length()
+            // Serialize checkpoint export before final export; the writer can keep draining CAN.
+            exportExecutor.execute {
+                val result = try {
+                    DiagnosticLogStorage.export(context, snapshot)
+                } finally {
+                    runCatching { snapshot.delete() }
+                    backupInFlight.set(false)
+                }
+                executor.execute completion@{
+                    if (writerOwnerToken != token) return@completion
+                    writeExportRoutingMarker(token, result)
+                    writeLine(token, "AUTO_BACKUP_RESULT success=${result.success} verified=${result.verified} " +
+                        "bytes=$snapshotBytes destination=${result.destination} fallback=${result.usedFallback} " +
+                        "status=${result.message.replace(' ', '_')}")
+                    flushWriter(token)
+                    if (stateOwnerToken == token) {
+                        _state.update { it.copy(exportStatus = "Copia automática: ${result.message}") }
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            runCatching { snapshot.delete() }
+            backupInFlight.set(false)
+            writeLine(token, "AUTO_BACKUP_RESULT success=false verified=false error=${sanitizeReason(error.message)}")
         }
-        writeExportRoutingMarker(token, exportResult)
-        writeLine(
-            token,
-            "AUTO_BACKUP_RESULT success=${exportResult.success} verified=${exportResult.verified} " +
-                "bytes=${source.length()} destination=${exportResult.destination} " +
-                "fallback=${exportResult.usedFallback} status=${exportResult.message.replace(' ', '_')}"
-        )
-        flushWriter(token)
-        runCatching { snapshot.delete() }
-        if (stateOwnerToken == token) {
-            _state.update { it.copy(exportStatus = "Copia automática: ${exportResult.message}") }
-        }
+    }
+
+    private fun writeCanSignals(token: Long, now: Long) {
+        signalDiagnosticLines(JancarCanBusClient.state.value, JancarCarServiceClient.state.value, now)
+            .forEach { writeLine(token, it) }
     }
 
     private fun createBackupSnapshotFile(context: Context, source: File): File {
@@ -782,22 +781,24 @@ object CanBusDiagnosticLogger {
                 file.name.endsWith(".txt") && !file.name.endsWith("_autosave.txt")
         }?.sortedBy { it.lastModified() }.orEmpty()
 
-        var generalRetryAvailable = true
-        files.forEach { file ->
-            val disposition = runCatching {
-                file.useLines { lines -> classifyDiagnosticSession(lines) }
-            }.getOrNull() ?: return@forEach
-            when {
-                disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
-                disposition.needsExportRetry && generalRetryAvailable -> {
-                    generalRetryAvailable = false
-                    retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
+        exportExecutor.execute {
+            var generalRetryAvailable = true
+            files.forEach { file ->
+                val disposition = runCatching {
+                    file.useLines { lines -> classifyDiagnosticSession(lines) }
+                }.getOrNull() ?: return@forEach
+                when {
+                    disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
+                    disposition.needsExportRetry && generalRetryAvailable -> {
+                        generalRetryAvailable = false
+                        retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
+                    }
+                    disposition.needsPreferredRetry && DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
+                        retryPreferredExport(context, file)
                 }
-                disposition.needsPreferredRetry && DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
-                    retryPreferredExport(context, file)
             }
+            executor.execute { DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true) }
         }
-        DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
     }
 
     private fun recoverInterruptedFile(context: Context, file: File) {

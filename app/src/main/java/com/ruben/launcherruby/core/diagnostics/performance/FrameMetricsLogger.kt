@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -7,7 +8,6 @@ import android.os.Looper
 import android.os.SystemClock
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticFileAllocator
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -127,7 +127,7 @@ object FrameMetricsLogger {
         val file = DiagnosticFileAllocator.createNewFile(dir, "frames_${id ?: LocalDateTime.now().format(FILE_DATE)}")
         file.writeText(content)
         prune(dir)
-        return CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
+        return DiagnosticLogStorage.export(context.applicationContext, file)
     }
 
     private fun prune(dir: File) {

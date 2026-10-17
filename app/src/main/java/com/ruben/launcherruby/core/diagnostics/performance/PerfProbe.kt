@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.core.diagnostics.performance
 
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -859,7 +860,7 @@ object PerfProbe {
                 writer.appendLine(line)
             }
         }
-        val result = CanBusDiagnosticLogger.exportFileToDestinationResult(context, file)
+        val result = DiagnosticLogStorage.export(context.applicationContext, file)
         return result
     }
 
