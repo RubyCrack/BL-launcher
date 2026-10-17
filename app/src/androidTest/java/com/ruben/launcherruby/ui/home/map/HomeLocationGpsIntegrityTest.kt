@@ -174,7 +174,7 @@ class HomeLocationGpsIntegrityTest {
         val weather = mutableListOf<Location>()
         val statuses = mutableListOf<HomeGpsStatus>()
         val controller = HomeLocationStatusController(
-            context, context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), owner.lifecycleScope,
+            context, context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), owner,
             isActivityDestroyed = { false }, updateGpsSpeed = { speeds += it },
             updateMapPosition = { map += it }, updateWeatherPosition = { weather += it },
             updateGnssQuality = {}, onFixExpired = onExpired,

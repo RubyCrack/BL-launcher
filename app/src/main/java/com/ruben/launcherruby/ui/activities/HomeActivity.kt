@@ -254,6 +254,7 @@ class HomeActivity : AppCompatActivity() {
                     ultimoReverseActive = it
                 }
             override fun beginResume() {
+                musicStateCoordinator.invalidatePresentation()
                 activeDashboard?.resume()
                 stagedStartupController.onResumed()
             }
@@ -409,7 +410,7 @@ class HomeActivity : AppCompatActivity() {
                 actualizarFallbackMapa()
             }
             override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn
-            override fun checkThermalHealth() = comprobarSaludTermica()
+            override suspend fun checkThermalHealth() = comprobarSaludTermica()
             override fun updateClassic(nowMillis: Long) {
                 val reading = viewModel.carManager.resolvedInstantConsumption(nowMillis)
                 classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading)
@@ -449,7 +450,6 @@ class HomeActivity : AppCompatActivity() {
     private val hmiSafetyController by lazy {
         HomeHmiSafetyController(
             this,
-            lifecycleScope,
             updateThermalPerformance = ::actualizarEstadoTermicoPerformance
         )
     }
@@ -529,7 +529,7 @@ class HomeActivity : AppCompatActivity() {
         HomeLocationStatusController(
             this,
             prefs,
-            lifecycleScope,
+            this,
             isActivityDestroyed = { isDestroyed || isFinishing },
             updateGpsSpeed = { speedKmh ->
                 activeDashboard?.onGpsSpeed(speedKmh)
@@ -793,6 +793,7 @@ class HomeActivity : AppCompatActivity() {
     private val musicStateCoordinator by lazy {
         HomeMusicStateCoordinator(
             HomeMusicStateCoordinator.Output(
+                updateText = { onMusicUiStateChanged(viewModel.musicPresentation(it)) },
                 updateControls = ::actualizarVisibilidadControles,
                 updateNativeRadio = nativeRadioPresentationController::render,
                 manageRadioWave = { radioWaveController.gestionar(it) },
@@ -1020,7 +1021,7 @@ class HomeActivity : AppCompatActivity() {
         },
         startupOperation("$prefix.music_start") { musicManager.iniciar() },
         startupOperation("$prefix.music_presentation") {
-            viewModel.refreshMusicPresentation()
+            onMusicStateChanged(musicManager.state.value)
         },
         startupOperation("$prefix.music_foreground") {
             musicManager.onHomeForegroundChanged(true)
@@ -1547,9 +1548,6 @@ class HomeActivity : AppCompatActivity() {
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             CanBusDiagnosticLogger.log("MUSIC_RESUME statePkg=${musicState.paqueteApp} [${musicManager.diagnosticoFuente()}]")
         }
-        actualizarVisibilidadControles(musicState)
-        // Refresh the selected surface immediately, including paused tracks after a style change.
-        musicProgressController.actualizarProgreso(musicState)
         vinylController.onPreferenceChanged()
 
         navigationController.render(NavigationState.state.value)
@@ -1802,7 +1800,6 @@ class HomeActivity : AppCompatActivity() {
     private fun observarFlujosDeDatos() {
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { viewModel.musicUiState.collectLatest { onMusicUiStateChanged(it) } }
                 launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
                 if (views.txtNextTrack != null) {
                     launch { musicManager.nextTrack.collectLatest { onNextTrackChanged(it) } }
@@ -1922,7 +1919,7 @@ class HomeActivity : AppCompatActivity() {
         thermalBudgetController.onThermalUpdate(level, tempC)
     }
 
-    private fun comprobarSaludTermica() {
+    private suspend fun comprobarSaludTermica() {
         hmiSafetyController.checkThermalHealth()
     }
 

@@ -21,7 +21,7 @@ internal class HomePeriodicTasksController(
     interface Port {
         fun updateClockNightModeAndMap()
         fun isThermalWatchdogEnabled(): Boolean
-        fun checkThermalHealth()
+        suspend fun checkThermalHealth()
         fun updateClassic(nowMillis: Long)
         fun updatePerformanceTrip(nowMillis: Long)
         fun pausePerformanceTrip()

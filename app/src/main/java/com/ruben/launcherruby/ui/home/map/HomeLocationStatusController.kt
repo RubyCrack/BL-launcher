@@ -3,9 +3,6 @@ package com.ruben.launcherruby.ui.home.map
 import com.ruben.launcherruby.core.prefs.getSafeFloat
 import android.Manifest
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -24,7 +21,10 @@ import android.os.SystemClock
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
-import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.diagnostics.recording.GpsRateSummaryWindow
@@ -36,9 +36,12 @@ import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
 import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
 import java.util.Locale
 import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 internal enum class HomeLocationProvider { GPS, NETWORK }
@@ -85,7 +88,7 @@ internal object HomeLocationProviderRegistrationPolicy {
 class HomeLocationStatusController(
     private val context: Context,
     private val prefs: SharedPreferences,
-    private val lifecycleScope: LifecycleCoroutineScope,
+    private val lifecycleOwner: LifecycleOwner,
     private val isActivityDestroyed: () -> Boolean,
     private val updateGpsSpeed: (Int?) -> Unit,
     private val updateMapPosition: (Location) -> Unit,
@@ -103,6 +106,7 @@ class HomeLocationStatusController(
             }
         }
 ) {
+    private val lifecycleScope = lifecycleOwner.lifecycleScope
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
     private var selectedProvider: HomeLocationProvider? = null
@@ -112,6 +116,9 @@ class HomeLocationStatusController(
     private var iconGps: ImageView? = null
     private var iconBluetooth: ImageView? = null
     private var lastStatusIconUpdate = 0L
+    private var statusIconGeneration = 0L
+    private var statusIconJob: Job? = null
+    private var statusIconRefreshPending = false
     var speedSnapshot = GpsSpeedSnapshot(0L, -1)
         private set
     private var gnssCallback: SafeGnssStatusCallback? = null
@@ -124,9 +131,17 @@ class HomeLocationStatusController(
     private var lastGnssSignal = GnssSignalSnapshot()
     private var lastHomeGpsStatus = HomeGpsStatus.INACTIVE
 
+    init {
+        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) = invalidateStatusIcons()
+        })
+    }
+
     fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
+        invalidateStatusIcons()
         this.iconGps = iconGps
         this.iconBluetooth = iconBluetooth
+        updateStatusIcons()
     }
 
     @SuppressLint("MissingPermission")
@@ -337,6 +352,7 @@ class HomeLocationStatusController(
     }
 
     private fun cleanupGpsResources() {
+        invalidateStatusIcons()
         gpsSessionActive = false
         gnssRegistrationAttempts = 0
         providerSessionGeneration++
@@ -383,19 +399,46 @@ class HomeLocationStatusController(
         updateHomeGpsStatus(status)
     }
 
-    @SuppressLint("MissingPermission")
     fun updateStatusIcons() {
-        lifecycleScope.launch(DispatcherProvider.io) {
-            val gpsColor = resolveGpsColor()
-            val connected = isBluetoothConnected()
-            val bluetoothColor = if (connected) BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR
-            withContext(DispatcherProvider.main) {
-                if (!isActivityDestroyed()) {
-                    iconGps?.imageTintList = ColorStateList.valueOf(gpsColor)
-                    iconBluetooth?.imageTintList = ColorStateList.valueOf(bluetoothColor)
+        if (!canUpdateStatusIcons()) return
+        statusIconGeneration++
+        statusIconRefreshPending = true
+        if (statusIconJob?.isActive == true) return
+        statusIconJob = lifecycleScope.launch {
+            try {
+                while (statusIconRefreshPending && canUpdateStatusIcons()) {
+                    statusIconRefreshPending = false
+                    val generation = statusIconGeneration
+                    val needsGps = iconGps != null
+                    val needsBluetooth = iconBluetooth != null
+                    val colors = withContext(DispatcherProvider.io) {
+                        val gpsColor = if (needsGps) resolveGpsColor() else null
+                        val bluetoothColor = if (needsBluetooth) {
+                            if (BluetoothConnectionResolver.sample(context) == BluetoothConnectionState.CONNECTED)
+                                BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR
+                        } else null
+                        gpsColor to bluetoothColor
+                    }
+                    if (generation == statusIconGeneration && canUpdateStatusIcons()) {
+                        colors.first?.let { iconGps?.imageTintList = ColorStateList.valueOf(it) }
+                        colors.second?.let { iconBluetooth?.imageTintList = ColorStateList.valueOf(it) }
+                    }
                 }
+            } finally {
+                statusIconJob = null
             }
         }
+    }
+
+    private fun canUpdateStatusIcons(): Boolean = !isActivityDestroyed() &&
+        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+        (iconGps != null || iconBluetooth != null)
+
+    private fun invalidateStatusIcons() {
+        statusIconGeneration++
+        statusIconRefreshPending = false
+        lastStatusIconUpdate = 0L
+        // Let blocking Binder calls finish before admitting another sample.
     }
 
     fun updateStatusIconsIfNeeded() {
@@ -456,15 +499,6 @@ class HomeLocationStatusController(
         gpsFixExpiryRunnable?.let(statusHandler::removeCallbacks)
         gpsFixExpiryRunnable = null
     }
-
-    @SuppressLint("MissingPermission")
-    private fun isBluetoothConnected(): Boolean =
-        runCatching {
-            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-            adapter?.isEnabled == true &&
-                (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
-                    adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED)
-        }.getOrDefault(false)
 
     private class SafeLocationListener(
         controller: HomeLocationStatusController

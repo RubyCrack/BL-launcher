@@ -2,37 +2,32 @@ package com.ruben.launcherruby.ui.home.telemetry
 
 import android.content.Context
 import android.os.SystemClock
-import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
-import kotlinx.coroutines.launch
 import java.io.File
 
 class HomeHmiSafetyController(
     private val context: Context,
-    private val lifecycleScope: LifecycleCoroutineScope,
     private val updateThermalPerformance: (ThermalLevel, Int?) -> Unit
 ) {
     private var thermalLevel = LauncherEventBus.health.value.thermalLevel
     private val thermalPolicy = ThermalThrottlePolicy()
 
-    fun checkThermalHealth() {
-        lifecycleScope.launch {
-            val reading = thermalReader.read()
-            val tempC = reading?.temperatureC
-            ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
-                tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
-                SystemClock.elapsedRealtime()
-            )
-            val previousLevel = thermalLevel
-            thermalLevel = thermalPolicy.evaluate(tempC, thermalLevel)
-            LauncherEventBus.updateThermal(thermalLevel, tempC)
-            updateThermalPerformance(thermalLevel, tempC)
-            notifyTransition(previousLevel, thermalLevel)
-        }
+    suspend fun checkThermalHealth() {
+        val reading = thermalReader.read()
+        val tempC = reading?.temperatureC
+        ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
+            tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
+            SystemClock.elapsedRealtime()
+        )
+        val previousLevel = thermalLevel
+        thermalLevel = thermalPolicy.evaluate(tempC, thermalLevel)
+        LauncherEventBus.updateThermal(thermalLevel, tempC)
+        updateThermalPerformance(thermalLevel, tempC)
+        notifyTransition(previousLevel, thermalLevel)
     }
 
     private fun notifyTransition(previous: ThermalLevel, current: ThermalLevel) {

@@ -27,7 +27,7 @@ class HomeThermalProtectionContractTest {
         assertTrue(watchdog.contains("waitForNextTick(THERMAL_INTERVAL_MS)"))
         assertTrue(periodicTasks.contains("const val THERMAL_INTERVAL_MS = 10_000L"))
         assertTrue(homeActivity.contains("override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn"))
-        assertTrue(homeActivity.contains("override fun checkThermalHealth() = comprobarSaludTermica()"))
+        assertTrue(homeActivity.contains("override suspend fun checkThermalHealth() = comprobarSaludTermica()"))
     }
 
     @Test

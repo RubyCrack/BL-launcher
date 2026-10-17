@@ -29,7 +29,7 @@ class HomeGpsSpeedRuntimeTest {
             var published: Int? = null
             val controller = HomeLocationStatusController(
                 context, context.getSharedPreferences("home-gps-speed-test", Context.MODE_PRIVATE),
-                owner.lifecycleScope, { false },
+                owner, { false },
                 updateGpsSpeed = { published = it; speeds.onGps(it) },
                 updateMapPosition = {}, updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
             )

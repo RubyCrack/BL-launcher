@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,13 +25,14 @@ class HomePeriodicTasksControllerTest {
         var clockTicks = 0
         var thermalTicks = 0
         var thermalEnabled = true
+        var thermalRead: suspend () -> Unit = {}
         var tripPauses = 0
         var weatherRefreshes = 0
         val classicTicks = mutableListOf<Long>()
         val tripTicks = mutableListOf<Long>()
         override fun updateClockNightModeAndMap() { clockTicks++ }
         override fun isThermalWatchdogEnabled() = thermalEnabled
-        override fun checkThermalHealth() { thermalTicks++ }
+        override suspend fun checkThermalHealth() { thermalRead(); thermalTicks++ }
         override fun updateClassic(nowMillis: Long) { classicTicks += nowMillis }
         override fun updatePerformanceTrip(nowMillis: Long) { tripTicks += nowMillis }
         override fun pausePerformanceTrip() { tripPauses++ }
@@ -96,6 +98,21 @@ class HomePeriodicTasksControllerTest {
         assertEquals(2, f.waits.count { it == 1_000L })
         assertEquals(2, f.waits.count { it == 10_000L })
         assertEquals(2, f.waits.count { it == 30_000L })
+    }
+
+    @Test fun stoppingScreenCancelsThermalDeliveryAndResumeCanReadAgain() {
+        val f = fixture()
+        val read = CompletableDeferred<Unit>()
+        onMain {
+            f.port.thermalRead = { read.await() }
+            f.controller.startThermalWatchdog()
+            f.state(Lifecycle.State.STARTED)
+        }
+        assertEquals(0, f.port.thermalTicks)
+        onMain { f.state(Lifecycle.State.CREATED); read.complete(Unit) }
+        assertEquals(0, f.port.thermalTicks)
+        onMain { f.state(Lifecycle.State.STARTED) }
+        assertEquals(1, f.port.thermalTicks)
     }
 
     @Test fun pauseStopsDashboardWhileStopAndDestroyCancelAllTasks() {

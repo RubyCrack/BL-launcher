@@ -1,0 +1,166 @@
+package com.ruben.launcherruby.ui.home.map
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.widget.ImageView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HomeStatusIconsRuntimeTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun missingIconsDoNotReadServicesAndBluetoothOnlyDoesNotReadGps() = withFixture { f ->
+        onMain { repeat(10) { f.controller.updateStatusIcons() } }
+        assertEquals(0, f.context.bluetoothReads.get())
+        assertEquals(0, f.context.gpsReads.get())
+        onMain { f.controller.bindIcons(null, f.icon) }
+        assertTrue(f.context.started[0].await(3, TimeUnit.SECONDS))
+        f.context.release[0].countDown()
+        f.joinSample()
+        assertEquals(1, f.context.bluetoothReads.get())
+        assertEquals(0, f.context.gpsReads.get())
+        assertNotEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+        onMain { f.controller.bindIcons(f.icon, null) }
+        f.joinSample()
+        assertEquals(1, f.context.bluetoothReads.get())
+    }
+
+    @Test fun oemConnectionColorsBluetoothWithoutConsultingAndroid() = withFixture { f ->
+        onMain {
+            val snapshot = bluetoothSnapshot()
+            snapshot.value = snapshot.value.copy(a2dpConnected = true)
+            f.controller.bindIcons(null, f.icon)
+        }
+        f.joinSample()
+        assertEquals(0, f.context.bluetoothReads.get())
+        assertEquals(Color.parseColor("#2196F3"), f.icon.imageTintList!!.defaultColor)
+    }
+
+    @Test fun slowBinderCoalescesRequestsAndRebindingRejectsOldDelivery() = withFixture { f ->
+        onMain { f.controller.bindIcons(null, f.icon) }
+        assertTrue(f.context.started[0].await(3, TimeUnit.SECONDS))
+        lateinit var replacement: ImageView
+        onMain {
+            repeat(20) { f.controller.updateStatusIcons() }
+            replacement = ImageView(f.context).apply { imageTintList = ColorStateList.valueOf(Color.MAGENTA) }
+            f.controller.bindIcons(null, replacement)
+        }
+        assertEquals(1, f.context.bluetoothReads.get())
+        f.context.release[0].countDown()
+        assertTrue(f.context.started[1].await(3, TimeUnit.SECONDS))
+        onMain {
+            assertEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+            assertEquals(Color.MAGENTA, replacement.imageTintList!!.defaultColor)
+        }
+        f.context.release[1].countDown()
+        f.joinSample()
+        assertEquals(2, f.context.bluetoothReads.get())
+        assertNotEquals(Color.MAGENTA, replacement.imageTintList!!.defaultColor)
+        assertEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+    }
+
+    @Test fun stoppedScreenRejectsPendingDeliveryAndResumesWithoutOverlappingBinder() = withFixture { f ->
+        onMain { f.controller.bindIcons(null, f.icon) }
+        assertTrue(f.context.started[0].await(3, TimeUnit.SECONDS))
+        onMain {
+            f.owner.registry.currentState = Lifecycle.State.CREATED
+            f.controller.stopGpsForScreenStop()
+            repeat(10) { f.controller.updateStatusIcons() }
+        }
+        f.context.release[0].countDown()
+        f.joinSample()
+        assertEquals(1, f.context.bluetoothReads.get())
+        assertEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+        onMain {
+            f.owner.registry.currentState = Lifecycle.State.RESUMED
+            f.controller.updateStatusIcons()
+        }
+        assertTrue(f.context.started[1].await(3, TimeUnit.SECONDS))
+        f.context.release[1].countDown()
+        f.joinSample()
+        assertNotEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+    }
+
+    private class Owner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    private class BlockingContext(base: Context) : ContextWrapper(base) {
+        val bluetoothReads = AtomicInteger()
+        val gpsReads = AtomicInteger()
+        val started = List(2) { CountDownLatch(1) }
+        val release = List(2) { CountDownLatch(1) }
+        override fun getSystemService(name: String): Any? {
+            if (name == BLUETOOTH_SERVICE) {
+                val index = bluetoothReads.getAndIncrement()
+                if (index < 2) {
+                    started[index].countDown()
+                    check(release[index].await(5, TimeUnit.SECONDS))
+                }
+                return null
+            }
+            if (name == LOCATION_SERVICE) gpsReads.incrementAndGet()
+            return super.getSystemService(name)
+        }
+    }
+
+    private inner class Fixture {
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.RESUMED }
+        val context = BlockingContext(instrumentation.targetContext)
+        val icon = ImageView(context).apply { imageTintList = ColorStateList.valueOf(Color.MAGENTA) }
+        val controller = HomeLocationStatusController(
+            context, context.getSharedPreferences("status-icons-test", Context.MODE_PRIVATE), owner,
+            isActivityDestroyed = { false }, updateGpsSpeed = {}, updateMapPosition = {},
+            updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
+        )
+        fun joinSample() {
+            var job: Job? = null
+            onMain {
+                job = controller.javaClass.getDeclaredField("statusIconJob").apply { isAccessible = true }
+                    .get(controller) as? Job
+            }
+            runBlocking { withTimeout(5_000L) { job?.join() } }
+            instrumentation.waitForIdleSync()
+        }
+    }
+
+    private fun withFixture(block: (Fixture) -> Unit) {
+        val snapshot = bluetoothSnapshot()
+        val saved = snapshot.value
+        lateinit var fixture: Fixture
+        onMain { snapshot.value = saved.copy(a2dpConnected = false); fixture = Fixture() }
+        try { block(fixture) } finally {
+            fixture.context.release.forEach { it.countDown() }
+            fixture.joinSample()
+            onMain { fixture.owner.registry.currentState = Lifecycle.State.DESTROYED; snapshot.value = saved }
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun bluetoothSnapshot() = JancarBluetoothClient.javaClass.getDeclaredField("_snapshot")
+        .apply { isAccessible = true }.get(JancarBluetoothClient) as MutableStateFlow<JancarBluetoothClient.BtSnapshot>
+
+    private fun onMain(block: () -> Unit) {
+        instrumentation.runOnMainSync(block)
+        instrumentation.waitForIdleSync()
+    }
+}
