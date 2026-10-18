@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
         // tema. Mismo contrato de orden que HomeActivity. Ver core/common/LauncherBackgrounds.
         val wallpaperActivo = LauncherBackgrounds.isWallpaperActive(profilePrefs)
         LauncherBackgrounds.renderWallpaper(
-            lifecycleScope, binding.backgroundGradient, profilePrefs, R.drawable.bg_map_gradient
+            lifecycleScope, binding.backgroundGradient, profilePrefs
         ) { !isDestroyed && !isFinishing }
         ThemeManager.applyTheme(
             tema,

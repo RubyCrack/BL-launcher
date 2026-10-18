@@ -52,13 +52,17 @@ class HomeArtworkPaletteControllerTest {
         }
     }
 
-    @Test fun wallpaperAndDisabledGlobalBackgroundRemoveAlbumTint() {
+    @Test fun wallpaperKeepsItsScrimAndDisabledGlobalBackgroundRemovesAlbumTint() {
         instrumentation.runOnMainSync {
             val f = Fixture()
             f.controller.apply(f.result, true)
             f.wallpaper = true
+            f.views.backgroundGradient!!.setColorFilter(
+                Color.argb(120, 0, 0, 0), android.graphics.PorterDuff.Mode.SRC_ATOP
+            )
+            val scrim = f.views.backgroundGradient!!.colorFilter
             f.controller.apply(f.result, true)
-            assertNull(f.views.backgroundGradient!!.colorFilter)
+            assertSame(scrim, f.views.backgroundGradient!!.colorFilter)
             f.wallpaper = false
             f.controller.apply(f.result, true)
             assertNotNull(f.views.backgroundGradient!!.colorFilter)

@@ -10,11 +10,14 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.widget.ImageView
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,14 +31,6 @@ internal class WallpaperRequestGate {
         generations[target] = it
     }
     fun isCurrent(target: Any, generation: Long): Boolean = generations[target] == generation
-}
-
-internal object LauncherBackgroundCachePolicy {
-    fun canRender(
-        requestedKey: String,
-        cachedKey: String,
-        cachedBitmapRecycled: Boolean
-    ): Boolean = requestedKey == cachedKey && !cachedBitmapRecycled
 }
 
 /**
@@ -62,141 +57,116 @@ object LauncherBackgrounds {
     // JPEG alto para fuente fotográfica; el bitmap de presentación se decodifica como ARGB_8888.
     private const val PREPARED_JPEG_QUALITY = 92
 
-    // Caché de proceso del wallpaper ya decodificado (1 entrada: el del perfil activo). Antes
-    // [renderWallpaper] re-decodificaba de eMMC en CADA onResume → tirón visible en disco lento.
-    // La clave es path + lastModified: el wallpaper se guarda SIEMPRE con el mismo nombre
-    // (wallpaper_custom.jpg), así que cambiarlo conserva el path → sin el timestamp mostraríamos
-    // la imagen vieja. Solo se accede desde el hilo principal (los callers usan lifecycleScope =
-    // Main); @Volatile por visibilidad. No reciclamos el bitmap anterior a propósito: el mismo
-    // bitmap puede estar pintándose en otra Activity (Home/Main) y el GC ya libera el nativo
-    // cuando deja de referenciarse; reciclarlo arriesgaría un "trying to use a recycled bitmap".
-    private data class WallpaperCache(
-        val clave: String,
-        val path: String,
-        val bitmap: Bitmap
-    )
-    @Volatile private var cachedWallpaper: WallpaperCache? = null
+    private data class Sources(val profile: String, val prepared: String?, val original: String?)
+    private data class SourceFile(val path: String, val prepared: Boolean, val modified: Long, val size: Long)
+    private data class WallpaperCache(val sources: Sources, val files: List<SourceFile>, val bitmap: Bitmap?)
+    private data class LoadedWallpaper(val files: List<SourceFile>, val bitmap: Bitmap?, val owned: Boolean)
+    private data class Request(val sources: Sources, val cacheGeneration: Long, val job: Job)
+
+    // Main owns the cache; displayed bitmaps remain valid in other Activities until the GC releases them.
+    private var cachedWallpaper: WallpaperCache? = null
+    private var cacheGeneration = 0L
     private val wallpaperRequests = WallpaperRequestGate()
 
-    /** Clave de caché que invalida al reemplazar el archivo (mismo path, distinto timestamp). */
-    private fun claveCache(path: String): String = "$path|${File(path).lastModified()}"
-
-    /** Ruta de presentación y si es la copia preparada (ARGB_8888) o el original (legacy RGB_565). */
-    private data class ResolvedBg(val path: String, val prepared: Boolean)
-
-    private fun existingPath(profilePrefs: ProfilePrefsManager, key: String): String? =
-        profilePrefs.getNullableString(key)?.takeIf { it.isNotBlank() && File(it).exists() }
-
-    private fun wallpaperPath(profilePrefs: ProfilePrefsManager): String? =
-        existingPath(profilePrefs, Prefs.Key.WALLPAPER_PATH)
-
-    private fun configuredWallpaperPath(profilePrefs: ProfilePrefsManager): String? =
-        profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)
-            ?.takeIf(String::isNotBlank)
-            ?: profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)
-                ?.takeIf(String::isNotBlank)
-
-    /**
-     * Resuelve el fondo a pintar: prefiere la copia preparada al framebuffer; si no existe (wallpaper
-     * antiguo aún sin migrar, o preparación fallida), cae al original con decode legacy.
-     */
-    private fun resolveWallpaper(profilePrefs: ProfilePrefsManager): ResolvedBg? {
-        existingPath(profilePrefs, Prefs.Key.WALLPAPER_PREPARED_PATH)?.let { return ResolvedBg(it, true) }
-        return wallpaperPath(profilePrefs)?.let { ResolvedBg(it, false) }
+    private fun sources(prefs: ProfilePrefsManager): Sources? {
+        val prepared = prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)?.takeIf(String::isNotBlank)
+        val original = prefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.takeIf(String::isNotBlank)
+        return if (prepared == null && original == null) null else Sources(prefs.activeProfile, prepared, original)
     }
 
-    /** ¿Hay wallpaper personalizado activo? Síncrono — para decidir si saltar el tint de tema. */
-    fun isWallpaperActive(profilePrefs: ProfilePrefsManager): Boolean =
-        wallpaperPath(profilePrefs) != null
+    /** Uses only preference/cache state; filesystem validation belongs to renderWallpaper's IO work. */
+    fun isWallpaperActive(profilePrefs: ProfilePrefsManager): Boolean {
+        val configured = sources(profilePrefs) ?: return false
+        val cached = cachedWallpaper?.takeIf { it.sources == configured } ?: return true
+        return cached.bitmap?.isRecycled == false
+    }
 
     internal fun wallpaperKey(profilePrefs: ProfilePrefsManager): String? =
-        resolveWallpaper(profilePrefs)?.let { claveCache(it.path) }
+        sources(profilePrefs)?.let { "$it|$cacheGeneration" }
 
-    /**
-     * Applies only a live process-cache hit. This is safe in the first-frame
-     * shell because it never decodes an image or launches asynchronous work.
-     */
-    fun renderCachedWallpaper(
-        target: ImageView?,
-        profilePrefs: ProfilePrefsManager
-    ): Boolean {
+    fun renderCachedWallpaper(target: ImageView?, profilePrefs: ProfilePrefsManager): Boolean {
         val img = target ?: return false
-        val requestedPath = configuredWallpaperPath(profilePrefs) ?: return false
-        val cache = cachedWallpaper ?: return false
-        if (
-            !LauncherBackgroundCachePolicy.canRender(
-                requestedKey = requestedPath,
-                cachedKey = cache.path,
-                cachedBitmapRecycled = cache.bitmap.isRecycled
-            )
-        ) {
-            return false
-        }
-        aplicarWallpaper(img, cache.bitmap)
+        val configured = sources(profilePrefs) ?: return false
+        val cached = cachedWallpaper?.takeIf { it.sources == configured } ?: return false
+        val bitmap = cached.bitmap?.takeUnless(Bitmap::isRecycled) ?: return false
+        aplicarWallpaper(img, bitmap)
         return true
     }
 
     fun invalidateWallpaperCache() {
+        cacheGeneration++
         cachedWallpaper = null
     }
 
-    /**
-     * Pinta el wallpaper (con scrim) sobre [target], o restaura [defaultRes] si no hay wallpaper.
-     *
-     * Contrato de orden con el tint de tema: el caller debe llamar a este método ANTES de
-     * `ThemeManager.applyTheme`, y pasar `filterImg = null` para [target] cuando
-     * [isWallpaperActive] es true. El caso "sin wallpaper" es síncrono y limpia el color filter
-     * para que el tint de tema vuelva a mandar sobre el degradado por defecto.
-     */
     fun renderWallpaper(
         scope: CoroutineScope,
         target: ImageView?,
         profilePrefs: ProfilePrefsManager,
-        defaultRes: Int,
         alive: () -> Boolean
     ) {
         val img = target ?: return
-        // Even a synchronous default/cache render invalidates an older decode for this view.
+        val configured = sources(profilePrefs)
+        val previous = img.getTag(R.id.wallpaper_request) as? Request
+        if (previous != null && previous.sources == configured &&
+            previous.cacheGeneration == cacheGeneration && previous.job.isActive) return
+        previous?.job?.cancel()
         val generation = wallpaperRequests.begin(img)
-        val resolved = resolveWallpaper(profilePrefs)
-        if (resolved == null) {
-            img.setImageResource(defaultRes)
-            img.clearColorFilter()
+        if (configured == null) {
+            img.setTag(R.id.wallpaper_request, null)
+            renderDefault(img, profilePrefs)
             return
         }
-        val path = resolved.path
-        val clave = claveCache(path)
-        cachedWallpaper?.let { cache ->
-            if (
-                LauncherBackgroundCachePolicy.canRender(
-                    requestedKey = clave,
-                    cachedKey = cache.clave,
-                    cachedBitmapRecycled = cache.bitmap.isRecycled
-                )
-            ) {
-                aplicarWallpaper(img, cache.bitmap)
-                return
+        if (!renderCachedWallpaper(img, profilePrefs)) renderDefault(img, profilePrefs)
+        val cached = cachedWallpaper?.takeIf { it.sources == configured }
+        val requestedCacheGeneration = cacheGeneration
+        lateinit var request: Request
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            var loaded: LoadedWallpaper? = null
+            var published = false
+            try {
+                withContext(DispatcherProvider.io) { loaded = loadWallpaper(configured, cached) }
+                if (!wallpaperRequests.isCurrent(img, generation) || !alive() ||
+                    requestedCacheGeneration != cacheGeneration || sources(profilePrefs) != configured) return@launch
+                val result = checkNotNull(loaded)
+                cachedWallpaper = WallpaperCache(configured, result.files, result.bitmap)
+                published = true
+                if (result.bitmap == null) renderDefault(img, profilePrefs)
+                else aplicarWallpaper(img, result.bitmap)
+            } finally {
+                if (!published && loaded?.owned == true) loaded?.bitmap?.recycle()
+                if (img.getTag(R.id.wallpaper_request) === request) img.setTag(R.id.wallpaper_request, null)
             }
         }
-        scope.launch {
-            // Preparado: ya está al tamaño del framebuffer → decode ARGB_8888 directo (sin banding).
-            // Legacy: decode muestreado RGB_565 como antes.
-            val bmp = withContext(DispatcherProvider.io) {
-                if (resolved.prepared) decodePrepared(path, Bitmap.Config.ARGB_8888) else decodeSampled(path)
-            }
-            val current = wallpaperRequests.isCurrent(img, generation) && alive() &&
-                resolveWallpaper(profilePrefs)?.let { claveCache(it.path) } == clave
-            if (!current) {
-                bmp?.recycle()
-                return@launch
-            }
-            if (bmp == null) {
-                img.setImageResource(defaultRes)
-                return@launch
-            }
-            cachedWallpaper = WallpaperCache(clave, path, bmp)
-            aplicarWallpaper(img, bmp)
+        request = Request(configured, requestedCacheGeneration, job)
+        img.setTag(R.id.wallpaper_request, request)
+        job.start()
+    }
+
+    private fun sourceFile(path: String?, prepared: Boolean): SourceFile? {
+        val file = path?.let(::File)?.takeIf(File::isFile) ?: return null
+        return SourceFile(file.path, prepared, file.lastModified(), file.length())
+    }
+
+    private fun loadWallpaper(configured: Sources, cached: WallpaperCache?): LoadedWallpaper {
+        val files = listOfNotNull(
+            sourceFile(configured.prepared, true), sourceFile(configured.original, false)
+        ).distinctBy(SourceFile::path)
+        if (cached != null && cached.files == files && cached.bitmap?.isRecycled != true) {
+            return LoadedWallpaper(files, cached.bitmap, owned = false)
         }
+        for (file in files) {
+            val bitmap = if (file.prepared) decodePrepared(file.path, Bitmap.Config.ARGB_8888)
+                else decodeSampled(file.path)
+            if (bitmap != null) {
+                if (sourceFile(file.path, file.prepared) == file) return LoadedWallpaper(files, bitmap, owned = true)
+                bitmap.recycle()
+            }
+        }
+        return LoadedWallpaper(files, null, owned = false)
+    }
+
+    private fun renderDefault(img: ImageView, prefs: ProfilePrefsManager) {
+        ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), null, img)
     }
 
     /** Pinta [bmp] en [img] con CENTER_CROP y el scrim oscuro. SRC_ATOP con negro translúcido
@@ -217,10 +187,10 @@ object LauncherBackgrounds {
     private fun decodeSampled(path: String): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
-        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+        ImageDecode.aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
             inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / MAX_DIM_PX)
             inPreferredConfig = Bitmap.Config.RGB_565
-        })
+        }))
     }.getOrNull()
 
     /**

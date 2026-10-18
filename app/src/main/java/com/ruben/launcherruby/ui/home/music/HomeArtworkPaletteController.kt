@@ -55,10 +55,12 @@ internal class HomeArtworkPaletteController(
             musicAnimatedBackground?.setColores(result.vibrant, result.dimmed)
             // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
             // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
-            if (globalDynamicBackground() && !wallpaperActive()) {
-                views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
-            } else {
-                views.backgroundGradient?.clearColorFilter()
+            if (!wallpaperActive()) {
+                if (globalDynamicBackground()) {
+                    views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
+                } else {
+                    views.backgroundGradient?.clearColorFilter()
+                }
             }
             onApplyProgressColor(result.vibrant)
             views.radioWaveView?.setColor(result.vibrant)

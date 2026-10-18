@@ -3,9 +3,27 @@ package com.ruben.launcherruby.core.notifications
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class NotificationListenerSnapshotTest {
+
+    @Test
+    fun repeatedContentUpdatesKeepSnapshotAndStillAcceptNavigationProcessing() {
+        val state = NotificationListenerState()
+        val lease = state.connect(mapOf("navigation" to "com.google.android.apps.maps"))
+        val original = state.snapshot()
+
+        repeat(100) {
+            assertTrue(state.onNotificationPosted(lease, "navigation", "com.google.android.apps.maps"))
+            assertSame(original, state.snapshot())
+        }
+        assertTrue(state.onNotificationRemoved(lease, "unknown"))
+        assertSame(original, state.snapshot())
+
+        state.onNotificationPosted(lease, "navigation", "com.waze")
+        assertEquals(setOf("com.waze"), state.snapshot().activePackages)
+    }
 
     @Test
     fun connectionReplacementPublishesOnlyTheLatestNotifications() {

@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.home.theme
 
 import android.view.View
-import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
@@ -208,21 +207,19 @@ internal class AndroidHomeThemeMotionPort(
             profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND),
             LauncherBackgrounds.wallpaperKey(profilePrefs), coldShell, accentViews()
         )
-        if (onlyIfChanged && presentation == lastPresentation) return false
-        val wallpaperActive = !coldShell && LauncherBackgrounds.isWallpaperActive(profilePrefs)
-        val wallpaperVisible = if (coldShell) {
-            LauncherBackgrounds.renderCachedWallpaper(views.backgroundGradient, profilePrefs)
-        } else {
-            wallpaperActive
-        }
         if (HomeStartupPresentationPolicy.shouldRenderWallpaper(reason)) {
             LauncherBackgrounds.renderWallpaper(
                 scope,
                 views.backgroundGradient,
                 profilePrefs,
-                R.drawable.bg_map_gradient,
                 isHostAlive
             )
+        }
+        if (onlyIfChanged && presentation == lastPresentation) return false
+        val wallpaperVisible = if (coldShell) {
+            LauncherBackgrounds.renderCachedWallpaper(views.backgroundGradient, profilePrefs)
+        } else {
+            LauncherBackgrounds.isWallpaperActive(profilePrefs)
         }
 
         views.musicAnimatedBackground?.setStaticPresentation(MusicBackgroundStylePolicy.isStaticPaletteEnabled(

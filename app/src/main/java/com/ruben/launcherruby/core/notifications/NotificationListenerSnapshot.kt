@@ -55,8 +55,7 @@ internal class NotificationListenerState {
         packageName: String
     ): Boolean = synchronized(lock) {
         if (!ownsLease(lease)) return@synchronized false
-        putNotification(notificationKey, packageName)
-        publish(connected = true)
+        if (putNotification(notificationKey, packageName)) publish(connected = true)
         true
     }
 
@@ -65,8 +64,7 @@ internal class NotificationListenerState {
         notificationKey: String
     ): Boolean = synchronized(lock) {
         if (!ownsLease(lease)) return@synchronized false
-        packagesByNotificationKey.remove(notificationKey)
-        publish(connected = true)
+        if (packagesByNotificationKey.remove(notificationKey.trim()) != null) publish(connected = true)
         true
     }
 
@@ -81,12 +79,13 @@ internal class NotificationListenerState {
     private fun ownsLease(lease: NotificationListenerLease): Boolean =
         currentLease === lease && snapshotReference.get().connected
 
-    private fun putNotification(notificationKey: String, packageName: String) {
+    private fun putNotification(notificationKey: String, packageName: String): Boolean {
         val normalizedKey = notificationKey.trim()
         val normalizedPackage = packageName.trim()
         if (normalizedKey.isNotEmpty() && normalizedPackage.isNotEmpty()) {
-            packagesByNotificationKey[normalizedKey] = normalizedPackage
+            return packagesByNotificationKey.put(normalizedKey, normalizedPackage) != normalizedPackage
         }
+        return false
     }
 
     private fun publish(connected: Boolean) {
