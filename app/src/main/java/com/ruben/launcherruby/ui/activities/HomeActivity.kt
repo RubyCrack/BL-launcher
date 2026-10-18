@@ -970,7 +970,6 @@ class HomeActivity : AppCompatActivity() {
 
     private fun runStartupSecondary(reason: HomeSecondaryReleaseReason) {
         startupOperationRunner.run("secondary.start_mark") { PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}") }
-        startupOperationRunner.run("secondary.weather_preferences", viewModel.weatherManager::refrescarPreferencias)
         startupOperationRunner.run("secondary.weather_request") {
             viewModel.weatherManager.pedirConPrefs()
             periodicTasksController.startWeather()
@@ -1521,7 +1520,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun restoreStartupSecondaryState() {
-        startupOperationRunner.run("resume.secondary.weather_preferences", viewModel.weatherManager::refrescarPreferencias)
         startupOperationRunner.run("resume.secondary.weather_request") {
             viewModel.weatherManager.pedirConPrefs()
             periodicTasksController.startWeather()

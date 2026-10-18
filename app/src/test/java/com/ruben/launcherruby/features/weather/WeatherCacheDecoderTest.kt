@@ -54,7 +54,6 @@ class WeatherCacheDecoderTest {
         assertEquals(2, record.weathercode)
         assertEquals("Madrid", record.cityName)
         assertEquals(123L, record.lastFetchMs)
-        assertEquals(120L, record.lastAttemptMs)
     }
 
     @Test

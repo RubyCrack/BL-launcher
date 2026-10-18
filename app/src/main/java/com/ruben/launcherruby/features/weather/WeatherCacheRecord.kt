@@ -3,6 +3,8 @@ package com.ruben.launcherruby.features.weather
 internal object WeatherCacheKeys {
     const val LAST_FETCH = "last_weather_fetch"
     const val LAST_ATTEMPT = "last_weather_attempt"
+    const val ATTEMPT_LATITUDE = "last_weather_attempt_latitude"
+    const val ATTEMPT_LONGITUDE = "last_weather_attempt_longitude"
     const val TEMP_DISPLAY = "weather_cache_temp"
     const val TEMP_CELSIUS = "weather_cache_temp_celsius"
     const val EMOJI = "weather_cache_emoji"
@@ -29,7 +31,6 @@ internal data class WeatherCacheRecord(
     val weathercode: Int,
     val cityName: String,
     val lastFetchMs: Long,
-    val lastAttemptMs: Long,
     val coordinates: WeatherLocationPolicy.Coordinates? = null
 ) {
     val diagnosticTempText: String
@@ -60,7 +61,6 @@ internal object WeatherCacheDecoder {
             weathercode = values.getInt(WeatherCacheKeys.CODE, -1),
             cityName = values.getString(WeatherCacheKeys.CITY, "--"),
             lastFetchMs = values.getLong(WeatherCacheKeys.LAST_FETCH, 0L),
-            lastAttemptMs = values.getLong(WeatherCacheKeys.LAST_ATTEMPT, 0L),
             coordinates = decodeCoordinates(values)
         )
     }

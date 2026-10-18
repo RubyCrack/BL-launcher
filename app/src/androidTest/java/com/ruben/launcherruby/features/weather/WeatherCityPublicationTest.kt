@@ -23,6 +23,28 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class WeatherCityPublicationTest {
+    @Test fun queuedUnitRefreshCannotRestoreSupersededPreference() = runBlocking {
+        val main = QueuedMainDispatcher()
+        val io = QueuedMainDispatcher()
+        val fixture = Fixture(main, ioDispatcher = io)
+        try {
+            io.runFirst()
+            main.runFirst()
+            io.runFirst()
+            fixture.manager.actualizarTemperaturaCanbus(25)
+            main.runFirst()
+            fixture.profile.putString(Prefs.Key.UNIDAD_TEMP, "F")
+            fixture.manager.refrescarPreferencias()
+            io.runFirst()
+            fixture.profile.putString(Prefs.Key.UNIDAD_TEMP, "C")
+            fixture.manager.refrescarPreferencias()
+            io.runFirst()
+            main.drain()
+            io.drain()
+            assertEquals("25°C", fixture.manager.state.value.textoCorto)
+        } finally { fixture.close(); main.drain(); io.drain() }
+    }
+
     @Test fun firstPublicationKeepsCachedCityForSameCoordinateCell() = runBlocking {
         var geocoderCalls = 0
         val resolver = WeatherCityResolver { _, _ -> geocoderCalls++; "Madrid" }
@@ -196,7 +218,8 @@ class WeatherCityPublicationTest {
 
     private class Fixture(
         mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
-        cityResolverOverride: WeatherCityResolver? = null
+        cityResolverOverride: WeatherCityResolver? = null,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ) {
         private val context = IsolatedContext(InstrumentationRegistry.getInstrumentation().targetContext)
         val profile = ProfilePrefsManager(context).apply { putString(Prefs.Key.UNIDAD_TEMP, "C") }
@@ -209,7 +232,7 @@ class WeatherCityPublicationTest {
                 .code(200).message("controlled weather")
                 .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
         }.build()
-        val manager = WeatherManager(context, profile, Dispatchers.IO, mainDispatcher,
+        val manager = WeatherManager(context, profile, ioDispatcher, mainDispatcher,
             WeatherApiClient(client), cityResolverOverride ?: WeatherCityResolver { _, _ ->
                 geocoderEntered.complete(Unit)
                 try { city.await() } finally { geocoderExited.complete(Unit) }

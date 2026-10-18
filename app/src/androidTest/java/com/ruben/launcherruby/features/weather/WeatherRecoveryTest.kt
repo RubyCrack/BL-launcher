@@ -18,12 +18,129 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(AndroidJUnit4::class)
 class WeatherRecoveryTest {
+    @Test fun legacyCacheWithoutAttemptCoordinatesRetainsThrottleUntilDestinationChanges() = runBlocking {
+        val f = Fixture()
+        try {
+            f.manager.pedirConPrefs()
+            f.awaitIdle(1)
+            f.manager.liberar()
+            f.prefs.edit().remove(WeatherCacheKeys.ATTEMPT_LATITUDE)
+                .remove(WeatherCacheKeys.ATTEMPT_LONGITUDE).commit()
+            f.manager = f.newManager()
+            f.manager.pedirConPrefs()
+            withTimeout(5_000L) { f.manager.state.first { it.tempCelsius != null } }
+            delay(100L)
+            assertEquals(1, f.urls.size)
+            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
+            f.manager.pedirConPrefs()
+            f.awaitIdle(2)
+            assertEquals(WeatherLocationPolicy.Coordinates(41.0, -3.0), f.cache.load()?.coordinates)
+        } finally { f.close() }
+    }
+
+    @Test fun newConfiguredDestinationCancelsOldHttpBeforePublishingItsResponse() = runBlocking {
+        val f = Fixture()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            f.beforeResponse = {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            f.manager.pedirConPrefs()
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            f.beforeResponse = {}
+            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
+            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+            f.manager.pedirConPrefs()
+            f.awaitIdle(2)
+            release.countDown()
+            assertEquals(WeatherLocationPolicy.Coordinates(41.0, 2.0), f.cache.load()?.coordinates)
+            assertFalse(f.manager.state.value.stale)
+            delay(100L)
+            assertEquals(WeatherLocationPolicy.Coordinates(41.0, 2.0), f.cache.load()?.coordinates)
+        } finally { release.countDown(); f.close() }
+    }
+
+    @Test fun disablingGpsUsesConfiguredCoordinatesInsteadOfRetainedFix() = runBlocking {
+        val f = Fixture()
+        try {
+            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.awaitIdle(1)
+            f.prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, false).commit()
+            f.manager.pedirConPrefs()
+            f.awaitIdle(2)
+            assertEquals(WeatherLocationPolicy.Coordinates(40.0, -3.0), f.cache.load()?.coordinates)
+        } finally { f.close() }
+    }
+
+    @Test fun configuredLocationChangeRefreshesImmediatelyAndSameTargetKeepsThrottle() = runBlocking {
+        val f = Fixture()
+        try {
+            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.0)
+            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, -3.0)
+            f.manager.pedirConPrefs()
+            f.awaitIdle(1)
+            f.profile.setActiveProfile(ProfilePrefsManager.PROFILE_RUBEN)
+            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
+            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+            f.manager.pedirConPrefs()
+            f.awaitIdle(2)
+            assertTrue(f.urls.last().contains("latitude=41.000000&longitude=2.000000"))
+            f.manager.pedirConPrefs()
+            delay(100L)
+            assertEquals(2, f.urls.size)
+        } finally { f.close() }
+    }
+
+    @Test fun failedNewLocationKeepsOldReadingStaleAndBackoffSurvivesRestart() = runBlocking {
+        val f = Fixture()
+        try {
+            f.manager.pedir(40.0, -3.0, true)
+            f.awaitIdle(1)
+            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
+            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+            f.status.set(503)
+            f.manager.pedirConPrefs()
+            f.awaitIdle(2)
+            assertTrue(f.manager.state.value.stale)
+            assertTrue(f.manager.state.value.fromCache)
+            assertEquals(WeatherLocationPolicy.Coordinates(40.0, -3.0), f.cache.load()?.coordinates)
+            f.manager.liberar()
+            f.manager = f.newManager()
+            f.manager.pedirConPrefs()
+            withTimeout(5_000L) { f.manager.state.first { it.stale } }
+            delay(100L)
+            assertEquals(2, f.urls.size)
+            f.now.addAndGet(900_001L)
+            f.status.set(200)
+            f.manager.pedirConPrefs()
+            f.awaitIdle(3)
+            assertFalse(f.manager.state.value.stale)
+        } finally { f.close() }
+    }
+
+    @Test fun corruptAttemptMetadataDoesNotDiscardUsableWeatherCache() = runBlocking {
+        val f = Fixture()
+        try {
+            f.manager.pedir(40.0, -3.0, true)
+            f.awaitIdle(1)
+            f.manager.liberar()
+            f.prefs.edit().putString(WeatherCacheKeys.LAST_ATTEMPT, "bad").commit()
+            assertEquals(20, f.cache.load()?.tempCelsius)
+            assertEquals(0L, f.cache.lastAttemptMs())
+            assertTrue(WeatherManager.cachedSnapshot(f.context).available)
+        } finally { f.close() }
+    }
+
     @Test fun gpsRetriesFirstOfflineRequestOnlyAfterFiveMinutes() = runBlocking {
         val f = Fixture()
         try {
@@ -158,9 +275,15 @@ class WeatherRecoveryTest {
         val now = AtomicLong(10_000_000L)
         val status = AtomicInteger(200)
         val urls = ConcurrentLinkedQueue<String>()
-        private val profile = ProfilePrefsManager(context).apply { putString(Prefs.Key.UNIDAD_TEMP, "C") }
+        val profile = ProfilePrefsManager(context).apply {
+            putString(Prefs.Key.UNIDAD_TEMP, "C")
+            putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.0)
+            putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, -3.0)
+        }
+        @Volatile var beforeResponse: () -> Unit = {}
         private val client = OkHttpClient.Builder().addInterceptor { chain ->
             urls += chain.request().url.toString()
+            beforeResponse()
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status.get()).message("controlled")
                 .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
         }.build()

@@ -14,14 +14,27 @@ internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
 
     fun lastAttemptMs(): Long = timestamp(WeatherCacheKeys.LAST_ATTEMPT)
 
+    fun lastAttemptCoordinates(): WeatherLocationPolicy.Coordinates? = try {
+        val latitude = prefs?.getString(WeatherCacheKeys.ATTEMPT_LATITUDE, null)?.toDoubleOrNull()
+        val longitude = prefs?.getString(WeatherCacheKeys.ATTEMPT_LONGITUDE, null)?.toDoubleOrNull()
+        if (latitude == null || longitude == null) null else
+            WeatherLocationPolicy.Coordinates(latitude, longitude).takeIf { it.isValid() }
+    } catch (_: ClassCastException) {
+        null
+    }
+
     private fun timestamp(key: String): Long = try {
         prefs?.getLong(key, 0L) ?: 0L
     } catch (_: ClassCastException) {
         0L
     }
 
-    fun recordAttempt(nowMs: Long) {
-        prefs?.edit { putLong(WeatherCacheKeys.LAST_ATTEMPT, nowMs) }
+    fun recordAttempt(nowMs: Long, coordinates: WeatherLocationPolicy.Coordinates) {
+        prefs?.edit {
+            putLong(WeatherCacheKeys.LAST_ATTEMPT, nowMs)
+            putString(WeatherCacheKeys.ATTEMPT_LATITUDE, coordinates.latitude.toString())
+            putString(WeatherCacheKeys.ATTEMPT_LONGITUDE, coordinates.longitude.toString())
+        }
     }
 
     fun saveSuccess(state: WeatherManager.WeatherState, coordinates: WeatherLocationPolicy.Coordinates) {
