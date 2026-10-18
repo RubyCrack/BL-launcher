@@ -71,7 +71,15 @@ class AppComponentIdentityTest {
             "src/main/java/com/ruben/launcherruby/ui/activities/AppsActivity.kt"
         ).readText()
 
-        assertTrue(source.contains("old[oldPos].isSameComponent(new[newPos])"))
+        assertTrue(source.contains("AppInfo.DIFF_CALLBACK.areItemsTheSame(old[oldPos], new[newPos])"))
         assertFalse(source.contains("old[oldPos].packageName == new[newPos].packageName"))
+    }
+
+    @Test
+    fun `icon changes rebind the same component without changing its stable id`() {
+        val updated = primaryActivity.copy(iconRevision = 1L)
+        assertTrue(AppInfo.DIFF_CALLBACK.areItemsTheSame(primaryActivity, updated))
+        assertFalse(AppInfo.DIFF_CALLBACK.areContentsTheSame(primaryActivity, updated))
+        assertEquals(primaryActivity.componentStableId(), updated.componentStableId())
     }
 }

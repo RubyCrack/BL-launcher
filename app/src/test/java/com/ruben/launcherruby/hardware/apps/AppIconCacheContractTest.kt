@@ -16,7 +16,6 @@ class AppIconCacheContractTest {
         assertTrue(source.contains("drawable.constantState?.newDrawable()?.mutate() ?: drawable"))
         assertTrue(source.contains("operator fun get(packageName: String): Drawable? = peek(packageName)?.let(::copia)"))
         assertTrue(source.contains("fun load(context: Context, packageName: String): Drawable?"))
-        assertTrue(source.contains("fun trim() = synchronized(lock) { cache.evictAll() }"))
     }
 
     @Test

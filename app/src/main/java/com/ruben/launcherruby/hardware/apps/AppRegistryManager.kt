@@ -6,34 +6,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.models.AppInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 object AppRegistryManager {
 
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
-    private val scanMutex = Mutex()
-
-    // FIX: eliminada doble caché (cachedApps + _state). _state es única fuente de verdad.
-    // Antes: cachedApps podía divergir de _state si la coroutine se interrumpía entre las dos
-    // asignaciones. La sincronización adicional con cacheLock era complejidad innecesaria.
-    private val _state = MutableStateFlow<List<AppInfo>?>(null)
-    val state: StateFlow<List<AppInfo>?> = _state.asStateFlow()
-
-    @Volatile
-    private var dirty = true
+    private val registry = AppRegistryCache()
+    val state: StateFlow<List<AppInfo>?> = registry.state
 
     @Volatile
     private var receiverRegistered = false
@@ -49,7 +36,9 @@ object AppRegistryManager {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             if (action !in PACKAGE_ACTIONS) return
-            markDirty()
+            val packageName = intent.data?.schemeSpecificPart ?: return
+            AppIconCache.invalidate(packageName)
+            registry.invalidate(packageName)
             val appContext = context?.applicationContext ?: return
             rescanJob?.cancel()
             rescanJob = scope.launch {
@@ -59,7 +48,7 @@ object AppRegistryManager {
         }
     }
 
-    fun getCachedApps(): List<AppInfo>? = _state.value
+    fun getCachedApps(): List<AppInfo>? = state.value
 
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
@@ -73,21 +62,9 @@ object AppRegistryManager {
         val appContext = context.applicationContext
         ensureReceiverRegistered(appContext)
 
-        _state.value?.takeIf { !dirty }?.let { return it }
-
-        return scanMutex.withLock {
-            // Double-checked dentro del lock
-            _state.value?.takeIf { !dirty }?.let { return@withLock it }
-
-            val apps = withContext(DispatcherProvider.io) { scanInstalledApps(appContext) }
-            dirty = false
-            _state.value = apps
-            apps
+        return registry.load {
+            withContext(DispatcherProvider.io) { scanInstalledApps(appContext) }
         }
-    }
-
-    private fun markDirty() {
-        dirty = true
     }
 
     private fun ensureReceiverRegistered(context: Context) {

@@ -150,10 +150,10 @@ class AppsActivity : AppCompatActivity() {
             // causando un rebind completo del RecyclerView.
             // Con DiffUtil solo se animan/revinculan los ítems que cambian realmente.
             val oldList = appsMostradas ?: emptyList()
-            val diffResult = withContextSync { calcularDiff(oldList, apps) }
+            val diffResult = calcularDiff(oldList, apps)
             appsMostradas = apps
             existingAdapter.actualizarLista(apps)
-            diffResult?.dispatchUpdatesTo(existingAdapter) ?: existingAdapter.notifyDataSetChanged()
+            diffResult.dispatchUpdatesTo(existingAdapter)
         } else {
             // Primera vez: crear adapter.
             appsMostradas = apps
@@ -199,28 +199,15 @@ class AppsActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Calcula el DiffUtil.DiffResult de forma síncrona en el dispatcher IO/Default
-     * cuando se llama desde una coroutine, o null si la lista es la misma referencia.
-     * Para la lista de apps instaladas (baja frecuencia de cambio) DiffUtil es el
-     * patrón correcto según el prompt — a diferencia de datos CANbus en tiempo real.
-     */
     private fun calcularDiff(old: List<AppInfo>, new: List<AppInfo>): DiffUtil.DiffResult {
         return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             override fun getOldListSize() = old.size
             override fun getNewListSize() = new.size
             override fun areItemsTheSame(oldPos: Int, newPos: Int) =
-                old[oldPos].isSameComponent(new[newPos])
+                AppInfo.DIFF_CALLBACK.areItemsTheSame(old[oldPos], new[newPos])
             override fun areContentsTheSame(oldPos: Int, newPos: Int) =
-                old[oldPos] == new[newPos]
+                AppInfo.DIFF_CALLBACK.areContentsTheSame(old[oldPos], new[newPos])
         })
     }
 
-    /**
-     * Wrapper síncrono para calcularDiff. DiffUtil para lista de apps es barato
-     * (< 200 ítems típicos en una head unit). Se ejecuta en Main Thread sin problema.
-     * Si la lista crece significativamente, mover al dispatcher Default.
-     */
-    private fun withContextSync(block: () -> DiffUtil.DiffResult): DiffUtil.DiffResult? =
-        runCatching(block).getOrNull()
 }

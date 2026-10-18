@@ -38,6 +38,8 @@ object AppIconCache {
         }
     }
     private val lock = Any()
+    private class PendingLoad(val key: String, var invalidated: Boolean = false)
+    private val pendingLoads = mutableSetOf<PendingLoad>()
 
     /** Instancia canónica cacheada (sin copiar). Uso interno: comprobaciones y carga. */
     private fun peek(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
@@ -65,20 +67,15 @@ object AppIconCache {
      * falta. Hace IO (PackageManager + recursos de la otra app), así que llamar desde un dispatcher
      * de IO. La instancia canónica vive en la caché; al caller siempre se le entrega una copia.
      */
-    fun load(context: Context, packageName: String): Drawable? {
-        peek(packageName)?.let { return copia(it) }
-        val drawable = decodeIcon(context.applicationContext, packageName) ?: return null
-        synchronized(lock) { cache.put(packageName, drawable) }
-        return copia(drawable)
+    fun load(context: Context, packageName: String): Drawable? = loadCached(packageName) {
+        decodeIcon(context.applicationContext, packageName)
     }
 
     /** Launcher activities and aliases may override their application's icon. */
-    fun load(context: Context, component: ComponentName): Drawable? {
-        val key = component.flattenToString()
-        peek(key)?.let { return copia(it) }
+    fun load(context: Context, component: ComponentName): Drawable? = loadCached(component.flattenToString()) {
         val appContext = context.applicationContext
         val pm = appContext.packageManager
-        val drawable = runCatching {
+        runCatching {
             val activity = pm.getActivityInfo(component, 0)
             val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
             if (activity.icon != 0) {
@@ -87,13 +84,40 @@ object AppIconCache {
             } else {
                 decodeIcon(appContext, component.packageName)
             }
-        }.getOrElse { decodeIcon(appContext, component.packageName) } ?: return null
-        synchronized(lock) { cache.put(key, drawable) }
-        return copia(drawable)
+        }.getOrElse { decodeIcon(appContext, component.packageName) }
     }
 
     /** Vaciar bajo presión de memoria (Activity.onTrimMemory). */
-    fun trim() = synchronized(lock) { cache.evictAll() }
+    fun trim() = synchronized(lock) {
+        pendingLoads.forEach { it.invalidated = true }
+        cache.evictAll()
+    }
+
+    fun invalidate(packageName: String) = synchronized(lock) {
+        fun belongsToPackage(key: String) = key == packageName || key.startsWith("$packageName/")
+        pendingLoads.filter { belongsToPackage(it.key) }.forEach { it.invalidated = true }
+        cache.snapshot().keys.filter(::belongsToPackage)
+            .forEach(cache::remove)
+    }
+
+    internal fun loadCached(key: String, decode: () -> Drawable?): Drawable? {
+        val pending = synchronized(lock) {
+            cache[key]?.let { return copia(it) }
+            PendingLoad(key).also(pendingLoads::add)
+        }
+        try {
+            val drawable = decode() ?: return null
+            return synchronized(lock) {
+                // An old decode must neither restore an invalidated icon nor refill a trimmed cache.
+                if (pending.invalidated) null else {
+                    cache.put(key, drawable)
+                    copia(drawable)
+                }
+            }
+        } finally {
+            synchronized(lock) { pendingLoads.remove(pending) }
+        }
+    }
 
     private fun decodeIcon(context: Context, packageName: String): Drawable? {
         val pm = context.packageManager

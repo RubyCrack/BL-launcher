@@ -4,6 +4,9 @@ import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.Color
+import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.testing.DiagnosticTestActivity
@@ -14,6 +17,10 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import com.ruben.launcherruby.models.AppInfo
 
 @RunWith(AndroidJUnit4::class)
 class AppComponentIconCacheTest {
@@ -55,6 +62,64 @@ class AppComponentIconCacheTest {
             }
             assertNull(AppIconCache.load(context, ComponentName("missing.package", "missing.Activity")))
         } finally { application.recycle() }
+    }
+
+    @Test fun packageInvalidationRemovesApplicationAndActivityIconsOnlyForThatPackage() {
+        val component = ComponentName("com.example.app", "com.example.app.Main")
+        AppIconCache.loadCached("com.example.app") { ColorDrawable(Color.RED) }
+        AppIconCache.loadCached(component.flattenToString()) { ColorDrawable(Color.RED) }
+        AppIconCache.loadCached("com.example.other/.Main") { ColorDrawable(Color.BLUE) }
+        assertNotNull(AppIconCache[component])
+
+        AppIconCache.invalidate("com.example.app")
+
+        assertNull(AppIconCache["com.example.app"])
+        assertNull(AppIconCache[component])
+        assertNotNull(AppIconCache["com.example.other/.Main"])
+        assertNotNull(AppIconCache.loadCached("com.example.other") {
+            AppIconCache.invalidate("com.example.app")
+            ColorDrawable(Color.BLUE)
+        })
+    }
+
+    @Test fun oldLoadsCannotRestoreInvalidatedOrTrimmedIcons() {
+        for (invalidate in listOf<() -> Unit>(
+            { AppIconCache.invalidate("com.example.app") },
+            { AppIconCache.trim() }
+        )) {
+            val executor = Executors.newSingleThreadExecutor()
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            try {
+                val loading = executor.submit<Drawable?> {
+                    AppIconCache.loadCached("com.example.app") {
+                        started.countDown()
+                        check(release.await(5, TimeUnit.SECONDS))
+                        ColorDrawable(Color.RED)
+                    }
+                }
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                invalidate()
+                release.countDown()
+                assertNull(loading.get(5, TimeUnit.SECONDS))
+                assertNull(AppIconCache["com.example.app"])
+                assertNotNull(AppIconCache.loadCached("com.example.app") { ColorDrawable(Color.BLUE) })
+            } finally {
+                release.countDown()
+                executor.shutdownNow()
+                AppIconCache.trim()
+            }
+        }
+    }
+
+    @Test fun parcelRoundTripPreservesIconRevision() {
+        val app = AppInfo("App", "com.example.app", "com.example.app.Main", iconRevision = 42L)
+        val parcel = Parcel.obtain()
+        try {
+            app.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            assertEquals(app, AppInfo.CREATOR.createFromParcel(parcel))
+        } finally { parcel.recycle() }
     }
 
     private fun pixels(drawable: Drawable): Bitmap =
