@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.adapters
 
-import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.util.Log
 import android.view.LayoutInflater
@@ -25,7 +24,6 @@ import kotlinx.coroutines.withContext
  */
 internal class AppSelectionAdapter(
     private val apps: List<Pair<String, String>>,
-    @Suppress("UNUSED_PARAMETER") private val packageManager: PackageManager? = null,
     private val onSelected: (label: String, packageName: String) -> Unit
 ) : RecyclerView.Adapter<AppSelectionAdapter.VH>() {
 

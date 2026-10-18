@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
+import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -60,11 +61,11 @@ class HomeMusicAppSelectorController(
         AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
         binding.txtDialogTitle.text = "Seleccionar música"
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
-        binding.rvAppList.adapter = AppSelectionAdapter(apps, activity.packageManager) { _, packageName ->
+        binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
             musicManager.abrirAppManualmente(packageName)
             dialog.dismiss()
         }
-        dialog.setOnDismissListener {
+        dialog.onAppSelectionDismissed(binding) {
             if (selectorDialog === dialog) selectorDialog = null
         }
         dialog.show()

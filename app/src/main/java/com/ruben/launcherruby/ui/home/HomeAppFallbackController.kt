@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
+import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -98,11 +99,11 @@ class HomeAppFallbackController(
         AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
         binding.txtDialogTitle.text = title
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
-        binding.rvAppList.adapter = AppSelectionAdapter(apps, activity.packageManager) { _, packageName ->
+        binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
             onSelect(packageName)
             dialog.dismiss()
         }
-        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        dialog.onAppSelectionDismissed(binding) { if (activeDialog === dialog) activeDialog = null }
         activeDialog = dialog
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)

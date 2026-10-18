@@ -13,9 +13,12 @@ import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
+import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -107,8 +110,11 @@ class SettingsAppSelectorController(
 
     private fun configureAppSelector(config: AppSelectorConfig) {
         val selectedPackage = profilePrefs.getString(config.key, config.defaultValue)
+        var iconJob: Job? = null
 
         fun updateView(packageName: String) {
+            iconJob?.cancel()
+            iconJob = null
             if (config.allowEmpty && packageName.isBlank()) {
                 config.views.text.text = STR_NO_SELECTION
                 config.views.image.setImageResource(android.R.drawable.sym_def_app_icon)
@@ -130,10 +136,22 @@ class SettingsAppSelectorController(
 
             config.views.image.alpha = 1f
             config.views.text.text = app.first
-            runCatching {
-                config.views.image.setImageDrawable(activity.packageManager.getApplicationIcon(app.second))
-            }.onFailure { e ->
-                android.util.Log.e("Settings", "Icon fail: ${e.message}")
+            val image = config.views.image
+            val cached = AppIconCache[packageName]
+            if (cached != null) {
+                image.setImageDrawable(cached)
+                return
+            }
+            image.setImageResource(android.R.drawable.sym_def_app_icon)
+            iconJob = lifecycleScope.launch {
+                val drawable = withContext(ioDispatcher) {
+                    AppIconCache.load(activity.applicationContext, packageName)
+                }
+                if (!activity.isDestroyed && !activity.isFinishing &&
+                    profilePrefs.getString(config.key, config.defaultValue) == packageName
+                ) {
+                    drawable?.let(image::setImageDrawable)
+                }
             }
         }
 
@@ -153,6 +171,7 @@ class SettingsAppSelectorController(
         onSelect: (String, String) -> Unit
     ) {
         val dialogBinding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
+        activeDialog?.dismiss()
         val dialog = AlertDialog.Builder(activity).setView(dialogBinding.root).create()
         val options = if (includeEmpty) listOf(STR_NO_SELECTION to "") + apps else apps
         AppSelectionDialogStyler.apply(
@@ -161,13 +180,13 @@ class SettingsAppSelectorController(
         )
         dialogBinding.txtDialogTitle.text = title
         dialogBinding.rvAppList.layoutManager = LinearLayoutManager(activity)
-        dialogBinding.rvAppList.adapter = AppSelectionAdapter(options, activity.packageManager) { label, packageName ->
+        dialogBinding.rvAppList.adapter = AppSelectionAdapter(options) { label, packageName ->
             onSelect(label, packageName)
             dialog.dismiss()
         }
         // FIX-AUDIT-4: rastrear el diálogo modal para cerrarlo en onDestroy
         // (evita WindowLeaked si la Activity muere/recrea con el selector abierto).
-        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        dialog.onAppSelectionDismissed(dialogBinding) { if (activeDialog === dialog) activeDialog = null }
         activeDialog = dialog
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)

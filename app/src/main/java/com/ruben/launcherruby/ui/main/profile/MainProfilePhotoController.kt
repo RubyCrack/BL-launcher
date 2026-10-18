@@ -7,12 +7,16 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class MainProfilePhotoController(
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val decode: (String, Int) -> Bitmap? = ImageDecode::decodeForDisplay
 ) {
     private data class CacheEntry(
         val source: ProfilePhotoSource,
@@ -22,6 +26,8 @@ internal class MainProfilePhotoController(
     private val gate = MainProfilePhotoRequestGate()
     private val jobs = arrayOfNulls<Job>(ProfilePhotoSlot.values().size)
     private val cache = arrayOfNulls<CacheEntry>(ProfilePhotoSlot.values().size)
+    private data class Request(val path: String?, val targetPx: Int, val target: ImageView)
+    private val pending = arrayOfNulls<Request>(ProfilePhotoSlot.values().size)
 
     fun show(
         slot: ProfilePhotoSlot,
@@ -31,51 +37,63 @@ internal class MainProfilePhotoController(
         @DrawableRes fallbackRes: Int,
         targetIsCurrent: () -> Boolean
     ) {
-        val source = sourceFor(path, targetPx)
-        if (source == null) {
+        if (path == null || targetPx <= 0) {
             cancel(slot)
             if (targetIsCurrent()) imageView.setImageResource(fallbackRes)
             return
         }
-
+        val request = Request(path, targetPx, imageView)
+        if (pending[slot.ordinal] == request && jobs[slot.ordinal]?.isActive == true) return
         jobs[slot.ordinal]?.cancel()
-        jobs[slot.ordinal] = null
-        val ticket = gate.begin(slot, source)
-        val cached = cache[slot.ordinal]
-        if (cached != null && cached.source == source && !cached.bitmap.isRecycled) {
-            if (targetIsCurrent()) imageView.setImageBitmap(cached.bitmap)
-            return
-        }
-
-        jobs[slot.ordinal] = scope.launch {
-            val bitmap = withContext(DispatcherProvider.io) {
-                ImageDecode.decodeForDisplay(source.path, source.targetPx)
-            }
-            val currentSource = sourceFor(path, targetPx)
-            if (bitmap == null) {
-                if (gate.isCurrent(ticket, currentSource) && targetIsCurrent()) {
-                    replaceWithFallback(slot, imageView, fallbackRes)
+        gate.cancel(slot)
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            var decoded: Bitmap? = null
+            try {
+                val source = withContext(ioDispatcher) { sourceFor(path, targetPx) }
+                if (source == null) {
+                    if (targetIsCurrent()) replaceWithFallback(slot, imageView, fallbackRes)
+                    return@launch
                 }
-                return@launch
+                val ticket = gate.begin(slot, source)
+                val cached = cache[slot.ordinal]
+                if (cached != null && cached.source == source && !cached.bitmap.isRecycled) {
+                    if (targetIsCurrent()) imageView.setImageBitmap(cached.bitmap)
+                    return@launch
+                }
+                val currentSource = withContext(ioDispatcher) {
+                    decoded = decode(source.path, source.targetPx)
+                    sourceFor(path, targetPx)
+                }
+                if (!gate.isCurrent(ticket, currentSource) || !targetIsCurrent()) return@launch
+                val bitmap = decoded
+                if (bitmap == null) {
+                    replaceWithFallback(slot, imageView, fallbackRes)
+                    return@launch
+                }
+                val previous = cache[slot.ordinal]
+                cache[slot.ordinal] = CacheEntry(source, bitmap)
+                decoded = null
+                imageView.setImageBitmap(bitmap)
+                previous?.bitmap?.takeIf { it !== bitmap && !it.isRecycled }?.recycle()
+            } finally {
+                decoded?.recycle()
+                if (jobs[slot.ordinal] === job) {
+                    jobs[slot.ordinal] = null
+                    pending[slot.ordinal] = null
+                }
             }
-            if (!gate.isCurrent(ticket, currentSource) || !targetIsCurrent()) {
-                bitmap.recycle()
-                return@launch
-            }
-
-            val previous = cache[slot.ordinal]
-            cache[slot.ordinal] = CacheEntry(source, bitmap)
-            imageView.setImageBitmap(bitmap)
-            previous?.bitmap
-                ?.takeIf { it !== bitmap && !it.isRecycled }
-                ?.recycle()
         }
+        pending[slot.ordinal] = request
+        jobs[slot.ordinal] = job
+        job.start()
     }
 
     fun release() {
         ProfilePhotoSlot.values().forEach { slot ->
             jobs[slot.ordinal]?.cancel()
             jobs[slot.ordinal] = null
+            pending[slot.ordinal] = null
             gate.cancel(slot)
             recycleCache(slot)
         }
@@ -84,6 +102,7 @@ internal class MainProfilePhotoController(
     private fun cancel(slot: ProfilePhotoSlot) {
         jobs[slot.ordinal]?.cancel()
         jobs[slot.ordinal] = null
+        pending[slot.ordinal] = null
         gate.cancel(slot)
         recycleCache(slot)
     }

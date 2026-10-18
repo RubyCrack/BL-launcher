@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.activities
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.Outline
 import android.os.Bundle
 import android.view.View
@@ -16,16 +15,17 @@ import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
-import com.ruben.launcherruby.core.storage.FileUtils
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
+import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSelectionController
+import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSlot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Profile management screen for names, photos, launcher choices, and defaults.
@@ -41,37 +41,19 @@ class AdminActivity : AppCompatActivity() {
     private var indiceRuben = 0
     private var perfilPorDefectoSeleccionado = Prefs.Default.PERFIL_POR_DEFECTO
 
-    // FIX-PHOTO-CACHE: caché en memoria para los bitmaps de perfil.
-    // Solo 2 entradas (papa, ruben). Se invalida si el path registrado en prefs cambia.
-    private var cachedBitmapPapa: Pair<String, Bitmap>? = null   // path → bitmap
-    private var cachedBitmapRuben: Pair<String, Bitmap>? = null
+    private val photoController by lazy { MainProfilePhotoController(lifecycleScope) }
+    private val photoSelectionController by lazy {
+        ProfilePhotoSelectionController(applicationContext, prefs, lifecycleScope, ::showPhoto)
+    }
 
     // ── Selectores de foto ───────────────────────────────────────────────────
 
     private val pickFotoPapa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            lifecycleScope.launch {
-                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_papa_perfil.jpg")
-                if (path != null) {
-                    prefs.edit { putString(Prefs.Key.FOTO_PAPA, path) }
-                    cachedBitmapPapa = null  // invalidar caché al cambiar foto
-                    cargarFotoOptimizado(path, binding.imgPapaAdminPhoto, isPapa = true)
-                }
-            }
-        }
+        uri?.let { photoSelectionController.select(ProfilePhotoSlot.PAPA, it) }
     }
 
     private val pickFotoRuben = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            lifecycleScope.launch {
-                val path = FileUtils.guardarImagenLocal(this@AdminActivity, it, "foto_ruben_perfil.jpg")
-                if (path != null) {
-                    prefs.edit { putString(Prefs.Key.FOTO_RUBEN, path) }
-                    cachedBitmapRuben = null  // invalidar caché al cambiar foto
-                    cargarFotoOptimizado(path, binding.imgRubenAdminPhoto, isPapa = false)
-                }
-            }
-        }
+        uri?.let { photoSelectionController.select(ProfilePhotoSlot.RUBEN, it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,11 +91,8 @@ class AdminActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        // Liberar bitmaps cacheados para no retener memoria si el proceso sigue vivo.
-        cachedBitmapPapa?.second?.takeIf { !it.isRecycled }?.recycle()
-        cachedBitmapPapa = null
-        cachedBitmapRuben?.second?.takeIf { !it.isRecycled }?.recycle()
-        cachedBitmapRuben = null
+        photoSelectionController.release()
+        photoController.release()
         super.onDestroy()
     }
 
@@ -200,8 +179,8 @@ class AdminActivity : AppCompatActivity() {
                 ?: Prefs.Default.PERFIL_POR_DEFECTO
         )
 
-        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_PAPA, null),  binding.imgPapaAdminPhoto, isPapa = true)
-        cargarFotoOptimizado(prefs.getString(Prefs.Key.FOTO_RUBEN, null), binding.imgRubenAdminPhoto, isPapa = false)
+        showPhoto(ProfilePhotoSlot.PAPA, prefs.getString(Prefs.Key.FOTO_PAPA, null))
+        showPhoto(ProfilePhotoSlot.RUBEN, prefs.getString(Prefs.Key.FOTO_RUBEN, null))
 
         if (opcionesLauncher.isNotEmpty()) {
             val pkgP = validarLauncherGuardado(Prefs.Key.PKG_PAPA)
@@ -246,64 +225,10 @@ class AdminActivity : AppCompatActivity() {
         finish()
     }
 
-    /**
-     * FIX-PHOTO-CACHE: antes de decodificar de disco, comprueba si ya tenemos
-     * un bitmap cacheado para este path. Solo decodifica si el path cambió o
-     * el caché está vacío. Evita el spike de IO en eMMC lento en cada onResume().
-     *
-     * El bitmap cacheado se recicla en onDestroy() para liberar memoria nativa.
-     */
-    private fun getCachedBitmap(isPapa: Boolean): Pair<String, Bitmap>? =
-        if (isPapa) cachedBitmapPapa else cachedBitmapRuben
-
-    private fun setCachedBitmap(isPapa: Boolean, pair: Pair<String, Bitmap>) {
-        if (isPapa) cachedBitmapPapa = pair else cachedBitmapRuben = pair
-    }
-
-    private fun recycleOldBitmap(isPapa: Boolean, newBmp: Bitmap) {
-        val prev = getCachedBitmap(isPapa)
-        prev?.second?.takeIf { !it.isRecycled && it !== newBmp }?.recycle()
-    }
-
-    private fun isCurrentProfileImageView(imageView: android.widget.ImageView, isPapa: Boolean): Boolean =
-        ::binding.isInitialized &&
-                imageView === if (isPapa) binding.imgPapaAdminPhoto else binding.imgRubenAdminPhoto
-
-    private fun currentProfilePhotoPath(isPapa: Boolean): String? =
-        prefs.getString(if (isPapa) Prefs.Key.FOTO_PAPA else Prefs.Key.FOTO_RUBEN, null)
-
-    private fun cargarFotoOptimizado(path: String?, imageView: android.widget.ImageView, isPapa: Boolean) {
-        if (path == null) return
-
-        val cached = getCachedBitmap(isPapa)
-        if (cached != null && cached.first == path && !cached.second.isRecycled) {
-            imageView.setImageBitmap(cached.second)
-            return
-        }
-
-        // Foto de 160dp → decodificar al px real de pantalla (no a un fijo que se pixela en
-        // densidades altas). cargarDatos() corre en onCreate, antes del layout, así que la
-        // vista aún no está medida y se usa el fallback de 160dp.
-        val reqPx = ImageDecode.anchoObjetivo(imageView, fallbackDp = AVATAR_FALLBACK_DP)
-        lifecycleScope.launch {
-            val bmp = withContext(DispatcherProvider.io) {
-                if (File(path).exists()) ImageDecode.decodeForDisplay(path, reqPx) else null
-            }
-            if (bmp == null) return@launch
-            if (
-                isFinishing ||
-                isDestroyed ||
-                !isCurrentProfileImageView(imageView, isPapa) ||
-                currentProfilePhotoPath(isPapa) != path
-            ) {
-                bmp.recycle()
-                return@launch
-            }
-
-            recycleOldBitmap(isPapa, bmp)
-            setCachedBitmap(isPapa, path to bmp)
-            imageView.setImageBitmap(bmp)
-        }
+    private fun showPhoto(slot: ProfilePhotoSlot, path: String?) {
+        val image = if (slot == ProfilePhotoSlot.PAPA) binding.imgPapaAdminPhoto else binding.imgRubenAdminPhoto
+        photoController.show(slot, path, ImageDecode.anchoObjetivo(image, AVATAR_FALLBACK_DP),
+            image, R.drawable.ic_sidebar_user) { !isFinishing && !isDestroyed }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
