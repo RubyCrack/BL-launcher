@@ -10,6 +10,7 @@ import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -79,13 +80,10 @@ class HomeAppFallbackController(
         return launched
     }
 
-    private fun loadLauncherApps(): List<Pair<String, String>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return activity.packageManager.queryIntentActivities(intent, 0)
-            .map { it.loadLabel(activity.packageManager).toString() to it.activityInfo.packageName }
-            .distinctBy { it.second }
-            .sortedBy { it.first.lowercase() }
-    }
+    private suspend fun loadLauncherApps(): List<Pair<String, String>> =
+        AppRegistryManager.loadApps(activity.applicationContext)
+            .distinctBy { it.packageName }
+            .map { it.label to it.packageName }
 
     private fun showSelector(
         title: String,

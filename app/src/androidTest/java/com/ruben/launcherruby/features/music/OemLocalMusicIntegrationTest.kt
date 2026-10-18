@@ -113,7 +113,7 @@ class OemLocalMusicIntegrationTest {
     @Test fun pendingArtworkCannotPublishAfterItsOwnerResets() = runBlocking {
         var callbacks = 0
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val processor = OemAlbumArtProcessor { callbacks++ }
+        val processor = OemAlbumArtProcessor(onReady = { callbacks++ })
         try {
             onMain {
                 processor.artwork(JancarMediaSourceClient.MediaMetadataSnapshot(artPixels = pixels(), artWidth = 2, artHeight = 2), scope)

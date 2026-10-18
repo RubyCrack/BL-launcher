@@ -11,6 +11,8 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 import com.ruben.launcherruby.hardware.apps.AppIconCache
+import com.ruben.launcherruby.hardware.apps.AppRegistryManager
+import kotlinx.coroutines.runBlocking
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.*
@@ -33,7 +35,8 @@ class SettingsAppIconLoadingTest {
                     lateinit var binding: TabFeaturesGeneralBinding
                     lateinit var prefs: ProfilePrefsManager
                     lateinit var placeholder: Drawable
-                    val packageName = instrumentation.targetContext.packageName
+                    val selectedApp = runBlocking { AppRegistryManager.loadApps(instrumentation.targetContext) }.first()
+                    val packageName = selectedApp.packageName
                     scenario.onActivity { activity ->
                         val isolated = object : ContextWrapper(activity) {
                             override fun getApplicationContext(): Context = this
@@ -53,6 +56,7 @@ class SettingsAppIconLoadingTest {
                     io.runNext() // Enumerate apps outside Main.
                     instrumentation.waitForIdleSync()
                     assertTrue("Icon decoding must be queued on IO", io.hasTasks())
+                    scenario.onActivity { assertEquals(selectedApp.label, binding.txtNavAppSeleccionada.text.toString()) }
                     assertNull(AppIconCache[packageName])
                     scenario.onActivity {
                         placeholder = binding.imgNavApp.drawable

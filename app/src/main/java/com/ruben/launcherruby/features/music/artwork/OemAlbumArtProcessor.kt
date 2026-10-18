@@ -7,7 +7,12 @@ import kotlinx.coroutines.*
 import java.nio.ByteBuffer
 
 /** Main-owned cache; raw OEM ARGB pixels are decoded only on a worker. */
-internal class OemAlbumArtProcessor(private val onReady: () -> Unit) {
+internal class OemAlbumArtProcessor(
+    private val onReady: () -> Unit,
+    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.main,
+    private val decodeArtwork: (Int, Int, ByteArray) -> Bitmap? = ::decode
+) {
     private var pixels: ByteArray? = null
     private var width = 0
     private var height = 0
@@ -26,10 +31,19 @@ internal class OemAlbumArtProcessor(private val onReady: () -> Unit) {
         val h = height
         if (!validPixels(w, h, bytes.size)) return null
         val request = Any().also { token = it }
-        job = scope.launch(DispatcherProvider.io) {
-            val decoded = decode(w, h, bytes)
-            withContext(DispatcherProvider.main) {
-                if (token === request) { bitmap = decoded; onReady() }
+        job = scope.launch(workerDispatcher) {
+            var decoded: Bitmap? = null
+            try {
+                decoded = decodeArtwork(w, h, bytes)
+                withContext(deliveryDispatcher) {
+                    if (token === request) {
+                        bitmap = decoded
+                        decoded = null
+                        onReady()
+                    }
+                }
+            } finally {
+                decoded?.recycle()
             }
         }
         return null

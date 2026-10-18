@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.app.Activity
-import android.content.Intent
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
@@ -14,6 +13,7 @@ import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
+import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -99,14 +99,10 @@ class SettingsAppSelectorController(
         }
     }
 
-    private fun loadLauncherApps(): List<Pair<String, String>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return activity.packageManager.queryIntentActivities(intent, 0)
-            .map { it.loadLabel(activity.packageManager).toString() to it.activityInfo.packageName }
-            .distinctBy { it.second }
-            .sortedBy { it.first.lowercase() }
-            .toList()
-    }
+    private suspend fun loadLauncherApps(): List<Pair<String, String>> =
+        AppRegistryManager.loadApps(activity.applicationContext)
+            .distinctBy { it.packageName }
+            .map { it.label to it.packageName }
 
     private fun configureAppSelector(config: AppSelectorConfig) {
         val selectedPackage = profilePrefs.getString(config.key, config.defaultValue)
