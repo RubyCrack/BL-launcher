@@ -94,10 +94,10 @@ class HomeAuditRegressionTest {
             assertTrue(writer.getBoolean(Prefs.Key.NEON_GLOW_ON, false))
             writer.setActiveProfile("PAPA")
             assertEquals("Dark", reader.getString(Prefs.Key.UI_THEME, "unset"))
-            reader.editProfile("RUBEN") {
-                putString(Prefs.Key.WALLPAPER_PATH, "original")
-                putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "prepared")
-            }
+            assertNotNull(reader.replaceProfileStringsSync("RUBEN", mapOf(
+                Prefs.Key.WALLPAPER_PATH to "original",
+                Prefs.Key.WALLPAPER_PREPARED_PATH to "prepared"
+            )))
             assertNull(reader.getNullableString(Prefs.Key.WALLPAPER_PATH))
             writer.setActiveProfile("RUBEN")
             assertEquals("original", reader.getNullableString(Prefs.Key.WALLPAPER_PATH))

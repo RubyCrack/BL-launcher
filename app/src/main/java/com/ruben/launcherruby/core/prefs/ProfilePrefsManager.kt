@@ -107,11 +107,10 @@ class ProfilePrefsManager(context: Context) {
         return if (target === globalPrefs || target.contains(key)) target else globalPrefs
     }
 
-    /** One transaction bound to the profile selected before asynchronous work began. */
-    internal fun editProfile(profileId: String, action: SharedPreferences.Editor.() -> Unit) {
+    @WorkerThread
+    internal fun replaceProfileStringsSync(profileId: String, values: Map<String, String?>): Map<String, String?>? =
         appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
-            .edit(action = action)
-    }
+            .replaceStringsSync(values)
 
     companion object {
         private val lock = Any()

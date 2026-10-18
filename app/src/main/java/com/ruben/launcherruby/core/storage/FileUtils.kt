@@ -66,6 +66,7 @@ object FileUtils {
                     yield()
                     output.write(buffer, 0, bytesRead)
                 }
+                output.fd.sync()
             }
         }
         return true
