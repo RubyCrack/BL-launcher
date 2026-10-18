@@ -177,7 +177,8 @@ internal class AndroidHomeThemeMotionPort(
     private val phoneMotionAction: () -> Unit,
     private val manageRadioWaveAction: () -> Unit,
     private val hideRadioWaveAction: () -> Unit,
-    private val mapDecorativeMotionAction: (Boolean) -> Unit
+    private val mapDecorativeMotionAction: (Boolean) -> Unit,
+    private val reapplyMusicPaletteAction: () -> Unit = {}
 ) : HomeThemeMotionPort {
     private data class ThemePresentation(
         val theme: String,
@@ -212,7 +213,8 @@ internal class AndroidHomeThemeMotionPort(
                 scope,
                 views.backgroundGradient,
                 profilePrefs,
-                isHostAlive
+                onFallbackRendered = reapplyMusicPaletteAction,
+                alive = isHostAlive
             )
         }
         if (onlyIfChanged && presentation == lastPresentation) return false

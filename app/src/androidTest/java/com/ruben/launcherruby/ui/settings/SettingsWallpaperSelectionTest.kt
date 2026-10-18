@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -15,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,10 +41,26 @@ class SettingsWallpaperSelectionTest {
         val target = instrumentation.targetContext
         val prefix = "wallpaper-${UUID.randomUUID()}-"
         val directory = File(target.cacheDir, prefix).apply { mkdirs() }
+        var failProfileWrites = false
         val context = object : ContextWrapper(target) {
             override fun getApplicationContext(): Context = this
             override fun getFilesDir(): File = directory
-            override fun getSharedPreferences(name: String, mode: Int) = target.getSharedPreferences(prefix + name, mode)
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                val stored = target.getSharedPreferences(prefix + name, mode)
+                if (!failProfileWrites || !name.endsWith("_profile_papa")) return stored
+                return object : SharedPreferences by stored {
+                    override fun edit(): SharedPreferences.Editor {
+                        val editor = stored.edit()
+                        return object : SharedPreferences.Editor by editor {
+                            override fun commit(): Boolean {
+                                assertNotEquals(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
+                                editor.commit()
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
         }
         val prefs = ProfilePrefsManager(context)
         val io = QueuedIo()
@@ -123,4 +141,43 @@ class SettingsWallpaperSelectionTest {
             assertEquals(0, f.systemWrites.get())
         }
     }
+    @Test fun invalidReplacementKeepsBothLastGoodPathsAndDoesNotTouchTheSystemWallpaper() {
+        Fixture().use { f ->
+            onMain { f.controller.processSelectedWallpaper(f.image("good.png", Color.RED), "papa_wallpaper_custom.jpg") }
+            f.await { f.callbacks.get() == 1 && f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            val original = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH)
+            val prepared = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)
+            val corrupt = File(f.directory, "broken.jpg").apply { writeText("broken") }
+            onMain { f.controller.processSelectedWallpaper(Uri.fromFile(corrupt), "papa_wallpaper_custom.jpg") }
+            f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertEquals(original, f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertEquals(prepared, f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            assertTrue(File(original!!).isFile)
+            assertTrue(File(prepared!!).isFile)
+            assertEquals(1, f.callbacks.get())
+            assertEquals(1, f.systemWrites.get())
+            assertEquals(2, f.directory.listFiles()!!.count { it.name.startsWith("papa_wallpaper_custom_") })
+        }
+    }
+
+    @Test fun failedPreferenceWriteKeepsThePreviousWallpaperAndSkipsSystemPublication() {
+        Fixture().use { f ->
+            val first = f.image("first.png", Color.RED)
+            val second = f.image("second.png", Color.BLUE)
+            onMain { f.controller.processSelectedWallpaper(first, "papa_wallpaper_custom.jpg") }
+            f.await { f.callbacks.get() == 1 && f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            val original = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH)
+            val prepared = f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)
+            f.failProfileWrites = true
+            onMain { f.controller.processSelectedWallpaper(second, "papa_wallpaper_custom.jpg") }
+            f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertEquals(original, f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertEquals(prepared, f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            assertTrue(File(original!!).isFile)
+            assertTrue(File(prepared!!).isFile)
+            assertEquals(1, f.callbacks.get())
+            assertEquals(1, f.systemWrites.get())
+        }
+    }
+
 }

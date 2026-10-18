@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import android.net.Uri
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.replaceStringsSync
 import com.ruben.launcherruby.core.storage.FileUtils
+import com.ruben.launcherruby.ui.common.image.ImageDecode
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -15,12 +17,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 
 internal class ProfilePhotoSelectionController(
     context: Context,
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
     private val onSaved: (ProfilePhotoSlot, String) -> Unit,
+    private val onFailure: () -> Unit = {},
     private val copyImage: suspend (Uri, String) -> String? = { uri, name ->
         FileUtils.guardarImagenLocal(context.applicationContext, uri, name)
     }
@@ -36,20 +43,35 @@ internal class ProfilePhotoSelectionController(
         val destination = File(appContext.filesDir, "${stem}_${UUID.randomUUID()}.jpg")
         val key = if (slot == ProfilePhotoSlot.PAPA) Prefs.Key.FOTO_PAPA else Prefs.Key.FOTO_RUBEN
         jobs[slot.ordinal] = scope.launch {
-            var published = false
-            var previous: String? = null
+            var replaced: Map<String, String?>? = null
+            var persistenceAttempted = false
             try {
-                val path = copyImage(uri, destination.name) ?: return@launch
+                val path = copyImage(uri, destination.name) ?: throw IOException("No se pudo copiar la imagen")
+                val valid = withContext(DispatcherProvider.io) {
+                    ImageDecode.decodeForDisplay(path, 128)?.let { it.recycle(); true } ?: false
+                }
+                if (!valid) throw IOException("Imagen no válida")
                 currentCoroutineContext().ensureActive()
-                if (request != generations[slot.ordinal]) return@launch
-                previous = prefs.getString(key, null)
-                prefs.edit().putString(key, path).apply()
-                published = true
-                onSaved(slot, path)
+                publicationLocks[slot.ordinal].withLock {
+                    currentCoroutineContext().ensureActive()
+                    if (request != generations[slot.ordinal]) return@withLock
+                    withContext(DispatcherProvider.io) {
+                        persistenceAttempted = true
+                        replaced = prefs.replaceStringsSync(mapOf(key to path))
+                    }
+                    if (replaced == null) throw IOException("No se pudo guardar la selección")
+                    if (request == generations[slot.ordinal]) onSaved(slot, path)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("ProfilePhotoSelection", "No se pudo guardar la imagen", error)
+                onFailure()
             } finally {
                 withContext(DispatcherProvider.io + NonCancellable) {
-                    val obsolete = if (published) previous?.let(::File) else destination
-                    obsolete?.takeUnless { published && it == destination }
+                    val obsolete = replaced?.get(key)?.let(::File)
+                        ?: destination.takeIf { !persistenceAttempted }
+                    obsolete?.takeUnless { it == destination && replaced != null }
                         ?.takeIf {
                             it.parentFile == appContext.filesDir &&
                                 (it.name == "$stem.jpg" || it.name.startsWith("${stem}_"))
@@ -65,5 +87,9 @@ internal class ProfilePhotoSelectionController(
             jobs[it.ordinal]?.cancel()
             jobs[it.ordinal] = null
         }
+    }
+
+    private companion object {
+        val publicationLocks = Array(ProfilePhotoSlot.values().size) { Mutex() }
     }
 }

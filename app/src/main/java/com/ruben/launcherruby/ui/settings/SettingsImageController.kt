@@ -15,6 +15,7 @@ import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -45,10 +46,6 @@ class SettingsImageController(
 
     fun processSelectedWallpaper(uri: Uri, name: String) {
         val profile = profilePrefs.activeProfile
-        val previousPaths = listOfNotNull(
-            profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH),
-            profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)
-        )
         val request = ++wallpaperGeneration
         wallpaperJob?.cancel()
         wallpaperJob = lifecycleScope.launch {
@@ -57,41 +54,52 @@ class SettingsImageController(
             val uniqueName = "${stem}_${UUID.randomUUID()}.jpg"
             var path: String? = null
             var prepared: String? = null
-            var published = false
+            var replaced: Map<String, String?>? = null
+            var persistenceAttempted = false
             try {
                 wallpaperMutex.withLock {
                     if (request != wallpaperGeneration) return@withLock
-                    path = FileUtils.guardarImagenLocal(context.applicationContext, uri, uniqueName) ?: return@withLock
+                    path = FileUtils.guardarImagenLocal(context.applicationContext, uri, uniqueName)
+                        ?: throw IOException("No se pudo copiar la imagen")
                     withContext(ioDispatcher) {
+                        val validation = ImageDecode.decodeForDisplay(path!!, 128)
+                            ?: throw IOException("Imagen no válida")
+                        validation.recycle()
                         prepared = LauncherBackgrounds.prepareForFramebuffer(context.applicationContext, path!!)
                     }
                     currentCoroutineContext().ensureActive()
                     if (request != wallpaperGeneration || isActivityDestroyed()) return@withLock
-                    if (profilePrefs.activeProfile == profile) applyWallpaper(prepared ?: path!!)
-                    currentCoroutineContext().ensureActive()
-                    if (request != wallpaperGeneration || isActivityDestroyed()) return@withLock
-                    profilePrefs.editProfile(profile) {
-                        putString(Prefs.Key.WALLPAPER_PATH, path)
-                        if (prepared == null) remove(Prefs.Key.WALLPAPER_PREPARED_PATH)
-                        else putString(Prefs.Key.WALLPAPER_PREPARED_PATH, prepared)
+                    withContext(ioDispatcher) {
+                        persistenceAttempted = true
+                        replaced = profilePrefs.replaceProfileStringsSync(profile, mapOf(
+                            Prefs.Key.WALLPAPER_PATH to path,
+                            Prefs.Key.WALLPAPER_PREPARED_PATH to prepared
+                        ))
                     }
-                    published = true
+                    if (replaced == null) throw IOException("No se pudo guardar la selección")
                     LauncherBackgrounds.invalidateWallpaperCache()
                     // A profile switch during decoding must not apply the old profile to this screen.
-                    if (profilePrefs.activeProfile == profile) {
+                    if (request == wallpaperGeneration && profilePrefs.activeProfile == profile) {
+                        applyWallpaper(prepared ?: path!!)
                         AlertUtils.show(context, "Imagen guardada ✓")
                         onWallpaperSaved()
                     }
                 }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("Settings", "No se pudo guardar el wallpaper", error)
+                if (!isActivityDestroyed()) AlertUtils.show(context, "No se pudo guardar la imagen")
             } finally {
                 withContext(ioDispatcher + NonCancellable) {
-                    val obsolete = if (published) previousPaths else listOf(
+                    val obsolete = replaced?.values?.filterNotNull() ?: if (persistenceAttempted) emptyList() else listOf(
                         File(context.filesDir, uniqueName).absolutePath,
                         File(context.filesDir, "${File(uniqueName).nameWithoutExtension}_fb.jpg").absolutePath
                     )
+                    val retained = if (replaced != null) listOfNotNull(path, prepared) else emptyList()
                     obsolete.map(::File).filter {
                         it.parentFile == context.filesDir && it.name.startsWith("${stem}_") &&
-                            (!published || (it.absolutePath != path && it.absolutePath != prepared))
+                            it.absolutePath !in retained
                     }.forEach { it.delete() }
                 }
             }

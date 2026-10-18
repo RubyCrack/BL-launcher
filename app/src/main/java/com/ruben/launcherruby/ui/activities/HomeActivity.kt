@@ -769,6 +769,7 @@ class HomeActivity : AppCompatActivity() {
                 notifyMapThemeChanged = { mapManager?.notificarCambioTemaLauncher() },
                 isHostAlive = { !isFinishing && !isDestroyed },
                 clearDynamicPaletteAction = { albumArtController.clearDynamicPalette() },
+                reapplyMusicPaletteAction = { albumArtController.reaplicarFondoMusicalActual() },
                 reevaluateBackdropAction = {
                     albumArtController.reevaluateBackdropTransition()
                 },

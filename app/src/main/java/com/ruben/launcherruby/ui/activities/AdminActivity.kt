@@ -43,7 +43,8 @@ class AdminActivity : AppCompatActivity() {
 
     private val photoController by lazy { MainProfilePhotoController(lifecycleScope) }
     private val photoSelectionController by lazy {
-        ProfilePhotoSelectionController(applicationContext, prefs, lifecycleScope, ::showPhoto)
+        ProfilePhotoSelectionController(applicationContext, prefs, lifecycleScope, ::showPhoto,
+            onFailure = { AlertUtils.show(this, "No se pudo guardar la imagen") })
     }
 
     // ── Selectores de foto ───────────────────────────────────────────────────

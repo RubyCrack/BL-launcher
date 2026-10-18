@@ -10,6 +10,11 @@ import android.os.StrictMode
 import android.widget.ImageView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.music.HomePaletteExtractor
+import com.ruben.launcherruby.ui.home.music.HomeArtworkPaletteController
+import com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort
+import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CoroutineDispatcher
@@ -169,4 +174,43 @@ class WallpaperRenderingTest {
             }
         }
     }
+    @Test fun lateWallpaperFallbackReappliesTheCurrentMusicPaletteOnWarmResume() {
+        Fixture().use { f ->
+            f.prefs.putString(Prefs.Key.WALLPAPER_PATH, File(f.directory, "broken.jpg").apply { writeText("broken") }.path)
+            lateinit var port: AndroidHomeThemeMotionPort
+            lateinit var palette: HomeArtworkPaletteController
+            instrumentation.runOnMainSync {
+                val views = HomeViews().apply { backgroundGradient = f.view }
+                val result = HomePaletteExtractor.Result(
+                    Color.CYAN, Color.BLUE, Color.RED, Color.BLUE, Color.CYAN)
+                palette = HomeArtworkPaletteController(views,
+                    animatedBackgroundMode = { Prefs.BG_MODE_MUSIC }, globalDynamicBackground = { true },
+                    wallpaperActive = { LauncherBackgrounds.isWallpaperActive(f.prefs) },
+                    isActivityDestroyed = { false }, onApplyTheme = {}, onApplyCanvasMode = {},
+                    onApplyProgressColor = {}, onSyncLeds = {}, accentColor = { Color.GREEN },
+                    onArtworkThemeColorsChanged = { _, _ -> }, decorativeEffectsAllowed = { false }, reapplyBackdrop = {})
+                port = AndroidHomeThemeMotionPort(f.scope, views, f.prefs,
+                    accentViews = { emptyList() }, classicDashboard = { null }, applyProgressColor = {},
+                    notifyMapThemeChanged = {}, isHostAlive = { true }, clearDynamicPaletteAction = {},
+                    reevaluateBackdropAction = {}, phoneMotionAction = {}, manageRadioWaveAction = {},
+                    hideRadioWaveAction = {}, mapDecorativeMotionAction = {},
+                    reapplyMusicPaletteAction = { palette.apply(result, true) })
+                assertTrue(port.renderTheme("Dark", HomeThemeApplyReason.REGULAR, true, false))
+            }
+            f.awaitIdle()
+            instrumentation.runOnMainSync {
+                assertNotNull(f.view.colorFilter)
+                assertFalse(port.renderTheme("Dark", HomeThemeApplyReason.REGULAR, true, true))
+                palette.apply(HomePaletteExtractor.Result(
+                    Color.CYAN, Color.BLUE, Color.RED, Color.BLUE, Color.CYAN), true)
+                assertNotNull(f.view.colorFilter)
+            }
+            f.awaitIdle()
+            instrumentation.runOnMainSync {
+                assertFalse(LauncherBackgrounds.isWallpaperActive(f.prefs))
+                assertNotNull("Late fallback removed the music tint", f.view.colorFilter)
+            }
+        }
+    }
+
 }

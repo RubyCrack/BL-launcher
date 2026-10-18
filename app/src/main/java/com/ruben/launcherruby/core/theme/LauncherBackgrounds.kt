@@ -102,6 +102,7 @@ object LauncherBackgrounds {
         scope: CoroutineScope,
         target: ImageView?,
         profilePrefs: ProfilePrefsManager,
+        onFallbackRendered: () -> Unit = {},
         alive: () -> Boolean
     ) {
         val img = target ?: return
@@ -130,8 +131,10 @@ object LauncherBackgrounds {
                 val result = checkNotNull(loaded)
                 cachedWallpaper = WallpaperCache(configured, result.files, result.bitmap)
                 published = true
-                if (result.bitmap == null) renderDefault(img, profilePrefs)
-                else aplicarWallpaper(img, result.bitmap)
+                if (result.bitmap == null) {
+                    renderDefault(img, profilePrefs)
+                    onFallbackRendered()
+                } else aplicarWallpaper(img, result.bitmap)
             } finally {
                 if (!published && loaded?.owned == true) loaded?.bitmap?.recycle()
                 if (img.getTag(R.id.wallpaper_request) === request) img.setTag(R.id.wallpaper_request, null)
@@ -249,8 +252,10 @@ object LauncherBackgrounds {
                 Rect(0, 0, plan.outWidth, plan.outHeight),
                 Paint(Paint.FILTER_BITMAP_FLAG)
             )
-            val compressed = FileOutputStream(tmp).use {
-                bmp.compress(Bitmap.CompressFormat.JPEG, PREPARED_JPEG_QUALITY, it)
+            val compressed = FileOutputStream(tmp).use { output ->
+                val success = bmp.compress(Bitmap.CompressFormat.JPEG, PREPARED_JPEG_QUALITY, output)
+                output.fd.sync()
+                success
             }
             if (WallpaperGeometry.isEncodedOutputValid(compressed, tmp.length()) && tmp.renameTo(dst)) {
                 dst.absolutePath
