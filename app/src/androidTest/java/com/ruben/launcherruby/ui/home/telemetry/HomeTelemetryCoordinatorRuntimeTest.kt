@@ -1,0 +1,64 @@
+package com.ruben.launcherruby.ui.home.telemetry
+
+import android.content.Context
+import android.widget.ImageView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HomeTelemetryCoordinatorRuntimeTest {
+    @Test fun retainedCoordinatorDetachesRealLocationViewsAndLifecycleObserver() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val owner = object : LifecycleOwner {
+                override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+            }
+            owner.lifecycleScope // Establish the shared scope's own observer before measuring.
+            val initialObservers = owner.lifecycle.observerCount
+            val home = HomeActivity()
+            val coordinator = HomeTelemetryCoordinator().apply { attach(home) }
+            var lateUiUpdates = 0
+            val location = HomeLocationStatusController(
+                context, context.getSharedPreferences("telemetry-detach-test", Context.MODE_PRIVATE), owner,
+                isActivityDestroyed = { field(coordinator, "activity") == null },
+                updateGpsSpeed = { if (field(coordinator, "activity") != null) lateUiUpdates++ },
+                updateMapPosition = {}, updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
+            )
+            try {
+                location.bindIcons(ImageView(context), ImageView(context))
+                assertEquals(initialObservers + 1, owner.lifecycle.observerCount)
+                coordinator.javaClass.getDeclaredField("locationController").apply { isAccessible = true }
+                    .set(coordinator, location)
+
+                coordinator.detach()
+                assertNull(field(coordinator, "activity"))
+                assertNull(field(coordinator, "locationController"))
+                listOf("iconGps", "iconBluetooth", "lifecycleOwner", "statusIconJob",
+                    "locationListener", "gnssCallback", "providersChangedReceiver", "gpsFixExpiryRunnable"
+                ).forEach { assertNull(it, field(location, it)) }
+                assertEquals(initialObservers, owner.lifecycle.observerCount)
+                assertEquals(0, lateUiUpdates)
+                coordinator.detach()
+                assertEquals(0, lateUiUpdates)
+            } finally {
+                coordinator.detach()
+                owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+                owner.lifecycleScope.cancel()
+            }
+        }
+    }
+
+    private fun field(target: Any, name: String): Any? =
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target)
+}

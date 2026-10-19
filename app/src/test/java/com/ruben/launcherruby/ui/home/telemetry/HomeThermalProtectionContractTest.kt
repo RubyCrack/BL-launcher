@@ -32,15 +32,21 @@ class HomeThermalProtectionContractTest {
 
     @Test
     fun hotThermalStateIsInjectedAndPausesPhoneBackgroundCentrally() {
-        val thermalBudget = kotlinBlock(homeActivity, "private val thermalBudgetController by lazy")
+        val thermalBudget = kotlinBlock(homeActivity, "internal fun createTelemetryThermalBudget()")
         val phoneCard = normalizeWhitespace(
             kotlinBlock(homeActivity, "private val phoneCardController:")
         )
 
         assertTrue(phoneCard.contains("thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel }"))
         assertTrue(phoneCard.contains(
-            "motionSuppressedBySpeedProvider = { thermalBudgetController.motionSuppressedBySpeed }"
+            "motionSuppressedBySpeedProvider = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed }"
         ))
+        val coordinator = File("src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt").readText()
+        assertTrue(coordinator.contains("budgetController ?: checkNotNull(activity).createTelemetryThermalBudget()"))
+        assertTrue(coordinator.contains("if (activity != null) thermalBudget.onThermalUpdate(level, tempC)"))
+        assertTrue(kotlinBlock(homeActivity, "private suspend fun comprobarSaludTermica()")
+            .contains("telemetryCoordinator.checkThermalHealth()"))
+        assertTrue(coordinator.contains("suspend fun checkThermalHealth() = hmiSafetyController.checkThermalHealth()"))
         assertTrue(thermalBudget.contains("views.phoneAnimatedBackground?.pausarAnimador()"))
         assertTrue(thermalBudget.contains("phoneCardController.onMotionPolicyChanged()"))
         assertTrue(phoneController.contains("thermalLevelProvider: () -> ThermalLevel"))
@@ -50,7 +56,7 @@ class HomeThermalProtectionContractTest {
         assertTrue(phoneController.contains(
             "motionSuppressedBySpeed = motionSuppressedBySpeedProvider()"
         ))
-        assertTrue(kotlinBlock(homeActivity, "private fun aplicarEstadoMarchaAtras(")
+        assertTrue(kotlinBlock(homeActivity, "internal fun aplicarEstadoMarchaAtras(")
             .contains("phoneCardController.onMotionPolicyChanged()"))
         assertTrue(kotlinBlock(
             themeMotionController,

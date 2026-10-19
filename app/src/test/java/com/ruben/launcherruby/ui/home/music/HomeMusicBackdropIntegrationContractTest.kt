@@ -102,9 +102,9 @@ class HomeMusicBackdropIntegrationContractTest {
             themeMotionController,
             "private fun applyMotionPreference(snapshot: Environment)"
         )
-        val thermalBudget = kotlinBlock(homeActivity, "private val thermalBudgetController by lazy")
+        val thermalBudget = kotlinBlock(homeActivity, "internal fun createTelemetryThermalBudget()")
         val calmDecorations = kotlinBlock(thermalBudget, "calmarDecoraciones =")
-        val reverse = kotlinBlock(homeActivity, "private fun aplicarEstadoMarchaAtras(")
+        val reverse = kotlinBlock(homeActivity, "internal fun aplicarEstadoMarchaAtras(")
 
         assertTrue(albumController.contains("fun reevaluateBackdropTransition()"))
         assertTrue(albumController.contains("backdropController.onTransitionPolicyChanged()"))

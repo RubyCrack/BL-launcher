@@ -89,7 +89,7 @@ class HomeResumeIntegrationContractTest {
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
             JavapBytecode.invocation("McuState.getReverseActive:"),
-            JavapBytecode.invocation("HomeActivity.access\$setUltimoReverseActive")
+            JavapBytecode.invocation("HomeTelemetryCoordinator.updateReverseSnapshot:")
         )
     }
 

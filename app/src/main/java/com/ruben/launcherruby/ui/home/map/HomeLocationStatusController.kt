@@ -88,7 +88,7 @@ internal object HomeLocationProviderRegistrationPolicy {
 class HomeLocationStatusController(
     private val context: Context,
     private val prefs: SharedPreferences,
-    private val lifecycleOwner: LifecycleOwner,
+    lifecycleOwner: LifecycleOwner,
     private val isActivityDestroyed: () -> Boolean,
     private val updateGpsSpeed: (Int?) -> Unit,
     private val updateMapPosition: (Location) -> Unit,
@@ -106,6 +106,7 @@ class HomeLocationStatusController(
             }
         }
 ) {
+    private var lifecycleOwner: LifecycleOwner? = lifecycleOwner
     private val lifecycleScope = lifecycleOwner.lifecycleScope
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
@@ -131,10 +132,26 @@ class HomeLocationStatusController(
     private var lastGnssSignal = GnssSignalSnapshot()
     private var lastHomeGpsStatus = HomeGpsStatus.INACTIVE
 
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) = invalidateStatusIcons()
+    }
+
     init {
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStop(owner: LifecycleOwner) = invalidateStatusIcons()
-        })
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+    }
+
+    fun detach() {
+        try {
+            stopGpsForScreenStop()
+        } finally {
+            lifecycleOwner?.lifecycle?.removeObserver(lifecycleObserver)
+            lifecycleOwner = null
+            iconGps = null
+            iconBluetooth = null
+            locationManager = null
+            statusIconJob?.cancel()
+            statusIconJob = null
+        }
     }
 
     fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
@@ -431,7 +448,7 @@ class HomeLocationStatusController(
     }
 
     private fun canUpdateStatusIcons(): Boolean = !isActivityDestroyed() &&
-        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+        lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
         (iconGps != null || iconBluetooth != null)
 
     private fun invalidateStatusIcons() {

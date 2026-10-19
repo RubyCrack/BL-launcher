@@ -41,15 +41,11 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
 import com.ruben.launcherruby.ui.home.HomeAppFallbackController
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
-import com.ruben.launcherruby.ui.home.telemetry.HomeHmiSafetyController
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator
 import com.ruben.launcherruby.ui.home.telemetry.HomeNeedleSweepController
 import com.ruben.launcherruby.ui.home.telemetry.NeedleSweepReading
-import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapStartupGate
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
-import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
-import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
-import com.ruben.launcherruby.ui.home.map.RadarMotionSampleResolver
 import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBackend
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
@@ -127,18 +123,9 @@ import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
-import com.ruben.launcherruby.features.maps.data.RadarRepository
-import com.ruben.launcherruby.features.maps.location.SpeedSample
-import com.ruben.launcherruby.features.maps.location.SpeedSource
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
-import com.ruben.launcherruby.features.maps.radar.RadarCacheStore
-import com.ruben.launcherruby.features.maps.radar.RadarCanonicalizer
-import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
-import com.ruben.launcherruby.features.maps.radar.RadarRuntimeController
-import com.ruben.launcherruby.features.maps.radar.RadarRuntimeDiagnosticGate
-import com.ruben.launcherruby.features.maps.radar.RadarRuntimeSnapshot
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -151,7 +138,6 @@ import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
-import com.ruben.launcherruby.utils.McuState
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
@@ -195,7 +181,6 @@ class HomeActivity : AppCompatActivity() {
     // ── ViewStubs para Instant Launch (v5.0) ──────────────────────────────
     private var mapInflated = false
 
-
     // ── Vistas resueltas (paso 1 del troceado: migrándose a HomeViews por grupos) ──
     // Grupos ya migrados: Performance gauges.
     private val views = HomeViews()
@@ -226,8 +211,8 @@ class HomeActivity : AppCompatActivity() {
     private var activeDashboard: HomeDashboardPresentation? = null
 
     // ── Variables Globales ──────────────────────────────────────────────────
-    private val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
-    private val profilePrefs by lazy { ProfilePrefsManager(this) }
+    internal val prefs: SharedPreferences by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
+    internal val profilePrefs by lazy { ProfilePrefsManager(this) }
     private val profileSessionCoordinator by lazy {
         ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
     }
@@ -243,7 +228,7 @@ class HomeActivity : AppCompatActivity() {
                 requestedCardMapEnabled = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
             )
             override fun synchronizeManagerProfile() { viewModel.synchronizeActiveProfile() }
-            override fun registerTelemetry() = viewModel.registrarTelemetria()
+            override fun registerTelemetry() = telemetryCoordinator.registerTelemetry()
             override fun resumeMode() = HomeStartupResumePolicy.resolve(
                 isSettled = stagedStartupController.isSettled,
                 essentialsCompleted = stagedStartupController.hasCompletedEssentials,
@@ -251,7 +236,7 @@ class HomeActivity : AppCompatActivity() {
             )
             override fun readReverseState(): Boolean =
                 com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive.also {
-                    ultimoReverseActive = it
+                    telemetryCoordinator.updateReverseSnapshot(it)
                 }
             override fun beginResume() {
                 musicStateCoordinator.invalidatePresentation()
@@ -262,7 +247,7 @@ class HomeActivity : AppCompatActivity() {
             override fun restoreEssentials() = restoreStartupEssentialsState()
             override fun restoreSecondary() = restoreStartupSecondaryState()
             override fun applyWarmPresentation() = applyWarmResumeState()
-            override fun refreshTelemetrySource() = viewModel.carManager.refreshTelemetrySource()
+            override fun refreshTelemetrySource() = telemetryCoordinator.refreshTelemetrySource()
             override fun refreshPreferences() = refreshFunctionalHomeState()
             override fun applyTheme() = themeMotionController.applyTheme(prefsCache.uiTheme)
             override fun notifyAlbumProfile() = albumArtController.onActiveProfileChanged()
@@ -302,13 +287,11 @@ class HomeActivity : AppCompatActivity() {
         )
     }
     private val musicManager: MusicManager get() = viewModel.musicManager
-    private val viewModel: HomeViewModel by lazy {
+    internal val viewModel: HomeViewModel by lazy {
         ViewModelProvider(this)[HomeViewModel::class.java]
     }
-    private var mapManager: MapManager? = null
-    private var radarRuntimeController: RadarRuntimeController? = null
-    private val radarRecordDeliveryGate = HomeRadarRecordDeliveryGate()
-    private val mapPresentationController = HomeMapPresentationController()
+    internal var mapManager: MapManager? = null
+    internal val mapPresentationController = HomeMapPresentationController()
     private val navigationController = HomeNavigationController()
     private var mapFirstFrameReached = false
     private var mapInitializationPending = false
@@ -424,7 +407,7 @@ class HomeActivity : AppCompatActivity() {
         })
     }
 
-    private val nightModeController by lazy(LazyThreadSafetyMode.NONE) {
+    internal val nightModeController by lazy(LazyThreadSafetyMode.NONE) {
         HomeNightModeController(
             currentHour = { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) },
             nightStartHour = {
@@ -447,16 +430,11 @@ class HomeActivity : AppCompatActivity() {
         // FIX BUG 4: profilePrefs compartido
         HomeAppFallbackController(this, lifecycleScope, profilePrefs)
     }
-    private val hmiSafetyController by lazy {
-        HomeHmiSafetyController(
-            this,
-            updateThermalPerformance = ::actualizarEstadoTermicoPerformance
-        )
-    }
+
     // Presupuesto térmico/movimiento extraído de esta Activity (refactor 2026-07-06).
     // Las lambdas conservan EXACTAMENTE los efectos previos sobre views/controllers.
-    private val thermalBudgetController by lazy {
-        HomeThermalBudgetController(
+    internal fun createTelemetryThermalBudget(): HomeThermalBudgetController {
+        return HomeThermalBudgetController(
             renderStatus = { texto, hot, tempC ->
                 perfDashboard?.renderThermalStatus(texto, hot)
                 views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
@@ -493,60 +471,9 @@ class HomeActivity : AppCompatActivity() {
             refrescarDecoracionesMusica = {
                 vinylController.onPreferenceChanged()
             },
-            isReverseActive = { ultimoReverseActive == true },
+            isReverseActive = { telemetryCoordinator.reverseActive == true },
             reduceMotionWhileDriving = { prefsCache.reduceMotionWhileDriving },
-            currentGpsSpeed = { locationStatusController.speedSnapshot }
-        )
-    }
-    // Fusión GPS+velocidad del mapa (P1 fix-time + P2 ticker de dead-reckoning).
-    // El flag se relee en caliente vía prefsCache (refresh en onResume) → el toggle de
-    // Settings aplica sin reiniciar. OFF (default) ⇒ passthrough exacto.
-    private val mapFusionController by lazy {
-        HomeMapFusionController(
-            isFusionEnabled = { prefsCache.mapFusionOn },
-            vehicleSpeedSample = {
-                viewModel.carManager.resolvedSpeedSnapshot()?.let { snapshot ->
-                    SpeedSample(
-                        speedMps = snapshot.speedKmh / 3.6f,
-                        source = SpeedSource.CAN,
-                        sampledAtMs = snapshot.sampledAtMs
-                    )
-                }
-            },
-            isReverse = { ultimoReverseActive == true },
-            applyRealLocation = { loc ->
-                forwardRadarLocation(loc, isPrediction = false)
-                nightModeController.onLocation(loc)
-                mapManager?.actualizarPosicion(loc)
-            },
-            applyPredictedLocation = { loc ->
-                forwardRadarLocation(loc, isPrediction = true)
-                mapManager?.actualizarPosicion(loc)
-            }
-        )
-    }
-    private val locationStatusController by lazy {
-        HomeLocationStatusController(
-            this,
-            prefs,
-            this,
-            isActivityDestroyed = { isDestroyed || isFinishing },
-            updateGpsSpeed = { speedKmh ->
-                activeDashboard?.onGpsSpeed(speedKmh)
-                refreshDrivingMotion()
-            },
-            updateMapPosition = { loc ->
-                mapFusionController.onGpsLocation(loc)
-                if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
-                if (loc.hasBearing()) {
-                    classicDashboard?.renderBearing(loc.bearing)
-                }
-            },
-            updateWeatherPosition = { viewModel.weatherManager.actualizarPosicionGps(it) },
-            updateGnssQuality = mapFusionController::onGnssQualityChanged,
-            onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
-            updateGnssSignal = { classicDashboard?.onGnssSignal(it) },
-            updateHomeGpsStatus = mapPresentationController::updateGpsStatus
+            currentGpsSpeed = { telemetryCoordinator.speedSnapshot }
         )
     }
     private val musicUiController by lazy { HomeMusicUiController() }
@@ -635,7 +562,7 @@ class HomeActivity : AppCompatActivity() {
         hostAvailable = !isFinishing && !isDestroyed,
         startupMotionAllowed = isStartupMotionAllowed(),
         ambientMotionEnabled = prefsCache.motion.ambient,
-        suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+        suppressedBySpeed = telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
         reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
     )
 
@@ -655,7 +582,7 @@ class HomeActivity : AppCompatActivity() {
             },
             thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel },
             motionSuppressedBySpeedProvider = {
-                thermalBudgetController.motionSuppressedBySpeed
+                telemetryCoordinator.thermalBudget.motionSuppressedBySpeed
             },
             onVisibilityChanged = { publishFrameMetricsSection() },
             isHostAlive = { !isFinishing && !isDestroyed }
@@ -685,7 +612,7 @@ class HomeActivity : AppCompatActivity() {
     private var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
     // FIX-MCU-TRANSITION: solo reaccionar a transiciones de marcha atrás,
     // no a cada emisión de McuState (freno/ACC/keys).
-    private var ultimoReverseActive: Boolean? = null
+    private val telemetryCoordinator = HomeTelemetryCoordinator()
     private var cacheRealTelemetryState: TelemetryUiState? = null
     private val needleSweepController by lazy {
         HomeNeedleSweepController(
@@ -704,7 +631,7 @@ class HomeActivity : AppCompatActivity() {
     // dynamic background y unidades...) se centralizan en HomePrefsCache.
     // Se rellena en el constructor y se re-lee con refresh() en onResume(); los hot-paths
     // leen prefsCache.* sin tocar disco ni necesitar el fallback `?:` defensivo.
-    private val prefsCache by lazy { HomePrefsCache(profilePrefs, prefs) }
+    internal val prefsCache by lazy { HomePrefsCache(profilePrefs, prefs) }
     private val vinylController: HomeVinylController by lazy {
         HomeVinylController(
             lifecycleScope   = lifecycleScope,
@@ -724,8 +651,8 @@ class HomeActivity : AppCompatActivity() {
             hostResumed = miniEqualizerHostResumed,
             startupMotionAllowed = isStartupMotionAllowed(),
             ambientMotionEnabled = prefsCache.motion.ambient,
-            thermalLevel = thermalBudgetController.level,
-            suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+            thermalLevel = telemetryCoordinator.thermalBudget.level,
+            suppressedBySpeed = telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
             reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
         )
         (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
@@ -734,7 +661,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun vinylMotionAllowed(): Boolean =
         isStartupMotionAllowed() &&
-            !thermalBudgetController.motionSuppressedBySpeed &&
+            !telemetryCoordinator.thermalBudget.motionSuppressedBySpeed &&
             !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
     private val albumArtController: HomeAlbumArtController by lazy {
         HomeAlbumArtController(
@@ -837,6 +764,7 @@ class HomeActivity : AppCompatActivity() {
         if (routeSystemEntry(initialCreate = true)) return
         PerfProbe.attachFrames(this, "Home") // PerfProbe (temporary diagnostic)
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("Home.binding.start")
+        telemetryCoordinator.attach(this)
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         dashboardActual = tipo
         cardMapEnabledActual = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
@@ -958,7 +886,7 @@ class HomeActivity : AppCompatActivity() {
             periodicTasksController.startThermalWatchdog()
         }
         startupOperationRunner.run("essentials.observers", ::observarFlujosDeDatos)
-        startupOperationRunner.run("essentials.telemetry", viewModel::registrarTelemetria)
+        startupOperationRunner.run("essentials.telemetry", telemetryCoordinator::registerTelemetry)
         startupOperationRunner.run(essentialRuntimeOperations("essentials"))
         startupOperationRunner.run("essentials.auto_resume_callback") {
             musicManager.onAutoResumeReady = autoLaunchController::scheduleReturnAfterAutoResume
@@ -976,7 +904,7 @@ class HomeActivity : AppCompatActivity() {
             viewModel.weatherManager.pedirConPrefs()
             periodicTasksController.startWeather()
         }
-        startupOperationRunner.run("secondary.map_fusion", mapFusionController::start)
+        startupOperationRunner.run("secondary.map_fusion", telemetryCoordinator::startFusion)
         startupOperationRunner.run("secondary.phone_card") { phoneCardController.start(lifecycleScope) }
         startupOperationRunner.run("secondary.deferred_clients") { (application as BlackBirdApplication).startDeferredClientsAfterHomeFrame() }
         startupOperationRunner.run("secondary.milestone") { PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED) }
@@ -996,7 +924,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun runStartupDecorative() {
         startupOperationRunner.run("decorative.presentation_owner") { startupPresentationOwner = HomeStartupPresentationOwner.DECORATIVE }
-        startupOperationRunner.run("decorative.thermal_motion", thermalBudgetController::reaplicar)
+        startupOperationRunner.run("decorative.thermal_motion", telemetryCoordinator.thermalBudget::reaplicar)
         startupOperationRunner.run("decorative.theme_motion") {
             themeMotionController.applyTheme(prefsCache.uiTheme, reason = HomeThemeApplyReason.COLD_DECORATIVE)
         }
@@ -1018,7 +946,7 @@ class HomeActivity : AppCompatActivity() {
     private fun essentialRuntimeOperations(prefix: String): List<StartupOperation> = listOf(
         startupOperation("$prefix.functional_state") { refreshFunctionalHomeState() },
         startupOperation("$prefix.thermal_budget") {
-            thermalBudgetController.reaplicarSinMovimiento()
+            telemetryCoordinator.thermalBudget.reaplicarSinMovimiento()
         },
         startupOperation("$prefix.music_start") { musicManager.iniciar() },
         startupOperation("$prefix.music_presentation") {
@@ -1027,68 +955,10 @@ class HomeActivity : AppCompatActivity() {
         startupOperation("$prefix.music_foreground") {
             musicManager.onHomeForegroundChanged(true)
         },
-        startupOperation("$prefix.radar_runtime") { ensureRadarRuntime() },
+        startupOperation("$prefix.radar_runtime") { telemetryCoordinator.ensureRadarRuntime() },
         startupOperation("$prefix.gps") { iniciarGPS() },
         startupOperation("$prefix.status_icons") { actualizarIconosEstado() }
     )
-
-    private fun ensureRadarRuntime() {
-        if (radarRuntimeController != null) return
-        val runtime = RadarRuntimeController(
-            cacheStore = RadarCacheStore(filesDir),
-            repository = RadarRepository(),
-            canonicalizer = RadarCanonicalizer(),
-            relevancePolicy = RadarRelevancePolicy(),
-            postToMain = { action -> runOnUiThread { action() } },
-            wallClockMs = System::currentTimeMillis,
-            elapsedClockMs = SystemClock::elapsedRealtime,
-            diagnosticGate = RadarRuntimeDiagnosticGate(
-                isActive = { CanBusDiagnosticLogger.isAcceptingEvents },
-                sessionToken = { CanBusDiagnosticLogger.activeSessionToken },
-                emit = CanBusDiagnosticLogger::log,
-            ),
-        )
-        radarRuntimeController = runtime
-        lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            runtime.state.collectLatest(::onRadarRuntimeStateChanged)
-        }
-        applyRadarPreference()
-    }
-
-    private fun applyRadarPreference() {
-        val runtime = radarRuntimeController ?: return
-        val enabled = profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
-        runtime.setEnabled(enabled)
-        if (!enabled) return
-        mapManager?.updateRadarRecords(
-            radarRecordDeliveryGate.replayCurrent(runtime.state.value)
-        )
-    }
-
-    private fun forwardRadarLocation(location: android.location.Location, isPrediction: Boolean) {
-        val vehicleSpeedKmh = viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh?.toFloat()
-        val sample = RadarMotionSampleResolver.resolve(location, vehicleSpeedKmh)
-        val recoveredGps = !isPrediction && !MapSafetyState.state.value.radarPositionFresh
-        if (!isPrediction) MapSafetyState.setRadarPositionFresh(true)
-        val runtime = radarRuntimeController
-        runtime?.onLocation(
-            location,
-            sample.bearingDegrees,
-            sample.speedKmh,
-        )
-        if (recoveredGps && runtime != null) {
-            val snapshot = runtime.state.value
-            MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
-        }
-        mapManager?.animateNearbyRadar(location)
-    }
-
-    private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
-        MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
-        radarRecordDeliveryGate.onSnapshot(snapshot)?.let { records ->
-            mapManager?.updateRadarRecords(records)
-        }
-    }
 
     private fun initializePendingMapIfSafe(): Boolean {
         val canInitialize = HomeMapStartupGate.canInitialize(
@@ -1173,7 +1043,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun bindCardMapPanel() {
-        locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
+        telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth)
         navigationController.bind(
             HomeNavigationController.NavigationViews(
                 card = views.navInfoCard,
@@ -1257,10 +1127,9 @@ class HomeActivity : AppCompatActivity() {
         ).also {
             mapPresentationController.startMapInitialization(MapDiagnostics.inspect(this))
             // The deferred map may not have existed when Home applied its thermal budget.
-            it.setCamaraCalmada(thermalBudgetController.level != ThermalLevel.NORMAL)
+            it.setCamaraCalmada(telemetryCoordinator.thermalBudget.level != ThermalLevel.NORMAL)
             it.inicializar(savedInstanceState)
-            val radarSnapshot = radarRuntimeController?.state?.value ?: RadarRuntimeSnapshot()
-            it.updateRadarRecords(radarRecordDeliveryGate.onMapAttached(radarSnapshot))
+            it.updateRadarRecords(telemetryCoordinator.onMapAttached())
             it.setPreferenciaEstilo(
                 profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
             )
@@ -1301,7 +1170,7 @@ class HomeActivity : AppCompatActivity() {
         // otra app encima). Se cancela aquí; al volver, repeatOnLifecycle re-colecta
         // musicManager.state → onMusicStateChanged → actualizarProgreso lo relanza.
         musicProgressController.detener()
-        viewModel.desregistrarTelemetria()
+        telemetryCoordinator.unregisterTelemetry()
         mapManager?.detener()
         musicTextController.onStop()
         super.onStop()
@@ -1490,8 +1359,8 @@ class HomeActivity : AppCompatActivity() {
             prefsCache.refresh()
             if (resumeCoordinatorInProgress) prefsRefreshedDuringResume = true
         }
-        hmiSafetyController.setWatchdogEnabled(prefsCache.thermalWatchdogOn)
-        applyRadarPreference()
+        telemetryCoordinator.setWatchdogEnabled(prefsCache.thermalWatchdogOn)
+        telemetryCoordinator.applyRadarPreference()
         applyStaticProfileState()
         refreshDrivingMotion()
     }
@@ -1528,7 +1397,7 @@ class HomeActivity : AppCompatActivity() {
             viewModel.weatherManager.pedirConPrefs()
             periodicTasksController.startWeather()
         }
-        startupOperationRunner.run("resume.secondary.map_fusion", mapFusionController::start)
+        startupOperationRunner.run("resume.secondary.map_fusion", telemetryCoordinator::startFusion)
         startupOperationRunner.run("resume.secondary.phone_card") { phoneCardController.start(lifecycleScope) }
     }
 
@@ -1537,11 +1406,11 @@ class HomeActivity : AppCompatActivity() {
             prefsCache.refresh()
             prefsRefreshedDuringResume = resumeCoordinatorInProgress
         }
-        hmiSafetyController.setWatchdogEnabled(prefsCache.thermalWatchdogOn)
+        telemetryCoordinator.setWatchdogEnabled(prefsCache.thermalWatchdogOn)
         synchronizeArtworkAccentSelection()
         publishFrameMetricsSection()
         actualizarFallbackMapa()
-        thermalBudgetController.reaplicar()
+        telemetryCoordinator.thermalBudget.reaplicar()
         themeMotionController.applyTheme(prefsCache.uiTheme, onlyIfChanged = true)
         aplicarWowModeEfectos()
         val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
@@ -1578,7 +1447,7 @@ class HomeActivity : AppCompatActivity() {
         // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
         // referencias fuertes a views de la Activity mientras está en background.
         // Sin esto, el LMK del AC8257 no puede reclamar la Activity.
-        mapFusionController.stop()
+        telemetryCoordinator.stopFusion()
         detenerGPS()
         mapManager?.pausar()
     }
@@ -1608,11 +1477,7 @@ class HomeActivity : AppCompatActivity() {
         phoneCardController.onDestroy()
         themeMotionController.onDestroy()
         stagedStartupController.onDestroyed()
-        radarRuntimeController?.let { runtime ->
-            runtime.release()
-            onRadarRuntimeStateChanged(runtime.state.value)
-        }
-        radarRuntimeController = null
+        telemetryCoordinator.releaseRadar()
         window.decorView.removeCallbacks(mapInitializationRunnable)
         window.decorView.removeCallbacks(postMapStartupRunnable)
         mapInitializationPending = false
@@ -1633,8 +1498,7 @@ class HomeActivity : AppCompatActivity() {
         musicProgressController.detener()
         radioWaveController.detener()
         musicAppIconController.onDestroy()
-        mapFusionController.stop()
-        detenerGPS()
+        telemetryCoordinator.detach()
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             CanBusDiagnosticLogger.log("MAP_RELEASE home_start managerPresent=${mapManager != null}")
         }
@@ -1731,7 +1595,7 @@ class HomeActivity : AppCompatActivity() {
     /** Presentation-only bindings intentionally wait until the dashboard is visible. */
     private fun finishDeferredViewBindings() {
         nativeRadioPresentationController.cacheDefaults()
-        locationStatusController.bindIcons(views.iconGps, views.iconBluetooth)
+        telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth)
         musicUiController.bindViews(
             HomeMusicUiController.MusicViews(
                 views.musicProgress,
@@ -1809,12 +1673,12 @@ class HomeActivity : AppCompatActivity() {
                     launch { musicManager.nextTrack.collectLatest { onNextTrackChanged(it) } }
                 }
                 launch { viewModel.weatherUiState.collectLatest { onWeatherUiStateChanged(it) } }
-                launch { viewModel.telemetryUiState.collectLatest { onTelemetryUiStateChanged(it) } }
+                telemetryCoordinator.observeTelemetry(this)
                 launch { musicManager.artworkPublicationFlow.collectLatest { publication ->
                     albumArtController.onMusicPublication(publication)
                     if (ui is Binding.Card) (views.btnPlayPause as? android.widget.ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
                 }}
-                launch { com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
+                telemetryCoordinator.observeMcu(this)
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
@@ -1837,26 +1701,13 @@ class HomeActivity : AppCompatActivity() {
         performanceSafetyController.onCanLog(state.active)
     }
 
-    private fun onMcuStateChanged(state: McuState) {
-        // El flush del log en ACC OFF se dispara desde JancarMcuEventMonitor (monitor de proceso),
-        // no aquí: este collector usa repeatOnLifecycle(STARTED) y no corre con Home en background.
-
-        // FIX-MCU-TRANSITION: McuState también emite por freno, ACC y key events —
-        // sin esta guardia, cada pisada de freno re-ejecutaba mapView.onResume(),
-        // radioWaveController.gestionar() y la preferencia de movimiento en Main Thread.
-        // Solo nos interesa la TRANSICIÓN de marcha atrás.
-        if (state.reverseActive == ultimoReverseActive) return
-        ultimoReverseActive = state.reverseActive
-        aplicarEstadoMarchaAtras(state.reverseActive)
-    }
-
     /**
      * Aplica (idempotente) el efecto de marcha atrás. Se invoca tanto en la TRANSICIÓN
      * (onMcuStateChanged) como al volver a Home con la marcha atrás aún activa (onResume),
      * donde el collector descarta el estado por repetido: sin re-aplicarlo, el mapa y las
      * animaciones que onResume reanudó quedarían vivos con la marcha atrás puesta.
      */
-    private fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
+    internal fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
         updateMiniEqualizerMotion()
         vinylController.onMotionPolicyChanged()
         albumArtController.reevaluateBackdropTransition()
@@ -1885,7 +1736,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun onTelemetryUiStateChanged(state: TelemetryUiState) {
+    internal fun renderTelemetryState(state: TelemetryUiState) {
         if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
         perfDashboard?.onStatus(state.status)
         performanceSafetyController.onRange(state.rangeKm)
@@ -1919,12 +1770,8 @@ class HomeActivity : AppCompatActivity() {
         activeDashboard?.renderSweep(rpm, speed)
     }
 
-    private fun actualizarEstadoTermicoPerformance(level: ThermalLevel, tempC: Int?) {
-        thermalBudgetController.onThermalUpdate(level, tempC)
-    }
-
     private suspend fun comprobarSaludTermica() {
-        hmiSafetyController.checkThermalHealth()
+        telemetryCoordinator.checkThermalHealth()
     }
 
     private fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
@@ -1970,8 +1817,8 @@ class HomeActivity : AppCompatActivity() {
             state = state,
             timestampMs = SystemClock.elapsedRealtime(),
             allowRadioWave = isStartupMotionAllowed() &&
-                thermalBudgetController.level != ThermalLevel.HOT &&
-                !thermalBudgetController.motionSuppressedBySpeed
+                telemetryCoordinator.thermalBudget.level != ThermalLevel.HOT &&
+                !telemetryCoordinator.thermalBudget.motionSuppressedBySpeed
         )
     }
 
@@ -2058,7 +1905,7 @@ class HomeActivity : AppCompatActivity() {
     private val decorativeMotionGate = com.ruben.launcherruby.ui.home.telemetry.HomeDrivingMotionGate()
 
     private fun refreshDrivingMotion() {
-        thermalBudgetController.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh)
+        telemetryCoordinator.thermalBudget.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh)
         val allowed = isTransitionMotionAllowed()
         if (decorativeMotionGate.shouldCancel(allowed)) cancelDecorativeTransitions()
     }
@@ -2067,8 +1914,8 @@ class HomeActivity : AppCompatActivity() {
         HomeTransitionMotionPolicy.allowsTransition(
             startupMotionAllowed = isStartupMotionAllowed(),
             transitionsEnabled = prefsCache.motion.transitions,
-            thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
-            suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+            thermalHot = telemetryCoordinator.thermalBudget.level == ThermalLevel.HOT,
+            suppressedBySpeed = telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
             reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
         )
 
@@ -2090,7 +1937,6 @@ class HomeActivity : AppCompatActivity() {
         )
     }
 
-
     private fun themeMotionEnvironment() = HomeThemeMotionController.Environment(
         animatedBackgroundEnabled = prefsCache.animatedBgMode != Prefs.BG_MODE_OFF,
         canvasIntensity = prefsCache.musicCanvasIntensity,
@@ -2099,8 +1945,8 @@ class HomeActivity : AppCompatActivity() {
         ambientMotionEnabled = prefsCache.motion.ambient,
         musicPlaying = musicManager.estaReproduciendo(),
         mapMotionEnabled = prefsCache.motion.map,
-        thermalHot = thermalBudgetController.level == ThermalLevel.HOT,
-        suppressedBySpeed = thermalBudgetController.motionSuppressedBySpeed,
+        thermalHot = telemetryCoordinator.thermalBudget.level == ThermalLevel.HOT,
+        suppressedBySpeed = telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
         reverseActive = JancarMcuEventMonitor.state.value.reverseActive
     ).also {
         DiagnosticGraphicsContext.home.motion(diagnosticHomeToken, it.musicCanvasActive,
@@ -2126,22 +1972,36 @@ class HomeActivity : AppCompatActivity() {
         musicModeControlsController.applyProgressColor(color)
     }
 
+    internal fun onGpsSpeedChanged(speedKmh: Int?) {
+        activeDashboard?.onGpsSpeed(speedKmh)
+        refreshDrivingMotion()
+    }
+
+    internal fun onGpsLocationChanged(location: android.location.Location) {
+        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
+        if (location.hasBearing()) classicDashboard?.renderBearing(location.bearing)
+    }
+
+    internal fun onGnssSignalChanged(signal: com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot) {
+        classicDashboard?.onGnssSignal(signal)
+    }
+
     @SuppressLint("MissingPermission")
     private fun iniciarGPS() {
-        locationStatusController.startGps()
+        telemetryCoordinator.startGps()
     }
 
     private fun detenerGPS() {
-        locationStatusController.stopGpsForScreenStop()
+        telemetryCoordinator.stopGps()
     }
 
     @SuppressLint("MissingPermission")
     private fun actualizarIconosEstado() {
-        locationStatusController.updateStatusIcons()
+        telemetryCoordinator.updateStatusIcons()
     }
 
     private fun actualizarIconosEstadoSiProcede() {
-        locationStatusController.updateStatusIconsIfNeeded()
+        telemetryCoordinator.updateStatusIconsIfNeeded()
     }
 
     private fun actualizarRelojYCalendario() {
@@ -2331,7 +2191,6 @@ class HomeActivity : AppCompatActivity() {
         private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.
-
 
         // Movido a funciones de instancia
     }

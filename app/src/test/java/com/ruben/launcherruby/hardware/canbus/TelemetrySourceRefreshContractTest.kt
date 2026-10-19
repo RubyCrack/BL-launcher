@@ -51,6 +51,15 @@ class TelemetrySourceRefreshContractTest {
                 "com.ruben.launcherruby.ui.activities.HomeActivity\$resumeCoordinator\$2\$1",
                 "public void refreshTelemetrySource();"
             ),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.refreshTelemetrySource:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(
+                "com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator",
+                "public final void refreshTelemetrySource();"
+            ),
+            JavapBytecode.invocation("HomeActivity.getViewModel\$app:"),
+            JavapBytecode.invocation("HomeViewModel.getCarManager:"),
             JavapBytecode.invocation("CarTelemetryManager.refreshTelemetrySource:")
         )
         JavapBytecode.assertInOrder(

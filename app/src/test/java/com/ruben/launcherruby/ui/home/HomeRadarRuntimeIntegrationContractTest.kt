@@ -13,27 +13,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeRadarRuntimeIntegrationContractTest {
-    private val source = File(
+    private val home = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+    ).readText()
+
+    private val telemetry = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt"
     ).readText()
 
     @Test
     fun oneRuntimeIsCreatedByEssentialsOutsideMapInitialization() {
-        assertEquals(1, Regex("""RadarRuntimeController\(""").findAll(source).count())
+        assertEquals(1, Regex("""RadarRuntimeController\(""").findAll(telemetry).count())
+        assertFalse(home.contains("RadarRuntimeController("))
 
-        val essentials = source.substringAfter("private fun essentialRuntimeOperations")
-            .substringBefore("private fun ensureRadarRuntime")
-        val runtimeFactory = sourceMethod("private fun ensureRadarRuntime")
-        val mapInitialization = sourceMethod("private fun inicializarMapaPostLaunch")
+        val essentials = home.substringAfter("private fun essentialRuntimeOperations")
+            .substringBefore("private fun initializePendingMapIfSafe")
+        val runtimeFactory = sourceMethod("fun ensureRadarRuntime")
+        val mapInitialization = balancedBlock(home, "private fun inicializarMapaPostLaunch")
 
-        assertTrue(essentials.contains("ensureRadarRuntime()"))
+        assertTrue(essentials.contains("telemetryCoordinator.ensureRadarRuntime()"))
         assertTrue(runtimeFactory.contains("RadarRuntimeController("))
         assertFalse(mapInitialization.contains("RadarRuntimeController("))
     }
 
     @Test
     fun fusedRealAndPredictedLocationsReachRuntimeBeforeOptionalMapRendering() {
-        val fusion = sourceProperty("private val mapFusionController by lazy")
+        val fusion = sourceProperty("private val mapFusionController:")
         assertEquals(2, Regex("forwardRadarLocation\\(loc, isPrediction = (true|false)\\)").findAll(fusion).count())
 
         val real = fusion.substringAfter("applyRealLocation = { loc ->")
@@ -52,7 +57,7 @@ class HomeRadarRuntimeIntegrationContractTest {
     fun runtimeSnapshotsReachHeadlessSafetyStateBeforeOptionalMapOverlay() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(
-                HOME,
+                TELEMETRY,
                 "private final void onRadarRuntimeStateChanged(" +
                     "com.ruben.launcherruby.features.maps.radar.RadarRuntimeSnapshot);"
             ),
@@ -106,7 +111,7 @@ class HomeRadarRuntimeIntegrationContractTest {
         assertSame(loadedRecords, gate.replayCurrent(sameRuntimeAfterSettings))
         assertNull(gate.onSnapshot(sameRuntimeAfterSettings.copy(updatedAtElapsedMs = 11L)))
 
-        val preferenceRefresh = sourceMethod("private fun applyRadarPreference")
+        val preferenceRefresh = sourceMethod("fun applyRadarPreference")
         assertTrue(preferenceRefresh.contains("runtime.state.value"))
         assertTrue(preferenceRefresh.contains("radarRecordDeliveryGate.replayCurrent("))
         assertFalse(preferenceRefresh.contains("ensureRadarRuntime("))
@@ -119,10 +124,10 @@ class HomeRadarRuntimeIntegrationContractTest {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(HOME, "private final void refreshFunctionalHomeState();"),
             JavapBytecode.invocation("HomePrefsCache.refresh:"),
-            JavapBytecode.invocation("applyRadarPreference:")
+            JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:")
         )
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "private final void applyRadarPreference();"),
+            JavapBytecode.method(TELEMETRY, "public final void applyRadarPreference();"),
             JavapBytecode.invocation("ProfilePrefsManager.getBoolean:"),
             JavapBytecode.invocation("RadarRuntimeController.setEnabled:")
         )
@@ -130,7 +135,7 @@ class HomeRadarRuntimeIntegrationContractTest {
 
     @Test
     fun gpsExpiryHidesRadarUntilTheNextForwardedPosition() {
-        assertTrue(source.contains("onFixExpired = { MapSafetyState.setRadarPositionFresh(false) }"))
+        assertTrue(telemetry.contains("onFixExpired = { MapSafetyState.setRadarPositionFresh(false) }"))
         val forwarding = sourceMethod("private fun forwardRadarLocation")
         val freshness = forwarding.indexOf("MapSafetyState.setRadarPositionFresh(true)")
         val selection = forwarding.indexOf("runtime?.onLocation(")
@@ -146,8 +151,14 @@ class HomeRadarRuntimeIntegrationContractTest {
     fun destroyReleasesRuntimeBeforeActivityLifecycleEnds() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(HOME, "protected void onDestroy();"),
-            JavapBytecode.invocation("RadarRuntimeController.release:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.releaseRadar:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(TELEMETRY, "public final void releaseRadar();"),
+            JavapBytecode.invocation("Job\$DefaultImpls.cancel\$default:"),
+            JavapBytecode.invocation("RadarRuntimeController.release:"),
+            JavapBytecode.invocation("onRadarRuntimeStateChanged:")
         )
     }
 
@@ -169,18 +180,18 @@ class HomeRadarRuntimeIntegrationContractTest {
 
     @Test
     fun existingRuntimeDoesNotReplayRadarTwiceDuringResumeEssentials() {
-        val runtimeFactory = sourceMethod("private fun ensureRadarRuntime")
+        val runtimeFactory = sourceMethod("fun ensureRadarRuntime")
 
         assertTrue(runtimeFactory.contains("if (radarRuntimeController != null) return"))
         assertEquals(1, Regex("applyRadarPreference\\(\\)").findAll(runtimeFactory).count())
         assertTrue(runtimeFactory.indexOf("RadarRuntimeController(") < runtimeFactory.indexOf("applyRadarPreference()"))
     }
 
-    private fun sourceMethod(signature: String): String = balancedBlock(signature)
+    private fun sourceMethod(signature: String): String = balancedBlock(telemetry, signature)
 
-    private fun sourceProperty(signature: String): String = balancedBlock(signature)
+    private fun sourceProperty(signature: String): String = balancedBlock(telemetry, signature)
 
-    private fun balancedBlock(signature: String): String {
+    private fun balancedBlock(source: String, signature: String): String {
         val start = source.indexOf(signature)
         require(start >= 0) { "Missing source block $signature" }
         val openingBrace = source.indexOf('{', start)
@@ -199,6 +210,7 @@ class HomeRadarRuntimeIntegrationContractTest {
     }
 
     private companion object {
+        const val TELEMETRY = "com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator"
         const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
     }
 }

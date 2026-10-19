@@ -17,7 +17,7 @@ class HomeLifecycleContractTest {
             homeMethod("protected void onStop();"),
             JavapBytecode.invocation("HomeStagedStartupController.onStopped:"),
             JavapBytecode.invocation("HomeMusicProgressController.detener:"),
-            JavapBytecode.invocation("HomeViewModel.desregistrarTelemetria:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.unregisterTelemetry:"),
             JavapBytecode.invocation("MapManager.detener:"),
             JavapBytecode.invocation("HomeMusicTextController.onStop:"),
             JavapBytecode.invocation("AppCompatActivity.onStop:")
@@ -36,8 +36,35 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("AppCompatActivity.onPause:"),
-            JavapBytecode.invocation("HomeMapFusionController.stop:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.stopFusion:"),
+            JavapBytecode.invocation("detenerGPS:"),
             JavapBytecode.invocation("MapManager.pausar:")
+        )
+    }
+
+    @Test
+    fun telemetryLifecycleDelegatesReachTheOriginalOwners() {
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(TELEMETRY, "public final void unregisterTelemetry();"),
+            JavapBytecode.invocation("HomeViewModel.desregistrarTelemetria:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(TELEMETRY, "public final void stopFusion();"),
+            JavapBytecode.invocation("HomeMapFusionController.stop:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void detenerGPS();"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.stopGps:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(TELEMETRY, "public final void stopGps();"),
+            JavapBytecode.invocation("HomeLocationStatusController.stopGpsForScreenStop:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(TELEMETRY, "public final void detach();"),
+            JavapBytecode.invocation("releaseRadar:"),
+            JavapBytecode.invocation("HomeMapFusionController.stop:"),
+            JavapBytecode.invocation("HomeLocationStatusController.detach:")
         )
     }
 
@@ -63,6 +90,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomePhoneCardController.onDestroy:"),
             JavapBytecode.invocation("HomeThemeMotionController.onDestroy:"),
             JavapBytecode.invocation("HomeStagedStartupController.onDestroyed:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.releaseRadar:"),
             JavapBytecode.invocation("View.removeCallbacks:"),
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),
             JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
@@ -73,6 +101,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeVinylController.onDestroy:"),
             JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.detach:"),
             JavapBytecode.invocation("MapManager.liberar:"),
             JavapBytecode.invocation("HomeMapPresentationController.clear:"),
             JavapBytecode.invocation("HomeMusicAppSelectorController.dismiss:"),
@@ -139,7 +168,7 @@ class HomeLifecycleContractTest {
         )
         JavapBytecode.assertInOrder(
             homeMethod(
-                "private final void onTelemetryUiStateChanged(" +
+                "public final void renderTelemetryState\$app(" +
                     "com.ruben.launcherruby.ui.home.TelemetryUiState);"
             ),
             JavapBytecode.invocation("HomePerformanceSafetyController.onRange:")
@@ -155,7 +184,7 @@ class HomeLifecycleContractTest {
         )
         JavapBytecode.assertInOrder(
             homeMethod(
-                "private final void onTelemetryUiStateChanged(" +
+                "public final void renderTelemetryState\$app(" +
                     "com.ruben.launcherruby.ui.home.TelemetryUiState);"
             ),
             JavapBytecode.invocation("HomeNightModeController.onLightsChanged:")
@@ -221,6 +250,7 @@ class HomeLifecycleContractTest {
         JavapBytecode.method(HOME_ACTIVITY, signature)
 
     private companion object {
+        const val TELEMETRY = "com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator"
         const val HOME_ACTIVITY = "com.ruben.launcherruby.ui.activities.HomeActivity"
     }
 }

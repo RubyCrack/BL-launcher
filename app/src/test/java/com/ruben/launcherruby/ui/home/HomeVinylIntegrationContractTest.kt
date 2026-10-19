@@ -51,7 +51,7 @@ class HomeVinylIntegrationContractTest {
     @Test
     fun reverseChangesNotifyVinylImmediately() {
         JavapBytecode.assertInOrder(
-            homeMethod("private final void aplicarEstadoMarchaAtras(boolean);"),
+            homeMethod("public final void aplicarEstadoMarchaAtras\$app(boolean);"),
             JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.reevaluateBackdropTransition:")
         )
@@ -61,7 +61,7 @@ class HomeVinylIntegrationContractTest {
     fun speedCalmPathNotifiesVinylBeforeOtherDecorations() {
         val calm = JavapBytecode.methodContainingInvocation(
             HOME,
-            "thermalBudgetController_delegate\$lambda",
+            "createTelemetryThermalBudget\$lambda",
             JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
         )
 
