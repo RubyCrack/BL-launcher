@@ -82,6 +82,26 @@ class WeatherRecoveryTest {
         } finally { f.close() }
     }
 
+    @Test fun concurrentConfiguredRefreshesKeepTheNewDestinationAndCoalesceItsRequest() = runBlocking {
+        val f = Fixture()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            f.beforeResponse = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+            f.manager.pedirConPrefs()
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            f.beforeResponse = {}
+            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 42.0)
+            coroutineScope {
+                repeat(32) { launch(Dispatchers.IO) { f.manager.pedirConPrefs() } }
+            }
+            f.awaitIdle(2)
+            release.countDown()
+            assertEquals(2, f.urls.size)
+            assertEquals(WeatherLocationPolicy.Coordinates(42.0, -3.0), f.cache.load()?.coordinates)
+        } finally { release.countDown(); f.close() }
+    }
+
     @Test fun configuredLocationChangeRefreshesImmediatelyAndSameTargetKeepsThrottle() = runBlocking {
         val f = Fixture()
         try {
@@ -291,19 +311,17 @@ class WeatherRecoveryTest {
         fun newManager() = WeatherManager(context, profile, Dispatchers.IO, Dispatchers.Main,
             WeatherApiClient(client), WeatherCityResolver { _, _ -> "Test" }, now::get)
         suspend fun awaitIdle(expectedCalls: Int) = withTimeout(5_000L) {
-            val coordinator = WeatherManager::class.java.getDeclaredField("requestCoordinator")
-                .apply { isAccessible = true }.get(manager) as WeatherRequestCoordinator
+            val scope = WeatherManager::class.java.getDeclaredField("scope")
+                .apply { isAccessible = true }.get(manager) as CoroutineScope
             while (true) {
-                if (urls.size >= expectedCalls) {
-                    val lease = coordinator.tryStart(now.get(), 0L, 0L, 0L, true)
-                    if (lease != null) { lease.close(); break }
-                }
+                if (urls.size >= expectedCalls && scope.coroutineContext[Job]!!.children.none { it.isActive }) break
                 delay(10L)
             }
         }
         fun close() {
             manager.liberar()
-            client.dispatcher.executorService.shutdownNow()
+            client.dispatcher.executorService.shutdown()
+            check(client.dispatcher.executorService.awaitTermination(5, TimeUnit.SECONDS))
             client.connectionPool.evictAll()
             context.clear()
         }

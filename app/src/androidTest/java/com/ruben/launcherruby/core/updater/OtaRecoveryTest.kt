@@ -203,6 +203,33 @@ class OtaRecoveryTest {
         assertFalse(File(cache, "${release.sha256}.part").exists())
     }
 
+    @Test fun completedPartialIsPackageVerifiedBeforeAnyNewDownloadAndInvalidVersionIsRejected() = runBlocking {
+        val bytes = File(target.applicationInfo.sourceDir).readBytes()
+        val release = release(bytes)
+        File(cache, "${release.sha256}.part").writeBytes(bytes)
+        var packageChecks = 0
+        var requests = 0
+        val checkedContext = object : ContextWrapper(context) {
+            override fun getPackageName(): String {
+                packageChecks++
+                return super.getPackageName()
+            }
+        }
+        clientField.set(null, originalClient.newBuilder().addInterceptor { chain ->
+            requests++
+            assertTrue("Verify the completed partial before opening HTTP", packageChecks > 0)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(503).message("fixture").body("".toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(checkedContext, release.sha256) { }
+        assertEquals(1, requests)
+        // Same signature/package but installed version: it must never become an update.
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+        assertFalse(File(cache, "${release.sha256}.apk").exists())
+    }
+
     @Test fun cancelledRestoreDoesNotDeleteOrPublishItsUnfinishedVerification() = runBlocking {
         val bytes = "not an APK".toByteArray()
         val release = release(bytes)

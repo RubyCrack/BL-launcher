@@ -255,6 +255,14 @@ internal object OtaUpdater {
             partial.parentFile?.mkdirs()
             try {
                 if (paused) error("Descarga pausada")
+                if (partial.length() == release.size) {
+                    cacheMutex.withLock {
+                        if (verifyApk(context, partial, release)) {
+                            completeDownload(context, partial, ready, release)
+                            return@withContext
+                        }
+                    }
+                }
                 var offset = partial.length().takeIf { it < release.size } ?: 0L
                 if (offset == 0L) partial.delete()
                 require(partial.parentFile?.usableSpace ?: 0L >= release.size - offset + 32L * 1024L * 1024L) {
@@ -318,12 +326,7 @@ internal object OtaUpdater {
                 }
                 cacheMutex.withLock {
                     require(verifyApk(context, partial, release)) { "APK, tamaño, SHA-256 o firma no válidos" }
-                    currentCoroutineContext().ensureActive()
-                    if (paused) error("Descarga pausada")
-                    require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
-                    saveVerifiedMetadata(context, release)
-                    pruneOldDownloads(context, release)
-                    mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
+                    completeDownload(context, partial, ready, release)
                 }
             } catch (failure: Exception) {
                 val interrupted = paused || failure is CancellationException
@@ -338,6 +341,15 @@ internal object OtaUpdater {
                 activeCall = null
             }
         }
+
+    private suspend fun completeDownload(context: Context, partial: File, ready: File, release: OtaRelease) {
+        currentCoroutineContext().ensureActive()
+        if (paused) error("Descarga pausada")
+        require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
+        saveVerifiedMetadata(context, release)
+        pruneOldDownloads(context, release)
+        mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
+    }
 
     suspend fun verifiedApk(context: Context): File? = withContext(Dispatchers.IO) {
         val current = state.value

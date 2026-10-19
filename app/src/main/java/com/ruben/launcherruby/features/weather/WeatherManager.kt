@@ -10,8 +10,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /** Coordinates weather sources, serialized requests and publication; owns no Activity. */
 class WeatherManager internal constructor(
@@ -74,8 +75,8 @@ class WeatherManager internal constructor(
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
 
-    private val requestCoordinator = WeatherRequestCoordinator()
-    private val activeRequest = AtomicReference<Job?>()
+    private val requestMutex = Mutex()
+    private var activeRequest: ActiveRequest? = null
     private var unitRefreshGeneration = 0L
     private val inicializacion = CompletableDeferred<Unit>()
 
@@ -87,6 +88,8 @@ class WeatherManager internal constructor(
         val coordinates: WeatherLocationPolicy.Coordinates,
         val configured: Boolean = false
     )
+
+    private data class ActiveRequest(val coordinates: WeatherLocationPolicy.Coordinates, val job: Job)
 
     // A released manager cannot restart work.
     private val liberado = AtomicBoolean(false)
@@ -237,39 +240,40 @@ class WeatherManager internal constructor(
             marcarEstadoActualComoCacheSiViejo()
             if (!isActive) return@launch
             try {
-                var destination = target()
-                while (destination.configured && destination.coordinates.isValid()) {
-                    val previous = activeRequest.get() ?: break
-                    if (lastAttemptCoordinates == destination.coordinates) break
-                    previous.cancelAndJoin()
-                    destination = target()
-                }
-                val coordinates = destination.coordinates
-                if (!coordinates.isValid()) return@launch
-                if (destination.configured) {
-                    withContext(mainDispatcher) {
-                        if (weatherReducerState.apiState != null && lastFetchCoordinates != coordinates) {
-                            reducirEstado(WeatherStateReducer.Event.MarkStale)
-                            publicarEstadoActual()
+                requestMutex.withLock {
+                    val destination = target()
+                    val coordinates = destination.coordinates
+                    if (!coordinates.isValid()) return@withLock
+                    val previous = activeRequest?.takeUnless { it.job.isCompleted }
+                    if (previous != null) {
+                        if (!destination.configured || previous.coordinates == coordinates) return@withLock
+                        previous.job.cancelAndJoin()
+                    }
+                    if (destination.configured) {
+                        withContext(mainDispatcher) {
+                            if (weatherReducerState.apiState != null && lastFetchCoordinates != coordinates) {
+                                reducirEstado(WeatherStateReducer.Event.MarkStale)
+                                publicarEstadoActual()
+                            }
                         }
                     }
-                }
-                val lease = requestCoordinator.tryStart(
-                    nowMs = nowMs(),
-                    lastOkMs = ultimaConsultaOkMs,
-                    lastAttemptMs = ultimoIntentoMs,
-                    throttleMs = throttleMs,
-                    ignoreThrottle = ignorarThrottle ||
-                        (destination.configured && lastAttemptCoordinates != coordinates)
-                ) ?: return@launch
-                val job = currentCoroutineContext().job
-                activeRequest.set(job)
-                try {
-                    registrarIntento(coordinates)
-                    realizarConsultaApi(coordinates.latitude, coordinates.longitude)
-                } finally {
-                    lease.close()
-                    activeRequest.compareAndSet(job, null)
+                    if (!WeatherPolicy.puedePedir(nowMs(), ultimaConsultaOkMs, ultimoIntentoMs,
+                            throttleMs, ignorarThrottle ||
+                                (destination.configured && lastAttemptCoordinates != coordinates))) return@withLock
+
+                    val job = scope.launch(start = CoroutineStart.LAZY) {
+                        try {
+                            registrarIntento(coordinates)
+                            realizarConsultaApi(coordinates.latitude, coordinates.longitude)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
+                            marcarEstadoActualComoCacheSiViejo()
+                        }
+                    }
+                    activeRequest = ActiveRequest(coordinates, job)
+                    job.start()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -325,7 +329,7 @@ class WeatherManager internal constructor(
         currentCoroutineContext().ensureActive()
         guardarEnCache(newState, WeatherLocationPolicy.Coordinates(lat, lon))
 
-        // Keep the request lease while resolving: no overlapping API/cache writers.
+        // The request remains active while resolving: no overlapping API/cache writers.
         // The reading is already visible and survives a failed or canceled geocoder.
         val city = cityResolver.resolve(lat, lon)
         currentCoroutineContext().ensureActive()
@@ -368,7 +372,6 @@ class WeatherManager internal constructor(
     fun liberar() {
         liberado.set(true)
         scope.cancel()
-        requestCoordinator.reset()
     }
 
     private suspend fun cargarPreferenciasIniciales() {
