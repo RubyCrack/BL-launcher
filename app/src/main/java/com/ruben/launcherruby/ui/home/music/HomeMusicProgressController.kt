@@ -312,6 +312,19 @@ class HomeMusicProgressController(
         pendingSeek.reset()
     }
 
+    fun detach() {
+        detener()
+        // ViewCompat replaces null with a compat delegate; terminal cleanup removes it.
+        views.musicProgressTouch?.let {
+            it.setOnTouchListener(null)
+            it.accessibilityDelegate = null
+        }
+        views.musicProgressRing?.let {
+            it.setOnTouchListener(null)
+            it.accessibilityDelegate = null
+        }
+    }
+
     private fun synchronizePlaybackIdentity(state: MusicManager.MusicState) {
         val identity = state.playbackIdentity()
         if (identity == playbackIdentity) return

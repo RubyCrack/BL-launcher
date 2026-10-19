@@ -127,4 +127,51 @@ class HomeViews {
     lateinit var btnSettings: View
     var btnProfile:           ImageView? = null
     var btnProfileTouchTarget: View? = null
+
+    internal fun clearMusicViews() {
+        (btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)?.setAnimationBudget(null)
+        musicAnimatedBackground?.pausarAnimador()
+        listOfNotNull(btnPlayPause, btnNext, btnPrev, btnSelectorMusica,
+            btnShuffle, btnRepeat, btnSpotifyPlaylists, musicWidget).forEach {
+            it.setOnClickListener(null)
+            it.animate().withEndAction(null).setListener(null).cancel()
+        }
+        if (::btnMusic.isInitialized) {
+            btnMusic.setOnClickListener(null)
+            btnMusic.animate().withEndAction(null).setListener(null).cancel()
+            btnMusic.setImageDrawable(null)
+        }
+        imgAlbum?.setImageDrawable(null)
+        musicAlbumBackdrop?.setImageDrawable(null)
+        imgAppActual?.setImageDrawable(null)
+        imgAlbum = null
+        musicAlbumBackdrop = null
+        imgAppActual = null
+        albumCard = null
+        musicWidget = null
+        musicBackdropHost = null
+        musicBackdropForegroundAnchors = null
+        musicAnimatedBackground = null
+        txtSongName = null
+        txtArtistAndAlbum = null
+        txtNextTrack = null
+        txtTimeCurrent = null
+        txtTimeTotal = null
+        musicProgress = null
+        musicProgressBlock = null
+        musicProgressRing = null
+        musicProgressTouch = null
+        musicProgressContainer = null
+        controlsLayout = null
+        btnPlayPause = null
+        btnNext = null
+        btnPrev = null
+        btnShuffle = null
+        btnRepeat = null
+        btnSelectorMusica = null
+        btnSpotifyPlaylists = null
+        radioWaveView = null
+        cardMusic = null
+    }
+
 }

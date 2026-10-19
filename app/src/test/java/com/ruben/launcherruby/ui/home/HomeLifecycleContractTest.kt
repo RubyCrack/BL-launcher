@@ -99,16 +99,50 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomePerformanceSafetyController.clear:"),
             JavapBytecode.invocation("HomeNightModeController.clear:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
-            JavapBytecode.invocation("HomeVinylController.onDestroy:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
+            JavapBytecode.invocation("HomeMediaCoordinator.releasePlaybackUi:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.detach:"),
             JavapBytecode.invocation("MapManager.liberar:"),
             JavapBytecode.invocation("HomeMapPresentationController.clear:"),
-            JavapBytecode.invocation("HomeMusicAppSelectorController.dismiss:"),
+            JavapBytecode.invocation("HomeMediaCoordinator.dismissSelector:"),
             JavapBytecode.invocation("HomeStartupPermissionsController.dismissDialogs:"),
-            JavapBytecode.invocation("MusicManager.setOnAutoResumeReady:"),
+            JavapBytecode.invocation("HomeMediaCoordinator.detach:"),
             JavapBytecode.invocation("HomeAutoLaunchController.destroy:")
         )
+    }
+
+    @Test
+    fun mediaReleaseAndCallbackDetachReachTheirOriginalOwners() {
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(MEDIA, "public final void releasePlaybackUi();"),
+            JavapBytecode.invocation("HomeVinylController.onDestroy:"),
+            JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
+            JavapBytecode.invocation("HomeMusicProgressController.detach:"),
+            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("HomeMusicAppIconController.onDestroy:")
+        )
+        val detach = JavapBytecode.method(MEDIA, "public final void detach();")
+        JavapBytecode.assertInOrder(detach,
+            JavapBytecode.invocation("MusicManager.getOnAutoResumeReady:"),
+            JavapBytecode.branch("if_acmpne"),
+            JavapBytecode.invocation("MusicManager.setOnAutoResumeReady:"),
+            JavapBytecode.invocation("MusicManager.getOnMusicAppOpening:"),
+            JavapBytecode.branch("if_acmpne"),
+            JavapBytecode.invocation("MusicManager.setOnMusicAppOpening:")
+        )
+        assertFalse(detach.contains("MusicManager.liberar:"))
+        val source = java.io.File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
+        val bind = source.substringAfter("fun bindManagerCallbacks()").substringBefore("fun observeMusic")
+        assertTrue(bind.contains("val manager = musicManager"))
+        assertTrue(bind.contains("callbackManager = manager"))
+        assertTrue(bind.contains("manager.onAutoResumeReady = resume"))
+        assertTrue(bind.contains("manager.onMusicAppOpening = opening"))
+        val unbind = source.substringAfter("fun detach()")
+        assertTrue(unbind.contains("val manager = callbackManager"))
+        assertTrue(unbind.contains("if (manager?.onAutoResumeReady === autoResumeCallback) manager?.onAutoResumeReady = null"))
+        assertTrue(unbind.contains("if (manager?.onMusicAppOpening === appOpeningCallback) manager?.onMusicAppOpening = null"))
+        assertFalse(source.contains("musicManager.liberar()"))
+        assertTrue(JavapBytecode.method("com.ruben.launcherruby.ui.home.HomeViewModel", "protected void onCleared();")
+            .contains("MusicManager.liberar:"))
     }
 
     @Test
@@ -124,25 +158,27 @@ class HomeLifecycleContractTest {
 
     @Test
     fun musicTextUpdate_delegatesToController() {
-        val method = homeMethod(
-            "private final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
+        val method = JavapBytecode.method(MEDIA,
+            "public final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
         )
 
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"),
+            JavapBytecode.invocation("MusicUiState.getTituloMostrable:"),
+            JavapBytecode.invocation("MusicUiState.getSubtituloMostrable:"),
             JavapBytecode.invocation("MusicUiState.isPlaying:"),
             JavapBytecode.invocation("HomeMusicTextController.render:")
         )
     }
 
     @Test fun musicTransitionsUseTheSharedMotionDecisionAndPauseCancelsThem() {
-        assertTrue(homeMethod(
-            "private final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
-        ).contains("isTransitionMotionAllowed:"))
+        assertTrue(JavapBytecode.method(MEDIA,
+            "public final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
+        ).contains("isTransitionMotionAllowed\$app:"))
         assertTrue(homeMethod("protected void onPause();").contains("cancelDecorativeTransitions:"))
         assertTrue(homeMethod("private final void applyGraphicsQualityPresentationNow(boolean);")
-            .contains("isTransitionMotionAllowed:"))
+            .contains("isTransitionMotionAllowed\$app:"))
     }
 
     @Test
@@ -209,6 +245,11 @@ class HomeLifecycleContractTest {
     fun deferredViewBinding_bindsMusicTextControllerBeforeObservers() {
         JavapBytecode.assertInOrder(
             homeMethod("private final void finishDeferredViewBindings();"),
+            JavapBytecode.invocation("HomeMediaCoordinator.bindViews:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(MEDIA, "public final void bindViews();"),
+            JavapBytecode.invocation("HomeMusicUiController.bindViews:"),
             JavapBytecode.invocation("HomeMusicTextController.bindViews:")
         )
     }
@@ -250,6 +291,7 @@ class HomeLifecycleContractTest {
         JavapBytecode.method(HOME_ACTIVITY, signature)
 
     private companion object {
+        const val MEDIA = "com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator"
         const val TELEMETRY = "com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator"
         const val HOME_ACTIVITY = "com.ruben.launcherruby.ui.activities.HomeActivity"
     }

@@ -39,8 +39,8 @@ class HomeVinylIntegrationContractTest {
     @Test
     fun vinylMotionProviderReadsStartupSpeedAndLiveReverseState() {
         JavapBytecode.assertInOrder(
-            homeMethod("private final boolean vinylMotionAllowed();"),
-            JavapBytecode.invocation("isStartupMotionAllowed:"),
+            JavapBytecode.method(MEDIA, "private final boolean vinylMotionAllowed();"),
+            JavapBytecode.invocation("isStartupMotionAllowed\$app:"),
             JavapBytecode.invocation("HomeThermalBudgetController.getMotionSuppressedBySpeed:"),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
@@ -106,6 +106,7 @@ class HomeVinylIntegrationContractTest {
     private fun homeMethod(signature: String) = JavapBytecode.method(HOME, signature)
 
     private companion object {
+        const val MEDIA = "com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator"
         const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
     }
 }

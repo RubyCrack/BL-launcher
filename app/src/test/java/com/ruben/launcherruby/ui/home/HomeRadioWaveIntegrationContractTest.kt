@@ -45,16 +45,15 @@ class HomeRadioWaveIntegrationContractTest {
     @Test
     fun radioWaveEnvironmentReadsHostStartupSpeedAndLiveReverseState() {
         val method = JavapBytecode.method(
-            HOME,
+            MEDIA,
             "private final com.ruben.launcherruby.ui.home.music.HomeRadioWaveController\$Environment " +
                 "radioWaveEnvironment();"
         )
 
         JavapBytecode.assertInOrder(
             method,
-            JavapBytecode.invocation("isFinishing:"),
-            JavapBytecode.invocation("isDestroyed:"),
-            JavapBytecode.invocation("isStartupMotionAllowed:"),
+            JavapBytecode.invocation("isHostGone:"),
+            JavapBytecode.invocation("isStartupMotionAllowed\$app:"),
             JavapBytecode.invocation("HomeThermalBudgetController.getMotionSuppressedBySpeed:"),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
@@ -99,22 +98,26 @@ class HomeRadioWaveIntegrationContractTest {
     @Test
     fun constructionConnectsTheLiveEnvironmentProvider() {
         val construction = JavapBytecode.methodContainingInvocation(
-            HOME, "radioWaveController_delegate",
+            MEDIA, "getRadioWaveController",
             JavapBytecode.invocation("HomeRadioWaveController.\"<init>\":")
         )
         val providerClass = JavapBytecode.instructions(construction).single {
-            it.opcode == "new" && it.operand.contains("HomeActivity\$radioWaveController")
+            it.opcode == "new" && it.operand.contains("HomeMediaCoordinator\$radioWaveController")
         }.operand.substringAfter("// class ").replace('/', '.')
         JavapBytecode.assertInOrder(
             JavapBytecode.method(providerClass,
                 "public final com.ruben.launcherruby.ui.home.music.HomeRadioWaveController\$Environment invoke();"),
             JavapBytecode.invocation("access\$radioWaveEnvironment:")
         )
+        val liveness = JavapBytecode.method(MEDIA, "private final boolean isHostGone();")
+        assertTrue(liveness.contains("isDestroyed:"))
+        assertTrue(liveness.contains("isFinishing:"))
         val start = JavapBytecode.method(HOME, "protected void onStart();")
         assertFalse(start.contains("HomeRadioWaveController.onResume:"))
     }
 
     private companion object {
+        const val MEDIA = "com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator"
         const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
     }
 }

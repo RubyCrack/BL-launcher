@@ -44,7 +44,7 @@ class HomePhoneIntegrationContractTest {
         val provider = JavapBytecode.methodContainingInvocation(HOME,
             "phoneCardController_delegate\$lambda", JavapBytecode.invocation("JancarMcuEventMonitor.getState:"))
         JavapBytecode.assertInOrder(provider,
-            JavapBytecode.invocation("isStartupMotionAllowed:"),
+            JavapBytecode.invocation("isStartupMotionAllowed\$app:"),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
             JavapBytecode.invocation("McuState.getReverseActive:"))

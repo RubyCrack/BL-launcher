@@ -32,11 +32,11 @@ class HomeTelemetrySpeedContractTest {
             .substringBefore("private fun onMapSafetyStateChanged")
         val expected = listOf(
             "repeatOnLifecycle(Lifecycle.State.STARTED)",
-            "musicManager.state.collectLatest",
-            "musicManager.nextTrack.collectLatest",
+            "mediaCoordinator.observeMusic(this)",
+            "mediaCoordinator.observeNextTrack(this)",
             "viewModel.weatherUiState.collectLatest",
             "telemetryCoordinator.observeTelemetry(this)",
-            "musicManager.artworkPublicationFlow.collectLatest",
+            "mediaCoordinator.observeArtwork(this)",
             "telemetryCoordinator.observeMcu(this)",
             "MapSafetyState.state.collectLatest",
             "NavigationState.state.collectLatest",
@@ -50,6 +50,17 @@ class HomeTelemetrySpeedContractTest {
             assertTrue("Missing or reordered observer $marker", index > previous)
             previous = index
         }
+        val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
+        listOf("Music" to "musicManager.state", "NextTrack" to "musicManager.nextTrack", "Artwork" to "musicManager.artworkPublicationFlow").forEach { (kind, flow) ->
+            val observer = media.substringAfter("fun observe$kind(scope: CoroutineScope)").substringBefore("\n    fun ")
+            assertTrue("Missing scoped flow $kind", observer.contains("val state = $flow"))
+            assertTrue("Missing child collection $kind", observer.contains("scope.launch"))
+            assertTrue("Missing original state collection $kind", observer.contains("state.collectLatest"))
+        }
+        assertTrue(observers.contains("if (views.txtNextTrack != null) {\n                    mediaCoordinator.observeNextTrack(this)"))
+        assertTrue(media.contains("if (!detached) onMusicStateChanged(it)"))
+        assertTrue(media.contains("if (!detached) onNextTrackChanged(it)"))
+        assertTrue(media.contains("albumArtController.onMusicPublication(publication)"))
         val observeTelemetry = telemetry.substringAfter("fun observeTelemetry(scope: CoroutineScope)")
             .substringBefore("fun observeMcu")
         assertTrue(observeTelemetry.contains("activity?.viewModel?.telemetryUiState ?: return"))

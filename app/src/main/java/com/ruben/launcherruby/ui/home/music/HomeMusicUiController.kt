@@ -22,6 +22,21 @@ class HomeMusicUiController {
     private var btnSelectorMusica: View? = null
     private var isCardLayout = false
 
+    fun clear() {
+        musicProgress = null
+        musicProgressBlock = null
+        musicProgressRing = null
+        musicProgressContainer = null
+        albumCard = null
+        txtTimeCurrent = null
+        txtTimeTotal = null
+        btnPlayPause = null
+        controlsLayout = null
+        btnPrev = null
+        btnNext = null
+        btnSelectorMusica = null
+    }
+
     data class MusicViews(
         val musicProgress: ProgressBar?,
         val musicProgressBlock: HorizontalFillProgressView?,

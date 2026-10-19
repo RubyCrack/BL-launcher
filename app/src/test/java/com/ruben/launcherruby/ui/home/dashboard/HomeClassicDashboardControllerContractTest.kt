@@ -9,6 +9,7 @@ class HomeClassicDashboardControllerContractTest {
     private val activity = File(
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
+    private val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
     private val controller = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicDashboardController.kt"
     ).readText()
@@ -64,10 +65,11 @@ class HomeClassicDashboardControllerContractTest {
 
     @Test
     fun activityDelegatesMusicModePresentationWithoutLeakingClassicRulesIntoCard() {
-        val renderer = activity.substringAfter("private fun actualizarShuffleRepeat")
-            .substringBefore("private fun colorAcentoActual")
+        assertTrue(activity.contains("mediaCoordinator.actualizarShuffleRepeat(musicManager.state.value)"))
+        val renderer = media.substringAfter("fun actualizarShuffleRepeat")
+            .substringBefore("fun aplicarColorProgreso")
 
-        assertTrue(renderer.contains("val useClassicPresentation = classicDashboard != null"))
+        assertTrue(renderer.contains("val useClassicPresentation = host.classicDashboard != null"))
         assertTrue(renderer.contains("musicModeControlsController.render("))
         assertTrue(renderer.contains("isRadio = musicManager.esRadioActiva()"))
         assertFalse(renderer.contains("MusicModeControlsPolicy.resolve("))
@@ -83,8 +85,10 @@ class HomeClassicDashboardControllerContractTest {
         assertTrue(controller.contains("views.txtNextTrack = binding.txtNextTrack"))
         assertTrue(cardController.contains("views.txtNextTrack = binding.txtNextTrack"))
         assertTrue(activity.contains("if (views.txtNextTrack != null)"))
-        assertTrue(activity.contains("musicManager.nextTrack.collectLatest"))
-        assertTrue(activity.contains("view.visibility = if (text != null) View.VISIBLE else View.GONE"))
+        assertTrue(activity.contains("mediaCoordinator.observeNextTrack(this)"))
+        assertTrue(media.contains("val state = musicManager.nextTrack"))
+        assertTrue(media.contains("if (!detached) onNextTrackChanged(it)"))
+        assertTrue(media.contains("view.visibility = if (text != null) View.VISIBLE else View.GONE"))
         assertTrue(cardLayout.contains("android:id=\"@+id/txtNextTrack\""))
         assertTrue(cardLayout.contains("app:layout_constraintBottom_toTopOf=\"@id/cardNextTrackSlot\""))
         assertFalse(cardLayout.contains("PLAYING FROM PLAYLIST"))
@@ -94,8 +98,9 @@ class HomeClassicDashboardControllerContractTest {
     @Test
     fun activityDelegatesSharedProgressColor() {
         assertFalse(controller.contains("binding.musicProgress.progressTintList = tint"))
-        assertTrue(activity.contains("private fun aplicarColorProgreso(color: Int)"))
-        assertTrue(activity.contains("musicModeControlsController.applyProgressColor(color)"))
+        assertTrue(activity.contains("applyProgressColor = mediaCoordinator::aplicarColorProgreso"))
+        assertTrue(media.contains("fun aplicarColorProgreso(color: Int)"))
+        assertTrue(media.contains("musicModeControlsController.applyProgressColor(color)"))
         assertFalse(activity.contains("ColorUtils.setAlphaComponent(color, 51)"))
         assertTrue(musicModeController.contains("trackColor = MusicPanelContrastPolicy.PROGRESS_TRACK"))
     }

@@ -11,21 +11,27 @@ class HomeMusicStateCoordinationContractTest {
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
 
+    private val media = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt"
+    ).readText()
+
     @Test
     fun activityDelegatesMusicStateAndReadsCoordinatorSnapshot() {
-        assertTrue(activity.contains("private val musicStateCoordinator by lazy"))
-        assertTrue(activity.contains("musicStateCoordinator.onMusicStateChanged("))
-        assertTrue(activity.contains("musicStateCoordinator.currentState"))
-        assertTrue(activity.contains("musicStateCoordinator.lastTimestampMs"))
+        assertTrue(activity.contains("mediaCoordinator.onMusicStateChanged(musicManager.state.value)"))
+        assertTrue(media.contains("val musicStateCoordinator: HomeMusicStateCoordinator"))
+        assertTrue(media.contains("musicStateCoordinator.onMusicStateChanged("))
+        assertTrue(media.contains("musicStateCoordinator.currentState"))
+        assertTrue(media.contains("musicStateCoordinator.lastTimestampMs"))
         assertFalse(activity.contains("private var ultimoEstado:"))
         assertFalse(activity.contains("private var ultimoTimestamp"))
     }
 
     @Test
     fun coordinatorWiringDefersLazyControllerAccess() {
-        val wiring = activity
-            .substringAfter("private val musicStateCoordinator by lazy")
-            .substringBefore("private var accentViews")
+        val wiring = media
+            .substringAfter("val musicStateCoordinator: HomeMusicStateCoordinator")
+            .substringBefore("val spotifyLibraryModel:")
+        assertTrue(wiring.contains("HomeMusicStateCoordinator.Output("))
 
         assertFalse(wiring.contains("radioWaveController::gestionar"))
         assertFalse(wiring.contains("radioWaveController::ocultar"))

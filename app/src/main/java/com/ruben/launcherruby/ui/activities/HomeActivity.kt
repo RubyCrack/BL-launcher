@@ -32,7 +32,6 @@ import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
-import com.ruben.launcherruby.ui.home.MusicUiState
 import com.ruben.launcherruby.BlackBirdApplication
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -50,22 +49,12 @@ import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBacken
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
-import com.ruben.launcherruby.ui.home.music.HomeMusicAppSelectorController
-import com.ruben.launcherruby.ui.home.music.HomeMusicModeControlsController
-import com.ruben.launcherruby.ui.home.music.HomeMusicAppIconController
-import com.ruben.launcherruby.ui.home.music.HomeNativeRadioPresentationController
-import com.ruben.launcherruby.ui.home.music.HomeMusicProgressController
-import com.ruben.launcherruby.ui.home.music.HomeMusicStateCoordinator
-import com.ruben.launcherruby.ui.home.music.HomeMusicTextController
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
-import com.ruben.launcherruby.ui.home.music.HomeRadioWaveController
-import com.ruben.launcherruby.ui.home.music.HomeMusicUiController
 import com.ruben.launcherruby.ui.home.profile.HomeProfileSwitchController
-import com.ruben.launcherruby.ui.home.music.NextTrackTextFormatter
-import com.ruben.launcherruby.ui.home.music.HomeAlbumArtController
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeMemoryPressurePolicy
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceDashboardController
 import com.ruben.launcherruby.ui.home.dashboard.HomePerformanceSafetyController
 import com.ruben.launcherruby.ui.home.dashboard.AndroidHomePerformanceSafetyRenderer
@@ -77,7 +66,6 @@ import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
 import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 import com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort
 import com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController
-import com.ruben.launcherruby.ui.home.music.HomeVinylController
 import com.ruben.launcherruby.ui.home.theme.HomeTransitionMotionPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeSecondaryReleaseReason
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
@@ -113,7 +101,6 @@ import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingPolicy
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
 import com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator
-import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
@@ -127,8 +114,6 @@ import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.features.music.MusicManager
-import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
-import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
@@ -183,31 +168,19 @@ class HomeActivity : AppCompatActivity() {
 
     // ── Vistas resueltas (paso 1 del troceado: migrándose a HomeViews por grupos) ──
     // Grupos ya migrados: Performance gauges.
-    private val views = HomeViews()
-    private val spotifyLibraryModelDelegate = lazy {
-        val services = com.ruben.launcherruby.features.spotify.SpotifyServices.get(applicationContext)
-        com.ruben.launcherruby.ui.home.music.HomeSpotifyLibraryModel(lifecycleScope, services.library, services.accounts)
-    }
-    private val spotifyLibraryControllerDelegate = lazy {
-        com.ruben.launcherruby.ui.home.music.HomeSpotifyLibraryController(
-            this, lifecycleScope, views, { profilePrefs.activeProfile },
-            if (dashboardActual == "card") com.ruben.launcherruby.ui.home.music.SpotifyPopupDirection.LEFT
-            else com.ruben.launcherruby.ui.home.music.SpotifyPopupDirection.BELOW,
-            { spotifyLibraryModelDelegate.value },
-            { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
-        )
-    }
+    internal val views = HomeViews()
+
     private var graphicsQualityAtLastResume: String? = null
     private var hasResumedGraphicsPresentation = false
     private var artworkDominantColor: Int? = null
     private var artworkVibrantColor: Int? = null
-    private var artworkMusicModeAccentColor: Int? = null
+    internal var artworkMusicModeAccentColor: Int? = null
     private var lastArtworkAccentTheme: String? = null
     private var lastArtworkAccentProfile: String? = null
     private var resumeCoordinatorInProgress = false
     private var prefsRefreshedDuringResume = false
     private var graphicsPresentationInProgress = false
-    private val classicDashboard get() = activeDashboard as? HomeClassicDashboardController
+    internal val classicDashboard get() = activeDashboard as? HomeClassicDashboardController
     private var activeDashboard: HomeDashboardPresentation? = null
 
     // ── Variables Globales ──────────────────────────────────────────────────
@@ -239,7 +212,7 @@ class HomeActivity : AppCompatActivity() {
                     telemetryCoordinator.updateReverseSnapshot(it)
                 }
             override fun beginResume() {
-                musicStateCoordinator.invalidatePresentation()
+                mediaCoordinator.musicStateCoordinator.invalidatePresentation()
                 activeDashboard?.resume()
                 stagedStartupController.onResumed()
             }
@@ -250,11 +223,11 @@ class HomeActivity : AppCompatActivity() {
             override fun refreshTelemetrySource() = telemetryCoordinator.refreshTelemetrySource()
             override fun refreshPreferences() = refreshFunctionalHomeState()
             override fun applyTheme() = themeMotionController.applyTheme(prefsCache.uiTheme)
-            override fun notifyAlbumProfile() = albumArtController.onActiveProfileChanged()
+            override fun notifyAlbumProfile() = mediaCoordinator.albumArtController.onActiveProfileChanged()
             override fun resumeAlbum() {
-                albumArtController.onResume()
+                mediaCoordinator.albumArtController.onResume()
             }
-            override fun reapplyAlbum() = albumArtController.reaplicarFondoMusicalActual()
+            override fun reapplyAlbum() = mediaCoordinator.albumArtController.reaplicarFondoMusicalActual()
             override fun suppressForReverse() = aplicarEstadoMarchaAtras(true)
             override fun onFailure(operation: String, error: Exception) {
                 PerfProbe.mark("Home.resume.$operation.failed:${error.javaClass.simpleName}")
@@ -263,7 +236,7 @@ class HomeActivity : AppCompatActivity() {
         })
     }
     private val clockFormatter by lazy { HomeClockFormatter() }
-    private val autoLaunchController by lazy {
+    internal val autoLaunchController by lazy {
         HomeAutoLaunchController(
             applicationContext,
             profilePrefs,
@@ -297,7 +270,7 @@ class HomeActivity : AppCompatActivity() {
     private var mapInitializationPending = false
     private var startupPresentationOwner = HomeStartupPresentationOwner.SHELL
     private var pendingMapSavedState: Bundle? = null
-    private val startupPermissionFollowUpGate = StartupPermissionFollowUpGate()
+    internal val startupPermissionFollowUpGate = StartupPermissionFollowUpGate()
     private val stagedStartupController by lazy(LazyThreadSafetyMode.NONE) {
         HomeStagedStartupController(
             scheduler = object : HomeStartupScheduler {
@@ -367,10 +340,8 @@ class HomeActivity : AppCompatActivity() {
     private val tripComputer = com.ruben.launcherruby.ui.home.telemetry.TripComputer()
     // Cruise panel (mini-player de música del modo safety en Performance). Null salvo
     // cuando el binding activo es Performance. Ver HomeCruisePanelController.
-    private var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
+    internal var cruisePanel: com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController? = null
     private var diagnosticHomeToken = 0L
-    private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
-    private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val performanceSafetyController by lazy(LazyThreadSafetyMode.NONE) {
         HomePerformanceSafetyController(
             renderer = AndroidHomePerformanceSafetyRenderer(
@@ -422,10 +393,6 @@ class HomeActivity : AppCompatActivity() {
         )
     }
 
-    private val musicAppSelectorController by lazy {
-        // FIX BUG 4: profilePrefs compartido — evita 3 instancias de ProfilePrefsManager
-        HomeMusicAppSelectorController(this, lifecycleScope, musicManager, profilePrefs)
-    }
     private val appFallbackController by lazy {
         // FIX BUG 4: profilePrefs compartido
         HomeAppFallbackController(this, lifecycleScope, profilePrefs)
@@ -443,9 +410,9 @@ class HomeActivity : AppCompatActivity() {
             },
             aplicarNivelesTermicos = { level ->
                 classicDashboard?.setThermalLevel(level)
-                vinylController.setThermalLevel(level)
-                updateMiniEqualizerMotion()
-                radioWaveController.setThermalLevel(level)
+                mediaCoordinator.vinylController.setThermalLevel(level)
+                mediaCoordinator.updateMiniEqualizerMotion()
+                mediaCoordinator.radioWaveController.setThermalLevel(level)
                 // THERMAL-CAM: cámara del mapa calmada (~5 Hz, umbral mayor) desde WARM.
                 mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
                 if (level == ThermalLevel.HOT) {
@@ -455,29 +422,28 @@ class HomeActivity : AppCompatActivity() {
             },
             calmarDecoraciones = {
                 cancelDecorativeTransitions()
-                updateMiniEqualizerMotion()
-                vinylController.onMotionPolicyChanged()
-                albumArtController.reevaluateBackdropTransition()
+                mediaCoordinator.updateMiniEqualizerMotion()
+                mediaCoordinator.vinylController.onMotionPolicyChanged()
+                mediaCoordinator.albumArtController.reevaluateBackdropTransition()
                 views.animatedBackground?.pausarAnimador()
                 views.musicAnimatedBackground
                     ?.takeIf { it !== views.animatedBackground }
                     ?.pausarAnimador()
                 views.phoneAnimatedBackground?.pausarAnimador()
-                radioWaveController.ocultar()
+                mediaCoordinator.radioWaveController.ocultar()
                 // FIX-RIPPLE-HMI: el ripple INFINITE de radares también es motion decorativo.
                 mapManager?.setAnimacionesDecorativas(false)
             },
             restaurarPreferenciaMovimiento = themeMotionController::applyMotionPreference,
             refrescarDecoracionesMusica = {
-                vinylController.onPreferenceChanged()
+                mediaCoordinator.vinylController.onPreferenceChanged()
             },
             isReverseActive = { telemetryCoordinator.reverseActive == true },
             reduceMotionWhileDriving = { prefsCache.reduceMotionWhileDriving },
             currentGpsSpeed = { telemetryCoordinator.speedSnapshot }
         )
     }
-    private val musicUiController by lazy { HomeMusicUiController() }
-    private val musicTextController by lazy { HomeMusicTextController() }
+
     private val memoryOptimizerController by lazy {
         val optimizer = HomeMemoryOptimizer(
             AndroidHomeMemoryOptimizationBackend(applicationContext)
@@ -501,70 +467,6 @@ class HomeActivity : AppCompatActivity() {
             scope = lifecycleScope
         )
     }
-    private val musicProgressController: HomeMusicProgressController by lazy {
-        HomeMusicProgressController(
-            views = views,
-            scope = lifecycleScope,
-            musicManager = musicManager,
-            progressStyle = { prefsCache.musicProgressStyle },
-            currentState = { musicStateCoordinator.currentState },
-            lastTimestamp = { musicStateCoordinator.lastTimestampMs },
-            isActivityGone = { isDestroyed || isFinishing }
-        )
-    }
-    private val musicModeControlsController by lazy {
-        HomeMusicModeControlsController(views)
-    }
-    private val musicAppIconControllerDelegate = lazy {
-        HomeMusicAppIconController(
-            scope = lifecycleScope,
-            context = applicationContext,
-            views = views,
-            onDefaultIconRendered = {
-                themeMotionController.applyTheme(prefsCache.uiTheme)
-                albumArtController.reaplicarFondoMusicalActual()
-            },
-            currentTheme = { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
-        )
-    }
-    private val musicAppIconController by musicAppIconControllerDelegate
-    private val nativeRadioPresentationController by lazy {
-        HomeNativeRadioPresentationController(
-            views = views,
-            density = resources.displayMetrics.density,
-            isCard = { ui is Binding.Card }
-        )
-    }
-    private val radioWaveController by lazy {
-        HomeRadioWaveController(
-            views = views,
-            scope = lifecycleScope,
-            musicManager = musicManager,
-            waveMode = { prefsCache.waveMode },
-            environment = ::radioWaveEnvironment,
-            hasAudioPermission = {
-                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED
-            },
-            audioSessionId = { musicManager.getAudioSessionId() },
-            requestAudioPermissionOnce = {
-                if (
-                    startupPermissionFollowUpGate.canRequestAudioPermission() &&
-                    !prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)
-                ) {
-                    prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-                }
-            }
-        )
-    }
-    private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
-        hostAvailable = !isFinishing && !isDestroyed,
-        startupMotionAllowed = isStartupMotionAllowed(),
-        ambientMotionEnabled = prefsCache.motion.ambient,
-        suppressedBySpeed = telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
-        reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
-    )
 
     private val phoneCardController: HomePhoneCardController by lazy {
         HomePhoneCardController(
@@ -595,9 +497,9 @@ class HomeActivity : AppCompatActivity() {
             startupPermissionFollowUpGate.onPermissionResult(result)
             val allowsFollowUp = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
             if (isStartupMotionAllowed()) {
-                radioWaveController.gestionar(musicManager.state.value)
+                mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
             } else {
-                radioWaveController.ocultar()
+                mediaCoordinator.radioWaveController.ocultar()
             }
             if (allowsFollowUp) {
                 solicitarPermisoSiNecesario()
@@ -608,11 +510,11 @@ class HomeActivity : AppCompatActivity() {
         HomeStartupHealthController(this, lifecycleScope, musicManager, viewModel.carManager)
     }
 
-    private var dashboardActual:   String? = null
+    internal var dashboardActual:   String? = null
     private var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
     // FIX-MCU-TRANSITION: solo reaccionar a transiciones de marcha atrás,
     // no a cada emisión de McuState (freno/ACC/keys).
-    private val telemetryCoordinator = HomeTelemetryCoordinator()
+    internal val telemetryCoordinator = HomeTelemetryCoordinator()
     private var cacheRealTelemetryState: TelemetryUiState? = null
     private val needleSweepController by lazy {
         HomeNeedleSweepController(
@@ -632,59 +534,10 @@ class HomeActivity : AppCompatActivity() {
     // Se rellena en el constructor y se re-lee con refresh() en onResume(); los hot-paths
     // leen prefsCache.* sin tocar disco ni necesitar el fallback `?:` defensivo.
     internal val prefsCache by lazy { HomePrefsCache(profilePrefs, prefs) }
-    private val vinylController: HomeVinylController by lazy {
-        HomeVinylController(
-            lifecycleScope   = lifecycleScope,
-            prefsCache       = prefsCache,
-            cardProvider     = { views.albumCard as? com.ruben.launcherruby.ui.home.music.AlbumArtCardView },
-            artworkProvider  = { views.imgAlbum },
-            stateProvider    = { musicStateCoordinator.currentState },
-            timestampProvider = { musicStateCoordinator.lastTimestampMs },
-            isActivityDestroyed = { isDestroyed || isFinishing },
-            motionAllowed = ::vinylMotionAllowed
-        )
-    }
-    private var miniEqualizerHostResumed = false
 
-    private fun updateMiniEqualizerMotion() {
-        val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
-            hostResumed = miniEqualizerHostResumed,
-            startupMotionAllowed = isStartupMotionAllowed(),
-            ambientMotionEnabled = prefsCache.motion.ambient,
-            thermalLevel = telemetryCoordinator.thermalBudget.level,
-            suppressedBySpeed = telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
-            reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
-        )
-        (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
-            ?.setAnimationBudget(interval)
-    }
+    private val mediaCoordinator = HomeMediaCoordinator()
 
-    private fun vinylMotionAllowed(): Boolean =
-        isStartupMotionAllowed() &&
-            !telemetryCoordinator.thermalBudget.motionSuppressedBySpeed &&
-            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
-    private val albumArtController: HomeAlbumArtController by lazy {
-        HomeAlbumArtController(
-            context          = this,
-            lifecycleScope   = lifecycleScope,
-            prefsCache       = prefsCache,
-            profilePrefs     = profilePrefs,
-            views            = views,
-            musicManager     = musicManager,
-            vinylController  = vinylController,
-            fmTunerActive    = { nativeRadioPresentationController.isActive },
-            isActivityDestroyed = { isDestroyed || isFinishing },
-            onApplyTheme        = { themeMotionController.applyTheme(prefsCache.uiTheme) },
-            onApplyCanvasMode   = themeMotionController::applyCanvasMode,
-            onApplyProgressColor = ::aplicarColorProgreso,
-            onSyncLeds          = ::sincronizarLedsFisicos,
-            accentColor         = ::colorAcentoActual,
-            onArtworkThemeColorsChanged = ::onArtworkThemeColorsChanged,
-            decorativeEffectsAllowed = ::isStartupMotionAllowed,
-            backdropTransitionAllowed = ::isTransitionMotionAllowed
-        )
-    }
-    private val themeMotionController: HomeThemeMotionController by lazy(LazyThreadSafetyMode.NONE) {
+    internal val themeMotionController: HomeThemeMotionController by lazy(LazyThreadSafetyMode.NONE) {
         HomeThemeMotionController(
             port = AndroidHomeThemeMotionPort(
                 scope = lifecycleScope,
@@ -692,23 +545,23 @@ class HomeActivity : AppCompatActivity() {
                 profilePrefs = profilePrefs,
                 accentViews = { accentViews },
                 classicDashboard = { classicDashboard },
-                applyProgressColor = ::aplicarColorProgreso,
+                applyProgressColor = mediaCoordinator::aplicarColorProgreso,
                 notifyMapThemeChanged = { mapManager?.notificarCambioTemaLauncher() },
                 isHostAlive = { !isFinishing && !isDestroyed },
-                clearDynamicPaletteAction = { albumArtController.clearDynamicPalette() },
-                reapplyMusicPaletteAction = { albumArtController.reaplicarFondoMusicalActual() },
+                clearDynamicPaletteAction = { mediaCoordinator.albumArtController.clearDynamicPalette() },
+                reapplyMusicPaletteAction = { mediaCoordinator.albumArtController.reaplicarFondoMusicalActual() },
                 reevaluateBackdropAction = {
-                    albumArtController.reevaluateBackdropTransition()
+                    mediaCoordinator.albumArtController.reevaluateBackdropTransition()
                 },
                 phoneMotionAction = {
-                    updateMiniEqualizerMotion()
+                    mediaCoordinator.updateMiniEqualizerMotion()
                     phoneCardController.onMotionPolicyChanged()
-                    vinylController.onMotionPolicyChanged()
+                    mediaCoordinator.vinylController.onMotionPolicyChanged()
                 },
                 manageRadioWaveAction = {
-                    radioWaveController.gestionar(musicManager.state.value)
+                    mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
                 },
-                hideRadioWaveAction = { radioWaveController.ocultar() },
+                hideRadioWaveAction = { mediaCoordinator.radioWaveController.ocultar() },
                 mapDecorativeMotionAction = { mapManager?.setAnimacionesDecorativas(it) }
             ),
             environment = ::themeMotionEnvironment,
@@ -716,24 +569,6 @@ class HomeActivity : AppCompatActivity() {
                 prefsCache.animatedBgMode != Prefs.BG_MODE_OFF
             },
             isHostAlive = { !isFinishing && !isDestroyed }
-        )
-    }
-    private val musicStateCoordinator by lazy {
-        HomeMusicStateCoordinator(
-            HomeMusicStateCoordinator.Output(
-                updateText = { onMusicUiStateChanged(viewModel.musicPresentation(it)) },
-                updateControls = ::actualizarVisibilidadControles,
-                updateNativeRadio = nativeRadioPresentationController::render,
-                manageRadioWave = { radioWaveController.gestionar(it) },
-                hideRadioWave = { radioWaveController.ocultar() },
-                updateAppIcon = { musicAppIconController.render(it.paqueteApp) },
-                updateProgress = { musicProgressController.actualizarProgreso(it) },
-                updateAnimatedBackground = themeMotionController::updateAnimatedBackground,
-                updateModes = ::actualizarShuffleRepeat,
-                updateVinyl = { vinylController.onMusicStateChanged(it) },
-                updateCruisePanel = { cruisePanel?.onMusicState(it) },
-                recordControlsLayout = ::registrarPosicionControles
-            )
         )
     }
 
@@ -778,6 +613,7 @@ class HomeActivity : AppCompatActivity() {
             "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(layoutInflater).also { setContentView(it.root) })
             else -> Binding.Classic(ActivityHomeBinding.inflate(layoutInflater).also { setContentView(it.root) })
         }
+        mediaCoordinator.attach(this)
         diagnosticHomeToken = DiagnosticGraphicsContext.home.register(when (ui) {
             is Binding.Card -> "card"
             is Binding.Performance -> "performance"
@@ -889,8 +725,7 @@ class HomeActivity : AppCompatActivity() {
         startupOperationRunner.run("essentials.telemetry", telemetryCoordinator::registerTelemetry)
         startupOperationRunner.run(essentialRuntimeOperations("essentials"))
         startupOperationRunner.run("essentials.auto_resume_callback") {
-            musicManager.onAutoResumeReady = autoLaunchController::scheduleReturnAfterAutoResume
-            musicManager.onMusicAppOpening = autoLaunchController::onMusicAppOpening
+            mediaCoordinator.bindManagerCallbacks()
         }
         startupOperationRunner.run("essentials.auto_launch", autoLaunchController::schedulePostStartup)
         startupOperationRunner.run("essentials.health", startupHealthController::scheduleCheck)
@@ -928,7 +763,7 @@ class HomeActivity : AppCompatActivity() {
         startupOperationRunner.run("decorative.theme_motion") {
             themeMotionController.applyTheme(prefsCache.uiTheme, reason = HomeThemeApplyReason.COLD_DECORATIVE)
         }
-        startupOperationRunner.run("decorative.album_art", albumArtController::reaplicarFondoMusicalActual)
+        startupOperationRunner.run("decorative.album_art", mediaCoordinator.albumArtController::reaplicarFondoMusicalActual)
         startupOperationRunner.run("decorative.effects", ::aplicarWowModeEfectos)
         startupOperationRunner.run("decorative.needle_sweep") { if (!performanceSafetyController.isActive) needleSweepController.start() }
         startupOperationRunner.run("decorative.leds") { sincronizarLedsFisicos(null) }
@@ -940,7 +775,7 @@ class HomeActivity : AppCompatActivity() {
         action: () -> Unit
     ) = StartupOperation(name, action)
 
-    private fun isStartupMotionAllowed(): Boolean =
+    internal fun isStartupMotionAllowed(): Boolean =
         HomeStartupPresentationPolicy.allowsMotion(startupPresentationOwner)
 
     private fun essentialRuntimeOperations(prefix: String): List<StartupOperation> = listOf(
@@ -950,7 +785,7 @@ class HomeActivity : AppCompatActivity() {
         },
         startupOperation("$prefix.music_start") { musicManager.iniciar() },
         startupOperation("$prefix.music_presentation") {
-            onMusicStateChanged(musicManager.state.value)
+            mediaCoordinator.onMusicStateChanged(musicManager.state.value)
         },
         startupOperation("$prefix.music_foreground") {
             musicManager.onHomeForegroundChanged(true)
@@ -1168,11 +1003,11 @@ class HomeActivity : AppCompatActivity() {
         // FIX-PROGRESS-BG: el loop de progreso (1 Hz) vivía en lifecycleScope y
         // seguía despertando el Main Thread con la Activity invisible (música en
         // otra app encima). Se cancela aquí; al volver, repeatOnLifecycle re-colecta
-        // musicManager.state → onMusicStateChanged → actualizarProgreso lo relanza.
-        musicProgressController.detener()
+        // musicManager.state → mediaCoordinator.onMusicStateChanged → actualizarProgreso lo relanza.
+        mediaCoordinator.musicProgressController.detener()
         telemetryCoordinator.unregisterTelemetry()
         mapManager?.detener()
-        musicTextController.onStop()
+        mediaCoordinator.musicTextController.onStop()
         super.onStop()
     }
 
@@ -1195,24 +1030,24 @@ class HomeActivity : AppCompatActivity() {
         // not let those stages run when Android subsequently reports RESUMED.
         if (result == HomeResumeResult.RESUMED) {
             (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
-            miniEqualizerHostResumed = true
+            mediaCoordinator.hostResumed = true
             DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
             views.tachoViewCard?.setMotionActive(true)
             if (!prefsRefreshedDuringResume) prefsCache.refresh()
-            updateMiniEqualizerMotion()
-            radioWaveController.onResume()
-            vinylController.onResume()
+            mediaCoordinator.updateMiniEqualizerMotion()
+            mediaCoordinator.radioWaveController.onResume()
+            mediaCoordinator.vinylController.onResume()
             themeMotionController.onResume()
             phoneCardController.onResume()
             applyGraphicsQualityPresentation(allowEntryFeedback = true)
         } else {
-            miniEqualizerHostResumed = false
-            updateMiniEqualizerMotion()
+            mediaCoordinator.hostResumed = false
+            mediaCoordinator.updateMiniEqualizerMotion()
             DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
             views.tachoViewCard?.setMotionActive(false)
             activeDashboard?.pause()
-            radioWaveController.detener()
-            vinylController.onPause()
+            mediaCoordinator.radioWaveController.detener()
+            mediaCoordinator.vinylController.onPause()
             themeMotionController.onPause()
             phoneCardController.stop()
             stagedStartupController.onPaused()
@@ -1251,7 +1086,7 @@ class HomeActivity : AppCompatActivity() {
         ) {
             artworkDominantColor = null
             artworkVibrantColor = null
-            albumArtController.clearArtworkThemeColor()
+            mediaCoordinator.albumArtController.clearArtworkThemeColor()
         }
         val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         synchronizeArtworkAccentSelection(theme)
@@ -1300,7 +1135,7 @@ class HomeActivity : AppCompatActivity() {
             },
             accent = surfaceAccent
         )
-        actualizarShuffleRepeat(musicManager.state.value)
+        mediaCoordinator.actualizarShuffleRepeat(musicManager.state.value)
         DiagnosticGraphicsContext.home.apply(diagnosticHomeToken, linkedMapOf(
             "profile" to profilePrefs.activeProfile,
             "dashboard" to DiagnosticGraphicsContext.home.current.dashboard,
@@ -1324,7 +1159,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun onArtworkThemeColorsChanged(dominantColor: Int?, vibrantColor: Int?) {
+    internal fun onArtworkThemeColorsChanged(dominantColor: Int?, vibrantColor: Int?) {
         if (artworkDominantColor == dominantColor && artworkVibrantColor == vibrantColor) return
         artworkDominantColor = dominantColor
         artworkVibrantColor = vibrantColor
@@ -1349,7 +1184,7 @@ class HomeActivity : AppCompatActivity() {
             (lastArtworkAccentProfile != null && lastArtworkAccentProfile != profile)
         lastArtworkAccentTheme = theme
         lastArtworkAccentProfile = profile
-        if (selectionChanged) albumArtController.suppressArtworkThemeColorForCurrentArtwork()
+        if (selectionChanged) mediaCoordinator.albumArtController.suppressArtworkThemeColorForCurrentArtwork()
     }
 
     private fun refreshFunctionalHomeState() {
@@ -1413,14 +1248,14 @@ class HomeActivity : AppCompatActivity() {
         telemetryCoordinator.thermalBudget.reaplicar()
         themeMotionController.applyTheme(prefsCache.uiTheme, onlyIfChanged = true)
         aplicarWowModeEfectos()
-        val musicState = musicStateCoordinator.currentState ?: musicManager.state.value
+        val musicState = mediaCoordinator.musicStateCoordinator.currentState ?: musicManager.state.value
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,
         // que corre ANTES de que iniciar() resincronice la sesión activa. Si aquí la fuente sigue
         // siendo la radio/proxy (esRadio=true) tras abrir Spotify, confirma la condición de carrera.
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             CanBusDiagnosticLogger.log("MUSIC_RESUME statePkg=${musicState.paqueteApp} [${musicManager.diagnosticoFuente()}]")
         }
-        vinylController.onPreferenceChanged()
+        mediaCoordinator.vinylController.onPreferenceChanged()
 
         navigationController.render(NavigationState.state.value)
 
@@ -1428,20 +1263,20 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onPause()
-        miniEqualizerHostResumed = false
+        mediaCoordinator.pauseLibrary()
+        mediaCoordinator.hostResumed = false
         cancelDecorativeTransitions()
-        updateMiniEqualizerMotion()
+        mediaCoordinator.updateMiniEqualizerMotion()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
         if (::ui.isInitialized) views.tachoViewCard?.setMotionActive(false)
-        radioWaveController.detener()
-        vinylController.onPause()
+        mediaCoordinator.radioWaveController.detener()
+        mediaCoordinator.vinylController.onPause()
         themeMotionController.onPause()
         phoneCardController.stop()
         stagedStartupController.onPaused()
         musicManager.onHomeForegroundChanged(false)
         activeDashboard?.pause()
-        albumArtController.onPause()
+        mediaCoordinator.albumArtController.onPause()
         super.onPause()
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
         // FIX-A4: Pausar/cancelar animators INFINITE para que no mantengan
@@ -1460,12 +1295,12 @@ class HomeActivity : AppCompatActivity() {
         // La view sigue reteniendo el icono visible aunque se vacíe la caché regenerable.
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             AppIconCache.trim()
-            albumArtController.onTrimMemory()
+            mediaCoordinator.albumArtController.onTrimMemory()
         }
     }
 
     override fun onDestroy() {
-        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.destroy()
+        mediaCoordinator.destroyLibrary()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
         if (!::ui.isInitialized) {
             // La redirección al selector ocurre antes de inflar Home. No crear
@@ -1484,7 +1319,7 @@ class HomeActivity : AppCompatActivity() {
         pendingMapSavedState = null
         PerfProbe.cancelStartupMapTrace()
         needleSweepController.cancel()
-        musicTextController.clear()
+        mediaCoordinator.musicTextController.clear()
         navigationController.clear()
         performanceSafetyController.clear()
         profileSwitchController.close()
@@ -1493,11 +1328,7 @@ class HomeActivity : AppCompatActivity() {
         activeDashboard = null
         super.onDestroy()
         // FIX-A4+M1: Cancelar animators INFINITE para liberar referencias a views.
-        vinylController.onDestroy()
-        albumArtController.onDestroy()
-        musicProgressController.detener()
-        radioWaveController.detener()
-        musicAppIconController.onDestroy()
+        mediaCoordinator.releasePlaybackUi()
         telemetryCoordinator.detach()
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             CanBusDiagnosticLogger.log("MAP_RELEASE home_start managerPresent=${mapManager != null}")
@@ -1509,13 +1340,12 @@ class HomeActivity : AppCompatActivity() {
         mapPresentationController.clear()
         // FIX: cerrar selector de música para que coroutines pendientes no
         // accedan a un PopupWindow ya dismissed.
-        musicAppSelectorController.dismiss()
+        mediaCoordinator.dismissSelector()
         // FIX-AUDIT-4: cerrar diálogos modales de los controllers para no filtrar
         // ventanas si la Activity se destruye/recrea con uno abierto.
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
-        musicManager.onAutoResumeReady = null
-        musicManager.onMusicAppOpening = null
+        mediaCoordinator.detach()
         // La marca de auto-launch pertenece al arranque de la radio, no a esta Activity.
         // También se llega aquí al abrir el selector de perfiles con finish().
         autoLaunchController.destroy()
@@ -1527,7 +1357,7 @@ class HomeActivity : AppCompatActivity() {
         // En presión severa también soltamos cachés regenerables aunque Home siga visible.
         // No reciclamos drawables ni bitmaps asignados a las Views actuales.
         AppIconCache.trim()
-        albumArtController.onLowMemory()
+        mediaCoordinator.albumArtController.onLowMemory()
     }
 
     private fun initViews() {
@@ -1584,7 +1414,7 @@ class HomeActivity : AppCompatActivity() {
                     ).also { panel ->
                         panel.bind()
                         panel.setMusicStripVisibilityListener {
-                            albumArtController.onBackdropHostVisibilityChanged()
+                            mediaCoordinator.albumArtController.onBackdropHostVisibilityChanged()
                         }
                     }
                 }
@@ -1594,26 +1424,9 @@ class HomeActivity : AppCompatActivity() {
 
     /** Presentation-only bindings intentionally wait until the dashboard is visible. */
     private fun finishDeferredViewBindings() {
-        nativeRadioPresentationController.cacheDefaults()
+        mediaCoordinator.nativeRadioPresentationController.cacheDefaults()
         telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth)
-        musicUiController.bindViews(
-            HomeMusicUiController.MusicViews(
-                views.musicProgress,
-                views.musicProgressBlock,
-                views.musicProgressRing,
-                views.musicProgressContainer,
-                views.albumCard,
-                views.txtTimeCurrent,
-                views.txtTimeTotal,
-                views.btnPlayPause,
-                views.controlsLayout,
-                views.btnPrev,
-                views.btnNext,
-                views.btnSelectorMusica
-            ),
-            ui is Binding.Card
-        )
-        musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum)
+        mediaCoordinator.bindViews()
         accentViews = buildAccentViews()
         applyThemeAccents()
     }
@@ -1624,12 +1437,10 @@ class HomeActivity : AppCompatActivity() {
         val colors = ThemeManager.getThemeColors(theme)
         val accentTextColor = ThemeManager.getSafeAccentTextColor(theme, colors.accent)
         ThemeManager.applyAccentColor(accentViews, colors.accent, accentTextColor, colors.accentStateList)
-        aplicarColorProgreso(colors.accent)
+        mediaCoordinator.aplicarColorProgreso(colors.accent)
         // Keep an active Spotify mark in sync after the accent pass without creating
         // the icon controller before music UI has been initialized.
-        if (musicAppIconControllerDelegate.isInitialized()) {
-            musicAppIconController.refreshTheme(theme)
-        }
+        mediaCoordinator.refreshIconTheme(theme)
     }
 
     private fun buildAccentViews(): List<View> = buildList {
@@ -1668,16 +1479,13 @@ class HomeActivity : AppCompatActivity() {
     private fun observarFlujosDeDatos() {
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { musicManager.state.collectLatest { onMusicStateChanged(it) } }
+                mediaCoordinator.observeMusic(this)
                 if (views.txtNextTrack != null) {
-                    launch { musicManager.nextTrack.collectLatest { onNextTrackChanged(it) } }
+                    mediaCoordinator.observeNextTrack(this)
                 }
                 launch { viewModel.weatherUiState.collectLatest { onWeatherUiStateChanged(it) } }
                 telemetryCoordinator.observeTelemetry(this)
-                launch { musicManager.artworkPublicationFlow.collectLatest { publication ->
-                    albumArtController.onMusicPublication(publication)
-                    if (ui is Binding.Card) (views.btnPlayPause as? android.widget.ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
-                }}
+                mediaCoordinator.observeArtwork(this)
                 telemetryCoordinator.observeMcu(this)
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
@@ -1708,9 +1516,9 @@ class HomeActivity : AppCompatActivity() {
      * animaciones que onResume reanudó quedarían vivos con la marcha atrás puesta.
      */
     internal fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
-        updateMiniEqualizerMotion()
-        vinylController.onMotionPolicyChanged()
-        albumArtController.reevaluateBackdropTransition()
+        mediaCoordinator.updateMiniEqualizerMotion()
+        mediaCoordinator.vinylController.onMotionPolicyChanged()
+        mediaCoordinator.albumArtController.reevaluateBackdropTransition()
         if (reverseActive) {
             cancelDecorativeTransitions()
             phoneCardController.onMotionPolicyChanged()
@@ -1718,12 +1526,12 @@ class HomeActivity : AppCompatActivity() {
             views.musicAnimatedBackground
                 ?.takeIf { it !== views.animatedBackground }
                 ?.pausarAnimador()
-            radioWaveController.ocultar()
+            mediaCoordinator.radioWaveController.ocultar()
             mapManager?.pausar()
         } else {
             themeMotionController.applyMotionPreference()
             if (isStartupMotionAllowed()) {
-                radioWaveController.gestionar(musicManager.state.value)
+                mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
             }
             // FIX-MCU-LIFECYCLE: el collector sigue vivo entre onPause y onStop
             // (repeatOnLifecycle STARTED). Sin esta guardia podíamos hacer
@@ -1737,7 +1545,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     internal fun renderTelemetryState(state: TelemetryUiState) {
-        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
+        mediaCoordinator.onDrivingStateChanged()
         perfDashboard?.onStatus(state.status)
         performanceSafetyController.onRange(state.rangeKm)
 
@@ -1774,90 +1582,8 @@ class HomeActivity : AppCompatActivity() {
         telemetryCoordinator.checkThermalHealth()
     }
 
-    private fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
-        val esRadio = state.esRadio
-        val esRadioNativa = state.esRadioNativaSinCaratula
-        val usaSkip = state.radioUsesSkip
-        val style = prefsCache.musicProgressStyle
-        // INSTRUMENTACIÓN BUG #3 (controles play/prev/next desaparecen al volver de Spotify) y BUG #2:
-        // registra la decisión de visibilidad de controles + la fuente que la dicta. Si tras volver
-        // de Spotify los controles quedan GONE, esperamos ver aquí esRadio=true (fuente proxy obsoleta)
-        // mientras statePkg ya es Spotify. No-op sin sesión de log activa.
-        if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val diagnostic = "esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
-                "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
-                "[${musicManager.diagnosticoFuente()}]"
-            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
-            val decision = musicControlsLogGate.evaluate(signature, SystemClock.elapsedRealtime())
-            if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log(
-                    "MUSIC_CONTROLS $diagnostic suppressed=${decision.suppressed}"
-                )
-            }
-        }
-        musicUiController.updateControls(
-            esRadio,
-            esRadioNativa,
-            usaSkip,
-            style,
-            state.duracion,
-            state.reproduciendo,
-            state.radioSeeking
-        )
-    }
     private fun onWeatherUiStateChanged(state: WeatherUiState) {
         activeDashboard?.renderWeather(state)
-    }
-
-    private fun onMusicStateChanged(state: MusicManager.MusicState) {
-        if (spotifyLibraryControllerDelegate.isInitialized()) {
-            spotifyLibraryControllerDelegate.value.onEnvironmentChanged(profilePrefs.activeProfile, state.paqueteApp)
-        }
-        musicStateCoordinator.onMusicStateChanged(
-            state = state,
-            timestampMs = SystemClock.elapsedRealtime(),
-            allowRadioWave = isStartupMotionAllowed() &&
-                telemetryCoordinator.thermalBudget.level != ThermalLevel.HOT &&
-                !telemetryCoordinator.thermalBudget.motionSuppressedBySpeed
-        )
-    }
-
-    private fun onNextTrackChanged(nextTrack: com.ruben.launcherruby.features.music.queue.NextTrack?) {
-        val view = views.txtNextTrack ?: return
-        val text = NextTrackTextFormatter.format(nextTrack)
-        view.text = text.orEmpty()
-        view.visibility = if (text != null) View.VISIBLE else View.GONE
-    }
-
-    /**
-     * INSTRUMENTACIÓN BUG #1 (al cambiar de canción la fila de controles "se va para abajo" y deja
-     * de responder). Tras el layout pass posterior al cambio de estado, registra la Y en pantalla,
-     * la altura y la visibilidad de la fila de controles y de las vistas de la cadena vertical que
-     * podrían empujarla. Si la Y crece canción a canción, confirma un push-down acumulativo.
-     * Guardado por isAcceptingEvents: sin sesión de log no se postea runnable ni se leen vistas.
-     */
-    private fun registrarPosicionControles(state: MusicManager.MusicState) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        val controles = views.controlsLayout ?: return
-        controles.post {
-            if (isDestroyed) return@post
-            val loc = IntArray(2)
-            controles.getLocationOnScreen(loc)
-            val song = views.txtSongName
-            val wave = views.radioWaveView
-            val diagnostic = "controlsY=${loc[1]} controlsH=${controles.height} " +
-                "controlsVis=${controles.visibility} btnPlayVis=${views.btnPlayPause?.visibility ?: -1} " +
-                "songH=${song?.height ?: -1} songLines=${song?.lineCount ?: -1} " +
-                "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
-                "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
-            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
-            val decision = musicLayoutLogGate.evaluate(signature, SystemClock.elapsedRealtime())
-            if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log(
-                    "MUSIC_LAYOUT $diagnostic suppressed=${decision.suppressed}"
-                )
-            }
-        }
     }
 
     /**
@@ -1891,7 +1617,7 @@ class HomeActivity : AppCompatActivity() {
             REQ_RECORD_AUDIO -> {
                 val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
                 if (granted && isStartupMotionAllowed()) {
-                    radioWaveController.gestionar(musicManager.state.value)
+                    mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
                 }
             }
             REQ_CAN_LOG_WRITE_STORAGE -> {
@@ -1910,7 +1636,7 @@ class HomeActivity : AppCompatActivity() {
         if (decorativeMotionGate.shouldCancel(allowed)) cancelDecorativeTransitions()
     }
 
-    private fun isTransitionMotionAllowed(): Boolean = miniEqualizerHostResumed &&
+    internal fun isTransitionMotionAllowed(): Boolean = mediaCoordinator.hostResumed &&
         HomeTransitionMotionPolicy.allowsTransition(
             startupMotionAllowed = isStartupMotionAllowed(),
             transitionsEnabled = prefsCache.motion.transitions,
@@ -1921,26 +1647,16 @@ class HomeActivity : AppCompatActivity() {
 
     private fun cancelDecorativeTransitions() {
         decorativeMotionGate.forceCancel()
-        musicTextController.onStop()
+        mediaCoordinator.musicTextController.onStop()
         activeDashboard?.root?.let {
             HomeGraphicsQualityStyler.cancelEntryFeedback(it, dashboardActual ?: Prefs.Default.DASHBOARD_TIPO)
         }
     }
 
-    private fun onMusicUiStateChanged(uiState: MusicUiState) {
-        cruisePanel?.onMusicUi(uiState)   // mini-player del cruise panel (Performance)
-        musicTextController.render(
-            title = uiState.tituloMostrable,
-            subtitle = uiState.subtituloMostrable,
-            motionAllowed = isTransitionMotionAllowed(),
-            isPlaying = uiState.isPlaying
-        )
-    }
-
     private fun themeMotionEnvironment() = HomeThemeMotionController.Environment(
         animatedBackgroundEnabled = prefsCache.animatedBgMode != Prefs.BG_MODE_OFF,
         canvasIntensity = prefsCache.musicCanvasIntensity,
-        musicCanvasActive = albumArtController.isMusicCanvasActivo(),
+        musicCanvasActive = mediaCoordinator.albumArtController.isMusicCanvasActivo(),
         startupMotionAllowed = isStartupMotionAllowed(),
         ambientMotionEnabled = prefsCache.motion.ambient,
         musicPlaying = musicManager.estaReproduciendo(),
@@ -1953,23 +1669,9 @@ class HomeActivity : AppCompatActivity() {
             it.musicPlaying, it.startupMotionAllowed, it.suppressedBySpeed)
     }
 
-    private fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
-        val useClassicPresentation = classicDashboard != null
-        musicModeControlsController.render(
-            state = state,
-            isRadio = musicManager.esRadioActiva(),
-            useClassicPresentation = useClassicPresentation,
-            accent = artworkMusicModeAccentColor ?: colorAcentoActual()
-        )
-    }
-
-    private fun colorAcentoActual(): Int {
+    internal fun colorAcentoActual(): Int {
         val themeName = prefsCache.uiTheme
         return ThemeManager.getThemeColors(themeName).accent
-    }
-
-    private fun aplicarColorProgreso(color: Int) {
-        musicModeControlsController.applyProgressColor(color)
     }
 
     internal fun onGpsSpeedChanged(speedKmh: Int?) {
@@ -1978,7 +1680,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     internal fun onGpsLocationChanged(location: android.location.Location) {
-        if (spotifyLibraryControllerDelegate.isInitialized()) spotifyLibraryControllerDelegate.value.onDrivingStateChanged()
+        mediaCoordinator.onDrivingStateChanged()
         if (location.hasBearing()) classicDashboard?.renderBearing(location.bearing)
     }
 
@@ -2052,7 +1754,7 @@ class HomeActivity : AppCompatActivity() {
             )
         }
         views.btnApps.setBounceClickListener { startActivity(Intent(this, AppsActivity::class.java)) }
-        views.btnMusic.setBounceClickListener { musicAppSelectorController.openActiveOrSelector(it) }
+        views.btnMusic.setBounceClickListener { mediaCoordinator.musicAppSelectorController.openActiveOrSelector(it) }
         views.btnNav.setBounceClickListener {
             val p = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
             appFallbackController.launchOrSelect(
@@ -2071,35 +1773,9 @@ class HomeActivity : AppCompatActivity() {
         views.btnProfile?.let { profileBtn ->
             profileSwitchController.bind(profileBtn, views.btnProfileTouchTarget ?: profileBtn)
         }
-        if (views.btnSpotifyPlaylists != null) {
-            spotifyLibraryControllerDelegate.value.bind()
-            spotifyLibraryControllerDelegate.value.onEnvironmentChanged(profilePrefs.activeProfile, musicManager.state.value.paqueteApp)
-        }
-        views.btnSelectorMusica?.setOnClickListener { musicAppSelectorController.showSelector(it) }
-        views.btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }
-        views.btnNext?.setOnClickListener { musicManager.siguiente() }; views.btnPrev?.setOnClickListener { musicManager.anterior() }
-        views.btnShuffle?.setOnClickListener { musicManager.toggleShuffle() }
-        views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
-        musicProgressController.configurarSeekProgreso()
+        mediaCoordinator.bindControls()
         configurarCanBusLogToggle()
-        // Tocar la tarjeta de radio nativa solo REANUDA si está pausada; nunca pausa una emisora en
-        // marcha. El botón Play se oculta en radio nativa sin carátula, así que un toque en cualquier
-        // parte de la tarjeta no debe enviar pause() a la sesión activa.
-        views.musicWidget?.setOnClickListener {
-            val musicState = musicManager.state.value
-            val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
-                notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
-                hasActiveMedia = musicState.paqueteApp.isNotBlank() ||
-                    musicState.playbackStatus != PlaybackStatus.IDLE
-            )
-            if (showAccessGuidance) {
-                runCatching {
-                    startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
-                }
-            } else if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) {
-                musicManager.togglePlayPause()
-            }
-        }
+        mediaCoordinator.bindWidgetAccess()
     }
 
     private fun memoryOptimizationProtectedPackages(): Set<String> =
@@ -2174,7 +1850,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun sincronizarLedsFisicos(c: Int?) {
+    internal fun sincronizarLedsFisicos(c: Int?) {
         val f = if (prefsCache.ledMode == "static") prefsCache.ledStaticColor else (c ?: Color.RED)
         ThemeManager.updatePhysicalButtonsColor(applicationContext, f)
     }
@@ -2186,9 +1862,8 @@ class HomeActivity : AppCompatActivity() {
 
     companion object {
 
-        private const val REQ_RECORD_AUDIO = 1001
+        internal const val REQ_RECORD_AUDIO = 1001
         private const val REQ_CAN_LOG_WRITE_STORAGE = 1002
-        private const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
         // Pasado este margen sin fix GPS nuevo, no se reduce el movimiento decorativo con una
         // velocidad antigua.
 

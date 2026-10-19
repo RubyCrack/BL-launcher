@@ -13,6 +13,8 @@ class HomeNativeRadioPresentationContractTest {
         "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
 
+    private val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
+
     @Test
     fun androidAdapterCapturesOnlyValidMissingDefaults() {
         listOf(
@@ -48,15 +50,16 @@ class HomeNativeRadioPresentationContractTest {
 
     @Test
     fun homeDelegatesNativeRadioPresentation() {
+        assertTrue(activity.contains("mediaCoordinator.nativeRadioPresentationController.cacheDefaults()"))
+        assertTrue(activity.contains("mediaCoordinator.bindViews()"))
         listOf(
             "HomeNativeRadioPresentationController(",
             "density = resources.displayMetrics.density",
-            "isCard = { ui is Binding.Card }",
-            "nativeRadioPresentationController.cacheDefaults()",
+            "isCard = { host.dashboardActual == \"card\" }",
             "updateNativeRadio = nativeRadioPresentationController::render",
             "fmTunerActive    = { nativeRadioPresentationController.isActive }"
         ).forEach { expected ->
-            assertTrue("Missing Home delegation: $expected", activity.contains(expected))
+            assertTrue("Missing media delegation: $expected", media.contains(expected))
         }
     }
 

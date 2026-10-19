@@ -1,0 +1,513 @@
+package com.ruben.launcherruby.ui.home.music
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.view.View
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.MusicUiState
+import com.ruben.launcherruby.ui.views.MiniEqualizerView
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+
+/** Owns Home's media presentation; playback and its lifetime remain with HomeViewModel. */
+internal class HomeMediaCoordinator {
+    private var activity: HomeActivity? = null
+    private var viewRefs: HomeViews? = null
+    private var detached = false
+    private val host get() = checkNotNull(activity)
+    private val views get() = checkNotNull(viewRefs)
+    private val lifecycleScope get() = host.lifecycleScope
+    private val prefs get() = host.prefs
+    private val profilePrefs get() = host.profilePrefs
+    private val prefsCache get() = host.prefsCache
+    private val applicationContext get() = host.applicationContext
+    private val resources get() = host.resources
+    private val musicManager get() = host.viewModel.musicManager
+    var hostResumed = false
+    private var musicObserver: Job? = null
+    private var nextTrackObserver: Job? = null
+    private var artworkObserver: Job? = null
+    private var callbackManager: MusicManager? = null
+    private var autoResumeCallback: ((String) -> Unit)? = null
+    private var appOpeningCallback: ((String) -> Unit)? = null
+    private var controlsLayoutView: View? = null
+    private val layoutCallbacks = ArrayList<Runnable>()
+    private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
+    private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
+    private var musicAppSelectorControllerRef: HomeMusicAppSelectorController? = null
+    private var musicUiControllerRef: HomeMusicUiController? = null
+    private var musicTextControllerRef: HomeMusicTextController? = null
+    private var musicProgressControllerRef: HomeMusicProgressController? = null
+    private var musicModeControlsControllerRef: HomeMusicModeControlsController? = null
+    private var musicAppIconControllerRef: HomeMusicAppIconController? = null
+    private var nativeRadioPresentationControllerRef: HomeNativeRadioPresentationController? = null
+    private var radioWaveControllerRef: HomeRadioWaveController? = null
+    private var vinylControllerRef: HomeVinylController? = null
+    private var albumArtControllerRef: HomeAlbumArtController? = null
+    private var musicStateCoordinatorRef: HomeMusicStateCoordinator? = null
+    private var spotifyLibraryModelRef: HomeSpotifyLibraryModel? = null
+    private var spotifyLibraryControllerRef: HomeSpotifyLibraryController? = null
+
+    fun attach(activity: HomeActivity) {
+        check(!detached && (this.activity == null || this.activity === activity))
+        this.activity = activity
+        viewRefs = activity.views
+    }
+
+    private fun isHostGone() = activity?.let { it.isDestroyed || it.isFinishing } ?: true
+
+    fun bindManagerCallbacks() {
+        val manager = musicManager
+        val resume: (String) -> Unit = host.autoLaunchController::scheduleReturnAfterAutoResume
+        val opening: (String) -> Unit = host.autoLaunchController::onMusicAppOpening
+        callbackManager = manager
+        autoResumeCallback = resume
+        appOpeningCallback = opening
+        manager.onAutoResumeReady = resume
+        manager.onMusicAppOpening = opening
+    }
+
+    fun observeMusic(scope: CoroutineScope) {
+        if (musicObserver?.isActive == true) return
+        val state = musicManager.state
+        musicObserver = scope.launch { state.collectLatest { if (!detached) onMusicStateChanged(it) } }
+    }
+
+    fun observeNextTrack(scope: CoroutineScope) {
+        if (nextTrackObserver?.isActive == true) return
+        val state = musicManager.nextTrack
+        nextTrackObserver = scope.launch { state.collectLatest { if (!detached) onNextTrackChanged(it) } }
+    }
+
+    fun observeArtwork(scope: CoroutineScope) {
+        if (artworkObserver?.isActive == true) return
+        val state = musicManager.artworkPublicationFlow
+        artworkObserver = scope.launch {
+            state.collectLatest { publication ->
+                if (detached) return@collectLatest
+                albumArtController.onMusicPublication(publication)
+                if (host.dashboardActual == "card") (views.btnPlayPause as? android.widget.ImageView)?.imageTintList =
+                    android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
+            }
+        }
+    }
+
+    fun bindViews() {
+        musicUiController.bindViews(
+            HomeMusicUiController.MusicViews(
+                views.musicProgress,
+                views.musicProgressBlock,
+                views.musicProgressRing,
+                views.musicProgressContainer,
+                views.albumCard,
+                views.txtTimeCurrent,
+                views.txtTimeTotal,
+                views.btnPlayPause,
+                views.controlsLayout,
+                views.btnPrev,
+                views.btnNext,
+                views.btnSelectorMusica
+            ),
+            host.dashboardActual == "card"
+        )
+        musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum)
+    }
+
+    fun bindControls() {
+        if (views.btnSpotifyPlaylists != null) {
+            spotifyLibraryController.bind()
+            spotifyLibraryController.onEnvironmentChanged(profilePrefs.activeProfile, musicManager.state.value.paqueteApp)
+        }
+        views.btnSelectorMusica?.setOnClickListener { musicAppSelectorController.showSelector(it) }
+        views.btnPlayPause?.setOnClickListener { musicManager.togglePlayPause() }
+        views.btnNext?.setOnClickListener { musicManager.siguiente() }; views.btnPrev?.setOnClickListener { musicManager.anterior() }
+        views.btnShuffle?.setOnClickListener { musicManager.toggleShuffle() }
+        views.btnRepeat?.setOnClickListener { musicManager.cicloRepeat() }
+        musicProgressController.configurarSeekProgreso()
+    }
+
+    fun bindWidgetAccess() {
+        // Tocar la tarjeta de radio nativa solo REANUDA si está pausada; nunca pausa una emisora en
+        // marcha. El botón Play se oculta en radio nativa sin carátula, así que un toque en cualquier
+        // parte de la tarjeta no debe enviar pause() a la sesión activa.
+        views.musicWidget?.setOnClickListener {
+            val musicState = musicManager.state.value
+            val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
+                notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
+                hasActiveMedia = musicState.paqueteApp.isNotBlank() ||
+                    musicState.playbackStatus != PlaybackStatus.IDLE
+            )
+            if (showAccessGuidance) {
+                runCatching {
+                    host.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                }
+            } else if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) {
+                musicManager.togglePlayPause()
+            }
+        }
+    }
+
+    fun onDrivingStateChanged() { spotifyLibraryControllerRef?.onDrivingStateChanged() }
+    fun pauseLibrary() { spotifyLibraryControllerRef?.onPause() }
+    fun destroyLibrary() {
+        val library = spotifyLibraryControllerRef
+        spotifyLibraryControllerRef = null
+        val model = spotifyLibraryModelRef
+        spotifyLibraryModelRef = null
+        try { library?.destroy() } finally { model?.close() }
+    }
+    fun dismissSelector() {
+        val selector = musicAppSelectorControllerRef
+        musicAppSelectorControllerRef = null
+        selector?.dismiss()
+    }
+    fun refreshIconTheme(theme: String) { musicAppIconControllerRef?.refreshTheme(theme) }
+
+    val musicAppSelectorController: HomeMusicAppSelectorController
+        get() = musicAppSelectorControllerRef ?: HomeMusicAppSelectorController(host, lifecycleScope, musicManager, profilePrefs).also { musicAppSelectorControllerRef = it }
+
+    val musicUiController: HomeMusicUiController
+        get() = musicUiControllerRef ?: HomeMusicUiController().also { musicUiControllerRef = it }
+
+    val musicTextController: HomeMusicTextController
+        get() = musicTextControllerRef ?: HomeMusicTextController().also { musicTextControllerRef = it }
+
+    val musicProgressController: HomeMusicProgressController
+        get() = musicProgressControllerRef ?: HomeMusicProgressController(
+            views = views,
+            scope = lifecycleScope,
+            musicManager = musicManager,
+            progressStyle = { prefsCache.musicProgressStyle },
+            currentState = { musicStateCoordinator.currentState },
+            lastTimestamp = { musicStateCoordinator.lastTimestampMs },
+            isActivityGone = { isHostGone() }
+        ).also { musicProgressControllerRef = it }
+
+    val musicModeControlsController: HomeMusicModeControlsController
+        get() = musicModeControlsControllerRef ?: HomeMusicModeControlsController(views).also { musicModeControlsControllerRef = it }
+
+    val musicAppIconController: HomeMusicAppIconController
+        get() = musicAppIconControllerRef ?: HomeMusicAppIconController(
+            scope = lifecycleScope,
+            context = applicationContext,
+            views = views,
+            onDefaultIconRendered = {
+                host.themeMotionController.applyTheme(prefsCache.uiTheme)
+                albumArtController.reaplicarFondoMusicalActual()
+            },
+            currentTheme = { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
+        ).also { musicAppIconControllerRef = it }
+
+    val nativeRadioPresentationController: HomeNativeRadioPresentationController
+        get() = nativeRadioPresentationControllerRef ?: HomeNativeRadioPresentationController(
+            views = views,
+            density = resources.displayMetrics.density,
+            isCard = { host.dashboardActual == "card" }
+        ).also { nativeRadioPresentationControllerRef = it }
+
+    val radioWaveController: HomeRadioWaveController
+        get() = radioWaveControllerRef ?: HomeRadioWaveController(
+            views = views,
+            scope = lifecycleScope,
+            musicManager = musicManager,
+            waveMode = { prefsCache.waveMode },
+            environment = ::radioWaveEnvironment,
+            hasAudioPermission = {
+                ContextCompat.checkSelfPermission(host, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+            },
+            audioSessionId = { musicManager.getAudioSessionId() },
+            requestAudioPermissionOnce = {
+                if (
+                    host.startupPermissionFollowUpGate.canRequestAudioPermission() &&
+                    !prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)
+                ) {
+                    prefs.edit { putBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, true) }
+                    host.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), HomeActivity.REQ_RECORD_AUDIO)
+                }
+            }
+        ).also { radioWaveControllerRef = it }
+
+    val vinylController: HomeVinylController
+        get() = vinylControllerRef ?: HomeVinylController(
+            lifecycleScope   = lifecycleScope,
+            prefsCache       = prefsCache,
+            cardProvider     = { views.albumCard as? AlbumArtCardView },
+            artworkProvider  = { views.imgAlbum },
+            stateProvider    = { musicStateCoordinator.currentState },
+            timestampProvider = { musicStateCoordinator.lastTimestampMs },
+            isActivityDestroyed = { isHostGone() },
+            motionAllowed = ::vinylMotionAllowed
+        ).also { vinylControllerRef = it }
+
+    val albumArtController: HomeAlbumArtController
+        get() = albumArtControllerRef ?: HomeAlbumArtController(
+            context          = host,
+            lifecycleScope   = lifecycleScope,
+            prefsCache       = prefsCache,
+            profilePrefs     = profilePrefs,
+            views            = views,
+            musicManager     = musicManager,
+            vinylController  = vinylController,
+            fmTunerActive    = { nativeRadioPresentationController.isActive },
+            isActivityDestroyed = { isHostGone() },
+            onApplyTheme        = { host.themeMotionController.applyTheme(prefsCache.uiTheme) },
+            onApplyCanvasMode   = host.themeMotionController::applyCanvasMode,
+            onApplyProgressColor = ::aplicarColorProgreso,
+            onSyncLeds          = { activity?.sincronizarLedsFisicos(it) },
+            accentColor         = { host.colorAcentoActual() },
+            onArtworkThemeColorsChanged = { dominant, vibrant -> activity?.onArtworkThemeColorsChanged(dominant, vibrant) },
+            decorativeEffectsAllowed = { activity?.isStartupMotionAllowed() == true },
+            backdropTransitionAllowed = { activity?.isTransitionMotionAllowed() == true }
+        ).also { albumArtControllerRef = it }
+
+    val musicStateCoordinator: HomeMusicStateCoordinator
+        get() = musicStateCoordinatorRef ?: HomeMusicStateCoordinator(
+            HomeMusicStateCoordinator.Output(
+                updateText = { onMusicUiStateChanged(host.viewModel.musicPresentation(it)) },
+                updateControls = ::actualizarVisibilidadControles,
+                updateNativeRadio = nativeRadioPresentationController::render,
+                manageRadioWave = { radioWaveController.gestionar(it) },
+                hideRadioWave = { radioWaveController.ocultar() },
+                updateAppIcon = { musicAppIconController.render(it.paqueteApp) },
+                updateProgress = { musicProgressController.actualizarProgreso(it) },
+                updateAnimatedBackground = host.themeMotionController::updateAnimatedBackground,
+                updateModes = ::actualizarShuffleRepeat,
+                updateVinyl = { vinylController.onMusicStateChanged(it) },
+                updateCruisePanel = { activity?.cruisePanel?.onMusicState(it) },
+                recordControlsLayout = ::registrarPosicionControles
+            )
+        ).also { musicStateCoordinatorRef = it }
+
+    val spotifyLibraryModel: HomeSpotifyLibraryModel
+        get() = spotifyLibraryModelRef ?: run {
+            val services = com.ruben.launcherruby.features.spotify.SpotifyServices.get(applicationContext)
+            HomeSpotifyLibraryModel(lifecycleScope, services.library, services.accounts)
+        }.also { spotifyLibraryModelRef = it }
+
+    val spotifyLibraryController: HomeSpotifyLibraryController
+        get() = spotifyLibraryControllerRef ?: HomeSpotifyLibraryController(
+            host, lifecycleScope, views, { profilePrefs.activeProfile },
+            if (host.dashboardActual == "card") SpotifyPopupDirection.LEFT
+            else SpotifyPopupDirection.BELOW,
+            { spotifyLibraryModel },
+            { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
+        ).also { spotifyLibraryControllerRef = it }
+    private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
+        hostAvailable = !isHostGone(),
+        startupMotionAllowed = activity?.isStartupMotionAllowed() == true,
+        ambientMotionEnabled = prefsCache.motion.ambient,
+        suppressedBySpeed = host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
+        reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+    )
+
+    private fun vinylMotionAllowed(): Boolean =
+        (activity?.isStartupMotionAllowed() == true) &&
+            !host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed &&
+            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+
+    fun updateMiniEqualizerMotion() {
+        if (activity == null) return
+        val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
+            hostResumed = hostResumed,
+            startupMotionAllowed = host.isStartupMotionAllowed(),
+            ambientMotionEnabled = prefsCache.motion.ambient,
+            thermalLevel = host.telemetryCoordinator.thermalBudget.level,
+            suppressedBySpeed = host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
+            reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+        )
+        (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
+            ?.setAnimationBudget(interval)
+    }
+
+    fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
+        if (detached) return
+        val esRadio = state.esRadio
+        val esRadioNativa = state.esRadioNativaSinCaratula
+        val usaSkip = state.radioUsesSkip
+        val style = prefsCache.musicProgressStyle
+        // INSTRUMENTACIÓN BUG #3 (controles play/prev/next desaparecen al volver de Spotify) y BUG #2:
+        // registra la decisión de visibilidad de controles + la fuente que la dicta. Si tras volver
+        // de Spotify los controles quedan GONE, esperamos ver aquí esRadio=true (fuente proxy obsoleta)
+        // mientras statePkg ya es Spotify. No-op sin sesión de log activa.
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            val diagnostic = "esRadio=$esRadio esRadioNativa=$esRadioNativa usaSkip=$usaSkip " +
+                "playing=${state.reproduciendo} statePkg=${state.paqueteApp} " +
+                "[${musicManager.diagnosticoFuente()}]"
+            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
+            val decision = musicControlsLogGate.evaluate(signature, SystemClock.elapsedRealtime())
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_CONTROLS $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
+        }
+        musicUiController.updateControls(
+            esRadio,
+            esRadioNativa,
+            usaSkip,
+            style,
+            state.duracion,
+            state.reproduciendo,
+            state.radioSeeking
+        )
+    }
+
+    fun onMusicStateChanged(state: MusicManager.MusicState) {
+        if (detached) return
+        spotifyLibraryControllerRef?.onEnvironmentChanged(profilePrefs.activeProfile, state.paqueteApp)
+        musicStateCoordinator.onMusicStateChanged(
+            state = state,
+            timestampMs = SystemClock.elapsedRealtime(),
+            allowRadioWave = host.isStartupMotionAllowed() &&
+                host.telemetryCoordinator.thermalBudget.level != ThermalLevel.HOT &&
+                !host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed
+        )
+    }
+
+    fun onNextTrackChanged(nextTrack: com.ruben.launcherruby.features.music.queue.NextTrack?) {
+        if (detached) return
+        val view = views.txtNextTrack ?: return
+        val text = NextTrackTextFormatter.format(nextTrack)
+        view.text = text.orEmpty()
+        view.visibility = if (text != null) View.VISIBLE else View.GONE
+    }
+
+    fun registrarPosicionControles(state: MusicManager.MusicState) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        val controles = views.controlsLayout ?: return
+        controlsLayoutView = controles
+        lateinit var callback: Runnable
+        callback = Runnable {
+            layoutCallbacks.remove(callback)
+            if (activity?.isDestroyed != false) return@Runnable
+            val loc = IntArray(2)
+            controles.getLocationOnScreen(loc)
+            val song = views.txtSongName
+            val wave = views.radioWaveView
+            val diagnostic = "controlsY=${loc[1]} controlsH=${controles.height} " +
+                "controlsVis=${controles.visibility} btnPlayVis=${views.btnPlayPause?.visibility ?: -1} " +
+                "songH=${song?.height ?: -1} songLines=${song?.lineCount ?: -1} " +
+                "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
+                "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
+            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
+            val decision = musicLayoutLogGate.evaluate(signature, SystemClock.elapsedRealtime())
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_LAYOUT $diagnostic suppressed=${decision.suppressed}"
+                )
+            }
+        }
+        layoutCallbacks.add(callback)
+        controles.post(callback)
+    }
+
+    fun onMusicUiStateChanged(uiState: MusicUiState) {
+        if (detached) return
+        activity?.cruisePanel?.onMusicUi(uiState)   // mini-player del cruise panel (Performance)
+        musicTextController.render(
+            title = uiState.tituloMostrable,
+            subtitle = uiState.subtituloMostrable,
+            motionAllowed = host.isTransitionMotionAllowed(),
+            isPlaying = uiState.isPlaying
+        )
+    }
+
+    fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
+        if (detached) return
+        val useClassicPresentation = host.classicDashboard != null
+        musicModeControlsController.render(
+            state = state,
+            isRadio = musicManager.esRadioActiva(),
+            useClassicPresentation = useClassicPresentation,
+            accent = host.artworkMusicModeAccentColor ?: host.colorAcentoActual()
+        )
+    }
+
+    fun aplicarColorProgreso(color: Int) {
+        musicModeControlsController.applyProgressColor(color)
+    }
+
+    fun releasePlaybackUi() {
+        val vinyl = vinylControllerRef
+        val album = albumArtControllerRef
+        val progress = musicProgressControllerRef
+        val wave = radioWaveControllerRef
+        val icon = musicAppIconControllerRef
+        vinylControllerRef = null
+        albumArtControllerRef = null
+        musicProgressControllerRef = null
+        radioWaveControllerRef = null
+        musicAppIconControllerRef = null
+        try { vinyl?.onDestroy() } finally {
+            try { album?.onDestroy() } finally {
+                try { progress?.detach() } finally {
+                    try { wave?.detener() } finally { icon?.onDestroy() }
+                }
+            }
+        }
+    }
+
+    fun detach() {
+        if (detached) return
+        detached = true
+        hostResumed = false
+        val boundViews = viewRefs
+        val manager = callbackManager
+        callbackManager = null
+        if (manager?.onAutoResumeReady === autoResumeCallback) manager?.onAutoResumeReady = null
+        if (manager?.onMusicAppOpening === appOpeningCallback) manager?.onMusicAppOpening = null
+        autoResumeCallback = null
+        appOpeningCallback = null
+        activity?.cruisePanel?.setMusicStripVisibilityListener(null)
+        activity = null
+        val music = musicObserver
+        val next = nextTrackObserver
+        val artwork = artworkObserver
+        musicObserver = null
+        nextTrackObserver = null
+        artworkObserver = null
+        music?.cancel()
+        next?.cancel()
+        artwork?.cancel()
+        layoutCallbacks.forEach { controlsLayoutView?.removeCallbacks(it) }
+        layoutCallbacks.clear()
+        controlsLayoutView = null
+        val text = musicTextControllerRef
+        val controls = musicUiControllerRef
+        musicTextControllerRef = null
+        musicUiControllerRef = null
+        musicStateCoordinatorRef = null
+        musicModeControlsControllerRef = null
+        nativeRadioPresentationControllerRef = null
+        try { destroyLibrary() } finally {
+            try { text?.clear(); controls?.clear() } finally {
+                try { releasePlaybackUi() } finally {
+                    try { dismissSelector() } finally {
+                        try { boundViews?.clearMusicViews() } finally { viewRefs = null }
+                    }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
+    }
+}
