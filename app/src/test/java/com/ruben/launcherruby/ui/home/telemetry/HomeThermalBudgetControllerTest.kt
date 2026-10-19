@@ -11,6 +11,40 @@ import org.junit.Test
 class HomeThermalBudgetControllerTest {
 
     @Test
+    fun stableThermalLevelOnlyUpdatesTemperatureUntilExplicitReapply() {
+        val recorder = Recorder()
+        val controller = recorder.controller()
+
+        controller.onThermalUpdate(ThermalLevel.WARM, 70)
+        controller.onThermalUpdate(ThermalLevel.WARM, 71)
+        controller.onThermalUpdate(ThermalLevel.WARM, 71)
+
+        assertEquals(listOf(70, 71), recorder.renderedTemperatures)
+        assertEquals(listOf(ThermalLevel.WARM), recorder.appliedLevels)
+        assertEquals(1, recorder.restoreCount)
+        assertEquals(1, recorder.refreshCount)
+
+        recorder.thermalLevel = ThermalLevel.WARM
+        controller.reaplicar()
+        assertEquals(listOf(ThermalLevel.WARM, ThermalLevel.WARM), recorder.appliedLevels)
+        assertEquals(2, recorder.restoreCount)
+    }
+
+    @Test
+    fun stableHotLevelDoesNotRepeatCalmingAndRecoveryStillRestoresMotion() {
+        val recorder = Recorder()
+        val controller = recorder.controller()
+
+        controller.onThermalUpdate(ThermalLevel.HOT, 80)
+        controller.onThermalUpdate(ThermalLevel.HOT, 81)
+        controller.onThermalUpdate(ThermalLevel.NORMAL, 68)
+
+        assertEquals(listOf(ThermalLevel.HOT, ThermalLevel.NORMAL), recorder.appliedLevels)
+        assertEquals(1, recorder.calmCount)
+        assertEquals(1, recorder.restoreCount)
+    }
+
+    @Test
     fun warmUpdateRendersAndRestoresDecorations() {
         val recorder = Recorder()
         val controller = recorder.controller()

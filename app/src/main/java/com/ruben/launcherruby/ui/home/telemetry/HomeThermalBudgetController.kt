@@ -46,6 +46,7 @@ class HomeThermalBudgetController(
     private var cacheUltimoTexto: String? = null
     private var cacheUltimaTemperatura: Int? = null
     private var lastSpeedMotionSuppression: Boolean? = null
+    private var appliedThermalLevel: ThermalLevel? = null
 
     fun onThermalUpdate(nuevoNivel: ThermalLevel, tempC: Int?) {
         level = nuevoNivel
@@ -60,7 +61,7 @@ class HomeThermalBudgetController(
             cacheUltimoTexto = texto
             cacheUltimaTemperatura = tempC
         }
-        aplicarPresupuesto(nuevoNivel)
+        if (appliedThermalLevel != nuevoNivel) aplicarPresupuesto(nuevoNivel)
     }
 
     /** Reaplica el presupuesto con el nivel actual del bus (onResume de Home). */
@@ -109,6 +110,7 @@ class HomeThermalBudgetController(
         restoreMotion: Boolean = true
     ) {
         aplicarNivelesTermicos(nivel)
+        appliedThermalLevel = nivel
 
         if (nivel == ThermalLevel.HOT) {
             calmarDecoraciones()

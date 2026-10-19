@@ -22,6 +22,4 @@ internal object HomeMemoryInactivityPolicy {
     fun durationMs(raw: String?): Long =
         options.first { it.id == normalize(raw) }.durationMs
 
-    fun isStale(lastUsedEpochMs: Long?, nowEpochMs: Long, optionId: String?): Boolean =
-        lastUsedEpochMs == null || nowEpochMs - lastUsedEpochMs >= durationMs(optionId)
 }

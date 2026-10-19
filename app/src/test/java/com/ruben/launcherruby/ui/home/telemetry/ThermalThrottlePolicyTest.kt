@@ -6,6 +6,16 @@ import org.junit.Test
 
 class ThermalThrottlePolicyTest {
 
+    @Test fun resetRequiresThreeNewReadingsAfterReenablingWatchdog() {
+        val policy = ThermalThrottlePolicy()
+        repeat(2) { assertEquals(ThermalLevel.NORMAL, policy.evaluate(75, ThermalLevel.NORMAL)) }
+
+        policy.reset()
+
+        repeat(2) { assertEquals(ThermalLevel.NORMAL, policy.evaluate(75, ThermalLevel.NORMAL)) }
+        assertEquals(ThermalLevel.HOT, policy.evaluate(75, ThermalLevel.NORMAL))
+    }
+
     @Test fun entersWarmAfterThreeConsecutiveWarmReadings() {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.NORMAL

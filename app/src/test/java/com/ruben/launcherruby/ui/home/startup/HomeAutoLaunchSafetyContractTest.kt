@@ -7,28 +7,17 @@ import java.io.File
 
 class HomeAutoLaunchSafetyContractTest {
     private val home = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
-    private val autoLaunch = File("src/main/java/com/ruben/launcherruby/ui/home/startup/HomeAutoLaunchController.kt").readText()
 
     @Test
-    fun delayedSecondAppDoesNotTakeFocusFromSettings() {
-        val execute = autoLaunch.substringAfter("private fun executeAutoLaunch(")
-            .substringBefore("private fun launchPackage(")
-        val settingsCheck = execute.indexOf("isUserBusyInSettings()")
-        val secondLaunch = execute.indexOf("launchPackage(secondPackage, returnMode")
-        assertTrue("The delayed launch must check Settings first", settingsCheck >= 0)
-        assertTrue(settingsCheck < secondLaunch)
-    }
-
-    @Test
-    fun returningHomeCancelsThePendingSecondApp() {
+    fun returningHomeInvalidatesSequenceAndMusicReturnBeforeRestoringStartup() {
         val resume = home.substringAfter("override fun onResume() {")
             .substringBefore("private fun applyShellPresentation()")
-        val cancel = resume.indexOf("cancelPendingSecondLaunch()")
-        assertTrue("A return to Home must cancel the delayed launch", cancel >= 0)
+        val cancel = resume.indexOf("autoLaunchController.onHomeResumed()")
+        assertTrue(cancel >= 0)
         assertTrue(cancel < resume.indexOf("resumeCoordinator.resume()"))
-        val cancelBackgroundCheck = resume.indexOf("cancelPendingBackgroundResumeChecks()")
-        assertTrue("A return to Home must cancel pending music confirmation", cancelBackgroundCheck >= 0)
-        assertTrue(cancelBackgroundCheck < resume.indexOf("resumeCoordinator.resume()"))
+        val cancelMusic = resume.indexOf("musicManager.cancelAutoResumeReturn()")
+        assertTrue(cancelMusic >= 0)
+        assertTrue(cancelMusic < resume.indexOf("resumeCoordinator.resume()"))
     }
 
     @Test

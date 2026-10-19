@@ -15,11 +15,10 @@ class ThermalZonePolicyTest {
         assertEquals(76, reading.temperatureC)
         assertEquals("soc", reading.type)
         assertEquals("thermal_zone1", reading.name)
-        assertEquals(ThermalZonePolicy.select(zones), reading.temperatureC)
     }
 
     @Test fun selectsTheHottestRelevantCpuSocOrMtkZone() {
-        val selected = ThermalZonePolicy.select(
+        val selected = ThermalZonePolicy.selectReading(
             listOf(
                 ThermalZonePolicy.Zone("battery", "90000"),
                 ThermalZonePolicy.Zone("cpu-thermal", "72000"),
@@ -28,11 +27,11 @@ class ThermalZonePolicyTest {
             )
         )
 
-        assertEquals(76, selected)
+        assertEquals(76, selected?.temperatureC)
     }
 
     @Test fun fallsBackToTheHottestValidGenericZoneWhenRelevantZonesAreMissing() {
-        val selected = ThermalZonePolicy.select(
+        val selected = ThermalZonePolicy.selectReading(
             listOf(
                 ThermalZonePolicy.Zone("battery", "61000"),
                 ThermalZonePolicy.Zone("skin", "68000"),
@@ -40,11 +39,11 @@ class ThermalZonePolicyTest {
             )
         )
 
-        assertEquals(68, selected)
+        assertEquals(68, selected?.temperatureC)
     }
 
     @Test fun mediaTekBatteryPmicAndChargerDoNotDisplaceAValidCpuZone() {
-        val selected = ThermalZonePolicy.select(
+        val selected = ThermalZonePolicy.selectReading(
             listOf(
                 ThermalZonePolicy.Zone("cpu-thermal", "72000"),
                 ThermalZonePolicy.Zone("mtktsbattery", "95000"),
@@ -53,11 +52,11 @@ class ThermalZonePolicyTest {
             )
         )
 
-        assertEquals(72, selected)
+        assertEquals(72, selected?.temperatureC)
     }
 
     @Test fun ignoresMalformedAndOutOfRangeReadings() {
-        val selected = ThermalZonePolicy.select(
+        val selected = ThermalZonePolicy.selectReading(
             listOf(
                 ThermalZonePolicy.Zone("cpu", "broken"),
                 ThermalZonePolicy.Zone("soc", "151000"),
@@ -66,11 +65,11 @@ class ThermalZonePolicyTest {
             )
         )
 
-        assertEquals(70, selected)
+        assertEquals(70, selected?.temperatureC)
     }
 
     @Test fun returnsNullWhenEveryReadingIsInvalid() {
-        val selected = ThermalZonePolicy.select(
+        val selected = ThermalZonePolicy.selectReading(
             listOf(
                 ThermalZonePolicy.Zone(null, null),
                 ThermalZonePolicy.Zone("cpu", "151"),

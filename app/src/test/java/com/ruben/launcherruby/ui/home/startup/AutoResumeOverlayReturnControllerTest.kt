@@ -13,7 +13,7 @@ class AutoResumeOverlayReturnControllerTest {
         var returned = 0
         var fallback = 0
         var stopped = 0
-        var finished = 0
+        val manualReturns = mutableListOf<Boolean>()
         val controller = AutoResumeOverlayReturnController(
             showOverlay = { listener ->
                 events += listener
@@ -22,9 +22,8 @@ class AutoResumeOverlayReturnControllerTest {
             },
             stopOverlay = { stopped++ },
             canReturnHome = { available && !settings },
-            returnHome = { returned++ },
-            fallback = { fallback++ },
-            onFinished = { finished++ }
+            returnHome = { manual -> returned++; manualReturns += manual },
+            fallback = { fallback++ }
         )
         fun send(event: AutoResumeOverlayReturnController.Event) = events.last()(event)
     }
@@ -38,6 +37,7 @@ class AutoResumeOverlayReturnControllerTest {
         f.send(AutoResumeOverlayReturnController.Event.RETURN)
         assertFalse(f.controller.isActive)
         assertEquals(1, f.returned)
+        assertEquals(listOf(true), f.manualReturns)
     }
 
     @Test fun newReadinessCannotRestartManualOverlay() {
@@ -113,7 +113,7 @@ class AutoResumeOverlayReturnControllerTest {
         f.send(AutoResumeOverlayReturnController.Event.UNAVAILABLE)
         f.send(AutoResumeOverlayReturnController.Event.UNAVAILABLE)
         assertEquals(1, f.fallback)
-        assertEquals(1, f.finished)
+        assertEquals(1, f.stopped)
     }
 
     @Test fun oldOverlayCannotFinishReplacementSession() {

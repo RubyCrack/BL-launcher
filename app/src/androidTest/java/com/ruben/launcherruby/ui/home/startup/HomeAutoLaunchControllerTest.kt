@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.startup
 
 import android.content.Context
+import android.content.Intent
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Looper
@@ -13,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,10 +32,13 @@ class HomeAutoLaunchControllerTest {
             var completed = 0
             instrumentation.runOnMainSync {
                 val callback: () -> Unit = { completed++; f.markCompleted() }
-                val launch = HomeAutoLaunchController::class.java.getDeclaredMethod(
-                    "launchPackage", String::class.java, String::class.java, kotlin.jvm.functions.Function0::class.java, kotlin.jvm.functions.Function0::class.java
-                ).apply { isAccessible = true }
-                assertEquals(false, launch.invoke(f.controller, "com.example.player", "30s", callback, {}))
+                runBlocking {
+                    val sequence = StartupAppSequence(
+                        { true }, { true }, { true }, { true }, { false }, { true },
+                        { error("An already-playing app must not be opened") }
+                    )
+                    assertNull(sequence.run(listOf("com.example.player"), callback))
+                }
                 assertEquals(1, completed)
             }
             assertTrue(f.entered.await(5, TimeUnit.SECONDS))
@@ -77,16 +82,73 @@ class HomeAutoLaunchControllerTest {
         }
     }
 
+    @Test fun disablingAutolaunchDuringInitialDelayPreventsOpening() {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            instrumentation.runOnMainSync { f.controller.schedulePostStartup() }
+            f.prefs.putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, false)
+            android.os.SystemClock.sleep(4_800L)
+            instrumentation.waitForIdleSync()
+            assertEquals(0, f.opened)
+            assertEquals(0, f.commits)
+        }
+    }
+
+    @Test fun profileChangeDuringInitialDelayDoesNotLaunchUnderOldProfile() {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            instrumentation.runOnMainSync { f.controller.schedulePostStartup() }
+            f.prefs.setActiveProfile(ProfilePrefsManager.PROFILE_RUBEN)
+            android.os.SystemClock.sleep(4_800L)
+            instrumentation.waitForIdleSync()
+            assertEquals(0, f.opened)
+            assertEquals(0, f.commits)
+        }
+    }
+
+    @Test fun knownForegroundChangeCancelsReturnButMissingUsageDoesNotLoseSingleAppReturn() {
+        for (unchanged in listOf(false, null, true)) Fixture().use { f ->
+            f.foreground = false
+            f.stayedInApp = unchanged
+            instrumentation.runOnMainSync { f.scheduleReturn() }
+            android.os.SystemClock.sleep(300L)
+            instrumentation.waitForIdleSync()
+            assertEquals(if (unchanged == false) 0 else 1, f.opened)
+        }
+    }
+
+    @Test fun homeResumeCancelsScheduledReturnAndLateSelectionReadiness() {
+        Fixture().use { f ->
+            f.foreground = false
+            instrumentation.runOnMainSync {
+                f.controller.onMusicAppOpening("player")
+                f.scheduleReturn()
+                f.controller.onHomeResumed()
+                f.controller.scheduleReturnAfterAutoResume("player")
+            }
+            android.os.SystemClock.sleep(300L)
+            instrumentation.waitForIdleSync()
+            assertEquals(0, f.opened)
+        }
+    }
+
     private inner class Fixture(val failWrite: Boolean = false, val throwWrite: Boolean = false) : AutoCloseable {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val finished = CountDownLatch(1)
         @Volatile var commitOnMain = false
         @Volatile var commits = 0
+        @Volatile var opened = 0
+        var alreadyPlaying = true
+        var foreground = true
+        var stayedInApp: Boolean? = null
         private val stores = ConcurrentHashMap<String, SharedPreferences>()
         private val prefix = "startup_regression_${UUID.randomUUID()}_"
         val context = object : ContextWrapper(instrumentation.targetContext) {
             override fun getApplicationContext(): Context = this
+            override fun startActivity(intent: Intent) { opened++ }
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
                 val store = stores.getOrPut(name) { super.getSharedPreferences(prefix + name, mode) }
                 return object : SharedPreferences by store {
@@ -122,7 +184,8 @@ class HomeAutoLaunchControllerTest {
         private val scope = owner.lifecycleScope
         val job = scope.coroutineContext[Job]!!
         val controller = HomeAutoLaunchController(context, prefs, scope,
-            isActivityUnavailable = { false }, isPackagePlaybackActive = { true }, isAlreadyPlaying = { true })
+            isActivityUnavailable = { false }, isPackagePlaybackActive = { true }, isAlreadyPlaying = { alreadyPlaying },
+            isLauncherForeground = { foreground }, stayedInApp = { _, _ -> stayedInApp })
         @Suppress("UNCHECKED_CAST")
         private val executed = HomeAutoLaunchController::class.java.getDeclaredField("autoLaunchExecutedProfiles")
             .apply { isAccessible = true }.get(null) as MutableSet<String>
@@ -131,6 +194,12 @@ class HomeAutoLaunchControllerTest {
             instrumentation.runOnMainSync { owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE) }
             prefs.putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, true)
             executed.clear()
+        }
+
+        fun scheduleReturn() {
+            HomeAutoLaunchController::class.java.declaredMethods.single { it.name == "scheduleReturnAfterDelay" }
+                .apply { isAccessible = true }
+                .invoke(controller, 30L, AutoLaunchTarget("player", System.currentTimeMillis()), "test", null)
         }
 
         fun markCompleted() {

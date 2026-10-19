@@ -315,10 +315,11 @@ internal class HomeMemoryOptimizer(
             MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
 
-        val stillEligible = HomeMemoryOptimizationPolicy.selectCandidates(
+        val reason = HomeMemoryOptimizationPolicy.exclusionReason(
+            packageName,
             MemoryEvaluationContext(
                 processes = processes,
-                applications = mapOfNotNull(packageName, state.applications[packageName]),
+                applications = state.applications,
                 lastUsedByPackage = currentUsage,
                 protectedPackages = protectedPackages(),
                 activeNotificationPackages = notifications,
@@ -327,9 +328,9 @@ internal class HomeMemoryOptimizer(
                 inactivityThresholdMs = state.threshold,
                 mode = currentMode
             )
-        ).contains(packageName)
+        )
 
-        return if (stillEligible) EligibilityResult.ELIGIBLE else EligibilityResult.INELIGIBLE
+        return if (reason == null) EligibilityResult.ELIGIBLE else EligibilityResult.INELIGIBLE
     }
 
     private fun usageSafetyFailure(): HomeMemoryOptimizationStatus? {
@@ -385,12 +386,6 @@ internal class HomeMemoryOptimizer(
 
     private fun readAvailableMemory(): Long =
         memoryOperation(backend::availableMemoryBytes).getOrDefault(0L)
-
-    private fun mapOfNotNull(
-        packageName: String,
-        application: ApplicationSnapshot?
-    ): Map<String, ApplicationSnapshot> =
-        application?.let { mapOf(packageName to it) }.orEmpty()
 
     private fun ageBucket(ageMs: Long?, thresholdMs: Long): String = when {
         ageMs == null -> "unknown"

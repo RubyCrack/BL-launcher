@@ -9,15 +9,35 @@ import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
 import java.io.File
 
-class HomeHmiSafetyController(
+internal class HomeHmiSafetyController(
     private val context: Context,
-    private val updateThermalPerformance: (ThermalLevel, Int?) -> Unit
+    private val updateThermalPerformance: (ThermalLevel, Int?) -> Unit,
+    private val sample: suspend () -> ThermalZonePolicy.Reading? = { thermalReader.read() }
 ) {
     private var thermalLevel = LauncherEventBus.health.value.thermalLevel
     private val thermalPolicy = ThermalThrottlePolicy()
+    private var watchdogEnabled = true
+    private var generation = 0L
+
+    fun setWatchdogEnabled(enabled: Boolean) {
+        if (watchdogEnabled == enabled) return
+        watchdogEnabled = enabled
+        generation++
+        if (enabled) return
+
+        thermalPolicy.reset()
+        thermalLevel = ThermalLevel.NORMAL
+        ThermalWatchdogDiagnostics.latest = null
+        LauncherEventBus.updateThermal(thermalLevel, null)
+        updateThermalPerformance(thermalLevel, null)
+    }
 
     suspend fun checkThermalHealth() {
-        val reading = thermalReader.read()
+        if (!watchdogEnabled) return
+        val readGeneration = generation
+        val reading = sample()
+        // An old read must not restore a restriction after the watchdog was toggled.
+        if (!watchdogEnabled || generation != readGeneration) return
         val tempC = reading?.temperatureC
         ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
             tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },

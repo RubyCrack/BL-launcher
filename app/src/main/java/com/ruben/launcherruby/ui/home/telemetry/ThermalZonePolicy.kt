@@ -10,8 +10,6 @@ internal object ThermalZonePolicy {
 
     data class Reading(val temperatureC: Int, val type: String?, val name: String?)
 
-    fun select(zones: Iterable<Zone>): Int? = selectReading(zones)?.temperatureC
-
     fun selectReading(zones: Iterable<Zone>): Reading? {
         var hottestRelevant: Reading? = null
         var hottestGeneric: Reading? = null

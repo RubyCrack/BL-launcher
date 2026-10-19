@@ -1,39 +1,16 @@
 package com.ruben.launcherruby.features.music.policy
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class AutoResumeReturnPolicyTest {
-
-
-
-
-    @Test fun readinessReturnReplacesGeneralReturn() {
-        assertTrue(
-            AutoResumeReturnPolicy.shouldReplace(
-                current = AutoResumeReturnPolicy.Priority.GENERAL,
-                incoming = AutoResumeReturnPolicy.Priority.READINESS
-            )
-        )
+    @Test fun neverAndUnknownModesDoNotScheduleReturn() {
+        assertNull(AutoResumeReturnPolicy.delayMs("never"))
+        assertNull(AutoResumeReturnPolicy.delayMs("unknown"))
     }
 
-    @Test fun generalReturnCannotReplaceReadinessReturn() {
-        assertFalse(
-            AutoResumeReturnPolicy.shouldReplace(
-                current = AutoResumeReturnPolicy.Priority.READINESS,
-                incoming = AutoResumeReturnPolicy.Priority.GENERAL
-            )
-        )
-    }
-
-    @Test fun returnCanBeScheduledWhenNoTimerExists() {
-        assertTrue(
-            AutoResumeReturnPolicy.shouldReplace(
-                current = null,
-                incoming = AutoResumeReturnPolicy.Priority.GENERAL
-            )
-        )
+    @Test fun configuredDelaysArePreserved() {
+        assertEquals(30_000L, AutoResumeReturnPolicy.delayMs("30s"))
+        assertEquals(60_000L, AutoResumeReturnPolicy.delayMs("1m"))
     }
 }

@@ -6,9 +6,6 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,7 +16,6 @@ import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchController
-import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,92 +96,40 @@ class StartupNavigationRegressionTest {
         }
     }
 
-    @Test fun secondAppMustNotLaunchOverAnUnrelatedForegroundApp() {
+    @Test fun secondAppMustNotLaunchOverAnUnrelatedForegroundApp() = kotlinx.coroutines.runBlocking {
         val starts = AtomicInteger()
-        val prefix = "startup-audit-${UUID.randomUUID()}-"
-        val stores = CopyOnWriteArrayList<SharedPreferences>()
-        val context = object : ContextWrapper(target) {
-            override fun getApplicationContext(): Context = this
-            override fun startActivity(intent: Intent) { starts.incrementAndGet() }
-            override fun getSharedPreferences(name: String, mode: Int) =
-                target.getSharedPreferences(prefix + name, mode).also { stores += it }
-        }
-        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
-        lateinit var controller: HomeAutoLaunchController
-        main {
-            owner.lifecycle.currentState = Lifecycle.State.RESUMED
-            controller = HomeAutoLaunchController(context, ProfilePrefsManager(context), owner.lifecycleScope,
-                isActivityUnavailable = { false }, isPackagePlaybackActive = { false },
-                isLauncherForeground = { false }, isUserBusyInSettings = { false })
-        }
-        try {
-            main {
-                val method = HomeAutoLaunchController::class.java.getDeclaredMethod("executeAutoLaunch",
-                    String::class.java, String::class.java, String::class.java, kotlin.jvm.functions.Function0::class.java)
-                    .apply { isAccessible = true }
-                method.invoke(controller, null, target.packageName, "never", {})
-                val pending = HomeAutoLaunchController::class.java.getDeclaredField("pendingSecondLaunchRunnable")
-                    .apply { isAccessible = true }.get(controller) as Runnable
-                pending.run()
-            }
-            instrumentation.waitForIdleSync()
-            assertEquals("Second launch ignored the foreground ownership guard", 0, starts.get())
-        } finally {
-            main { controller.destroy(); owner.lifecycleScope.cancel() }
-            stores.distinct().forEach { it.edit().clear().commit() }
-        }
-    }
-    @Test fun secondAppContinuesAfterEitherImmediateOrFallbackFirstLaunch() {
-        for (backgroundAccepted in listOf(false, true)) {
-            val starts = AtomicInteger()
-            val checks = AtomicInteger()
-            val prefix = "startup-audit-${UUID.randomUUID()}-"
-            val stores = CopyOnWriteArrayList<SharedPreferences>()
-            var homeForeground = true
-            val context = object : ContextWrapper(target) {
-                override fun getApplicationContext(): Context = this
-                override fun startActivity(intent: Intent) { starts.incrementAndGet(); homeForeground = false }
-                override fun getSharedPreferences(name: String, mode: Int) =
-                    target.getSharedPreferences(prefix + name, mode).also { stores += it }
-            }
-            val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
-            lateinit var controller: HomeAutoLaunchController
-            try {
-                main {
-                    owner.lifecycle.currentState = Lifecycle.State.RESUMED
-                    controller = HomeAutoLaunchController(context, ProfilePrefsManager(context), owner.lifecycleScope,
-                        isActivityUnavailable = { false }, isPackagePlaybackActive = { false },
-                        tryResumeInBackground = { it == target.packageName && backgroundAccepted },
-                        isLauncherForeground = { homeForeground }, stillInFirstApp = { pkg, since ->
-                            assertEquals(target.packageName, pkg)
-                            assertTrue(since > 0)
-                            checks.incrementAndGet()
-                            true
-                        })
-                    val method = HomeAutoLaunchController::class.java.getDeclaredMethod("executeAutoLaunch",
-                        String::class.java, String::class.java, String::class.java, kotlin.jvm.functions.Function0::class.java)
-                        .apply { isAccessible = true }
-                    method.invoke(controller, target.packageName, "com.android.settings", "never", {})
-                    if (backgroundAccepted) {
-                        @Suppress("UNCHECKED_CAST")
-                        val pending = HomeAutoLaunchController::class.java.getDeclaredField("pendingBackgroundResumeChecks")
-                            .apply { isAccessible = true }.get(controller) as Set<Runnable>
-                        pending.single().run()
-                    }
-                    assertEquals(1, starts.get())
-                    val pending = HomeAutoLaunchController::class.java.getDeclaredField("pendingSecondLaunchRunnable")
-                        .apply { isAccessible = true }.get(controller) as Runnable
-                    pending.run()
-                }
-                val deadline = System.nanoTime() + 3_000_000_000L
-                while (starts.get() < 2 && System.nanoTime() < deadline) Thread.sleep(10)
-                assertEquals(2, starts.get())
-                assertEquals(1, checks.get())
-            } finally {
-                main { controller.destroy(); owner.lifecycleScope.cancel() }
-                stores.distinct().forEach { it.edit().clear().commit() }
-            }
-        }
+        val sequence = StartupAppSequence(
+            canRun = { true }, isHomeForeground = { false }, stillInApp = { false },
+            isAlreadyPlaying = { false }, tryResumeInBackground = { false }, isPlaybackActive = { false },
+            openPackage = { starts.incrementAndGet(); true }
+        )
+        sequence.run(listOf(target.packageName)) {}
+        assertEquals("Launch ignored the foreground ownership guard", 0, starts.get())
     }
 
+    @Test fun secondAppContinuesAfterEitherImmediateOrFallbackFirstLaunch() = kotlinx.coroutines.runBlocking {
+        for (backgroundAccepted in listOf(false, true)) {
+            var starts = 0
+            var checks = 0
+            var homeForeground = true
+            var clock = 1L
+            val sequence = StartupAppSequence(
+                canRun = { true }, isHomeForeground = { homeForeground },
+                stillInApp = { opened ->
+                    assertEquals(target.packageName, opened.packageName)
+                    assertTrue(opened.openedAtMs > 0)
+                    checks++
+                    true
+                },
+                isAlreadyPlaying = { false },
+                tryResumeInBackground = { it == target.packageName && backgroundAccepted },
+                isPlaybackActive = { false },
+                openPackage = { starts++; homeForeground = false; true },
+                nowMs = { clock }, epochMs = { clock }, wait = { clock += it }
+            )
+            sequence.run(listOf(target.packageName, "com.android.settings")) {}
+            assertEquals(2, starts)
+            assertEquals(1, checks)
+        }
+    }
 }

@@ -45,7 +45,7 @@ internal class ThermalThrottlePolicy(
             ThermalLevel.HOT -> if (tempC <= recoverAtC) ThermalLevel.NORMAL else null
         }
 
-    private fun reset() {
+    fun reset() {
         pendingTarget = null
         pendingReadings = 0
     }

@@ -5,6 +5,32 @@ import org.junit.Test
 
 class HomeMemoryOptimizationPolicyTest {
 
+    @Test fun individualRevalidationKeepsEveryExclusionRule() {
+        val base = MemoryEvaluationContext(
+            processes = listOf(ProcessSnapshot(listOf(PACKAGE), 400)),
+            applications = mapOf(PACKAGE to application(PACKAGE)),
+            lastUsedByPackage = mapOf(PACKAGE to 1_000L),
+            nowEpochMs = NOW,
+            inactivityThresholdMs = THRESHOLD
+        )
+        val cases = listOf(
+            base to null,
+            base.copy(protectedPackages = setOf(" $PACKAGE ")) to MemoryExclusionReason.PROTECTED,
+            base.copy(activeNotificationPackages = setOf(" $PACKAGE ")) to MemoryExclusionReason.ACTIVE_NOTIFICATION,
+            base.copy(applications = mapOf(PACKAGE to application(PACKAGE, system = true))) to MemoryExclusionReason.VENDOR_OR_SYSTEM,
+            base.copy(applications = emptyMap()) to MemoryExclusionReason.DISABLED,
+            base.copy(lastUsedByPackage = mapOf(PACKAGE to NOW)) to MemoryExclusionReason.RECENTLY_USED,
+            base.copy(processes = emptyList()) to MemoryExclusionReason.NOT_CACHED_PROCESS,
+            base.copy(processes = listOf(ProcessSnapshot(listOf(PACKAGE, "com.example.host"), 400))) to MemoryExclusionReason.NOT_CACHED_PROCESS,
+            base.copy(processes = listOf(ProcessSnapshot(listOf(PACKAGE), 300))) to MemoryExclusionReason.NOT_CACHED_PROCESS,
+            base.copy(processes = emptyList(), mode = MemoryDiscoveryMode.LIMITED_COMPATIBILITY) to null
+        )
+
+        cases.forEach { (context, expectedReason) ->
+            assertEquals(expectedReason, HomeMemoryOptimizationPolicy.exclusionReason(PACKAGE, context))
+        }
+    }
+
     @Test fun staleCachedUserAppIsSelectedInStrictMode() {
         assertEquals(linkedSetOf(PACKAGE), selectSingleUserPackage(400, 1_000L))
     }

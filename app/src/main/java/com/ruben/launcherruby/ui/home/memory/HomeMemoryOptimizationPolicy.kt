@@ -61,20 +61,7 @@ internal object HomeMemoryOptimizationPolicy {
         val exclusions = linkedMapOf<String, MemoryExclusionReason>()
 
         for (packageName in packageNames) {
-            val application = context.applications[packageName]
-            val reason = when {
-                packageName in protected -> MemoryExclusionReason.PROTECTED
-                packageName in notifying -> MemoryExclusionReason.ACTIVE_NOTIFICATION
-                isVendorPackage(packageName) || application?.isSystemApp == true || application?.isUpdatedSystemApp == true ->
-                    MemoryExclusionReason.VENDOR_OR_SYSTEM
-                application == null || !application.enabled -> MemoryExclusionReason.DISABLED
-                !isStale(context.lastUsedByPackage[packageName], context.nowEpochMs, context.inactivityThresholdMs) ->
-                    MemoryExclusionReason.RECENTLY_USED
-                context.mode == MemoryDiscoveryMode.STRICT_PROCESS &&
-                    !isExclusivelyCached(packageName, context.processes, context.cachedImportanceThreshold) ->
-                    MemoryExclusionReason.NOT_CACHED_PROCESS
-                else -> null
-            }
+            val reason = exclusionReason(packageName, context, protected, notifying)
             if (reason != null) {
                 exclusions[packageName] = reason
             } else {
@@ -91,6 +78,31 @@ internal object HomeMemoryOptimizationPolicy {
 
     fun selectCandidates(context: MemoryEvaluationContext): Set<String> =
         evaluate(context).candidates
+
+    fun exclusionReason(packageName: String, context: MemoryEvaluationContext): MemoryExclusionReason? =
+        exclusionReason(packageName, context, context.protectedPackages.normalized(), context.activeNotificationPackages.normalized())
+
+    private fun exclusionReason(
+        packageName: String,
+        context: MemoryEvaluationContext,
+        protected: Set<String>,
+        notifying: Set<String>
+    ): MemoryExclusionReason? {
+        val application = context.applications[packageName]
+        return when {
+            packageName in protected -> MemoryExclusionReason.PROTECTED
+            packageName in notifying -> MemoryExclusionReason.ACTIVE_NOTIFICATION
+            isVendorPackage(packageName) || application?.isSystemApp == true || application?.isUpdatedSystemApp == true ->
+                MemoryExclusionReason.VENDOR_OR_SYSTEM
+            application == null || !application.enabled -> MemoryExclusionReason.DISABLED
+            !isStale(context.lastUsedByPackage[packageName], context.nowEpochMs, context.inactivityThresholdMs) ->
+                MemoryExclusionReason.RECENTLY_USED
+            context.mode == MemoryDiscoveryMode.STRICT_PROCESS &&
+                !isExclusivelyCached(packageName, context.processes, context.cachedImportanceThreshold) ->
+                MemoryExclusionReason.NOT_CACHED_PROCESS
+            else -> null
+        }
+    }
 
     fun isExclusivelyCached(
         packageName: String,
