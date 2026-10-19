@@ -62,9 +62,9 @@ internal class SettingsFunctionsSectionController(
     }
 
     private fun showApps(container: FrameLayout) {
-        tabHost.show(container, "feat_gen", R.layout.tab_features_general) { view ->
-            featuresController.bindFeaturesGen(TabFeaturesGeneralBinding.bind(view))
-        }
+        tabHost.show(container, "feat_gen", R.layout.tab_features_general,
+            onShow = { view -> featuresController.bindFeaturesGen(TabFeaturesGeneralBinding.bind(view)) },
+            init = {})
     }
 
     private fun showMusic(container: FrameLayout) {
@@ -84,9 +84,9 @@ internal class SettingsFunctionsSectionController(
     }
 
     private fun showAutomation(container: FrameLayout) {
-        tabHost.show(container, "feat_aut", R.layout.tab_features_automation) { view ->
-            featuresController.bindAutomation(TabFeaturesAutomationBinding.bind(view))
-        }
+        tabHost.show(container, "feat_aut", R.layout.tab_features_automation,
+            onShow = { view -> featuresController.bindAutomation(TabFeaturesAutomationBinding.bind(view)) },
+            init = {})
     }
 
     private fun showGps(container: FrameLayout) {

@@ -81,9 +81,7 @@ class HomeAppFallbackController(
     }
 
     private suspend fun loadLauncherApps(): List<Pair<String, String>> =
-        AppRegistryManager.loadApps(activity.applicationContext)
-            .distinctBy { it.packageName }
-            .map { it.label to it.packageName }
+        AppRegistryManager.loadPackageApps(activity.applicationContext)
 
     private fun showSelector(
         title: String,

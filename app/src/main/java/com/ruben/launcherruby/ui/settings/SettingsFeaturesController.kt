@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
+import kotlinx.coroutines.Job
 
 class SettingsFeaturesController(
     private val profilePrefs: ProfilePrefsManager,
@@ -25,22 +26,21 @@ class SettingsFeaturesController(
         bI.setOnClickListener { u(true, true) }
     }
 
-    fun bindFeaturesGen(binding: TabFeaturesGeneralBinding) {
+    fun bindFeaturesGen(binding: TabFeaturesGeneralBinding): Job {
         configurarToggle(binding.btnWidgetOff, binding.btnWidgetOn, Prefs.Key.SHOW_ANDROID_WIDGET, true)
-        settingsAppSelectorController.bindFeatureGeneralApps(binding)
+        return settingsAppSelectorController.bindFeatureGeneralApps(binding)
     }
 
-    fun bindAutomation(binding: TabFeaturesAutomationBinding) {
+    fun bindAutomation(binding: TabFeaturesAutomationBinding): Job {
         val swLaunch  = binding.switchAutoLaunchApps
         val swThermal = binding.switchThermalWatchdog
 
         // 1. Smart App Start
+        swLaunch.setOnCheckedChangeListener(null)
         swLaunch.isChecked = profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)
         swLaunch.setOnCheckedChangeListener { _, activo ->
             profilePrefs.putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, activo)
         }
-
-        settingsAppSelectorController.bindAutomationApps(binding)
 
         val returnButtons = listOf(
             binding.btnReturnNever to AutoReturnSettingPolicy.NEVER,
@@ -60,8 +60,10 @@ class SettingsFeaturesController(
         }
 
         // 3. Thermal Watchdog
+        swThermal.setOnCheckedChangeListener(null)
         swThermal.isChecked = profilePrefs.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, Prefs.Default.THERMAL_WATCHDOG_ON)
         swThermal.setOnCheckedChangeListener { _, activo -> handleThermalWatchdogChange(swThermal, activo) }
+        return settingsAppSelectorController.bindAutomationApps(binding)
     }
 
     private fun handleThermalWatchdogChange(swThermal: SwitchCompat, activo: Boolean) {

@@ -415,6 +415,10 @@ class SettingsActivity : AppCompatActivity() {
         applySettingsVisualTheme()
         aplicarModoMovimientoSettings()
 
+        if (ultimaSeccion == SettingsSection.FUNCTIONS.key && ultimoTab in setOf("apps", "automation")) {
+            mostrarSeccionFunctions(ultimoTab)
+        }
+
         // Refrescar la pestaña de permisos si estamos en ella
         if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
             tabHostController.invalidate("gen_permisos")

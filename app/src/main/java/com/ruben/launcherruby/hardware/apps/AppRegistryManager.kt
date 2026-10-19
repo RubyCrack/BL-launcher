@@ -67,6 +67,24 @@ object AppRegistryManager {
         }
     }
 
+    suspend fun loadPackageApps(context: Context): List<Pair<String, String>> {
+        val apps = loadApps(context)
+        return packageOptions(context.applicationContext, apps)
+    }
+
+    internal fun packageOptions(context: Context, apps: List<AppInfo>): List<Pair<String, String>> =
+        apps.groupBy { it.packageName }.mapNotNull { (packageName, entries) ->
+            val component = runCatching { JancarAppCatalog.createLaunchIntent(context, packageName) }
+                .getOrNull()?.component
+                ?: return@mapNotNull null
+            val label = entries.firstOrNull { it.activityName == component.className }?.label
+                ?: runCatching {
+                    context.packageManager.getActivityInfo(component, 0).loadLabel(context.packageManager).toString()
+                }.getOrNull()
+                ?: return@mapNotNull null
+            label to packageName
+        }.sortedBy { it.first.lowercase() }
+
     private fun ensureReceiverRegistered(context: Context) {
         if (receiverRegistered) return
         synchronized(this) {

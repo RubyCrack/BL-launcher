@@ -1,11 +1,12 @@
 package com.ruben.launcherruby.ui.settings
 
-import android.app.Activity
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
@@ -23,15 +24,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SettingsAppSelectorController(
-    private val activity: Activity,
+    private val activity: AppCompatActivity,
     private val profilePrefs: ProfilePrefsManager,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val ioDispatcher: CoroutineDispatcher
 ) {
 
     private var activeDialog: AlertDialog? = null
+    private var selectionJob: Job? = null
 
-    fun bindFeatureGeneralApps(binding: TabFeaturesGeneralBinding) {
+    fun bindFeatureGeneralApps(binding: TabFeaturesGeneralBinding): Job =
         lifecycleScope.launch {
             val apps = withContext(ioDispatcher) { loadLauncherApps() }
             if (!activity.isDestroyed) {
@@ -63,9 +65,8 @@ class SettingsAppSelectorController(
                 )
             }
         }
-    }
 
-    fun bindAutomationApps(binding: TabFeaturesAutomationBinding) {
+    fun bindAutomationApps(binding: TabFeaturesAutomationBinding): Job =
         lifecycleScope.launch {
             val apps = withContext(ioDispatcher) { loadLauncherApps() }
             if (activity.isDestroyed) return@launch
@@ -97,15 +98,13 @@ class SettingsAppSelectorController(
                 )
             )
         }
-    }
 
     private suspend fun loadLauncherApps(): List<Pair<String, String>> =
-        AppRegistryManager.loadApps(activity.applicationContext)
-            .distinctBy { it.packageName }
-            .map { it.label to it.packageName }
+        AppRegistryManager.loadPackageApps(activity.applicationContext)
 
     private fun configureAppSelector(config: AppSelectorConfig) {
         val selectedPackage = profilePrefs.getString(config.key, config.defaultValue)
+        var apps = config.apps
         var iconJob: Job? = null
 
         fun updateView(packageName: String) {
@@ -122,7 +121,7 @@ class SettingsAppSelectorController(
             // primera app de la lista (mostraba otra app como si fuese la elegida).
             // Mostrar "No encontrada" con icono genérico tenue y conservar el valor
             // guardado intacto hasta que el usuario elija otra app.
-            val app = config.apps.find { it.second == packageName }
+            val app = apps.find { it.second == packageName }
             if (app == null) {
                 config.views.text.text = STR_NOT_FOUND
                 config.views.image.setImageResource(android.R.drawable.sym_def_app_icon)
@@ -153,9 +152,19 @@ class SettingsAppSelectorController(
 
         updateView(selectedPackage)
         config.views.button.setOnClickListener {
-            showAppSelectionMenu("App", config.apps, config.allowEmpty) { _, packageName ->
-                profilePrefs.putString(config.key, packageName)
-                updateView(packageName)
+            selectionJob?.cancel()
+            selectionJob = lifecycleScope.launch {
+                val latestApps = withContext(ioDispatcher) { loadLauncherApps() }
+                if (activity.isFinishing || activity.isDestroyed ||
+                    !config.views.button.isShown ||
+                    !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) return@launch
+                apps = latestApps
+                updateView(profilePrefs.getString(config.key, config.defaultValue))
+                showAppSelectionMenu("App", apps, config.allowEmpty) { _, packageName ->
+                    profilePrefs.putString(config.key, packageName)
+                    updateView(packageName)
+                }
             }
         }
     }
@@ -190,6 +199,8 @@ class SettingsAppSelectorController(
 
     /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */
     fun dismissDialogs() {
+        selectionJob?.cancel()
+        selectionJob = null
         activeDialog?.dismiss()
         activeDialog = null
     }
