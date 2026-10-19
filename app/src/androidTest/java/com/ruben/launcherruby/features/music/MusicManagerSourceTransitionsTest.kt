@@ -53,6 +53,50 @@ class MusicManagerSourceTransitionsTest {
         source.value = originalSource
     }
 
+    @Test fun startupReadinessCannotOverrideItsConfiguredReturnOrCancelSecondApp() = onMain {
+        val session = MediaSession(instrumentation.targetContext, "startup-return")
+        try {
+            session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
+            val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+            setField(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+            val ready = mutableListOf<String>()
+            manager.onAutoResumeReady = { ready += it }
+            manager.markStartupAutoLaunch(instrumentation.targetContext.packageName)
+            assertTrue(ready.isEmpty())
+            manager.markAutoResumeLaunch(instrumentation.targetContext.packageName)
+            assertEquals(listOf(instrumentation.targetContext.packageName), ready)
+        } finally { session.release() }
+    }
+
+    @Test fun homeReturnSuppressesLateReadinessWithoutDroppingPlaybackRetry() = onMain {
+        val ready = mutableListOf<String>()
+        manager.onAutoResumeReady = { ready += it }
+        manager.markAutoResumeLaunch("player")
+        manager.cancelAutoResumeReturn()
+        val controller = field(manager, "autoResumeController") as com.ruben.launcherruby.features.music.session.MusicAutoResumeController
+        assertTrue(controller.hasPendingRequests())
+        controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
+            "player", true, false, false, {}
+        ))
+        assertTrue(ready.isEmpty())
+        assertFalse(controller.hasPendingRequests())
+    }
+
+    @Test fun nativeStartupDoesNotArmReturnButExplicitSelectionStillDoes() = onMain {
+        source.value = MediaSourceCatalog.SOURCE_RADIO
+        val ready = mutableListOf<String>()
+        manager.onAutoResumeReady = { ready += it }
+        val native = field(manager, "nativeSourceCoordinator") as MusicNativeSourceCoordinator
+        val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+        val snapshot = com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient.RadioSnapshot(freqRaw = 100_300)
+        manager.markStartupAutoLaunch("com.jancar.radio")
+        native.onRadioSnapshotChanged(generation, snapshot)
+        assertTrue(ready.isEmpty())
+        manager.markAutoResumeLaunch("com.jancar.radio")
+        native.onRadioSnapshotChanged(generation, snapshot)
+        assertEquals(listOf("com.jancar.radio"), ready)
+    }
+
     @Test fun nativeRadioWithoutSessionDispatchesBothStationDirections() = onMain {
         source.value = MediaSourceCatalog.SOURCE_RADIO
         val backend = RecordingTransport()

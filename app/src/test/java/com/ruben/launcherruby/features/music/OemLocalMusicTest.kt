@@ -2,19 +2,23 @@ package com.ruben.launcherruby.features.music
 
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient.MediaMetadataSnapshot
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import org.junit.Assert.*
 import org.junit.Test
 
 class OemLocalMusicTest {
+    private fun localSource(source: Int, controller: String?) =
+        MediaSourceResolver.resolve(MediaSourceResolver.input(source, controller)) == MediaSourceResolver.Source.NATIVE_LOCAL
+
     @Test fun onlyTheLocalSourceAndOemProxyOrAbsentControllerUseOemMetadata() {
-        assertTrue(OemLocalMusic.applies(MediaSourceCatalog.SOURCE_MUSIC, null))
-        assertTrue(OemLocalMusic.applies(MediaSourceCatalog.SOURCE_MUSIC, "com.jancar.services"))
-        assertTrue(OemLocalMusic.applies(MediaSourceCatalog.SOURCE_MUSIC, "com.jancar.music"))
-        assertFalse(OemLocalMusic.applies(MediaSourceCatalog.SOURCE_MUSIC, "com.spotify.music"))
+        assertTrue(localSource(MediaSourceCatalog.SOURCE_MUSIC, null))
+        assertTrue(localSource(MediaSourceCatalog.SOURCE_MUSIC, "com.jancar.services"))
+        assertTrue(localSource(MediaSourceCatalog.SOURCE_MUSIC, "com.jancar.music"))
+        assertFalse(localSource(MediaSourceCatalog.SOURCE_MUSIC, "com.spotify.music"))
         for (source in listOf(MediaSourceCatalog.SOURCE_NONE, MediaSourceCatalog.SOURCE_RADIO, MediaSourceCatalog.SOURCE_BT_MUSIC)) {
-            assertFalse(OemLocalMusic.applies(source, null))
+            assertFalse(localSource(source, null))
         }
     }
     @Test fun localPlaybackKeepsItsOwnMetadataProgressAndSourceWithoutInventingControls() {

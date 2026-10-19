@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.music
 
 import android.media.session.PlaybackState
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
+import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 
 internal data class MusicSessionPackageResolution(
     val persistentPackage: String?,
@@ -12,6 +13,42 @@ internal data class MusicSessionPackageResolution(
 internal class MusicSourceProfileResolver {
     private var cachedProfile: MusicAppProfile? = null
     private var profileResolved = false
+
+    class ActiveSource(val nativeRadio: Boolean, val radio: Boolean, private val resolvePackage: () -> String?) {
+        val packageName: String? get() = resolvePackage()
+    }
+
+    fun activeSource(
+        mediaSource: Int,
+        controllerPackage: String?,
+        preferredPackage: String?,
+        profile: MusicAppProfile?,
+        preferredNativeRadioPackage: () -> String?
+    ): ActiveSource {
+        val input = MediaSourceResolver.input(mediaSource, controllerPackage)
+        val source = source(input)
+        if (source == MediaSourceResolver.Source.NATIVE_LOCAL) {
+            return ActiveSource(nativeRadio = false, radio = false) { OemLocalMusic.PACKAGE_NAME }
+        }
+        val nativeRadio = if (controllerPackage == null) source == MediaSourceResolver.Source.NATIVE_RADIO
+            else profile?.esRadioNativa == true
+        val keepPreferredRadio = JancarAppCatalog.isNativeRadioPackage(preferredPackage) &&
+            input.nativeBluetoothPackage && !input.bluetoothSourceActive
+        return ActiveSource(nativeRadio,
+            keepPreferredRadio || nativeRadio || (controllerPackage != null && profile?.esRadio == true)) {
+            when {
+                source == MediaSourceResolver.Source.NATIVE_BLUETOOTH && controllerPackage == null ->
+                    bluetoothPackage(preferredPackage)
+                keepPreferredRadio -> preferredPackage
+                nativeRadio -> preferredPackage?.takeIf(JancarAppCatalog::isNativeRadioPackage)
+                    ?: preferredNativeRadioPackage() ?: controllerPackage ?: preferredPackage
+                else -> controllerPackage ?: preferredPackage
+            }
+        }
+    }
+
+    fun bluetoothPackage(preferredPackage: String?): String =
+        preferredPackage?.takeIf(JancarAppCatalog::isNativeBluetoothSourcePackage) ?: "com.jancar.bluetooth"
 
     fun currentProfile(hasSession: Boolean, resolve: () -> MusicAppProfile?): MusicAppProfile? {
         if (profileResolved) return cachedProfile

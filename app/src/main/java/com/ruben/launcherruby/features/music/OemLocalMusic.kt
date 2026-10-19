@@ -2,17 +2,12 @@ package com.ruben.launcherruby.features.music
 
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
-import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient.MediaMetadataSnapshot
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 
-/** Selects the local OEM player without replacing an independent Android media session. */
+/** Builds USB/OEM playback state from IMedia metadata. */
 internal object OemLocalMusic {
     const val PACKAGE_NAME = "com.jancar.music"
-
-    fun applies(source: Int, controllerPackage: String?): Boolean =
-        source == MediaSourceCatalog.SOURCE_MUSIC &&
-            (controllerPackage == null || JancarAppCatalog.isOemProxySourcePackage(controllerPackage))
 
     fun state(metadata: MediaMetadataSnapshot, contextRevision: Long): MusicManager.MusicState {
         val status = when (metadata.playState) {

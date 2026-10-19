@@ -198,15 +198,8 @@ class MusicManager(
         genericRadioDetected = { radioDetector.esRadioGenerica(meta, playbackState) }
     )
 
-    private fun sourceInput(packageName: String?): MediaSourceResolver.Input = MediaSourceResolver.Input(
-        radioSourceActive = JancarMediaSourceClient.isRadioActive,
-        bluetoothSourceActive = JancarMediaSourceClient.isBluetoothMusicSource(
-            JancarMediaSourceClient.source.value
-        ),
-        nativeRadioPackage = JancarAppCatalog.isNativeRadioPackage(packageName),
-        nativeBluetoothPackage = JancarAppCatalog.isNativeBluetoothSourcePackage(packageName),
-        oemProxyPackage = JancarAppCatalog.isOemProxySourcePackage(packageName)
-    )
+    private fun sourceInput(packageName: String?): MediaSourceResolver.Input =
+        MediaSourceResolver.input(JancarMediaSourceClient.source.value, packageName)
 
     private fun fuenteNativa(packageName: String?): MediaSourceResolver.Source =
         sourceProfileResolver.source(sourceInput(packageName))
@@ -381,6 +374,8 @@ class MusicManager(
         }
     )
     var onAutoResumeReady: ((String) -> Unit)? = null
+    var onMusicAppOpening: ((String) -> Unit)? = null
+    private var pendingAutoResumeReturnPackage: String? = null
     private val autoResumeController = MusicAutoResumeController(
         coordinator = MusicAutoResumeCoordinator(
             windowMs = AUTO_RESUME_LAUNCH_WINDOW_MS,
@@ -395,7 +390,7 @@ class MusicManager(
                 null
             }
         },
-        onReady = { packageName -> onAutoResumeReady?.invoke(packageName) },
+        onReady = ::consumeAutoResumeReturn,
         onDiagnostic = CanBusDiagnosticLogger::log,
         diagnosticHeartbeatMs = MUSIC_DIAGNOSTIC_HEARTBEAT_MS
     )
@@ -421,13 +416,15 @@ class MusicManager(
         },
         onNativeRadioReady = { packageName ->
             autoResumeWaitController.discard(packageName)
-            onAutoResumeReady?.invoke(packageName)
+            consumeAutoResumeReturn(packageName)
         },
         onNativeRadioContinuityRequired = JancarRadioClient::reopenForContinuity,
         onDiagnostic = CanBusDiagnosticLogger::log
     )
     private val appLaunchCoordinator = MusicAppLaunchCoordinator(
         selectPackage = { packageName ->
+            cancelAutoResumeReturn()
+            onMusicAppOpening?.invoke(packageName)
             paquetePreferido = packageName
             precargarNombreApp(packageName)
             sessionConnectionController.refreshSelection()
@@ -519,6 +516,8 @@ class MusicManager(
         packageMetadataResolver.clear()
         nativeSourceCoordinator.stop()
         onAutoResumeReady = null
+        onMusicAppOpening = null
+        pendingAutoResumeReturnPackage = null
         nextTrackPublicationCache.clear()
         _nextTrack.value = null
 
@@ -647,9 +646,15 @@ class MusicManager(
      *   app de música: son apps MediaSession corrientes y cambian de emisora/pista con el skip
      *   estándar. Aquí NUNCA se toca el FmService de la china.
      */
-    private fun esRadioFmNativaOem(): Boolean =
-        if (controladorActivo == null) JancarMediaSourceClient.isRadioActive
-        else perfilActual()?.esRadioNativa == true
+    private fun esRadioFmNativaOem(): Boolean = activeSource().nativeRadio
+
+    private fun activeSource(): MusicSourceProfileResolver.ActiveSource = sourceProfileResolver.activeSource(
+        mediaSource = JancarMediaSourceClient.source.value,
+        controllerPackage = controladorActivo?.packageName,
+        preferredPackage = paquetePreferido,
+        profile = perfilActual(),
+        preferredNativeRadioPackage = { JancarAppCatalog.preferredNativeRadioPackage(context) }
+    )
 
     fun siguiente() {
         transportController.next(
@@ -676,18 +681,33 @@ class MusicManager(
     }
 
     fun markAutoResumeLaunch(packageName: String) {
+        cancelAutoResumeReturn()
+        pendingAutoResumeReturnPackage = packageName
         val nowMs = SystemClock.elapsedRealtime()
-        autoResumeController.mark(packageName)
         nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
-        autoResumeWaitController.ensureRunning()
-        autoResumeController.evaluate(autoResumeSession(controladorActivo))
+        if (!nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)) {
+            autoResumeController.mark(packageName)
+            autoResumeWaitController.ensureRunning()
+            autoResumeController.evaluate(autoResumeSession(controladorActivo))
+        }
+    }
+
+    fun cancelAutoResumeReturn() {
+        pendingAutoResumeReturnPackage = null
+        nativeSourceCoordinator.cancelNativeRadioAutoReturn()
+    }
+
+    private fun consumeAutoResumeReturn(packageName: String) {
+        if (pendingAutoResumeReturnPackage != packageName) return
+        pendingAutoResumeReturnPackage = null
+        onAutoResumeReady?.invoke(packageName)
     }
 
     fun markStartupAutoLaunch(packageName: String) {
         val nowMs = SystemClock.elapsedRealtime()
         nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
-        val nativeRadioArmed = nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)
-        if (!nativeRadioArmed) {
+        // Startup owns its return mode and second app; playback readiness must not return early.
+        if (!JancarAppCatalog.isNativeRadioPackage(packageName)) {
             autoResumeController.mark(packageName)
             autoResumeWaitController.ensureRunning()
             autoResumeController.evaluate(autoResumeSession(controladorActivo))
@@ -731,25 +751,7 @@ class MusicManager(
         nativeSourceCoordinator.onHomeForegroundChanged(foreground)
     }
 
-    fun getPaqueteActivo(): String? {
-        if (OemLocalMusic.applies(JancarMediaSourceClient.source.value, controladorActivo?.packageName))
-            return OemLocalMusic.PACKAGE_NAME
-        val preferred = paquetePreferido
-        val active = controladorActivo?.packageName
-        if (isBluetoothSourceActive() && active == null) return paqueteBluetoothSinControlador()
-        if (JancarAppCatalog.isNativeRadioPackage(preferred) &&
-            JancarAppCatalog.isNativeBluetoothSourcePackage(active) && !isBluetoothSourceActive()
-        ) {
-            return preferred
-        }
-        // Radio nativa surfaceada por un proxy OEM: el tile/dock debe resolver a la app de radio.
-        if (esRadioFmNativaOem()) {
-            return preferred?.takeIf { JancarAppCatalog.isNativeRadioPackage(it) }
-                ?: JancarAppCatalog.preferredNativeRadioPackage(context)
-                ?: active ?: preferred
-        }
-        return active ?: preferred
-    }
+    fun getPaqueteActivo(): String? = activeSource().packageName
 
     fun estaReproduciendo(): Boolean {
         if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL) return _state.value.reproduciendo
@@ -759,24 +761,10 @@ class MusicManager(
         return perfil?.estadosReproduciendo?.contains(estado) ?: (estado == PlaybackState.STATE_PLAYING)
     }
 
-    fun esRadioActiva(): Boolean {
-        if (OemLocalMusic.applies(JancarMediaSourceClient.source.value, controladorActivo?.packageName)) return false
-        val preferred = paquetePreferido
-        if (JancarAppCatalog.isNativeRadioPackage(preferred) &&
-            JancarAppCatalog.isNativeBluetoothSourcePackage(controladorActivo?.packageName) && !isBluetoothSourceActive()
-        ) {
-            return true
-        }
-        if (esRadioFmNativaOem()) return true
-        controladorActivo ?: return false
-        return perfilActual()?.esRadio == true
-    }
+    fun esRadioActiva(): Boolean = activeSource().radio
 
     private fun isBluetoothSourceActive(): Boolean =
         JancarMediaSourceClient.isBluetoothMusicSource(JancarMediaSourceClient.source.value)
-
-    private fun paqueteBluetoothSinControlador(): String =
-        paquetePreferido?.takeIf(JancarAppCatalog::isNativeBluetoothSourcePackage) ?: "com.jancar.bluetooth"
 
     private fun radioUsaSkip(): Boolean {
         return esRadioFmNativaOem() || perfilActual()?.usaSkipParaEmisora == true
@@ -961,7 +949,7 @@ class MusicManager(
 
     private fun localOemMetadata(controllerPackage: String?): JancarMediaSourceClient.MediaMetadataSnapshot? =
         JancarMediaSourceClient.metadata.value.takeIf {
-            OemLocalMusic.applies(JancarMediaSourceClient.source.value, controllerPackage) &&
+            fuenteNativa(controllerPackage) == MediaSourceResolver.Source.NATIVE_LOCAL &&
                 it.mediaType == MediaSourceCatalog.SOURCE_MUSIC
         }
 
@@ -1044,7 +1032,7 @@ class MusicManager(
         )
         val bluetoothPreferred = JancarAppCatalog.isNativeBluetoothSourcePackage(paquetePreferido)
         if (bluetoothSourceActive || (bluetoothPreferred && btSnapshot.a2dpConnected == false)) {
-            val bluetoothPackage = paqueteBluetoothSinControlador()
+            val bluetoothPackage = sourceProfileResolver.bluetoothPackage(paquetePreferido)
             val snapshot = playbackSnapshotResolver.resolve(
                 MusicPlaybackSnapshotResolver.Input(
                     sourceInput = MediaSourceResolver.Input(
