@@ -12,7 +12,7 @@ class HomeMapPresentationContractTest {
     private val controller = File(
         "src/main/java/com/ruben/launcherruby/ui/home/map/HomeMapPresentationController.kt"
     ).readText()
-    private val activity = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt")
+    private val activity = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt")
         .readText()
 
     @Test
@@ -34,7 +34,7 @@ class HomeMapPresentationContractTest {
     fun homeRendersMapManagerPauseStateWithoutAnimation() {
         assertTrue(controller.contains("fun renderAutoCenterPaused(paused: Boolean)"))
         assertTrue(controller.contains("autoCenterPausedBanner?.visibility = if (paused) View.VISIBLE else View.GONE"))
-        assertTrue(activity.contains("onAutoCenterPausedChanged = { paused ->"))
+        assertTrue(activity.contains("onAutoCenterPausedChanged = center@{ paused ->"))
         assertTrue(activity.contains("mapPresentationController.renderAutoCenterPaused(paused)"))
         assertTrue(!controller.contains("renderAutoCenterPaused(paused: Boolean) {\n        autoCenterPausedBanner?.animate"))
     }

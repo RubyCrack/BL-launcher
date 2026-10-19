@@ -72,6 +72,34 @@ class HomePeriodicTasksControllerTest {
             .forEach { it.state(Lifecycle.State.DESTROYED) } }
     }
 
+    @Test fun detachCancelsEveryCadenceWhileOwnerIsStillResumed() {
+        val f = fixture()
+        onMain {
+            f.startCommon()
+            f.controller.startWeather()
+            f.controller.startDashboard(HomePeriodicTasksController.Dashboard.PERFORMANCE)
+            f.state(Lifecycle.State.RESUMED)
+        }
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(1, f.port.thermalTicks)
+        assertEquals(listOf(100_000L), f.port.tripTicks)
+        onMain { f.controller.detach() }
+        assertEquals(1, f.port.tripPauses)
+        onMain {
+            listOf(30_000L, 10_000L, 1_000L, 60_000L).forEach(f::pulse)
+            f.startCommon()
+            f.controller.startWeather()
+            f.controller.startDashboard(HomePeriodicTasksController.Dashboard.PERFORMANCE)
+        }
+        assertEquals(Lifecycle.State.RESUMED, f.owner.lifecycle.currentState)
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(1, f.port.thermalTicks)
+        assertEquals(listOf(100_000L), f.port.tripTicks)
+        assertEquals(0, f.port.weatherRefreshes)
+        onMain { f.controller.detach() }
+        assertEquals(1, f.port.tripPauses)
+    }
+
     @Test fun duplicateStartupDoesNotDuplicateJobsAndCadencesRemainIndependent() {
         val f = fixture()
         onMain {

@@ -13,7 +13,7 @@ class HomeResumeIntegrationContractTest {
         assertTrue(resumeAlbum.contains("HomeAlbumArtController.onResume:"))
         assertFalse(resumeAlbum.contains("applyThemeAccents:"))
         assertFalse(
-            JavapBytecode.method(HOME, "protected void onResume();")
+            JavapBytecode.homePresentationMethod("protected void onResume();")
                 .contains("applyThemeAccents:")
         )
     }
@@ -30,7 +30,7 @@ class HomeResumeIntegrationContractTest {
     @Test
     fun warmNavigationRendersThePublishedSnapshot() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method("com.ruben.launcherruby.ui.activities.HomeActivity", "private final void applyWarmResumeState();"),
+            JavapBytecode.homePresentationMethod("private final void applyWarmResumeState();"),
             JavapBytecode.invocation("NavigationState.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
             JavapBytecode.invocation("HomeNavigationController.render:")
@@ -57,7 +57,7 @@ class HomeResumeIntegrationContractTest {
     @Test
     fun unsuccessfulResumeDeactivatesScheduledColdWork() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "protected void onResume();"),
+            JavapBytecode.homePresentationMethod("protected void onResume();"),
             JavapBytecode.invocation("HomeResumeCoordinator.resume:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:")
         )
@@ -65,7 +65,7 @@ class HomeResumeIntegrationContractTest {
 
     @Test
     fun startDelegatesRegistrationReadinessWithoutInstallingObservers() {
-        val method = JavapBytecode.method(HOME, "protected void onStart();")
+        val method = JavapBytecode.homePresentationMethod("protected void onStart();")
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("HomeStagedStartupController.getHasCompletedEssentials:"),
@@ -77,9 +77,13 @@ class HomeResumeIntegrationContractTest {
     @Test
     fun incomingProfileOnlyQueuesRefreshUntilResume() {
         val method = JavapBytecode.method(HOME, "private final boolean routeSystemEntry(boolean);")
-        JavapBytecode.assertInOrder(method, JavapBytecode.invocation("HomeResumeCoordinator.markProfileRefreshPending:"))
+        JavapBytecode.assertInOrder(method, JavapBytecode.invocation("HomeDashboardCoordinator.markProfileRefreshPending:"))
         assertFalse(method.contains("HomeAlbumArtController.onActiveProfileChanged:"))
         assertFalse(method.contains("HomeThemeMotionController.applyTheme"))
+        JavapBytecode.assertInOrder(
+            JavapBytecode.method(JavapBytecode.HOME_DASHBOARD, "public final void markProfileRefreshPending();"),
+            JavapBytecode.invocation("HomeResumeCoordinator.markProfileRefreshPending:")
+        )
     }
 
     @Test
@@ -104,7 +108,7 @@ class HomeResumeIntegrationContractTest {
     @Test
     fun lateMapInflationSkipsResumeWhenReverseIsActive() {
         val instructions = JavapBytecode.instructions(
-            JavapBytecode.method(HOME, "private final boolean inicializarMapaPostLaunch(android.os.Bundle);")
+            JavapBytecode.homePresentationMethod("private final boolean inicializarMapaPostLaunch(android.os.Bundle);")
         )
         val readReverse = instructions.indexOfFirst { it.operand.contains("McuState.getReverseActive:") }
         assertTrue("Late inflation must check the live reverse signal", readReverse >= 0)
@@ -116,6 +120,6 @@ class HomeResumeIntegrationContractTest {
 
     private companion object {
         const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
-        const val PORT = "com.ruben.launcherruby.ui.activities.HomeActivity\$resumeCoordinator\$2\$1"
+        const val PORT = "com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator\$resumeCoordinator\$1\$1"
     }
 }

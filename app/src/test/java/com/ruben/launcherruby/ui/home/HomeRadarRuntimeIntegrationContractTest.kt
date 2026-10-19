@@ -14,7 +14,7 @@ import org.junit.Test
 
 class HomeRadarRuntimeIntegrationContractTest {
     private val home = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
 
     private val telemetry = File(
@@ -122,7 +122,7 @@ class HomeRadarRuntimeIntegrationContractTest {
     @Test
     fun profileRefreshReappliesRadarPreferenceToTheExistingRuntime() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "private final void refreshFunctionalHomeState();"),
+            JavapBytecode.homePresentationMethod("private final void refreshFunctionalHomeState();"),
             JavapBytecode.invocation("HomePrefsCache.refresh:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:")
         )
@@ -150,7 +150,7 @@ class HomeRadarRuntimeIntegrationContractTest {
     @Test
     fun destroyReleasesRuntimeBeforeActivityLifecycleEnds() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "protected void onDestroy();"),
+            JavapBytecode.homePresentationMethod("protected void onDestroy();"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.releaseRadar:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:")
         )

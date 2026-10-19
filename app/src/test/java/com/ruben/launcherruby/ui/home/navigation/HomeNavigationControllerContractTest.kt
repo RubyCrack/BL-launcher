@@ -14,7 +14,7 @@ class HomeNavigationControllerContractTest {
         "src/main/java/com/ruben/launcherruby/ui/home/navigation/HomeNavigationPresentation.kt"
     ).readText()
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
 
     @Test

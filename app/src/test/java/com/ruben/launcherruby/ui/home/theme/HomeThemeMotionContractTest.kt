@@ -7,7 +7,7 @@ import org.junit.Test
 
 class HomeThemeMotionContractTest {
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
 
     @Test
@@ -17,8 +17,8 @@ class HomeThemeMotionContractTest {
         assertTrue(normalized.contains("restaurarPreferenciaMovimiento = themeMotionController::applyMotionPreference"))
         val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
         assertTrue(activity.contains("mediaCoordinator.albumArtController.clearDynamicPalette()"))
-        assertTrue(media.contains("updateAnimatedBackground = host.themeMotionController::updateAnimatedBackground"))
-        assertTrue(media.contains("onApplyCanvasMode   = host.themeMotionController::applyCanvasMode"))
+        assertTrue(media.contains("updateAnimatedBackground = host.dashboardCoordinator.themeMotionController::updateAnimatedBackground"))
+        assertTrue(media.contains("onApplyCanvasMode   = host.dashboardCoordinator.themeMotionController::applyCanvasMode"))
         assertFalse(activity.contains("private fun aplicarPreferenciaMovimiento()"))
         assertFalse(activity.contains("private fun actualizarAnimadorFondoMusical()"))
         assertFalse(activity.contains("private fun aplicarModoCanvasMusical()"))

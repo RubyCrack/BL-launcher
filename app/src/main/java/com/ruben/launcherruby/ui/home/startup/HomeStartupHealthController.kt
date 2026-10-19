@@ -4,7 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleCoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import com.ruben.launcherruby.ui.common.InAppAlertManager
 import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 class HomeStartupHealthController(
     private val activity: AppCompatActivity,
-    private val lifecycleScope: LifecycleCoroutineScope,
+    private val lifecycleScope: CoroutineScope,
     private val musicManager: MusicManager,
     private val carManager: CarTelemetryManager
 ) {

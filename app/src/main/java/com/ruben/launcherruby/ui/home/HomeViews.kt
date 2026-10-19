@@ -16,22 +16,7 @@ import com.ruben.launcherruby.ui.views.SafeRouteView
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 
-/**
- * HomeViews — contenedor de las vistas resueltas de HomeActivity.
- *
- * Paso 1 del troceado de HomeActivity: las ~65 referencias de vista que vivían como
- * campos sueltos en la Activity se trasladan aquí, y la resolución (findViewById /
- * binding por dashboard) pasará a HomeDashboardBinder. La migración es incremental,
- * grupo por grupo, compilando entre cada uno.
- *
- * Sin nueva superficie de leak: el holder lo posee la Activity (campo de instancia) y
- * muere con ella, igual que los campos previos. Solo guarda referencias de vista
- * nulables; no captura Context ni nada de vida más larga.
- *
- * Grupos migrados hasta ahora:
- *  - Performance gauges (dashboard "performance").
- *  - Cards (RPM / weather / music) (dashboard "card").
- */
+/** Resolved Home views; Media and Dashboard clear their groups during terminal detach. */
 class HomeViews {
     // ── Performance Dashboard Gauges ──────────────────────────────────────
     var gaugeTurbo:   CircularGaugeView? = null
@@ -118,13 +103,34 @@ class HomeViews {
     var btnModoNoche:       View? = null
 
     // ── Dock inferior (siempre presente en los 3 dashboards) ──────────────
-    lateinit var btnHome:     View
-    lateinit var btnPhone:    View
-    lateinit var btnApps:     View
-    lateinit var btnMusic:    ImageView
-    lateinit var btnNav:      View
-    lateinit var btnWeb:      View
-    lateinit var btnSettings: View
+    private var btnHomeRef: View? = null
+    var btnHome: View
+        get() = checkNotNull(btnHomeRef)
+        set(value) { btnHomeRef = value }
+    private var btnPhoneRef: View? = null
+    var btnPhone: View
+        get() = checkNotNull(btnPhoneRef)
+        set(value) { btnPhoneRef = value }
+    private var btnAppsRef: View? = null
+    var btnApps: View
+        get() = checkNotNull(btnAppsRef)
+        set(value) { btnAppsRef = value }
+    private var btnMusicRef: ImageView? = null
+    var btnMusic: ImageView
+        get() = checkNotNull(btnMusicRef)
+        set(value) { btnMusicRef = value }
+    private var btnNavRef: View? = null
+    var btnNav: View
+        get() = checkNotNull(btnNavRef)
+        set(value) { btnNavRef = value }
+    private var btnWebRef: View? = null
+    var btnWeb: View
+        get() = checkNotNull(btnWebRef)
+        set(value) { btnWebRef = value }
+    private var btnSettingsRef: View? = null
+    var btnSettings: View
+        get() = checkNotNull(btnSettingsRef)
+        set(value) { btnSettingsRef = value }
     var btnProfile:           ImageView? = null
     var btnProfileTouchTarget: View? = null
 
@@ -136,7 +142,7 @@ class HomeViews {
             it.setOnClickListener(null)
             it.animate().withEndAction(null).setListener(null).cancel()
         }
-        if (::btnMusic.isInitialized) {
+        btnMusicRef?.let { btnMusic ->
             btnMusic.setOnClickListener(null)
             btnMusic.animate().withEndAction(null).setListener(null).cancel()
             btnMusic.setImageDrawable(null)
@@ -172,6 +178,84 @@ class HomeViews {
         btnSpotifyPlaylists = null
         radioWaveView = null
         cardMusic = null
+    }
+
+    internal fun clearDashboardViews() {
+        listOfNotNull(
+            gaugeTurbo, gaugeCoolant, gaugeLoad, gaugeIntake, gaugeVoltage,
+            gaugeOil, gaugeThrottle, gaugeMap, cardRpm, cardWeather,
+            stubMapView, iconGps, iconBluetooth, navInfoCard, navProgressBar,
+            txtNavDist, txtNavStreet, imgNavTurn, txtNavEta, btnZoomInCard,
+            btnZoomOutCard, btnVolume, btnCompass, phoneWidget, phoneAnimatedBackground,
+            imgPhoneIcon, txtPhoneStatus, txtPhonePrimary, txtPhoneSecondary, txtClock,
+            txtVelocidad, txtTiempoDock, txtThermalWarningGlobal, txtKmh, animatedBackground,
+            backgroundGradient, tachoViewCard, safeRouteViewCard, safeRouteViewPerformance, safeRouteViewClassic,
+            btnModoNoche, btnHomeRef, btnPhoneRef, btnAppsRef, btnMusicRef,
+            btnNavRef, btnWebRef, btnSettingsRef, btnProfile, btnProfileTouchTarget
+        ).forEach {
+            it.setOnClickListener(null)
+            it.setOnTouchListener(null)
+            it.animate().withEndAction(null).setListener(null).cancel()
+            it.clearAnimation()
+            (it as? ImageView)?.setImageDrawable(null)
+        }
+        stubMapView?.setOnInflateListener(null)
+        tachoViewCard?.setMotionActive(false)
+        animatedBackground?.pausarAnimador()
+        phoneAnimatedBackground?.pausarAnimador()
+        safeRouteViewCard?.onLogBadgeClick = null
+        safeRouteViewClassic?.onLogBadgeClick = null
+        safeRouteViewPerformance?.onLogBadgeClick = null
+        gaugeTurbo = null
+        gaugeCoolant = null
+        gaugeLoad = null
+        gaugeIntake = null
+        gaugeVoltage = null
+        gaugeOil = null
+        gaugeThrottle = null
+        gaugeMap = null
+        cardRpm = null
+        cardWeather = null
+        stubMapView = null
+        iconGps = null
+        iconBluetooth = null
+        navInfoCard = null
+        navProgressBar = null
+        txtNavDist = null
+        txtNavStreet = null
+        imgNavTurn = null
+        txtNavEta = null
+        btnZoomInCard = null
+        btnZoomOutCard = null
+        btnVolume = null
+        btnCompass = null
+        phoneWidget = null
+        phoneAnimatedBackground = null
+        imgPhoneIcon = null
+        txtPhoneStatus = null
+        txtPhonePrimary = null
+        txtPhoneSecondary = null
+        txtClock = null
+        txtVelocidad = null
+        txtTiempoDock = null
+        txtThermalWarningGlobal = null
+        txtKmh = null
+        animatedBackground = null
+        backgroundGradient = null
+        tachoViewCard = null
+        safeRouteViewCard = null
+        safeRouteViewPerformance = null
+        safeRouteViewClassic = null
+        btnModoNoche = null
+        btnHomeRef = null
+        btnPhoneRef = null
+        btnAppsRef = null
+        btnMusicRef = null
+        btnNavRef = null
+        btnWebRef = null
+        btnSettingsRef = null
+        btnProfile = null
+        btnProfileTouchTarget = null
     }
 
 }

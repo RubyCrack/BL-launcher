@@ -9,7 +9,7 @@ import org.junit.Test
 class HomeRadioWaveIntegrationContractTest {
     @Test
     fun successfulResumeActivatesTheWaveOnlyAfterResumeCoordinator() {
-        val method = JavapBytecode.method(HOME, "protected void onResume();")
+        val method = JavapBytecode.homePresentationMethod("protected void onResume();")
 
         JavapBytecode.assertInOrder(
             method,
@@ -20,7 +20,7 @@ class HomeRadioWaveIntegrationContractTest {
 
     @Test
     fun unsuccessfulResumeFailsClosedBeforeTheStagedStartupCancellation() {
-        val method = JavapBytecode.method(HOME, "protected void onResume();")
+        val method = JavapBytecode.homePresentationMethod("protected void onResume();")
 
         JavapBytecode.assertInOrder(
             method,
@@ -32,7 +32,7 @@ class HomeRadioWaveIntegrationContractTest {
 
     @Test
     fun radioWaveStopsBeforeAnyPauseCallbacksCanPublishState() {
-        val method = JavapBytecode.method(HOME, "protected void onPause();")
+        val method = JavapBytecode.homePresentationMethod("protected void onPause();")
 
         JavapBytecode.assertInOrder(
             method,
@@ -78,7 +78,7 @@ class HomeRadioWaveIntegrationContractTest {
     @Test
     fun onlySuccessfulResumeReachesActivationAndFailureReachesStop() {
         val instructions = JavapBytecode.instructions(
-            JavapBytecode.method(HOME, "protected void onResume();")
+            JavapBytecode.homePresentationMethod("protected void onResume();")
         )
         val success = instructions.indexOfFirst {
             it.opcode == "getstatic" && it.operand.contains("HomeResumeResult.RESUMED:")
@@ -112,7 +112,7 @@ class HomeRadioWaveIntegrationContractTest {
         val liveness = JavapBytecode.method(MEDIA, "private final boolean isHostGone();")
         assertTrue(liveness.contains("isDestroyed:"))
         assertTrue(liveness.contains("isFinishing:"))
-        val start = JavapBytecode.method(HOME, "protected void onStart();")
+        val start = JavapBytecode.homePresentationMethod("protected void onStart();")
         assertFalse(start.contains("HomeRadioWaveController.onResume:"))
     }
 

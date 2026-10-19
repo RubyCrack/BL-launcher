@@ -3,7 +3,7 @@ package com.ruben.launcherruby.ui.home
 import android.content.Intent
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.LifecycleCoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 // Ahora: la única instancia vive en HomeActivity y se comparte.
 class HomeAppFallbackController(
     private val activity: AppCompatActivity,
-    private val lifecycleScope: LifecycleCoroutineScope,
+    private val lifecycleScope: CoroutineScope,
     private val profilePrefs: ProfilePrefsManager
 ) {
 

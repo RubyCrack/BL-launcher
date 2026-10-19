@@ -7,7 +7,7 @@ import java.io.File
 
 class HomeClassicDashboardControllerContractTest {
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
     private val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
     private val controller = File(
@@ -69,7 +69,7 @@ class HomeClassicDashboardControllerContractTest {
         val renderer = media.substringAfter("fun actualizarShuffleRepeat")
             .substringBefore("fun aplicarColorProgreso")
 
-        assertTrue(renderer.contains("val useClassicPresentation = host.classicDashboard != null"))
+        assertTrue(renderer.contains("val useClassicPresentation = host.dashboardCoordinator.classicDashboard != null"))
         assertTrue(renderer.contains("musicModeControlsController.render("))
         assertTrue(renderer.contains("isRadio = musicManager.esRadioActiva()"))
         assertFalse(renderer.contains("MusicModeControlsPolicy.resolve("))

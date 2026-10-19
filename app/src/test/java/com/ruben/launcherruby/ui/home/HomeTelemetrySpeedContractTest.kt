@@ -26,7 +26,7 @@ class HomeTelemetrySpeedContractTest {
 
     @Test
     fun startedObserversKeepTheirSiblingOrderAndForwardTheExactState() {
-        val home = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        val home = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt").readText()
         val telemetry = File("src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt").readText()
         val observers = home.substringAfter("private fun observarFlujosDeDatos()")
             .substringBefore("private fun onMapSafetyStateChanged")
@@ -64,7 +64,7 @@ class HomeTelemetrySpeedContractTest {
         val observeTelemetry = telemetry.substringAfter("fun observeTelemetry(scope: CoroutineScope)")
             .substringBefore("fun observeMcu")
         assertTrue(observeTelemetry.contains("activity?.viewModel?.telemetryUiState ?: return"))
-        assertTrue(observeTelemetry.contains("scope.launch { state.collectLatest { activity?.renderTelemetryState(it) } }"))
+        assertTrue(observeTelemetry.contains("scope.launch { state.collectLatest { activity?.dashboardCoordinator?.renderTelemetryState(it) } }"))
         val observeMcu = telemetry.substringAfter("fun observeMcu(scope: CoroutineScope)")
             .substringBefore("fun bindIcons")
         assertTrue(observeMcu.contains("scope.launch { JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }"))
@@ -72,22 +72,22 @@ class HomeTelemetrySpeedContractTest {
             .substringBefore("fun onMapAttached")
         val guard = reverse.indexOf("if (state.reverseActive == reverseActive) return")
         val cache = reverse.indexOf("reverseActive = state.reverseActive")
-        val render = reverse.indexOf("activity?.aplicarEstadoMarchaAtras(state.reverseActive)")
+        val render = reverse.indexOf("activity?.dashboardCoordinator?.aplicarEstadoMarchaAtras(state.reverseActive)")
         assertTrue(guard >= 0 && guard < cache && cache < render)
     }
 
     @Test
     fun gpsFeedsTheSelectedDashboardAndRefreshesDrivingMotion() {
         val callback = JavapBytecode.methodContainingInvocation(
-            "com.ruben.launcherruby.ui.activities.HomeActivity", "",
+            JavapBytecode.HOME_DASHBOARD, "",
             JavapBytecode.invocation("HomeDashboardPresentation.onGpsSpeed:")
         )
         assertTrue(callback.contains("refreshDrivingMotion:"))
         assertFalse(callback.contains("TextView.setText:"))
         val coordinator = File("src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt").readText()
-        assertTrue(coordinator.contains("updateGpsSpeed = { activity?.onGpsSpeedChanged(it) }"))
+        assertTrue(coordinator.contains("updateGpsSpeed = { activity?.dashboardCoordinator?.onGpsSpeedChanged(it) }"))
         assertTrue(coordinator.contains("updateMapPosition = { loc ->"))
         assertTrue(coordinator.contains("mapFusionController.onGpsLocation(loc)"))
-        assertTrue(coordinator.contains("activity?.onGpsLocationChanged(loc)"))
+        assertTrue(coordinator.contains("activity?.dashboardCoordinator?.onGpsLocationChanged(loc)"))
     }
 }

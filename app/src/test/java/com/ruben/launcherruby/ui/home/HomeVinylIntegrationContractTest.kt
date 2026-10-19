@@ -60,7 +60,7 @@ class HomeVinylIntegrationContractTest {
     @Test
     fun speedCalmPathNotifiesVinylBeforeOtherDecorations() {
         val calm = JavapBytecode.methodContainingInvocation(
-            HOME,
+            JavapBytecode.HOME_DASHBOARD,
             "createTelemetryThermalBudget\$lambda",
             JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
         )
@@ -75,8 +75,8 @@ class HomeVinylIntegrationContractTest {
     @Test
     fun themeMotionPhoneCallbackAlsoReevaluatesVinylForStartupAndSpeedRecovery() {
         val phoneMotion = JavapBytecode.methodContainingInvocation(
-            HOME,
-            "themeMotionController_delegate\$lambda",
+            JavapBytecode.HOME_DASHBOARD,
+            "_get_themeMotionController_\$lambda",
             JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
         )
 
@@ -103,7 +103,7 @@ class HomeVinylIntegrationContractTest {
         assertTrue(requireNotNull(branch.branchTarget) <= close.offset)
     }
 
-    private fun homeMethod(signature: String) = JavapBytecode.method(HOME, signature)
+    private fun homeMethod(signature: String) = JavapBytecode.homePresentationMethod(signature)
 
     private companion object {
         const val MEDIA = "com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator"

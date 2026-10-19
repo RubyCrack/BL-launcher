@@ -14,7 +14,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
-import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
@@ -30,17 +29,17 @@ class HomeDashboardPresentationTest {
 
     @Test fun homePresentationCallbacksReachOnlySelectedOwnerAndKeepPayloads() = instrumentation.runOnMainSync {
         // Exercise the real presentation entry points without starting shared hardware services.
-        val home = HomeActivity()
-        val active = HomeActivity::class.java.getDeclaredField("activeDashboard").apply { isAccessible = true }
+        val dashboard = HomeDashboardCoordinator()
+        val active = HomeDashboardCoordinator::class.java.getDeclaredField("activeDashboard").apply { isAccessible = true }
         val owners = List(3) { RecordingDashboard(View(instrumentation.targetContext)) }
         val telemetry = TelemetryUiState(rpm = 1800, speed = 42)
         val weather = WeatherUiState(tempStr = "15°", sourceLabel = "CAN")
         owners.forEachIndexed { selected, owner ->
             val before = owners.map { it.telemetryCalls to it.weatherCalls }
-            active.set(home, owner)
-            invoke(home, "actualizarRpmVisual", arrayOf(TelemetryUiState::class.java), telemetry)
-            invoke(home, "onWeatherUiStateChanged", arrayOf(WeatherUiState::class.java), weather)
-            invoke(home, "aplicarValoresSweep", arrayOf(Int::class.javaPrimitiveType!!, Int::class.javaObjectType), 3200, null)
+            active.set(dashboard, owner)
+            invoke(dashboard, "actualizarRpmVisual", arrayOf(TelemetryUiState::class.java), telemetry)
+            invoke(dashboard, "onWeatherUiStateChanged", arrayOf(WeatherUiState::class.java), weather)
+            invoke(dashboard, "aplicarValoresSweep", arrayOf(Int::class.javaPrimitiveType!!, Int::class.javaObjectType), 3200, null)
             assertSame(telemetry, owner.lastTelemetry)
             assertSame(weather, owner.lastWeather)
             assertEquals(3200 to null, owner.lastSweep)
@@ -50,8 +49,8 @@ class HomeDashboardPresentationTest {
                 assertEquals(before[index].second + expectedDelta, other.weatherCalls)
             }
         }
-        active.set(home, null)
-        invoke(home, "onWeatherUiStateChanged", arrayOf(WeatherUiState::class.java), weather)
+        active.set(dashboard, null)
+        invoke(dashboard, "onWeatherUiStateChanged", arrayOf(WeatherUiState::class.java), weather)
     }
 
     @Test fun classicOwnsGpsCanPriorityIncludingValidZeroAndGpsFallback() = instrumentation.runOnMainSync {
@@ -130,8 +129,8 @@ class HomeDashboardPresentationTest {
         (ClassicSpeedometerView::class.java.getDeclaredField("state").apply { isAccessible = true }
             .get(view) as ClassicSpeedometerState).displayText
 
-    private fun invoke(home: HomeActivity, name: String, types: Array<Class<*>>, vararg values: Any?) {
-        HomeActivity::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }.invoke(home, *values)
+    private fun invoke(dashboard: HomeDashboardCoordinator, name: String, types: Array<Class<*>>, vararg values: Any?) {
+        HomeDashboardCoordinator::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }.invoke(dashboard, *values)
     }
 
     private class RecordingDashboard(override val root: View) : HomeDashboardPresentation {

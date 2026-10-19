@@ -10,7 +10,7 @@ class MapDiagnosticsAttemptContractTest {
     fun newAttemptClearsPriorEvidenceBeforeHomeRendersItsFirstStatus() {
         val diagnostics = File("src/main/java/com/ruben/launcherruby/features/maps/MapDiagnostics.kt")
             .readText()
-        val activity = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt")
+        val activity = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt")
             .readText()
         val presentation = File(
             "src/main/java/com/ruben/launcherruby/ui/home/map/HomeMapPresentationController.kt"

@@ -9,7 +9,7 @@ class HomeBackgroundIntegrationContractTest {
     @Test
     fun successfulResumeActivatesBackgroundOnlyAfterTheResumeResultAndExistingDecorations() {
         val instructions = JavapBytecode.instructions(
-            JavapBytecode.method(HOME, "protected void onResume();")
+            JavapBytecode.homePresentationMethod("protected void onResume();")
         )
         val success = instructions.indexOfFirst {
             it.opcode == "getstatic" && it.operand.contains("HomeResumeResult.RESUMED:")
@@ -31,7 +31,7 @@ class HomeBackgroundIntegrationContractTest {
     @Test
     fun failedResumeClosesBackgroundBeforeStagedStartupCanPublishState() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "protected void onResume();"),
+            JavapBytecode.homePresentationMethod("protected void onResume();"),
             JavapBytecode.invocation("HomeResumeCoordinator.resume:"),
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:")
@@ -41,7 +41,7 @@ class HomeBackgroundIntegrationContractTest {
     @Test
     fun pauseClosesBackgroundBeforeForegroundAndStagedCallbacks() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "protected void onPause();"),
+            JavapBytecode.homePresentationMethod("protected void onPause();"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
@@ -52,7 +52,7 @@ class HomeBackgroundIntegrationContractTest {
     @Test
     fun destroyClosesBackgroundBeforeAnyStagedOrOtherOwnerCleanup() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(HOME, "protected void onDestroy();"),
+            JavapBytecode.homePresentationMethod("protected void onDestroy();"),
             JavapBytecode.invocation("HomeThemeMotionController.onDestroy:"),
             JavapBytecode.invocation("HomeStagedStartupController.onDestroyed:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:")
@@ -63,7 +63,7 @@ class HomeBackgroundIntegrationContractTest {
     fun themeEnvironmentReadsLiveReverseState() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(
-                HOME,
+                JavapBytecode.HOME_DASHBOARD,
                 "private final com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController\$Environment " +
                     "themeMotionEnvironment();"
             ),
@@ -76,14 +76,14 @@ class HomeBackgroundIntegrationContractTest {
     @Test
     fun themeMotionControllerReceivesHostLivenessProvider() {
         val source = java.io.File(
-            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
         ).readText()
         val normalized = source.replace(Regex("\\s+"), " ")
         assertTrue(
             Regex(
                 "environment = ::themeMotionEnvironment, " +
                     "animatedBackgroundEnabled = \\{ prefsCache\\.animatedBgMode != Prefs\\.BG_MODE_OFF \\}, " +
-                    "isHostAlive = \\{ !isFinishing && !isDestroyed \\}"
+                    "isHostAlive = \\{ !detached && activity != null && !host\\.isFinishing && !host\\.isDestroyed \\}"
             ).containsMatchIn(normalized)
         )
     }

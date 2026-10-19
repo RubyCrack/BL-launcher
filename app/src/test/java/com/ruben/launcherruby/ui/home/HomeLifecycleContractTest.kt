@@ -91,7 +91,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeThemeMotionController.onDestroy:"),
             JavapBytecode.invocation("HomeStagedStartupController.onDestroyed:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.releaseRadar:"),
-            JavapBytecode.invocation("View.removeCallbacks:"),
+            JavapBytecode.invocation("cancelPendingMapWork:"),
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),
             JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
             JavapBytecode.invocation("HomeMusicTextController.clear:"),
@@ -108,6 +108,18 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeMediaCoordinator.detach:"),
             JavapBytecode.invocation("HomeAutoLaunchController.destroy:")
         )
+    }
+
+    @Test
+    fun deferredMapTeardownCancelsBothDecorCallbacksAndPreDrawListeners() {
+        val cancellation = JavapBytecode.instructions(
+            JavapBytecode.method(JavapBytecode.HOME_DASHBOARD, "private final void cancelPendingMapWork();")
+        )
+        assertEquals(2, cancellation.count { it.opcode.startsWith("invoke") && it.operand.contains("View.removeCallbacks:") })
+        assertEquals(2, cancellation.count { it.opcode.startsWith("invoke") && it.operand.contains("OneShotPreDrawListener.removeListener:") })
+        listOf("mapInitializationRunnable", "postMapStartupRunnable", "mapPreDraw", "backgroundPreDraw").forEach { field ->
+            assertTrue("Missing cancellation of $field", cancellation.any { it.opcode == "getfield" && it.operand.contains("$field:") })
+        }
     }
 
     @Test
@@ -258,7 +270,7 @@ class HomeLifecycleContractTest {
     fun bottomDockOptimizerDelegatesToController() {
         JavapBytecode.assertInOrder(
             JavapBytecode.methodContainingInvocation(
-                className = HOME_ACTIVITY,
+                className = JavapBytecode.HOME_DASHBOARD,
                 signatureToken = "configurarBotones\$lambda\$",
                 invocation = JavapBytecode.invocation(
                     "HomeMemoryOptimizerController.optimize:"
@@ -288,7 +300,7 @@ class HomeLifecycleContractTest {
     }
 
     private fun homeMethod(signature: String) =
-        JavapBytecode.method(HOME_ACTIVITY, signature)
+        JavapBytecode.homePresentationMethod(signature)
 
     private companion object {
         const val MEDIA = "com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator"
@@ -614,6 +626,35 @@ internal object JavapBytecode {
 
     private val instructionLine =
         Regex("""^\s*(\d+):\s+([a-z][a-z0-9_]*)\b(?:\s+(.*))?$""")
+
+    const val HOME_DASHBOARD = "com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator"
+    private const val HOME_ACTIVITY = "com.ruben.launcherruby.ui.activities.HomeActivity"
+
+    /** Follow concrete delegation only after proving its order around the Android lifecycle call. */
+    fun homePresentationMethod(signature: String): String {
+        val lifecycle = mapOf(
+            "protected void onStart();" to listOf("super", "onStart"),
+            "protected void onResume();" to listOf("super", "onResume"),
+            "protected void onPause();" to listOf("onPause", "super", "afterPause"),
+            "protected void onStop();" to listOf("onStop", "super"),
+            "protected void onDestroy();" to listOf("prepareDestroy", "super", "destroy"),
+            "public void onTrimMemory(int);" to listOf("super", "onTrimMemory"),
+            "public void onLowMemory();" to listOf("super", "onLowMemory")
+        )[signature] ?: return method(HOME_DASHBOARD, signature)
+        val name = signature.substringBefore('(').substringAfterLast(' ')
+        val entry = method(HOME_ACTIVITY, signature)
+        assertInOrder(entry, *lifecycle.map {
+            invocation(if (it == "super") "AppCompatActivity.$name:" else "HomeDashboardCoordinator.$it:")
+        }.toTypedArray())
+        val parameters = if (name == "onTrimMemory") "int" else ""
+        // Resume branch offsets must stay local to the actual implementation for control-flow assertions.
+        if (name == "onStart" || name == "onResume") {
+            return method(HOME_DASHBOARD, "public final void $name($parameters);")
+        }
+        return lifecycle.joinToString("\n") {
+            if (it == "super") entry else method(HOME_DASHBOARD, "public final void $it($parameters);")
+        }
+    }
 
     fun method(className: String, signature: String): String {
         val lines = classDisassembly(className).lines()

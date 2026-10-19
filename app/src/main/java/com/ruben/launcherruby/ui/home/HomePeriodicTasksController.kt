@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -27,15 +28,24 @@ internal class HomePeriodicTasksController(
         fun pausePerformanceTrip()
         fun refreshWeather()
     }
+    private val jobs = ArrayList<Job>(4)
+    private var detached = false
+
+    fun detach() {
+        detached = true
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+    }
+
     private var clockStarted = false
     private var thermalStarted = false
     private var dashboardStarted = false
     private var weatherStarted = false
 
     fun startWeather() {
-        if (weatherStarted) return
+        if (detached || weatherStarted) return
         weatherStarted = true
-        owner.lifecycleScope.launch {
+        jobs += owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (isActive) {
                     waitForNextTick(WEATHER_INTERVAL_MS)
@@ -46,9 +56,9 @@ internal class HomePeriodicTasksController(
     }
 
     fun startClock() {
-        if (clockStarted) return
+        if (detached || clockStarted) return
         clockStarted = true
-        owner.lifecycleScope.launch {
+        jobs += owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
                     port.updateClockNightModeAndMap()
@@ -59,9 +69,9 @@ internal class HomePeriodicTasksController(
     }
 
     fun startThermalWatchdog() {
-        if (thermalStarted) return
+        if (detached || thermalStarted) return
         thermalStarted = true
-        owner.lifecycleScope.launch {
+        jobs += owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
                     if (port.isThermalWatchdogEnabled()) port.checkThermalHealth()
@@ -73,10 +83,10 @@ internal class HomePeriodicTasksController(
 
     /** The dashboard binding is fixed for this Activity; switching it creates a new lifecycle. */
     fun startDashboard(dashboard: Dashboard) {
-        if (dashboardStarted) return
+        if (detached || dashboardStarted) return
         dashboardStarted = true
         if (dashboard == Dashboard.CARD) return
-        owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+        jobs += owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 try {
                     while (isActive) {

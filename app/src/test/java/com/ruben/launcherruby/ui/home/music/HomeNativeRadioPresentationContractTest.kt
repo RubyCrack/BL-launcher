@@ -10,7 +10,7 @@ class HomeNativeRadioPresentationContractTest {
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeNativeRadioPresentationController.kt"
     ).readText()
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
 
     private val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
@@ -55,7 +55,7 @@ class HomeNativeRadioPresentationContractTest {
         listOf(
             "HomeNativeRadioPresentationController(",
             "density = resources.displayMetrics.density",
-            "isCard = { host.dashboardActual == \"card\" }",
+            "isCard = { host.dashboardCoordinator.dashboardActual == \"card\" }",
             "updateNativeRadio = nativeRadioPresentationController::render",
             "fmTunerActive    = { nativeRadioPresentationController.isActive }"
         ).forEach { expected ->

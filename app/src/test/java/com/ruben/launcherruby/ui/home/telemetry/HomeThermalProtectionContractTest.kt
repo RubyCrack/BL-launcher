@@ -7,7 +7,7 @@ import org.junit.Test
 
 class HomeThermalProtectionContractTest {
     private val homeActivity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
     private val phoneController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/HomePhoneCardController.kt"
@@ -42,7 +42,7 @@ class HomeThermalProtectionContractTest {
             "motionSuppressedBySpeedProvider = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed }"
         ))
         val coordinator = File("src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt").readText()
-        assertTrue(coordinator.contains("budgetController ?: checkNotNull(activity).createTelemetryThermalBudget()"))
+        assertTrue(coordinator.contains("budgetController ?: checkNotNull(activity).dashboardCoordinator.createTelemetryThermalBudget()"))
         assertTrue(coordinator.contains("if (activity != null) thermalBudget.onThermalUpdate(level, tempC)"))
         assertTrue(kotlinBlock(homeActivity, "private suspend fun comprobarSaludTermica()")
             .contains("telemetryCoordinator.checkThermalHealth()"))

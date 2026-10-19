@@ -41,8 +41,8 @@ class HomePhoneIntegrationContractTest {
     }
 
     @Test fun motionProviderReadsLiveReverseWithStartupPermission() {
-        val provider = JavapBytecode.methodContainingInvocation(HOME,
-            "phoneCardController_delegate\$lambda", JavapBytecode.invocation("JancarMcuEventMonitor.getState:"))
+        val provider = JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_DASHBOARD,
+            "_get_phoneCardController_\$lambda", JavapBytecode.invocation("JancarMcuEventMonitor.getState:"))
         JavapBytecode.assertInOrder(provider,
             JavapBytecode.invocation("isStartupMotionAllowed\$app:"),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
@@ -51,8 +51,8 @@ class HomePhoneIntegrationContractTest {
     }
 
     @Test fun phoneControllerReceivesHostLivenessProvider() {
-        val provider = JavapBytecode.methodContainingInvocation(HOME,
-            "phoneCardController_delegate\$lambda", JavapBytecode.invocation("isFinishing:"))
+        val provider = JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_DASHBOARD,
+            "_get_phoneCardController_\$lambda", JavapBytecode.invocation("isFinishing:"))
         JavapBytecode.assertInOrder(provider,
             JavapBytecode.invocation("isFinishing:"), JavapBytecode.invocation("isDestroyed:"))
     }
@@ -66,6 +66,6 @@ class HomePhoneIntegrationContractTest {
             JavapBytecode.invocation("applyBackgroundMotion:"))
     }
 
-    private fun method(signature: String) = JavapBytecode.method(HOME, signature)
+    private fun method(signature: String) = JavapBytecode.homePresentationMethod(signature)
     private companion object { const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity" }
 }

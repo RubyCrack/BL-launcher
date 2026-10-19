@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.View
-import androidx.lifecycle.LifecycleCoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -22,7 +22,7 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 
 class HomeClassicDashboardController(
     context: Context,
-    lifecycleScope: LifecycleCoroutineScope,
+    lifecycleScope: CoroutineScope,
     private val binding: ActivityHomeBinding,
     private val views: HomeViews,
     private val onWeatherRefresh: () -> Unit

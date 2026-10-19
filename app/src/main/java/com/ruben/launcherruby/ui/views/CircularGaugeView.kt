@@ -258,13 +258,17 @@ class CircularGaugeView @JvmOverloads constructor(
         if (isAttachedToWindow && !isShown) frameScheduler.cancel()
     }
 
-    override fun onDetachedFromWindow() {
+    internal fun stopMotion() {
         removeCallbacks(calibrationStartRunnable)
         calibrationAnimator.cancel()
         frameScheduler.cancel()
         // FIX-K (v12.0): resetear isCalibrating para que updateValue() pueda invalidar
         // correctamente al re-attach antes de que arranque la siguiente calibración.
         isCalibrating = false
+    }
+
+    override fun onDetachedFromWindow() {
+        stopMotion()
         // EXPERIMENT-STATIC-CACHE: liberar el bitmap; onDraw cae al dibujo directo hasta
         // que onSizeChanged/configure lo reconstruyan en el próximo ciclo de vida.
         staticLayer?.recycle()

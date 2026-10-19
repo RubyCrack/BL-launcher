@@ -7,7 +7,7 @@ import android.net.wifi.WifiManager
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
-import androidx.lifecycle.LifecycleCoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 class HomeClassicConnectivityController(
     context: Context,
-    private val lifecycleScope: LifecycleCoroutineScope,
+    private val lifecycleScope: CoroutineScope,
     private val bluetoothViews: RowViews,
     private val wifiViews: RowViews,
     private val gpsViews: RowViews

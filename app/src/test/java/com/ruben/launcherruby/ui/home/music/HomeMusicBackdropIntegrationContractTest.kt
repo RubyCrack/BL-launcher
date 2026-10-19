@@ -25,7 +25,7 @@ class HomeMusicBackdropIntegrationContractTest {
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeArtworkPaletteController.kt"
     ).readText()
     private val homeActivity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
     private val blurResourceOwner = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicBlurResourceOwner.kt"

@@ -47,7 +47,7 @@ internal class HomeTelemetryCoordinator {
     }
 
     val thermalBudget: HomeThermalBudgetController
-        get() = budgetController ?: checkNotNull(activity).createTelemetryThermalBudget().also { budgetController = it }
+        get() = budgetController ?: checkNotNull(activity).dashboardCoordinator.createTelemetryThermalBudget().also { budgetController = it }
 
     private val hmiSafetyController: HomeHmiSafetyController
         get() = safetyController ?: HomeHmiSafetyController(
@@ -70,7 +70,7 @@ internal class HomeTelemetryCoordinator {
     fun observeTelemetry(scope: CoroutineScope) {
         if (telemetryObserver?.isActive == true) return
         val state = activity?.viewModel?.telemetryUiState ?: return
-        telemetryObserver = scope.launch { state.collectLatest { activity?.renderTelemetryState(it) } }
+        telemetryObserver = scope.launch { state.collectLatest { activity?.dashboardCoordinator?.renderTelemetryState(it) } }
     }
 
     fun observeMcu(scope: CoroutineScope) {
@@ -104,12 +104,12 @@ internal class HomeTelemetryCoordinator {
                 isReverse = { reverseActive == true },
                 applyRealLocation = { loc ->
                     forwardRadarLocation(loc, isPrediction = false)
-                    activity?.nightModeController?.onLocation(loc)
-                    activity?.mapManager?.actualizarPosicion(loc)
+                    activity?.dashboardCoordinator?.nightModeController?.onLocation(loc)
+                    activity?.dashboardCoordinator?.mapManager?.actualizarPosicion(loc)
                 },
                 applyPredictedLocation = { loc ->
                     forwardRadarLocation(loc, isPrediction = true)
-                    activity?.mapManager?.actualizarPosicion(loc)
+                    activity?.dashboardCoordinator?.mapManager?.actualizarPosicion(loc)
                 }
             )
         }.also { fusionController = it }
@@ -122,16 +122,16 @@ internal class HomeTelemetryCoordinator {
                 owner.prefs,
                 owner,
                 isActivityDestroyed = { activity?.let { it.isDestroyed || it.isFinishing } ?: true },
-                updateGpsSpeed = { activity?.onGpsSpeedChanged(it) },
+                updateGpsSpeed = { activity?.dashboardCoordinator?.onGpsSpeedChanged(it) },
                 updateMapPosition = { loc ->
                     mapFusionController.onGpsLocation(loc)
-                    activity?.onGpsLocationChanged(loc)
+                    activity?.dashboardCoordinator?.onGpsLocationChanged(loc)
                 },
                 updateWeatherPosition = { activity?.viewModel?.weatherManager?.actualizarPosicionGps(it) },
                 updateGnssQuality = mapFusionController::onGnssQualityChanged,
                 onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
-                updateGnssSignal = { activity?.onGnssSignalChanged(it) },
-                updateHomeGpsStatus = { activity?.mapPresentationController?.updateGpsStatus(it) }
+                updateGnssSignal = { activity?.dashboardCoordinator?.onGnssSignalChanged(it) },
+                updateHomeGpsStatus = { activity?.dashboardCoordinator?.mapPresentationController?.updateGpsStatus(it) }
             )
         }.also { locationController = it }
 
@@ -164,7 +164,7 @@ internal class HomeTelemetryCoordinator {
         val enabled = checkNotNull(activity).profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
         runtime.setEnabled(enabled)
         if (!enabled) return
-        activity?.mapManager?.updateRadarRecords(
+        activity?.dashboardCoordinator?.mapManager?.updateRadarRecords(
             radarRecordDeliveryGate.replayCurrent(runtime.state.value)
         )
     }
@@ -184,13 +184,13 @@ internal class HomeTelemetryCoordinator {
             val snapshot = runtime.state.value
             MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
         }
-        activity?.mapManager?.animateNearbyRadar(location)
+        activity?.dashboardCoordinator?.mapManager?.animateNearbyRadar(location)
     }
 
     private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
         MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
         radarRecordDeliveryGate.onSnapshot(snapshot)?.let { records ->
-            activity?.mapManager?.updateRadarRecords(records)
+            activity?.dashboardCoordinator?.mapManager?.updateRadarRecords(records)
         }
     }
 
@@ -205,7 +205,7 @@ internal class HomeTelemetryCoordinator {
         // Solo nos interesa la TRANSICIÓN de marcha atrás.
         if (state.reverseActive == reverseActive) return
         reverseActive = state.reverseActive
-        activity?.aplicarEstadoMarchaAtras(state.reverseActive)
+        activity?.dashboardCoordinator?.aplicarEstadoMarchaAtras(state.reverseActive)
     }
 
     fun onMapAttached(): List<RadarRecord> = radarRecordDeliveryGate.onMapAttached(

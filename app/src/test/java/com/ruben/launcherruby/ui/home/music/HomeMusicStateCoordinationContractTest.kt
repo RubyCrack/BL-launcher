@@ -8,7 +8,7 @@ import org.junit.Test
 class HomeMusicStateCoordinationContractTest {
 
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
 
     private val media = File(

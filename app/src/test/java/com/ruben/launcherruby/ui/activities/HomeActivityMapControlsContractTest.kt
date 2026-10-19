@@ -7,7 +7,7 @@ import org.junit.Test
 
 class HomeActivityMapControlsContractTest {
 
-    private val source = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt")
+    private val source = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt")
         .readText()
 
     @Test
