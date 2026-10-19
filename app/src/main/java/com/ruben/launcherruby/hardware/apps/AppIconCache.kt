@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.util.LruCache
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 
 /**
  * Caché de iconos de aplicaciones a nivel de PROCESO.
@@ -38,8 +40,13 @@ object AppIconCache {
         }
     }
     private val lock = Any()
-    private class PendingLoad(val key: String, var invalidated: Boolean = false)
-    private val pendingLoads = mutableSetOf<PendingLoad>()
+    private class PendingLoad(decode: () -> Drawable?) {
+        val task = FutureTask(decode)
+        var invalidated = false
+        var cacheable = true
+        var callers = 0
+    }
+    private val pendingLoads = mutableMapOf<String, PendingLoad>()
 
     /** Instancia canónica cacheada (sin copiar). Uso interno: comprobaciones y carga. */
     private fun peek(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
@@ -89,13 +96,15 @@ object AppIconCache {
 
     /** Vaciar bajo presión de memoria (Activity.onTrimMemory). */
     fun trim() = synchronized(lock) {
-        pendingLoads.forEach { it.invalidated = true }
+        pendingLoads.values.forEach { it.cacheable = false }
         cache.evictAll()
     }
 
     fun invalidate(packageName: String) = synchronized(lock) {
         fun belongsToPackage(key: String) = key == packageName || key.startsWith("$packageName/")
-        pendingLoads.filter { belongsToPackage(it.key) }.forEach { it.invalidated = true }
+        pendingLoads.keys.filter(::belongsToPackage).forEach { key ->
+            pendingLoads.remove(key)?.invalidated = true
+        }
         cache.snapshot().keys.filter(::belongsToPackage)
             .forEach(cache::remove)
     }
@@ -103,19 +112,30 @@ object AppIconCache {
     internal fun loadCached(key: String, decode: () -> Drawable?): Drawable? {
         val pending = synchronized(lock) {
             cache[key]?.let { return copia(it) }
-            PendingLoad(key).also(pendingLoads::add)
+            pendingLoads.getOrPut(key) { PendingLoad(decode) }.also { it.callers++ }
         }
         try {
-            val drawable = decode() ?: return null
+            // FutureTask runs once on a caller's IO thread; other callers share its result.
+            pending.task.run()
+            val drawable = try {
+                pending.task.get()
+            } catch (error: ExecutionException) {
+                throw (error.cause ?: error)
+            } catch (error: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw error
+            } ?: return null
             return synchronized(lock) {
-                // An old decode must neither restore an invalidated icon nor refill a trimmed cache.
                 if (pending.invalidated) null else {
-                    cache.put(key, drawable)
+                    if (pending.cacheable) cache.put(key, drawable)
                     copia(drawable)
                 }
             }
         } finally {
-            synchronized(lock) { pendingLoads.remove(pending) }
+            synchronized(lock) {
+                pending.callers--
+                if (pendingLoads[key] === pending && pending.callers == 0) pendingLoads.remove(key)
+            }
         }
     }
 
