@@ -59,6 +59,26 @@ class BlurOperationDispatcherTest {
         assertEquals(listOf("fatal", "next"), events)
     }
 
+    @Test
+    fun suspendingRecoveryCompletesBeforeTheNextOperationStarts() = runBlocking {
+        val dispatcher = QueuedDispatcher()
+        val events = mutableListOf<String>()
+        val recovered = CompletableDeferred<Unit>()
+        val operations = BlurOperationDispatcher(dispatcher)
+        operations.submit(onFailure = {
+            events += "recovering"
+            recovered.await()
+            events += "recovered"
+        }) { throw OutOfMemoryError("Simulated allocation failure") }
+        operations.submit(onFailure = { throw it }) { events += "next" }
+
+        dispatcher.runAll()
+        assertEquals(listOf("recovering"), events)
+        recovered.complete(Unit)
+        dispatcher.runAll()
+        assertEquals(listOf("recovering", "recovered", "next"), events)
+    }
+
     private class QueuedDispatcher : CoroutineDispatcher() {
         private val tasks = ArrayDeque<Runnable>()
 

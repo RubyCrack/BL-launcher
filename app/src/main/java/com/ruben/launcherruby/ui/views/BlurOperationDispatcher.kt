@@ -43,7 +43,7 @@ internal class BlurOperationDispatcher(
     private var workerScheduled = false
 
     fun submit(
-        onFailure: (Throwable) -> Unit,
+        onFailure: suspend (Throwable) -> Unit,
         operation: suspend BlurOperationScope.() -> Unit
     ): BlurOperationHandle {
         val job = Job()
@@ -105,7 +105,7 @@ internal class BlurOperationDispatcher(
 
     private data class QueuedOperation(
         val job: CompletableJob,
-        val onFailure: (Throwable) -> Unit,
+        val onFailure: suspend (Throwable) -> Unit,
         val operation: suspend BlurOperationScope.() -> Unit
     )
 }

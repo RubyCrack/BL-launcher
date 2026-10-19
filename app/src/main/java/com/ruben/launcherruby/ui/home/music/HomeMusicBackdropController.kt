@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -85,7 +86,12 @@ class HomeMusicBackdropController(
         if (token == null) return
 
         backdropOperation?.cancel()
-        backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = { throw it }) {
+        backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = { error ->
+            Log.w("HomeMusicBackdrop", "Music artwork backdrop failed", error)
+            withContext(DispatcherProvider.mainImmediate) {
+                if (backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
+            }
+        }) {
             val processed = BlurUtils.createMusicBackdrop(
                 bitmap,
                 requestKey.geometry
@@ -108,10 +114,9 @@ class HomeMusicBackdropController(
                         showFallback()
                         return@withContext
                     }
-                    if (backdropState.complete(token)) {
-                        showBackdrop(processed, allowCrossfade = !geometryChanged)
-                        published = true
-                    }
+                    showBackdrop(processed, allowCrossfade = !geometryChanged)
+                    backdropState.complete(token)
+                    published = true
                 }
             } finally {
                 if (!published && processed != null && !processed.isRecycled) {

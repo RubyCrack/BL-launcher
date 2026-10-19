@@ -49,8 +49,8 @@ class HomeMusicBackdropProcessingContractTest {
         assertTrue(musicBackdrop.contains("canvas.drawColor(BACKDROP_BASE_COLOR)"))
         assertTrue(musicBackdrop.contains("canvas.drawColor(SCRIM_COLOR)"))
         assertTrue(musicBackdrop.contains("ColorMatrixColorFilter"))
-        assertTrue(musicBackdrop.contains("copy(Bitmap.Config.ARGB_8888, false)"))
-        assertTrue(musicBackdrop.contains("renderingBitmap.recycle()"))
+        assertTrue(blurUtils.contains("copy(Bitmap.Config.ARGB_8888, false)"))
+        assertTrue(musicBackdrop.contains("copyOutput(renderingBitmap)"))
     }
 
     @Test

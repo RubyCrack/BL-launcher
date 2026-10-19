@@ -7,12 +7,15 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.View
 import android.widget.ImageView
+import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.BlurOperationHandle
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,7 +33,12 @@ class HomeMusicBackdropRenderingTest {
     private class RecordingImageView(context: Context) : ImageView(context) {
         var bitmapWrites = 0
         var clears = 0
+        var failNextBitmapWrite = false
         override fun setImageBitmap(bitmap: Bitmap?) {
+            if (failNextBitmapWrite) {
+                failNextBitmapWrite = false
+                throw OutOfMemoryError("Simulated presentation allocation failure")
+            }
             bitmapWrites++
             super.setImageBitmap(bitmap)
         }
@@ -136,5 +144,48 @@ class HomeMusicBackdropRenderingTest {
         assertEquals(1, f.image.clears)
         assertNull(f.image.drawable)
         assertEquals(View.GONE, f.image.visibility)
+    }
+
+    @Test fun failedPublicationRestoresFallbackAndAllowsRetryOfTheSameArtwork() {
+        lateinit var f: Fixture
+        lateinit var source: Bitmap
+        lateinit var failedJob: Job
+        try {
+            instrumentation.runOnMainSync {
+                f = Fixture()
+                FrameLayout(f.context).apply {
+                    addView(f.image)
+                    layout(0, 0, 320, 180)
+                }
+                f.views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors()
+                source = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+                f.bitmaps += source
+                f.controller.onResume()
+                f.image.failNextBitmapWrite = true
+                f.controller.onArtwork(source)
+                failedJob = operationJob(f.controller)
+            }
+            runBlocking { withTimeout(5_000) { failedJob.join() } }
+            lateinit var retryJob: Job
+            instrumentation.runOnMainSync {
+                assertNull(f.image.drawable)
+                assertEquals(View.GONE, f.image.visibility)
+                f.controller.onArtwork(source)
+                retryJob = operationJob(f.controller)
+            }
+            runBlocking { withTimeout(5_000) { retryJob.join() } }
+            instrumentation.runOnMainSync {
+                assertTrue(f.image.drawable is BitmapDrawable)
+                assertEquals(View.VISIBLE, f.image.visibility)
+                assertFalse(source.isRecycled)
+            }
+        } finally { instrumentation.runOnMainSync { f.cleanup() } }
+    }
+
+    private fun operationJob(controller: HomeMusicBackdropController): Job {
+        val handle = HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
+            .apply { isAccessible = true }.get(controller) as BlurOperationHandle
+        return BlurOperationHandle::class.java.getDeclaredField("job")
+            .apply { isAccessible = true }.get(handle) as Job
     }
 }

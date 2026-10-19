@@ -14,13 +14,15 @@ import kotlin.math.roundToInt
 
 /** Bounded, one-shot music artwork rendering serialized with the existing backdrop FIFO. */
 object BlurUtils {
+    private val copyImmutableOutput: (Bitmap) -> Bitmap? = { it.copy(Bitmap.Config.ARGB_8888, false) }
     internal val operationDispatcher = BlurOperationDispatcher(
         dispatcher = DispatcherProvider.default
     )
 
     internal fun createMusicBackdrop(
         original: Bitmap,
-        geometry: HomeMusicBackdropGeometry
+        geometry: HomeMusicBackdropGeometry,
+        copyOutput: (Bitmap) -> Bitmap? = copyImmutableOutput
     ): Bitmap? {
         if (
             original.width <= 0 || original.height <= 0 ||
@@ -71,14 +73,15 @@ object BlurUtils {
             // One uniform scrim: even white artwork remains readable, without rectangular bands.
             canvas.drawColor(SCRIM_COLOR)
 
-            val immutableOutput = renderingBitmap.copy(Bitmap.Config.ARGB_8888, false)
-            renderingBitmap.recycle()
-            mutableOutput = null
-            immutableOutput
+            copyOutput(renderingBitmap)
+        } catch (error: OutOfMemoryError) {
+            Log.w(TAG, "Not enough memory for music artwork backdrop", error)
+            null
         } catch (error: Exception) {
-            mutableOutput?.let { if (!it.isRecycled) it.recycle() }
             Log.w(TAG, "Music artwork backdrop rendering failed", error)
             null
+        } finally {
+            mutableOutput?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
