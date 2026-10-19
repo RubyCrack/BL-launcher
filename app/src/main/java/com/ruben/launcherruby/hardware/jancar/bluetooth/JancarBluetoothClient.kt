@@ -12,11 +12,14 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Cliente PASIVO de solo escucha para com.jancar.btservice.bluetooth.IBluetooth (Fase A llamada).
@@ -84,10 +87,14 @@ object JancarBluetoothClient {
     @Volatile private var bound = false
     @Volatile private var serviceBinder: IBinder? = null
     @Volatile private var listenerReady = false
+    private var registrationJob: Job? = null
     internal val isStartupReady: Boolean get() = serviceBinder != null && listenerReady
     private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
-        appContext?.let { context ->
+        val current = serviceBinder
+        if (current != null) {
+            registerCallback(current)
+        } else appContext?.let { context ->
             if (bound) runCatching { context.unbindService(connection) }
             bound = false
             start(context)
@@ -184,19 +191,17 @@ object JancarBluetoothClient {
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             log("IBLUETOOTH_SERVICE_CONNECTED component=$name")
+            registrationJob?.cancel()
+            registrationJob = null
             listenerReady = false
             serviceBinder = service
             reconnect.connected()
-            scope.launch {
-                if (serviceBinder === service) {
-                    val ready = registerListener(service)
-                    if (serviceBinder === service) listenerReady = ready
-                }
-            }
+            registerCallback(service)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             log("IBLUETOOTH_SERVICE_DISCONNECTED component=$name")
+            registrationJob?.cancel()
             serviceBinder = null
             update("serviceDisconnected") { it.clearedForServiceLoss() }
             reconnect.schedule()
@@ -204,6 +209,7 @@ object JancarBluetoothClient {
 
         override fun onBindingDied(name: ComponentName) {
             log("IBLUETOOTH_BINDING_DIED component=$name")
+            registrationJob?.cancel()
             serviceBinder = null
             update("bindingDied") { it.clearedForServiceLoss() }
             val context = appContext
@@ -214,6 +220,7 @@ object JancarBluetoothClient {
 
         override fun onNullBinding(name: ComponentName) {
             log("IBLUETOOTH_NULL_BINDING component=$name")
+            registrationJob?.cancel()
             serviceBinder = null
             listenerReady = false
             appContext?.let { context -> runCatching { context.unbindService(this) } }
@@ -235,6 +242,23 @@ object JancarBluetoothClient {
         }.getOrDefault(false)
         log("IBLUETOOTH_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
         if (!bound) reconnect.schedule()
+    }
+
+    internal fun retryIfExhausted() {
+        if (!isStartupReady) reconnect.retryIfExhausted()
+    }
+
+    private fun registerCallback(service: IBinder) {
+        if (registrationJob?.isActive == true) return
+        registrationJob = scope.launch {
+            if (serviceBinder !== service) return@launch
+            val registered = registerListener(service)
+            withContext(DispatcherProvider.main) {
+                if (!isActive || serviceBinder !== service) return@withContext
+                listenerReady = registered
+                if (registered) reconnect.connected() else reconnect.schedule()
+            }
+        }
     }
 
     private fun registerListener(service: IBinder): Boolean {

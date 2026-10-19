@@ -108,6 +108,10 @@ object JancarRadioClient {
         }
     }
 
+    internal fun retryIfExhausted() {
+        if (!isStartupReady) reconnect.retryIfExhausted()
+    }
+
     private var pollJob: Job? = null
     private var seekFeedbackJob: Job? = null
 

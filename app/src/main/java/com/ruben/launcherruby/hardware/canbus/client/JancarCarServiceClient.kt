@@ -78,6 +78,10 @@ object JancarCarServiceClient {
     @Volatile private var metadataBinder: IBinder? = null
     @Volatile private var metadataReadAtMs = 0L
     private val bindingLock = Any()
+    private val snapshotLock = Any()
+    private val stateLock = Any()
+    private enum class Signal { SPEED, RPM, STEERING, BATTERY, DOOR, LIGHT, HEADLIGHT, OUTSIDE_TEMP, ACC, REVERSE }
+    private val pushedSignals = java.util.EnumSet.noneOf(Signal::class.java)
     private val generation = ConnectionGeneration()
     private val reconnectGate = BinderReconnectGate()
     @Volatile private var lastLoggedCanBoxInfo: String = ""
@@ -265,9 +269,10 @@ object JancarCarServiceClient {
         }
     }
 
-    private fun readSnapshot() {
+    private fun readSnapshot(): Unit = synchronized(snapshotLock) {
         val currentBinder = binder ?: return
         val startedAtMs = SystemClock.elapsedRealtime()
+        synchronized(stateLock) { pushedSignals.clear() }
         val readMetadata = metadataBinder !== currentBinder ||
             startedAtMs - metadataReadAtMs >= METADATA_INTERVAL_MS
         val rpm = readRealTimeInfo(currentBinder, REALTIME_RPM).toTelemetryInt()
@@ -344,7 +349,7 @@ object JancarCarServiceClient {
             vin.isNotBlank()
         if (!hasData) return
 
-        val sampledAtMs = SystemClock.elapsedRealtime()
+        val sampledAtMs = startedAtMs
         val next = CarServiceState(
             connected = true,
             rpm = rpm,
@@ -375,15 +380,37 @@ object JancarCarServiceClient {
             lastBatteryAtMs = if (batteryVoltage.isFinite()) sampledAtMs else previous.lastBatteryAtMs,
             lastEvent = "sample"
         )
-        if (_state.value != next) _state.value = next
+        val merged = synchronized(stateLock) {
+            if (binder !== currentBinder) return
+            val current = _state.value
+            val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
+            val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
+            val keepBattery = Signal.BATTERY in pushedSignals || !next.batteryVoltage.isFinite()
+            next.copy(
+                speed = if (keepSpeed) current.speed else next.speed,
+                rpm = if (keepRpm) current.rpm else next.rpm,
+                steeringAngle = if (Signal.STEERING in pushedSignals) current.steeringAngle else next.steeringAngle,
+                batteryVoltage = if (keepBattery) current.batteryVoltage else next.batteryVoltage,
+                doorMask = if (Signal.DOOR in pushedSignals) current.doorMask else next.doorMask,
+                lightMask = if (Signal.LIGHT in pushedSignals) current.lightMask else next.lightMask,
+                headLightOn = if (Signal.HEADLIGHT in pushedSignals) current.headLightOn else next.headLightOn,
+                outsideTempRaw = if (Signal.OUTSIDE_TEMP in pushedSignals) current.outsideTempRaw else next.outsideTempRaw,
+                accOn = if (Signal.ACC in pushedSignals) current.accOn else next.accOn,
+                fastReverse = if (Signal.REVERSE in pushedSignals) current.fastReverse else next.fastReverse,
+                lastSampleAtMs = maxOf(current.lastSampleAtMs, sampledAtMs),
+                lastSpeedAtMs = if (keepSpeed) current.lastSpeedAtMs else next.lastSpeedAtMs,
+                lastRpmAtMs = if (keepRpm) current.lastRpmAtMs else next.lastRpmAtMs,
+                lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
+            ).also { _state.value = it }
+        }
         if (CanBusDiagnosticLogger.state.value.active) {
-            logCanBoxInfoIfChanged(next)
+            logCanBoxInfoIfChanged(merged)
             val sample = JancarStatusDiagnosticData(
-                powerStatus = powerStatus,
-                accOn = accOn,
-                fastReverse = fastReverse,
-                ccdStatus = ccdStatus,
-                handbrakeStatus = handbrakeStatus
+                powerStatus = merged.powerStatus,
+                accOn = merged.accOn,
+                fastReverse = merged.fastReverse,
+                ccdStatus = merged.ccdStatus,
+                handbrakeStatus = merged.handbrakeStatus
             ).toStatusLog()
             val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
             val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
@@ -450,7 +477,13 @@ object JancarCarServiceClient {
         val v = if (id == REALTIME_STEERING) value.toSteeringInt() else value.toTelemetryInt()
         if (v == UNKNOWN_INT) return
         val now = SystemClock.elapsedRealtime()
-        _state.update {
+        val signal = when (id) {
+            REALTIME_SPEED -> Signal.SPEED
+            REALTIME_RPM -> Signal.RPM
+            REALTIME_STEERING -> Signal.STEERING
+            else -> return
+        }
+        updateSignal(signal) {
             when (id) {
                 REALTIME_SPEED -> it.copy(
                     connected = true, speed = v, lastSampleAtMs = now,
@@ -468,7 +501,7 @@ object JancarCarServiceClient {
         val volts = value.toBatteryVoltage()
         if (!volts.isFinite()) return
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastBatteryAtMs = now, lastEvent = "push_battery") }
+        updateSignal(Signal.BATTERY) { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastBatteryAtMs = now, lastEvent = "push_battery") }
     }
 
     // El mapa de puertas está completamente verificado (los 5 bits físicos, ver
@@ -478,32 +511,37 @@ object JancarCarServiceClient {
     // la firma del callback aunque ya no se use.
     private fun pushDoor(changeMask: Int, statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastEvent = "push_door") }
+        updateSignal(Signal.DOOR) { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastEvent = "push_door") }
     }
 
     private fun pushLight(changeMask: Int, statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
+        updateSignal(Signal.LIGHT) { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
     }
 
     private fun pushHeadLight(on: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, headLightOn = on, lastSampleAtMs = now, lastEvent = "push_headlight") }
+        updateSignal(Signal.HEADLIGHT) { it.copy(connected = true, headLightOn = on, lastSampleAtMs = now, lastEvent = "push_headlight") }
     }
 
     private fun pushOutsideTemp(raw: Int) {
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, outsideTempRaw = raw, lastSampleAtMs = now, lastEvent = "push_outtemp") }
+        updateSignal(Signal.OUTSIDE_TEMP) { it.copy(connected = true, outsideTempRaw = raw, lastSampleAtMs = now, lastEvent = "push_outtemp") }
     }
 
     private fun pushAcc(on: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, accOn = on, lastSampleAtMs = now, lastEvent = "push_acc") }
+        updateSignal(Signal.ACC) { it.copy(connected = true, accOn = on, lastSampleAtMs = now, lastEvent = "push_acc") }
     }
 
     private fun pushFastReverse(on: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        _state.update { it.copy(connected = true, fastReverse = on, lastSampleAtMs = now, lastEvent = "push_fastrev") }
+        updateSignal(Signal.REVERSE) { it.copy(connected = true, fastReverse = on, lastSampleAtMs = now, lastEvent = "push_fastrev") }
+    }
+
+    private fun updateSignal(signal: Signal, transform: (CarServiceState) -> CarServiceState) = synchronized(stateLock) {
+        pushedSignals.add(signal)
+        _state.update(transform)
     }
 
     private fun readExtraState(service: IBinder, id: Int): Float? {
@@ -570,7 +608,7 @@ object JancarCarServiceClient {
         }
     }
 
-    private fun publishConnection(connected: Boolean, event: String) {
+    private fun publishConnection(connected: Boolean, event: String) = synchronized(stateLock) {
         _state.update { it.copy(
             connected = connected,
             lastEvent = event

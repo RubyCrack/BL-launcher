@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 
 class BlackBirdApplication : Application() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var deferredClientsRequested = false
     private val deferredClients by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DeferredClientStartupController(
             schedule = { task, delayMs -> mainHandler.postDelayed(task, delayMs) },
@@ -115,8 +116,17 @@ class BlackBirdApplication : Application() {
     /** Called from Home only after its initial frame has been submitted to the renderer. */
     fun startDeferredClientsAfterHomeFrame() {
         if (deferredClients.start()) {
+            deferredClientsRequested = true
             PerfProbe.mark("App.deferredClients.start")
         }
+    }
+
+    fun retryDeferredClientsAfterOutage() {
+        if (!deferredClientsRequested) return
+        JancarMediaSourceClient.retryIfExhausted()
+        JancarRadioClient.retryIfExhausted()
+        JancarBluetoothClient.retryIfExhausted()
+        JancarSystemClient.retryIfExhausted()
     }
 
     /**

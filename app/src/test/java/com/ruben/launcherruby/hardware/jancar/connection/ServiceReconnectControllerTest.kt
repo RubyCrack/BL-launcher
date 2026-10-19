@@ -44,4 +44,28 @@ class ServiceReconnectControllerTest {
         tasks.last().first.run()
         assertEquals(1, attempts)
     }
+
+    @Test fun foregroundRetryRearmsOnlyAnExhaustedBurst() {
+        val tasks = ArrayDeque<Runnable>()
+        var attempts = 0
+        lateinit var controller: ServiceReconnectController
+        controller = ServiceReconnectController(
+            schedule = { task, _ -> tasks.add(task) }, cancel = {},
+            reconnect = { attempts++; controller.schedule() })
+        controller.retryIfExhausted()
+        assertTrue(tasks.isEmpty())
+        controller.schedule()
+        controller.retryIfExhausted()
+        assertEquals(1, tasks.size)
+        while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        assertEquals(5, attempts)
+        controller.retryIfExhausted()
+        controller.retryIfExhausted()
+        assertEquals(1, tasks.size)
+        while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        assertEquals(10, attempts)
+        controller.connected()
+        controller.retryIfExhausted()
+        assertTrue(tasks.isEmpty())
+    }
 }

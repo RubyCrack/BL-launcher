@@ -11,7 +11,7 @@ class JancarMediaConnectionControllerTest {
     @Test fun startsWithoutBinderOrPolling() {
         val controller = JancarMediaConnectionController(
             scope = CoroutineScope(Dispatchers.Unconfined),
-            onBinderReady = {},
+            onBinderReady = { true },
             onBinderLost = {},
             onPoll = {},
             onDiagnostic = {}

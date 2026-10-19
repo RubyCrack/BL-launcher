@@ -220,6 +220,8 @@ object JancarMediaSourceClient {
 
     fun start(context: Context) = connectionController.start(context)
 
+    internal fun retryIfExhausted() = connectionController.retryIfExhausted()
+
     fun captureSnapshot() {
         scope.launch {
             connectionController.activeBinder()?.let(::readSource)
@@ -329,14 +331,14 @@ object JancarMediaSourceClient {
         }
     }
 
-    private fun registerInfoCallback(currentBinder: IBinder) {
+    private fun registerInfoCallback(currentBinder: IBinder): Boolean {
         val generation = callbackGeneration.incrementAndGet()
         val callback = createInfoCallback(currentBinder, generation)
         val previous = synchronized(metadataLock) { registeredCallback.also { registeredCallback = null } }
         previous?.let { (binder, oldCallback) ->
             transactRegister(binder, TRANSACTION_UNREGISTER_MEDIA_INFO_CALLBACK) { it.writeStrongBinder(oldCallback) }
         }
-        if (connectionController.activeBinder() !== currentBinder) return
+        if (connectionController.activeBinder() !== currentBinder) return false
         val registered = transactRegister(currentBinder, TRANSACTION_REGISTER_MEDIA_INFO_CALLBACK) { data ->
             data.writeStrongBinder(callback)
         }
@@ -352,6 +354,7 @@ object JancarMediaSourceClient {
         } else if (registered) {
             transactRegister(currentBinder, TRANSACTION_UNREGISTER_MEDIA_INFO_CALLBACK) { it.writeStrongBinder(callback) }
         }
+        return accepted
     }
 
     private fun transactRegister(binder: IBinder, code: Int, writeArgs: (Parcel) -> Unit): Boolean {

@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 
 internal class JancarMediaConnectionController(
     private val scope: CoroutineScope,
-    private val onBinderReady: (IBinder) -> Unit,
+    private val onBinderReady: (IBinder) -> Boolean,
     private val onBinderLost: (String) -> Unit,
     private val onPoll: (IBinder) -> Unit,
     private val onDiagnostic: (String) -> Unit
@@ -27,9 +27,13 @@ internal class JancarMediaConnectionController(
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var pollJob: Job? = null
     private var readyBinder: IBinder? = null
+    private var registrationJob: Job? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
         if (!scope.isActive) return@onMainThread
-        appContext?.let { context ->
+        val current = activeBinder()
+        if (current != null) {
+            registerCallback(current)
+        } else appContext?.let { context ->
             disconnect("retry", releaseBinding = true, notifyClient = true)
             runCatching { context.unbindService(connection) }
             start(context)
@@ -48,12 +52,7 @@ internal class JancarMediaConnectionController(
             installBinder(service)
             if (gate.onConnected()) startPolling()
             // El callback hace IPC síncrono y no debe ejecutarse en el hilo principal.
-            scope.launch {
-                if (activeBinder() === service) {
-                    onBinderReady(service)
-                    synchronized(binderLock) { if (binder === service) readyBinder = service }
-                }
-            }
+            registerCallback(service)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -98,6 +97,26 @@ internal class JancarMediaConnectionController(
 
     fun isStartupReady(): Boolean = synchronized(binderLock) { binder != null && readyBinder === binder }
 
+    fun retryIfExhausted() {
+        if (scope.isActive && !isStartupReady()) reconnect.retryIfExhausted()
+    }
+
+    private fun registerCallback(service: IBinder): Unit = synchronized(binderLock) {
+        if (binder !== service || registrationJob?.isActive == true) return
+        registrationJob = scope.launch {
+            if (activeBinder() !== service) return@launch
+            val registered = onBinderReady(service)
+            if (!isActive) return@launch
+            synchronized(binderLock) {
+                if (binder !== service) return@synchronized
+                if (registered) {
+                    readyBinder = service
+                    reconnect.connected()
+                } else reconnect.schedule()
+            }
+        }
+    }
+
     fun activeBinder(): IBinder? = synchronized(binderLock) { binder }
 
     internal fun isPollingActive(): Boolean = synchronized(pollLock) {
@@ -106,9 +125,12 @@ internal class JancarMediaConnectionController(
 
     private fun installBinder(next: IBinder) {
         synchronized(binderLock) {
+            registrationJob?.cancel()
+            registrationJob = null
             unlinkCurrentDeathRecipient()
             val recipient = IBinder.DeathRecipient { onBinderDied(next) }
             binder = next
+            readyBinder = null
             deathRecipient = recipient
             runCatching { next.linkToDeath(recipient, 0) }
                 .onFailure { error ->
@@ -122,6 +144,8 @@ internal class JancarMediaConnectionController(
     private fun onBinderDied(deadBinder: IBinder) {
         val wasActive = synchronized(binderLock) {
             if (binder !== deadBinder) return@synchronized false
+            registrationJob?.cancel()
+            registrationJob = null
             binder = null
             readyBinder = null
             deathRecipient = null
@@ -137,6 +161,8 @@ internal class JancarMediaConnectionController(
 
     private fun disconnect(event: String, releaseBinding: Boolean, notifyClient: Boolean) {
         synchronized(binderLock) {
+            registrationJob?.cancel()
+            registrationJob = null
             unlinkCurrentDeathRecipient()
             binder = null
             readyBinder = null

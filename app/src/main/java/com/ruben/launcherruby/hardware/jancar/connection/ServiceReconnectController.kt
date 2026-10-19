@@ -35,6 +35,13 @@ internal class ServiceReconnectController(
         attempts = 0
     }
 
+    /** A foreground return may start another bounded burst after an outage. */
+    @Synchronized fun retryIfExhausted() {
+        if (attempts < 5 || pending != null) return
+        attempts = 0
+        schedule()
+    }
+
     companion object {
         fun onMainThread(reconnect: () -> Unit): ServiceReconnectController {
             val handler by lazy { Handler(Looper.getMainLooper()) }

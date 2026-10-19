@@ -962,6 +962,7 @@ class HomeActivity : AppCompatActivity() {
         startupOperationRunner.run(essentialRuntimeOperations("essentials"))
         startupOperationRunner.run("essentials.auto_resume_callback") {
             musicManager.onAutoResumeReady = autoLaunchController::scheduleReturnAfterAutoResume
+            musicManager.onMusicAppOpening = autoLaunchController::onMusicAppOpening
         }
         startupOperationRunner.run("essentials.auto_launch", autoLaunchController::schedulePostStartup)
         startupOperationRunner.run("essentials.health", startupHealthController::scheduleCheck)
@@ -1311,8 +1312,8 @@ class HomeActivity : AppCompatActivity() {
         // Si el usuario volvió a Home tras la primera app, el segundo auto-launch
         // pendiente ya no debe quitarle el foco al vencer su temporizador.
         if (::ui.isInitialized && !isFinishing) {
-            autoLaunchController.cancelPendingSecondLaunch()
-            autoLaunchController.cancelPendingBackgroundResumeChecks()
+            autoLaunchController.onHomeResumed()
+            musicManager.cancelAutoResumeReturn()
         }
         prefsRefreshedDuringResume = false
         resumeCoordinatorInProgress = true
@@ -1324,6 +1325,7 @@ class HomeActivity : AppCompatActivity() {
         // onStart may already have scheduled cold stages; a failed profile preflight must
         // not let those stages run when Android subsequently reports RESUMED.
         if (result == HomeResumeResult.RESUMED) {
+            (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
             miniEqualizerHostResumed = true
             DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
             views.tachoViewCard?.setMotionActive(true)
@@ -1488,6 +1490,7 @@ class HomeActivity : AppCompatActivity() {
             prefsCache.refresh()
             if (resumeCoordinatorInProgress) prefsRefreshedDuringResume = true
         }
+        hmiSafetyController.setWatchdogEnabled(prefsCache.thermalWatchdogOn)
         applyRadarPreference()
         applyStaticProfileState()
         refreshDrivingMotion()
@@ -1534,6 +1537,7 @@ class HomeActivity : AppCompatActivity() {
             prefsCache.refresh()
             prefsRefreshedDuringResume = resumeCoordinatorInProgress
         }
+        hmiSafetyController.setWatchdogEnabled(prefsCache.thermalWatchdogOn)
         synchronizeArtworkAccentSelection()
         publishFrameMetricsSection()
         actualizarFallbackMapa()
@@ -1647,6 +1651,7 @@ class HomeActivity : AppCompatActivity() {
         appFallbackController.dismissDialogs()
         startupPermissionsController.dismissDialogs()
         musicManager.onAutoResumeReady = null
+        musicManager.onMusicAppOpening = null
         // La marca de auto-launch pertenece al arranque de la radio, no a esta Activity.
         // También se llega aquí al abrir el selector de perfiles con finish().
         autoLaunchController.destroy()

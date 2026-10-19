@@ -55,6 +55,10 @@ object JancarSystemClient {
     }
 
 
+    internal fun retryIfExhausted() {
+        if (!isStartupReady) reconnect.retryIfExhausted()
+    }
+
     private var deathRecipient: IBinder.DeathRecipient? = null
 
     private val connection: ServiceConnection = object : ServiceConnection {

@@ -218,12 +218,56 @@ class OemClientContractsTest {
         }
     }
 
-    private class CarBinder : Binder() {
+    @Test fun icarPollKeepsCallbacksReceivedWhileLaterGettersAreBlocked() {
+        val client = JancarCarServiceClient
+        val binderField = field(client, "binder")
+        @Suppress("UNCHECKED_CAST")
+        val state = field(client, "_state").get(client) as MutableStateFlow<JancarCarServiceClient.CarServiceState>
+        val saved = listOf("binder", "metadataBinder", "metadataReadAtMs")
+            .associate { name -> field(client, name).let { it to it.get(client) } }
+        val original = state.value
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val read = client.javaClass.getDeclaredMethod("readSnapshot").apply { isAccessible = true }
+        val service = CarBinder { code ->
+            if (code == 52) { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+        }
+        val poll = Thread { read.invoke(client) }
+        try {
+            state.value = JancarCarServiceClient.CarServiceState()
+            binderField.set(client, service)
+            poll.start()
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            val push = client.javaClass.getDeclaredMethod("pushRealTime", Int::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType).apply { isAccessible = true }
+            push.invoke(client, 1, 75f)
+            push.invoke(client, 3, 2500f)
+            client.javaClass.getDeclaredMethod("pushDoor", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(client, 1, 0)
+            val pushed = state.value
+            release.countDown()
+            poll.join(3_000L)
+            assertFalse(poll.isAlive)
+            assertEquals(75, state.value.speed)
+            assertEquals(2500, state.value.rpm)
+            assertEquals(0, state.value.doorMask)
+            assertEquals(pushed.lastSpeedAtMs, state.value.lastSpeedAtMs)
+            assertEquals(pushed.lastRpmAtMs, state.value.lastRpmAtMs)
+            assertEquals(1, state.value.powerStatus)
+        } finally {
+            release.countDown(); poll.join(3_000L)
+            saved.forEach { (field, value) -> field.set(client, value) }
+            state.value = original
+        }
+    }
+
+    private class CarBinder(val beforeRead: (Int) -> Unit = {}) : Binder() {
         val calls = mutableMapOf<Int, Int>()
         val extraIds = mutableListOf<Int>()
         var steering = 12f
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             data.enforceInterface("com.jancar.services.car.ICar")
+            beforeRead(code)
             calls[code] = (calls[code] ?: 0) + 1
             reply!!.writeNoException()
             when (code) {

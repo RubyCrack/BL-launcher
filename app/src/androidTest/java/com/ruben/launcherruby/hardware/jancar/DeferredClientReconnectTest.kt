@@ -41,14 +41,17 @@ class DeferredClientReconnectTest {
         assertTrue("Client did not recover", condition())
     }
 
-    private inner class FakeServiceContext(val type: String) : ContextWrapper(instrumentation.targetContext) {
+    private inner class FakeServiceContext(val type: String, val bindFailures: Int = 1,
+        val callbackFailures: Int = 0) : ContextWrapper(instrumentation.targetContext) {
         val attempts = AtomicInteger()
+        val registrations = AtomicInteger()
         lateinit var connection: ServiceConnection
         private val handler = Handler(Looper.getMainLooper())
         private val component = ComponentName("audit", type)
         private val service = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 if (type == "radio") return false
+                if (type == "bluetooth" && code == 38 && registrations.incrementAndGet() <= callbackFailures) return false
                 reply?.writeNoException()
                 if (type == "system") reply?.writeString(null)
                 return true
@@ -57,7 +60,7 @@ class DeferredClientReconnectTest {
         override fun getApplicationContext(): Context = this
         override fun bindService(intent: Intent, conn: ServiceConnection, flags: Int): Boolean {
             connection = conn
-            if (attempts.incrementAndGet() == 1) return false
+            if (attempts.incrementAndGet() <= bindFailures) return false
             handler.post { conn.onServiceConnected(component, service) }
             return true
         }
@@ -103,7 +106,7 @@ class DeferredClientReconnectTest {
     @Test fun mediaRecoversAndStopsItsRetriesWhenTheOwnerIsCancelled() {
         val context = FakeServiceContext("media")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val client = JancarMediaConnectionController(scope, {}, {}, {}, {})
+        val client = JancarMediaConnectionController(scope, { true }, {}, {}, {})
         try {
             main { client.start(context) }
             await { context.attempts.get() == 2 && client.isStartupReady() }
@@ -114,5 +117,40 @@ class DeferredClientReconnectTest {
             Thread.sleep(1200)
             assertEquals(before, context.attempts.get())
         } finally { scope.cancel() }
+    }
+
+    @Test fun mediaDoesNotClaimReadinessUntilCallbackRegistrationRecovers() {
+        val context = FakeServiceContext("media", bindFailures = 0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val registrations = AtomicInteger()
+        val client = JancarMediaConnectionController(scope, { registrations.incrementAndGet() > 1 }, {}, {}, {})
+        try {
+            main { client.start(context) }
+            await { registrations.get() == 1 }
+            assertFalse(client.isStartupReady())
+            await { client.isStartupReady() }
+            assertEquals(2, registrations.get())
+            assertEquals(1, context.attempts.get())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun bluetoothRetriesRejectedListenerWithoutRebindingTheService() {
+        val client = JancarBluetoothClient
+        fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        assumeFalse("Do not replace a real OEM connection", field("bound").getBoolean(client))
+        val saved = listOf("bound", "serviceBinder", "appContext", "listenerReady")
+            .associate { name -> field(name).let { it to it.get(client) } }
+        val reconnect = field("reconnect").get(client) as ServiceReconnectController
+        val context = FakeServiceContext("bluetooth", bindFailures = 0, callbackFailures = 1)
+        try {
+            main { reconnect.connected(); client.start(context) }
+            await { context.registrations.get() == 1 }
+            assertFalse(client.isStartupReady)
+            await { client.isStartupReady }
+            assertEquals(2, context.registrations.get())
+            assertEquals(1, context.attempts.get())
+        } finally {
+            main { reconnect.connected(); saved.forEach { (field, value) -> field.set(client, value) } }
+        }
     }
 }
