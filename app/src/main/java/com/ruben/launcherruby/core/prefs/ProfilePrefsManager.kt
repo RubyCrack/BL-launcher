@@ -31,6 +31,32 @@ class ProfilePrefsManager(context: Context) {
         }
     }
 
+    /** A null selection clears the session while retaining the last active profile. */
+    @WorkerThread
+    fun setActiveProfileAndSession(profileId: String?, bootId: String?): Boolean = synchronized(lock) {
+        val previousProfile = globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null)
+        val previousSession = globalPrefs.getString(Prefs.Key.SESION_ACTIVA, null)
+        val previousConfirmation = if (globalPrefs.contains(Prefs.Key.SESION_CONFIRMADA))
+            globalPrefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false) else null
+        val previousBoot = globalPrefs.getString(Prefs.Key.SESION_BOOT_ID, null)
+        fun write(active: String?, session: String?, confirmed: Boolean?, boot: String?): Boolean =
+            globalPrefs.edit().apply {
+                putString(Prefs.Key.PERFIL_ACTIVO, active)
+                putString(Prefs.Key.SESION_ACTIVA, session)
+                if (confirmed == null) remove(Prefs.Key.SESION_CONFIRMADA)
+                else putBoolean(Prefs.Key.SESION_CONFIRMADA, confirmed)
+                putString(Prefs.Key.SESION_BOOT_ID, boot)
+            }.commit()
+        val selected = profileId?.let(::normalizeProfile)
+        if (!write(selected ?: previousProfile, selected, selected?.let { true }, bootId.takeIf { selected != null })) {
+            // A failed commit can still update memory; restore the complete selection together.
+            write(previousProfile, previousSession, previousConfirmation, previousBoot)
+            return@synchronized false
+        }
+        com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
+        true
+    }
+
     fun getString(key: String, default: String): String = readPrefs(key).getSafeString(key, default)
 
     fun getNullableString(key: String): String? {

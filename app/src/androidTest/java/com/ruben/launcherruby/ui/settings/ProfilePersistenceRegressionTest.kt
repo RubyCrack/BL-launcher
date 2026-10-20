@@ -56,11 +56,15 @@ class ProfilePersistenceRegressionTest {
         assertFalse(f.prefs.contains(Prefs.Key.SESION_ACTIVA))
     }
 
-    @Test fun pausedSettingsCannotNavigateOrActivateSessionAfterABlockedWrite() = Fixture().use { f ->
+    @Test fun pausedSettingsCommitsOneCoherentSelectionWithoutLateNavigation() = Fixture().use { f ->
+        f.prefs.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA").putString(Prefs.Key.SESION_ACTIVA, "PAPA").commit()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val completed = CountDownLatch(1)
+        val commits = AtomicInteger()
         f.commit = { _, editor ->
+            assertNotEquals(Looper.getMainLooper(), Looper.myLooper())
+            commits.incrementAndGet()
             entered.countDown()
             check(release.await(5, TimeUnit.SECONDS))
             editor.commit().also { completed.countDown() }
@@ -72,7 +76,10 @@ class ProfilePersistenceRegressionTest {
             release.countDown()
             assertTrue(completed.await(2, TimeUnit.SECONDS))
             assertFalse(f.navigated.await(500, TimeUnit.MILLISECONDS))
-            assertFalse(f.prefs.contains(Prefs.Key.SESION_ACTIVA))
+            assertEquals(1, commits.get())
+            assertEquals("RUBEN", f.profiles.activeProfile)
+            assertEquals("RUBEN", f.prefs.getString(Prefs.Key.SESION_ACTIVA, null))
+            assertTrue(f.prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false))
         } finally { release.countDown() }
     }
 
@@ -86,7 +93,7 @@ class ProfilePersistenceRegressionTest {
         assertFalse(f.prefs.contains(Prefs.Key.SESION_ACTIVA))
     }
 
-    @Test fun failedSessionCommitRestoresThePreviousProfileAndSession() = Fixture().use { f ->
+    @Test fun failedAtomicSelectionRestoresThePreviousProfileAndSession() = Fixture().use { f ->
         assertTrue(f.prefs.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA")
             .putString(Prefs.Key.SESION_ACTIVA, "PAPA").putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
             .putString(Prefs.Key.SESION_BOOT_ID, "previous-boot").commit())
@@ -95,8 +102,8 @@ class ProfilePersistenceRegressionTest {
         f.commit = { _, editor ->
             editor.commit()
             when (commits.incrementAndGet()) {
-                2 -> false
-                3 -> { restored.countDown(); false }
+                1 -> false
+                2 -> { restored.countDown(); false }
                 else -> true
             }
         }

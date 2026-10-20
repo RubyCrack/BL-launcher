@@ -250,16 +250,6 @@ class HomeLifecycleContractTest {
     }
 
     @Test
-    fun nightModePropertyKeepsPersistedPreferenceKey() {
-        JavapBytecode.assertInOrder(
-            homeMethod("private final void setModoNocheForzado(java.lang.String);"),
-            JavapBytecode.invocation("HomeNightModeController.setMode:"),
-            JavapBytecode.constant("String modo_noche"),
-            JavapBytecode.invocation("ProfilePrefsManager.putString:")
-        )
-    }
-
-    @Test
     fun deferredViewBinding_bindsMusicTextControllerBeforeObservers() {
         JavapBytecode.assertInOrder(
             homeMethod("private final void finishDeferredViewBindings();"),

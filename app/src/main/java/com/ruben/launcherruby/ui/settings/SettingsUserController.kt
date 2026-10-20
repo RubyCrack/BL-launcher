@@ -21,8 +21,6 @@ import java.io.File
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -107,19 +105,8 @@ class SettingsUserController(
             if (!isResumed() || switchJob?.isCompleted == false) return@runWhenStationary
             switchJob = scope.launch(DispatcherProvider.main) {
                 val saved = withContext(DispatcherProvider.io) {
-                    val previousProfile = profilePrefs.activeProfile
-                    val previousSession = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
-                    val previousConfirmation = prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
-                    val previousBoot = prefs.getString(Prefs.Key.SESION_BOOT_ID, null)
-                    if (profileId != null && !profilePrefs.setActiveProfile(profileId)) return@withContext false
-                    currentCoroutineContext().ensureActive()
-                    val committed = writeSession(profileId, profileId != null,
+                    profilePrefs.setActiveProfileAndSession(profileId,
                         if (profileId != null) BootSessionPolicy.leerBootIdActual() else null)
-                    if (!committed) {
-                        // A failed commit can still change memory; restore the previous selection.
-                        writeSession(previousSession, previousConfirmation, previousBoot, previousProfile)
-                    }
-                    committed
                 }
                 if (!isResumed()) return@launch
                 if (saved) openProfileSelection()
@@ -129,15 +116,6 @@ class SettingsUserController(
     }
 
     private fun isResumed() = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-
-    private fun writeSession(profileId: String?, confirmed: Boolean, bootId: String?, activeProfile: String? = null): Boolean =
-        prefs.edit().apply {
-            if (activeProfile != null) putString(Prefs.Key.PERFIL_ACTIVO, activeProfile)
-            putString(Prefs.Key.SESION_ACTIVA, profileId)
-            if (confirmed) putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
-            else remove(Prefs.Key.SESION_CONFIRMADA)
-            putString(Prefs.Key.SESION_BOOT_ID, bootId)
-        }.commit()
 
     private fun returnToProfileSelection() = switchProfile(null)
 

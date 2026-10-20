@@ -35,7 +35,6 @@ class HomeResumeCoordinatorTest {
         assertEquals("RUBEN", port.registeredProfile)
         assertEquals(HomeResumeResult.RESUMED, coordinator.resume())
         assertEquals(listOf("RUBEN", "RUBEN"), port.restoredProfiles)
-        assertTrue(port.calls.indexOf("activity_profile") < port.calls.indexOf("dashboard"))
         assertTrue(port.calls.indexOf("manager_profile") < port.calls.indexOf("essentials"))
     }
 
@@ -50,7 +49,7 @@ class HomeResumeCoordinatorTest {
     fun changedDashboardReturnsBeforeManagerOrResourceActivation() {
         val port = RecordingPort().apply { dashboardChanged = true }
         assertEquals(HomeResumeResult.RECREATE, HomeResumeCoordinator(port).resume())
-        assertEquals(listOf("cancel_return", "activity_profile", "dashboard"), port.calls)
+        assertEquals(listOf("cancel_return", "dashboard"), port.calls)
     }
 
     @Test
@@ -182,7 +181,6 @@ class HomeResumeCoordinatorTest {
         private val presentation = HomeNavigationPresentation().apply { bind { navigationModel = it } }
         override fun isHostAvailable() = available
         override fun cancelPendingReturn() { calls += "cancel_return" }
-        override fun synchronizeActivityProfile() { calls += "activity_profile" }
         override fun hasDashboardChanged(): Boolean { calls += "dashboard"; return dashboardChanged }
         override fun synchronizeManagerProfile() {
             calls += "manager_profile"

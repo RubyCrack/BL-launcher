@@ -4,7 +4,6 @@ package com.ruben.launcherruby.ui.home.startup
 internal interface HomeResumePort {
     fun isHostAvailable(): Boolean
     fun cancelPendingReturn()
-    fun synchronizeActivityProfile()
     fun hasDashboardChanged(): Boolean
     fun synchronizeManagerProfile()
     /** The registration owner must synchronize its retained profile before connecting. */
@@ -38,7 +37,6 @@ internal class HomeResumeCoordinator(private val port: HomeResumePort) {
     fun registerTelemetryIfReady(essentialsCompleted: Boolean): Boolean {
         if (!essentialsCompleted || !port.isHostAvailable()) return false
         return try {
-            port.synchronizeActivityProfile()
             port.registerTelemetry()
             true
         } catch (error: Exception) {
@@ -52,7 +50,6 @@ internal class HomeResumeCoordinator(private val port: HomeResumePort) {
         if (!port.isHostAvailable()) return HomeResumeResult.DEFERRED
         port.cancelPendingReturn()
         try {
-            port.synchronizeActivityProfile()
             if (port.hasDashboardChanged()) return HomeResumeResult.RECREATE
             port.synchronizeManagerProfile()
         } catch (error: Exception) {
