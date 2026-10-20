@@ -18,15 +18,15 @@ internal object SpotifyPopupGeometry {
         val availableHeight=if(direction==SpotifyPopupDirection.BELOW) bottom-maxOf(anchor.bottom+gap,top) else bottom-top
         val queue=tab==SpotifyLibraryTab.QUEUE
         var width=minOf(dp(if(queue) 400 else 440),availableWidth)
-        val compact=availableHeight<dp(if(queue) 376 else 480)
-        val fixed=dp(if(queue) { if(compact) 190 else 210 } else if(detail) { if(compact) 194 else 202 } else 130)
-        // Short screens shrink the square cards, retaining two columns and a complete row.
-        if(!queue && !detail) width=minOf(width,2*(availableHeight-fixed-dp(36)))
-        val row=if(queue || detail) dp(64) else width/2+dp(36)
+        val compact=availableHeight<dp(480)
+        val fixed=dp(if(queue) { if(compact) 224 else 266 } else if(detail) { if(compact) 220 else 246 } else if(compact) 156 else 176)
+        // Keep two usable columns; the shortest viewport may need scrolling to reveal the card footer.
+        if(!queue && !detail) width=minOf(width,maxOf(dp(280),2*(availableHeight-fixed-dp(30))))
+        val row=if(queue || detail) dp(64) else width/2+dp(30)
         if(width<dp(if(queue) 312 else 280) || row<=0) return null
         val maxRows=if(queue && availableHeight>=dp(480)) 4 else if(detail) 6 else if(queue) 3 else 2
         val rows=((availableHeight-fixed)/row).coerceAtMost(maxRows)
-        if(rows<1) return null
+        if(rows<1 && (queue || detail || availableHeight-fixed<dp(96))) return null
         // Keep the remaining space as a scroll hint when two full 64dp rows cannot fit.
         val height=minOf(availableHeight,fixed+maxOf(if(queue || detail) 2 else 1,rows)*row)
         val x=if(direction==SpotifyPopupDirection.LEFT) minOf(anchor.left-gap,right)-width else (anchor.right-width).coerceIn(left,right-width)

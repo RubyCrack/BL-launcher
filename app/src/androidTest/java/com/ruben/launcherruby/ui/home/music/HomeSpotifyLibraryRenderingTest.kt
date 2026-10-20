@@ -108,26 +108,59 @@ class HomeSpotifyLibraryRenderingTest {
     @Test fun classicDropdownRendersAndCancelsAcrossLightAndDark() = check(false)
     @Test fun cardDropdownRendersAndCancelsAcrossLightAndDark() = check(true)
     @Test fun queueTabIsAvailableInTheExistingPanel() {
+        for(card in listOf(false,true)) {
         val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
         lateinit var controller:HomeSpotifyLibraryController
         try {
             instrumentation.runOnMainSync {
-                val root=LayoutInflater.from(activity).inflate(R.layout.activity_home_card,null)
+                val root=LayoutInflater.from(activity).inflate(if(card) R.layout.activity_home_card else R.layout.activity_home,null)
                 activity.setContentView(root)
                 val views=HomeViews().apply { btnSpotifyPlaylists=root.findViewById(R.id.btnSpotifyPlaylists) }
                 val accounts=accounts()
                 val model=HomeSpotifyLibraryModel(activity.lifecycleScope,SpotifyLibraryRepository(accounts,Gateway()),accounts)
-                controller=HomeSpotifyLibraryController(activity,activity.lifecycleScope,views,{"PAPA"},SpotifyPopupDirection.LEFT,{model},{"Dark"})
+                controller=HomeSpotifyLibraryController(activity,activity.lifecycleScope,views,{"PAPA"},
+                    if(card) SpotifyPopupDirection.LEFT else SpotifyPopupDirection.BELOW,{model},{"Dark"})
                 controller.bind(); controller.onEnvironmentChanged("PAPA","com.spotify.music")
                 DrivingActionSignals.updateVehicle(0,SystemClock.elapsedRealtime()); DrivingActionSignals.updateGps(0,SystemClock.elapsedRealtime())
             }
             instrumentation.waitForIdleSync()
             instrumentation.runOnMainSync { activity.findViewById<View>(R.id.btnSpotifyPlaylists).performClick() }
             instrumentation.waitForIdleSync()
+            fun checkSpacing() {
+                val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                val content=popup.contentView
+                val density=content.resources.displayMetrics.density
+                val navigation=content.findViewById<View>(R.id.spotifyBrowserNavigation)
+                val header=content.findViewById<View>(R.id.spotifyBrowserHeader)
+                val actions=content.findViewById<View>(R.id.spotifyPlaylistActions)
+                val rows=content.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
+                assertTrue(content.paddingTop>=4*density)
+                assertTrue(content.paddingBottom>=4*density)
+                assertTrue(navigation.top>=content.paddingTop)
+                assertTrue(header.top-navigation.bottom>=4*density)
+                assertTrue(actions.top-rows.bottom>=8*density)
+                assertTrue(actions.bottom<=content.height-content.paddingBottom)
+                assertTrue(rows.canScrollVertically(1))
+                val frame=android.graphics.Rect(); activity.window.decorView.getWindowVisibleDisplayFrame(frame)
+                val location=IntArray(2); content.getLocationOnScreen(location)
+                assertTrue(location[1]+content.height<=frame.bottom)
+            }
+            instrumentation.runOnMainSync {
+                checkSpacing()
+                val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                val rows=popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
+                val first=rows.findViewHolderForAdapterPosition(0)!!.itemView
+                val second=rows.findViewHolderForAdapterPosition(1)!!.itemView
+                assertTrue(second.left-first.right>=20*activity.resources.displayMetrics.density)
+                popup.contentView.findViewById<View>(R.id.spotifyQueueTab).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { checkSpacing() }
             androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Cola"))
                 .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
         } finally { instrumentation.runOnMainSync { controller.destroy(); activity.finish() } }
+        }
     }
     @Test fun classicQueueRendersRefreshesSkipsAndCloses() = checkQueue(false)
     @Test fun cardQueueRendersRefreshesSkipsAndCloses() = checkQueue(true)
@@ -154,10 +187,10 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync { access.performClick() }
                 instrumentation.waitForIdleSync()
-                var folderWidth=0; var folderHeight=0
+                var folderWidth=0
                 fun popup()=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
                 instrumentation.runOnMainSync {
-                    assertEquals(0,gateway.queueCalls); folderWidth=popup().contentView.width; folderHeight=popup().contentView.height
+                    assertEquals(0,gateway.queueCalls); folderWidth=popup().contentView.width
                 }
                 androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyQueueTab))
                     .perform(androidx.test.espresso.action.ViewActions.click())
@@ -265,7 +298,14 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync {
                     assertEquals(5,gateway.queueCalls); assertEquals(SpotifyLibraryTab.PLAYLISTS,model.state.value.tab)
-                    assertEquals(folderWidth,popup().contentView.width); assertEquals(folderHeight,popup().contentView.height)
+                    assertEquals(folderWidth,popup().contentView.width)
+                    // System bars can finish hiding after the first popup; use the current viewport.
+                    val frame=android.graphics.Rect(); activity.window.decorView.getWindowVisibleDisplayFrame(frame)
+                    val anchor=IntArray(2); access.getLocationOnScreen(anchor)
+                    val expected=SpotifyPopupGeometry.calculate(SpotifyPopupRect(anchor[0],anchor[1],anchor[0]+access.width,anchor[1]+access.height),
+                        SpotifyPopupRect(frame.left,frame.top,frame.right,frame.bottom),
+                        if(card) SpotifyPopupDirection.LEFT else SpotifyPopupDirection.BELOW,activity.resources.displayMetrics.density)!!
+                    assertEquals(expected.height,popup().contentView.height)
                     val inter=activity.resources.getFont(R.font.inter)
                     assertEquals(android.graphics.Typeface.create(inter,android.graphics.Typeface.BOLD),
                         popup().contentView.findViewById<android.widget.TextView>(R.id.spotifyLibraryTab).typeface)
@@ -395,6 +435,7 @@ class HomeSpotifyLibraryRenderingTest {
                 lateinit var model:HomeSpotifyLibraryModel
                 lateinit var access:View
                 var providers=0
+                var libraryOffset=0
                 instrumentation.runOnMainSync {
                     val root=LayoutInflater.from(activity).inflate(if(card)R.layout.activity_home_card else R.layout.activity_home,null)
                     activity.setContentView(root)
@@ -442,7 +483,8 @@ class HomeSpotifyLibraryRenderingTest {
                     assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(name.currentTextColor,shape.color!!.defaultColor)>=7)
                     assertTrue(name.bottom<=first.height-first.paddingBottom)
                     assertEquals(16f,name.textSize/activity.resources.displayMetrics.scaledDensity,.01f)
-                    assertEquals(activity.resources.getFont(R.font.inter_medium),name.typeface)
+                    assertEquals(activity.resources.getFont(R.font.inter_bold),name.typeface)
+                    assertEquals(android.view.Gravity.CENTER,name.gravity)
                     assertEquals(2*activity.resources.displayMetrics.density,name.lineSpacingExtra,.01f)
                     val badge=first.findViewById<android.widget.TextView>(R.id.spotifyFolderCurrent)
                     assertTrue(badge.paint.measureText(badge.text.toString())<=badge.width)
@@ -484,10 +526,18 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.runOnMainSync { assertEquals(listOf(0,20),gateway.offsets); assertEquals(40,model.state.value.rows.size) }
                 instrumentation.runOnMainSync {
                     val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
-                    popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows).scrollToPosition(0)
+                    val list=popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
+                    list.stopScroll()
+                    (list.layoutManager as androidx.recyclerview.widget.LinearLayoutManager).scrollToPositionWithOffset(12,-12)
                 }
                 instrumentation.waitForIdleSync()
-                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Playlist 0 · Un nombre muy largo para comprobar la lectura y el ajuste"))
+                instrumentation.runOnMainSync {
+                    val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                    val manager=popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows).layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    assertEquals(12,manager.findFirstVisibleItemPosition())
+                    libraryOffset=manager.getDecoratedTop(manager.findViewByPosition(12)!!)
+                }
+                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Playlist 12 · Un nombre muy largo para comprobar la lectura y el ajuste"))
                     .perform(androidx.test.espresso.action.ViewActions.click())
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync {
@@ -520,6 +570,10 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync {
                     assertNull(model.state.value.selectedPlaylist); assertTrue(model.state.value.visible)
+                    val popup=controller.javaClass.getDeclaredField("popup").apply { isAccessible=true }.get(controller) as android.widget.PopupWindow
+                    val manager=popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows).layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    assertEquals(12,manager.findFirstVisibleItemPosition())
+                    assertEquals(libraryOffset,manager.getDecoratedTop(manager.findViewByPosition(12)!!))
                 }
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync {

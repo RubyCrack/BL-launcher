@@ -16,7 +16,7 @@ internal data class SpotifyLibraryUiState(
     val detailFailure: SpotifyFailure? = null, val currentTrackId: String? = null,
     val contextLabel: String = "Playlist actual", val currentPlaylistId: String? = null, val canPlay: Boolean = false,
     val failure: SpotifyFailure? = null, val showAccountAction: Boolean = false,
-    val showPreviousData: Boolean = false, val selectionAccepted: Boolean = false
+    val showPreviousData: Boolean = false
 ) {
     override fun toString() = "SpotifyLibraryUiState(visible=$visible, loading=$loading, sending=$sending, failure=$failure)"
 }

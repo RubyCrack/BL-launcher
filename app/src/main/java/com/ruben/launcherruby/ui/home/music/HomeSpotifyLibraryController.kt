@@ -147,23 +147,38 @@ internal class HomeSpotifyLibraryController(
         val tabTypeface=ui.spotifyLibraryTab.typeface
         var renderedTab=selectedTab
         var renderedPlaylist: String?=null
+        var libraryScrollState: android.os.Parcelable?=null
         fun configureTab(tab: SpotifyLibraryTab, size: SpotifyPopupBounds, detail: Boolean = false) {
             val isQueue=tab==SpotifyLibraryTab.QUEUE
+            if(renderedTab==SpotifyLibraryTab.PLAYLISTS && renderedPlaylist==null) {
+                libraryScrollState=ui.spotifyPlaylistRows.layoutManager?.onSaveInstanceState()
+            }
             heroJob?.cancel(); heroJob=null; ui.spotifyDetailArt.setImageDrawable(null)
             playlists.clear()
             ui.spotifyPlaylistRows.clearOnScrollListeners()
             while(ui.spotifyPlaylistRows.itemDecorationCount>0) ui.spotifyPlaylistRows.removeItemDecorationAt(0)
             ui.spotifyPlaylistRows.adapter=null
             ui.root.tag=size.compact
-            ui.spotifyBrowserNavigation.layoutParams=ui.spotifyBrowserNavigation.layoutParams.apply { height=dp(if(isQueue && !size.compact) 56 else 48) }
+            val verticalPadding=dp(if(size.compact) 4 else 8)
+            ui.root.setPadding(dp(8),verticalPadding,dp(8),verticalPadding)
+            ui.spotifyBrowserNavigation.layoutParams=(ui.spotifyBrowserNavigation.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                height=dp(if(isQueue && !size.compact) 56 else 48); bottomMargin=dp(if(size.compact) 4 else 8)
+            }
             ui.spotifyBrowserHeader.background=if(isQueue) currentSurface else null
             ui.spotifyBrowserHeader.layoutParams=ui.spotifyBrowserHeader.layoutParams.apply {
-                height=dp(if(isQueue) { if(size.compact) 60 else 72 } else 24)
+                height=dp(if(isQueue) { if(size.compact) 68 else 84 } else if(size.compact) 28 else 32)
+            }
+            val headerPadding=dp(if(size.compact) 4 else 6)
+            ui.spotifyBrowserHeader.setPadding(dp(14),headerPadding,dp(14),headerPadding)
+            ui.spotifyPlaylistStatus.layoutParams=(ui.spotifyPlaylistStatus.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                topMargin=dp(if(size.compact) 4 else 6)
             }
             ui.spotifyDetailHeader.isVisible=detail
             ui.spotifyCurrentLabel.layoutParams=ui.spotifyCurrentLabel.layoutParams.apply { height=dp(if(size.compact) 16 else 20) }
             ui.spotifyPlaylistContext.textSize=if(isQueue) { if(size.compact) 18f else 22f } else 16f
-            ui.spotifyPlaylistActions.layoutParams=ui.spotifyPlaylistActions.layoutParams.apply { height=dp(48) }
+            ui.spotifyPlaylistActions.layoutParams=(ui.spotifyPlaylistActions.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                height=dp(48); topMargin=dp(if(size.compact) 8 else 12)
+            }
             ui.spotifyDetailHeader.layoutParams=ui.spotifyDetailHeader.layoutParams.apply { height=dp(if(size.compact) 64 else 72) }
             ui.spotifyPlaylistContext.maxLines=1
             ui.spotifyQueueNext.isVisible=isQueue
@@ -176,9 +191,10 @@ internal class HomeSpotifyLibraryController(
             val manager=if(isQueue || detail) LinearLayoutManager(activity) else GridLayoutManager(activity,2)
             ui.spotifyPlaylistRows.layoutManager=manager
             ui.spotifyPlaylistRows.adapter=if(isQueue) queue else if(detail) tracks else playlists
+            if(!isQueue && !detail) manager.onRestoreInstanceState(libraryScrollState)
             if(!isQueue && !detail) ui.spotifyPlaylistRows.addItemDecoration(object : RecyclerView.ItemDecoration() {
                 override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-                    val gap=dp(8); outRect.set(gap,gap,gap,gap)
+                    val gap=dp(10); outRect.set(gap,gap,gap,gap)
                 }
             })
             if(!isQueue) ui.spotifyPlaylistRows.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -226,7 +242,6 @@ internal class HomeSpotifyLibraryController(
         collector=scope.launch { owner.state.collect { state ->
             if(popup!==windowPopup) return@collect
             if(!state.visible) {
-                if(state.selectionAccepted) toast(R.string.spotify_playlist_accepted)
                 close(); return@collect
             }
             if(renderedTab!=state.tab || renderedPlaylist!=state.selectedPlaylist?.id) {

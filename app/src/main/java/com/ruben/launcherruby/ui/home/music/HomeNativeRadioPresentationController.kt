@@ -69,7 +69,6 @@ private class AndroidHomeNativeRadioPresentationViewPort(
         views.imgAlbum?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }
         views.txtArtistAndAlbum?.apply {
             animate().cancel()
-            visibility = if (active && text.isNullOrBlank()) View.GONE else View.VISIBLE
             alpha = 1f
         }
         restoreTextDefaults()

@@ -58,7 +58,7 @@ internal class HomeSpotifyLibraryModel(
         val selected = profile ?: return
         val request = version
         val previous = state.value
-        mutable.value = previous.copy(loading = true, failure = null, selectionAccepted = false)
+        mutable.value = previous.copy(loading = true, failure = null)
         operation = scope.launch {
             var availableState = previous
             try {
@@ -183,19 +183,6 @@ internal class HomeSpotifyLibraryModel(
             catch (e: SpotifyRequestException) {
                 if (valid(request, selected)) publishFailure(request, selected, e.failure, state.value)
             }
-        }
-    }
-    fun select(playlistId: String) {
-        val current = state.value
-        if (current.tab!=SpotifyLibraryTab.PLAYLISTS || !current.visible || current.loading || current.sending || !current.canPlay || operation?.isActive == true || current.rows.none { it?.id == playlistId }) return
-        val selected = profile ?: return; val request = version
-        mutable.value = current.copy(sending = true, failure = null)
-        operation = scope.launch {
-            try {
-                repository.play(selected, playlistId)
-                if (valid(request, selected)) mutable.value = state.value.copy(visible = false, sending = false, selectionAccepted = true)
-            } catch (e: CancellationException) { throw e }
-            catch (e: SpotifyRequestException) { publishFailure(request, selected, e.failure, current) }
         }
     }
     private fun loadQueue(force: Boolean) {

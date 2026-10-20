@@ -2,10 +2,11 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical" android:padding="8dp">
 
     <LinearLayout
         android:id="@+id/spotifyBrowserNavigation"
+        android:layout_marginBottom="8dp"
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:orientation="horizontal"
@@ -67,11 +68,12 @@
     <LinearLayout
         android:id="@+id/spotifyBrowserHeader"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="84dp"
         android:layout_marginStart="14dp"
         android:layout_marginEnd="14dp"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
+        android:paddingTop="6dp" android:paddingBottom="6dp"
         android:gravity="center_vertical"
         android:orientation="vertical">
 
@@ -93,11 +95,10 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
-            android:fontFamily="@font/inter"
+            android:fontFamily="@font/inter_bold"
             android:maxLines="2"
             android:ellipsize="end"
             android:textSize="19sp"
-            android:textStyle="bold"
             android:includeFontPadding="false" />
 
         <TextView
@@ -136,6 +137,7 @@
 
     <TextView
         android:id="@+id/spotifyPlaylistStatus"
+        android:layout_marginTop="6dp"
         android:layout_width="match_parent"
         android:layout_height="24dp"
         android:layout_marginStart="14dp"
@@ -150,7 +152,7 @@
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/spotifyPlaylistRows"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -161,6 +163,7 @@
 
     <LinearLayout
         android:id="@+id/spotifyPlaylistActions"
+        android:layout_marginTop="12dp"
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:orientation="horizontal"
@@ -182,7 +185,7 @@
             android:layout_weight="1"
             android:layout_height="match_parent"
             android:gravity="center"
-            android:fontFamily="@font/inter"
+            android:fontFamily="@font/inter_medium"
             android:text="@string/spotify_refresh"
             android:textSize="16sp"
             android:contentDescription="@string/spotify_refresh" />
@@ -203,7 +206,7 @@
             android:layout_height="match_parent"
             android:layout_marginStart="10dp"
             android:gravity="center"
-            android:fontFamily="@font/inter"
+            android:fontFamily="@font/inter_medium"
             android:text="@string/spotify_queue_next_short"
             android:textSize="16sp"
             android:contentDescription="@string/spotify_queue_next"

@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.home.music
 
-import android.view.View
 import android.widget.TextView
 
 internal class HomeMusicTextController(
@@ -120,8 +119,9 @@ internal class HomeMusicTextController(
     }
 
     private fun applySubtitleText(view: TextView, text: String) {
+        val wasEmpty = view.text.isNullOrBlank()
         view.text = text
-        view.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        if (wasEmpty != text.isBlank()) view.requestLayout()
     }
 
     private fun normalize(view: TextView?) {

@@ -48,12 +48,13 @@ class CardMusicPanelLayout @JvmOverloads constructor(
         var changed = false
         val hasNext = next.visibility == View.VISIBLE
         val nextHeight = if (hasNext) next.lineHeight + dp(10) else 0
-        val base = artist.lineHeight + dp(6)
+        val hasArtist = artist.text.isNotBlank()
+        val base = if (hasArtist) artist.lineHeight + dp(6) else 0
         val gap = dp(4)
         val available = content.measuredHeight
         val showNext = hasNext && available >= dp(64) + title.lineHeight + base + gap + nextHeight
         val remaining = available - if (showNext) nextHeight else 0
-        val showArtist = remaining >= dp(48) + title.lineHeight + base + gap
+        val showArtist = hasArtist && remaining >= dp(48) + title.lineHeight + base + gap
         val lines = 1
         val artistVisibility = if (showArtist) View.VISIBLE else View.GONE
         if (artist.visibility != artistVisibility) { artist.visibility = artistVisibility; changed = true }

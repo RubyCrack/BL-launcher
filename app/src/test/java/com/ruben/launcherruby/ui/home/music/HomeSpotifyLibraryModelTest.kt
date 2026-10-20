@@ -28,13 +28,13 @@ class HomeSpotifyLibraryModelTest {
         assertFalse(model.state.value.visible); assertTrue(model.state.value.rows.isEmpty())
         model.open("RUBEN"); settle(); assertEquals(20,model.state.value.rows.size); model.close()
     }
-    @Test fun acceptedSelectionClosesOnceAndDoubleTouchDoesNotDuplicateCommand() = runBlocking {
+    @Test fun acceptedDetailPlaybackKeepsBrowserOpenAndDoubleTouchDoesNotDuplicateCommand() = runBlocking {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); val id=model.state.value.rows.first()!!.id
-        model.select(id); model.select(id); settle()
-        assertEquals(1,gateway.plays); assertFalse(model.state.value.visible); assertTrue(model.state.value.selectionAccepted)
-        model.close(); model.open("PAPA"); settle(); assertFalse(model.state.value.selectionAccepted); model.close()
+        model.openPlaylist(id); settle(); model.playSelected(); model.playSelected(); settle()
+        assertEquals(1,gateway.plays); assertTrue(model.state.value.visible); assertNotNull(model.state.value.selectedPlaylist); assertFalse(model.state.value.sending)
+        model.close(); model.open("PAPA"); settle(); assertNull(model.state.value.selectedPlaylist); model.close()
     }
     @Test fun identityChangeClosesIdleMenuImmediately() = runBlocking {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
@@ -47,7 +47,7 @@ class HomeSpotifyLibraryModelTest {
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); assertEquals(20,model.state.value.rows.size)
         assertTrue(model.state.value.showAccountAction); assertFalse(model.state.value.canPlay)
-        model.select(model.state.value.rows.first()!!.id); settle(); assertEquals(0,gateway.plays); model.close()
+        model.openPlaylist(model.state.value.rows.first()!!.id); settle(); model.playSelected(); settle(); assertEquals(0,gateway.plays); model.close()
     }
     @Test fun failedRefreshPreservesPreviousDataAndDoesNotRetryAutomatically() = runBlocking {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
@@ -84,13 +84,13 @@ class HomeSpotifyLibraryModelTest {
         gateway.context=SpotifyPlaybackContext(true,true,null)
         model.refresh(); settle(); assertEquals("Sin playlist activa",model.state.value.contextLabel); model.close()
     }
-    @Test fun stoppedSelectionCannotConfirmOnNewProfileAndPendingDoubleTouchSendsOnce() = runBlocking {
+    @Test fun stoppedDetailPlaybackCannotPublishOnNewProfileAndPendingDoubleTouchSendsOnce() = runBlocking {
         val gateway=SpotifyLibraryRepositoryTest.Gateway().apply { playGate=CompletableDeferred() }; val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); val id=model.state.value.rows.first()!!.id
-        model.select(id); settle(); model.select(id); settle(); assertEquals(1,gateway.plays); assertTrue(model.state.value.sending)
+        model.openPlaylist(id); settle(); model.playSelected(); settle(); model.playSelected(); settle(); assertEquals(1,gateway.plays); assertTrue(model.state.value.sending)
         model.close(); model.open("RUBEN"); settle(); gateway.playGate!!.complete(Unit); settle()
-        assertTrue(model.state.value.visible); assertFalse(model.state.value.selectionAccepted); assertFalse(model.state.value.sending); model.close()
+        assertTrue(model.state.value.visible); assertNull(model.state.value.selectedPlaylist); assertFalse(model.state.value.sending); model.close()
     }
     @Test fun scrollingStopsAtLastBlockWithoutRepeatingPlaybackQueries() = runBlocking {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts()
@@ -141,7 +141,7 @@ class HomeSpotifyLibraryModelTest {
         model.open("PAPA"); settle(); model.loadMore(); settle()
         assertEquals(listOf(0,20),gateway.offsets); assertEquals(40,model.state.value.rows.size)
         assertTrue(model.state.value.showAccountAction); assertFalse(model.state.value.canPlay)
-        model.select(model.state.value.rows.last()!!.id); settle(); assertEquals(0,gateway.plays)
+        model.openPlaylist(model.state.value.rows.last()!!.id); settle(); model.playSelected(); settle(); assertEquals(0,gateway.plays)
         model.close()
     }
     @Test fun noActiveDeviceDoesNotPreventBrowsingTheRemainingFolders() = runBlocking {

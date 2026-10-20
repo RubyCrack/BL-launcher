@@ -127,7 +127,6 @@
     <string name="spotify_playlist_unavailable">Playlist no disponible</string>
     <string name="spotify_playlist_loading">Cargando playlists…</string>
     <string name="spotify_playlist_sending">Iniciando playlist…</string>
-    <string name="spotify_playlist_accepted">Playlist enviada a Spotify</string>
     <string name="spotify_playlist_empty">No hay playlists disponibles</string>
     <string name="spotify_playlist_count">%1$d de %2$d · Desliza para ver más</string>
     <string name="spotify_playlist_count_complete">%1$d playlists</string>
