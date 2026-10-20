@@ -59,6 +59,25 @@ class StartupAppSequenceTest {
         assertEquals(1, f.completed)
     }
 
+    @Test fun secondBackgroundPlaybackKeepsTheFirstAppAsReturnTarget() = runBlocking {
+        val f = Fixture().apply { resume = true; playing = true }
+        assertEquals(AutoLaunchTarget("maps", 0L), f.run("maps", "music"))
+        assertEquals(listOf("maps" to 0L), f.opened)
+        assertEquals(2, f.completed)
+    }
+
+    @Test fun failedSecondBackgroundPlaybackCanOpenMusicWhileTheFirstAppRemainsVisible() = runBlocking {
+        val f = Fixture().apply { resume = true }
+        assertEquals(AutoLaunchTarget("music", 15_000L), f.run("maps", "music"))
+        assertEquals(listOf("maps" to 0L, "music" to 15_000L), f.opened)
+    }
+
+    @Test fun leavingTheFirstAppDuringBackgroundConfirmationPreventsSecondOpeningAndReturn() = runBlocking {
+        val f = Fixture().apply { resume = true; onWait = { if (now >= 15_000L) staysInApp = false } }
+        assertNull(f.run("maps", "music"))
+        assertEquals(listOf("maps" to 0L), f.opened)
+    }
+
     @Test fun disablingOrChangingThePlanWhileWaitingStopsTheSecondAppAndReturn() = runBlocking {
         val f = Fixture().apply { onWait = { current = false } }
         assertNull(f.run("music", "maps"))

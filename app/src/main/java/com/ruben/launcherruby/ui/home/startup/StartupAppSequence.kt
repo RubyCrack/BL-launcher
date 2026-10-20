@@ -35,7 +35,9 @@ internal class StartupAppSequence(
             }
             if (tryResumeInBackground(pkg)) {
                 wait(BackgroundMusicResumePolicy.CONFIRM_DELAY_MS)
-                if (!canRun() || !isHomeForeground()) return null
+                if (!canRun()) return null
+                val stillAllowed = isHomeForeground() || target?.let { stillInApp(it) } == true
+                if (!stillAllowed || !canRun()) return null
                 if (runCatching { isPlaybackActive(pkg) }.getOrDefault(false)) {
                     onCompleted()
                     continue
