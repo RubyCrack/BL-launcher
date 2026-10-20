@@ -58,6 +58,7 @@ import com.ruben.launcherruby.ui.settings.SettingsSystemSectionController
 import com.ruben.launcherruby.ui.settings.SettingsTeardownCoordinator
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsUserController
+import com.ruben.launcherruby.ui.settings.SettingsResetController
 import com.ruben.launcherruby.ui.settings.SettingsWifiController
 import com.ruben.launcherruby.ui.settings.tweaks.SettingsAndroidTweaksController
 import kotlinx.coroutines.CoroutineDispatcher
@@ -161,6 +162,8 @@ class SettingsActivity : AppCompatActivity() {
             settingsImageController::loadImageAsync,
             settingsUiStyler::dp,
             scope = lifecycleScope,
+            lifecycleOwner = this,
+            drivingActionGuard = drivingActionGuard,
             onOpenProfileAdmin = {
                 drivingActionGuard.runWhenStationary("cambiar perfiles") {
                     profileAdminLauncher.launch(Intent(this, AdminActivity::class.java))
@@ -727,15 +730,22 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun restablecerConfig() {
-        profilePrefs.clearAllProfiles()
-        getSharedPreferences(Prefs.FILE, MODE_PRIVATE).edit(commit = true) { clear() }
-        tabHostController.clear()
-        AlertUtils.show(this, "Reset ✓")
-        startActivity(MainActivity.profileSelectorIntent(this).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        })
+    private val settingsResetController by lazy {
+        SettingsResetController(this, profilePrefs, prefs,
+            onSuccess = {
+                tabHostController.clear()
+                AlertUtils.show(this, "Reset ✓")
+                startActivity(MainActivity.profileSelectorIntent(this).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                })
+            },
+            onFailure = {
+                AlertUtils.show(this, "No se pudo completar el restablecimiento. Inténtalo de nuevo.")
+            }
+        )
     }
+
+    private fun restablecerConfig() = settingsResetController.reset()
 
     private fun aplicarBrillo(v: Float) {
         window.attributes = window.attributes.apply { screenBrightness = v.coerceIn(0.1f, 1.0f) }

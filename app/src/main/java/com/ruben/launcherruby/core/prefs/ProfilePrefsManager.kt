@@ -20,13 +20,14 @@ class ProfilePrefsManager(context: Context) {
         get() = normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
 
     @WorkerThread
-    fun setActiveProfile(profileId: String) {
+    fun setActiveProfile(profileId: String): Boolean {
         val normalized = normalizeProfile(profileId)
-        synchronized(lock) {
-            globalPrefs.edit(commit = true) {
-                putString(Prefs.Key.PERFIL_ACTIVO, normalized)
+        return synchronized(lock) {
+            if (globalPrefs.replaceStringsSync(mapOf(Prefs.Key.PERFIL_ACTIVO to normalized)) == null) {
+                return@synchronized false
             }
             com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
+            true
         }
     }
 
@@ -91,12 +92,13 @@ class ProfilePrefsManager(context: Context) {
         prefsForKey(key).edit { remove(key) }
     }
 
-    fun clearAllProfiles() {
-        // FIX 2: PROFILES es List inmutable — for-each funciona igual
+    @WorkerThread
+    fun clearAllProfiles(): Boolean {
         for (profileId in PROFILES) {
-            appContext.getSharedPreferences(profilePrefsFile(profileId), Context.MODE_PRIVATE)
-                .edit(commit = true) { clear() }
+            if (!appContext.getSharedPreferences(profilePrefsFile(profileId), Context.MODE_PRIVATE)
+                .edit().clear().commit()) return false
         }
+        return true
     }
 
     private fun prefsForKey(key: String): SharedPreferences =

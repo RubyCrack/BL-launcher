@@ -13,6 +13,8 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -98,11 +100,17 @@ internal class HomeProfileSwitchController(
                     defaultRubenName
                 )
 
-                withContext(DispatcherProvider.io) {
-                    profilePrefs.setActiveProfile(nextProfile)
+                val saved = withContext(DispatcherProvider.io) {
+                    if (!profilePrefs.setActiveProfile(nextProfile)) return@withContext false
+                    currentCoroutineContext().ensureActive()
                     sessionCoordinator.activate(nextProfile)
+                    true
                 }
                 if (activity.isFinishing || activity.isDestroyed) return@launch
+                if (!saved) {
+                    AlertUtils.show(activity, activity.getString(R.string.error_guardar_perfil))
+                    return@launch
+                }
 
                 AlertUtils.show(
                     activity,

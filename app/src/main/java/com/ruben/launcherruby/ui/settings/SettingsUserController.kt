@@ -6,16 +6,23 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.widget.ImageView
-import androidx.core.content.edit
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import java.io.File
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,10 +33,19 @@ class SettingsUserController(
     private val loadImage: (String, ImageView) -> Unit,
     private val dp: (Int) -> Int,
     private val scope: CoroutineScope,
+    private val lifecycleOwner: LifecycleOwner,
+    private val drivingActionGuard: DrivingActionGuard,
     private val onOpenProfileAdmin: () -> Unit
 ) {
 
-    private var switchInProgress = false
+    private var switchJob: Job? = null
+
+    init {
+        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) { switchJob?.cancel() }
+            override fun onDestroy(owner: LifecycleOwner) { switchJob?.cancel() }
+        })
+    }
 
     fun bind(tabBinding: TabUserProfileBinding) {
         val currentProfile = profilePrefs.activeProfile
@@ -87,30 +103,41 @@ class SettingsUserController(
     }
 
     private fun switchProfile(profileId: String?) {
-        if (switchInProgress) return
-        switchInProgress = true
-        scope.launch(DispatcherProvider.main) {
-            try {
-                withContext(DispatcherProvider.io) {
-                    if (profileId != null) profilePrefs.setActiveProfile(profileId)
-                    prefs.edit(commit = true) {
-                        if (profileId != null) {
-                            putString(Prefs.Key.SESION_ACTIVA, profileId)
-                            putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
-                            putString(Prefs.Key.SESION_BOOT_ID, BootSessionPolicy.leerBootIdActual())
-                        } else {
-                            remove(Prefs.Key.SESION_ACTIVA)
-                            remove(Prefs.Key.SESION_CONFIRMADA)
-                            remove(Prefs.Key.SESION_BOOT_ID)
-                        }
+        drivingActionGuard.runWhenStationary("cambiar de perfil") {
+            if (!isResumed() || switchJob?.isCompleted == false) return@runWhenStationary
+            switchJob = scope.launch(DispatcherProvider.main) {
+                val saved = withContext(DispatcherProvider.io) {
+                    val previousProfile = profilePrefs.activeProfile
+                    val previousSession = prefs.getString(Prefs.Key.SESION_ACTIVA, null)
+                    val previousConfirmation = prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false)
+                    val previousBoot = prefs.getString(Prefs.Key.SESION_BOOT_ID, null)
+                    if (profileId != null && !profilePrefs.setActiveProfile(profileId)) return@withContext false
+                    currentCoroutineContext().ensureActive()
+                    val committed = writeSession(profileId, profileId != null,
+                        if (profileId != null) BootSessionPolicy.leerBootIdActual() else null)
+                    if (!committed) {
+                        // A failed commit can still change memory; restore the previous selection.
+                        writeSession(previousSession, previousConfirmation, previousBoot, previousProfile)
                     }
+                    committed
                 }
-                openProfileSelection()
-            } finally {
-                switchInProgress = false
+                if (!isResumed()) return@launch
+                if (saved) openProfileSelection()
+                else AlertUtils.show(context, context.getString(R.string.error_guardar_perfil))
             }
         }
     }
+
+    private fun isResumed() = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    private fun writeSession(profileId: String?, confirmed: Boolean, bootId: String?, activeProfile: String? = null): Boolean =
+        prefs.edit().apply {
+            if (activeProfile != null) putString(Prefs.Key.PERFIL_ACTIVO, activeProfile)
+            putString(Prefs.Key.SESION_ACTIVA, profileId)
+            if (confirmed) putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
+            else remove(Prefs.Key.SESION_CONFIRMADA)
+            putString(Prefs.Key.SESION_BOOT_ID, bootId)
+        }.commit()
 
     private fun returnToProfileSelection() = switchProfile(null)
 

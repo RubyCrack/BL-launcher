@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.edit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -16,9 +15,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.replaceStringsSync
 import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.common.AlertUtils
+import java.io.IOException
 
 internal class MainProfileLaunchController(
     private val activity: AppCompatActivity,
@@ -42,8 +43,8 @@ internal class MainProfileLaunchController(
     private val recoveryExecutor = MainProfileLaunchRecoveryExecutor(
         persistInternalPackage = { preferenceKey ->
             withContext(DispatcherProvider.io) {
-                prefs.edit(commit = true) {
-                    putString(preferenceKey, activity.packageName)
+                if (prefs.replaceStringsSync(mapOf(preferenceKey to activity.packageName)) == null) {
+                    throw IOException("Cannot save launcher package")
                 }
             }
         },
@@ -62,18 +63,22 @@ internal class MainProfileLaunchController(
         activateSession: Boolean = false
     ): Boolean {
         if (!MainProfileLaunchPolicy.isSupportedProfile(profile)) return false
-        if (launchJob?.isActive == true) return true
+        if (launchJob?.isCompleted == false) return true
         launchJob = activity.lifecycleScope.launch(DispatcherProvider.main) {
-            val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
-            val configuredPackage = withContext(DispatcherProvider.io) {
-                profilePrefs.setActiveProfile(profile)
-                currentCoroutineContext().ensureActive()
-                if (activateSession) sessionCoordinator.activate(profile)
-                prefs.getString(preferenceKey, null)
-            }
-            when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {
-                MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)
-                is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(preferenceKey, target.packageName)
+            try {
+                val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
+                val configuredPackage = withContext(DispatcherProvider.io) {
+                    if (!profilePrefs.setActiveProfile(profile)) throw IOException("Cannot save active profile")
+                    currentCoroutineContext().ensureActive()
+                    if (activateSession) sessionCoordinator.activate(profile)
+                    prefs.getString(preferenceKey, null)
+                }
+                when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {
+                    MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)
+                    is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(preferenceKey, target.packageName)
+                }
+            } catch (_: IOException) {
+                AlertUtils.show(activity, activity.getString(R.string.error_guardar_perfil))
             }
         }
         return true

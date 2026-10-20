@@ -86,6 +86,7 @@
     <string name="user_active_profile">Perfil activo</string>
     <string name="user_switch_profile">CAMBIAR A %1$s</string>
     <string name="perfil_cambiado">Perfil activo: %1$s</string>
+    <string name="error_guardar_perfil">No se pudo guardar el perfil. Inténtalo de nuevo.</string>
     <string name="classic_speedometer_no_data">Velocidad sin datos</string>
     <string name="classic_speedometer_value_mph">Velocidad: %1$s millas por hora</string>
     <string name="classic_speedometer_value">Velocidad: %1$s kilómetros por hora</string>
