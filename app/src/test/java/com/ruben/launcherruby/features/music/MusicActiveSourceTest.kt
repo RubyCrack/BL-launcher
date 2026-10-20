@@ -8,6 +8,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MusicActiveSourceTest {
+    @Test fun confirmedRadioWithoutAnInstalledPackageDoesNotBorrowAnUnrelatedPreference() {
+        val result = MusicSourceProfileResolver().activeSource(SOURCE_RADIO, null, "com.spotify.music", null) { null }
+        assertTrue(result.nativeRadio)
+        assertNull(result.packageName)
+    }
     private val resolver = MusicSourceProfileResolver()
     private val nativeRadio = MusicAppProfile(esRadio = true, esRadioNativa = true)
 

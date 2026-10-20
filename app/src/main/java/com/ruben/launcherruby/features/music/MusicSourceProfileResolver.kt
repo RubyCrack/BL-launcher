@@ -41,7 +41,7 @@ internal class MusicSourceProfileResolver {
                     bluetoothPackage(preferredPackage)
                 keepPreferredRadio -> preferredPackage
                 nativeRadio -> preferredPackage?.takeIf(JancarAppCatalog::isNativeRadioPackage)
-                    ?: preferredNativeRadioPackage() ?: controllerPackage ?: preferredPackage
+                    ?: preferredNativeRadioPackage() ?: controllerPackage
                 else -> controllerPackage ?: preferredPackage
             }
         }

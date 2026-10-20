@@ -152,10 +152,16 @@ class MusicManagerSourceTransitionsTest {
         setField(manager, "paquetePreferidoCache", MusicPreferredPackageCache({ "player" }, {}))
         try {
             val runner = queueFallback()
+            val optimism = field(manager, "optimisticPlaybackCoordinator") as MusicOptimisticPlaybackCoordinator
+            publishTrack("Previous profile")
+            optimism.applyOptimism(true)
+            optimism.togglePlayPause { target -> assertFalse(target()); true }
             val previous = field(manager, "playbackContextRevision") as Long
             prefs.setActiveProfile("RUBEN")
             manager.synchronizeActiveProfile()
             assertTrue((field(manager, "playbackContextRevision") as Long) > previous)
+            assertTrue(optimism.applyOptimism(true))
+            assertNull(field(optimism, "optimisticRollbackJob"))
             publishTrack("Current profile")
             runner.drain()
             assertEquals("Current profile", manager.state.value.titulo)
@@ -216,6 +222,57 @@ class MusicManagerSourceTransitionsTest {
         MusicManager::class.java.getDeclaredMethod("onSessionControllerChanged", MediaController::class.java)
             .apply { isAccessible = true }.invoke(manager, null)
         assertTrue(coordinator.applyOptimism(true))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun sourceChangeDiscardsPendingPauseEvenWithoutASessionChange() = onMain {
+        val coordinator = field(manager, "optimisticPlaybackCoordinator") as MusicOptimisticPlaybackCoordinator
+        (field(manager, "_state") as MutableStateFlow<MusicManager.MusicState>).value =
+            MusicManager.MusicState(reproduciendo = coordinator.applyOptimism(true))
+        coordinator.togglePlayPause { target -> assertFalse(target()); true }
+        assertFalse(manager.state.value.reproduciendo)
+        source.value = MediaSourceCatalog.SOURCE_BT_MUSIC
+        val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+        (field(manager, "nativeSourceCoordinator") as MusicNativeSourceCoordinator)
+            .onMediaSourceChanged(generation, source.value)
+        assertTrue(coordinator.applyOptimism(true))
+        assertNull(field(coordinator, "optimisticRollbackJob"))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun nativeRadioWithoutSessionOverridesDisconnectedBluetoothAndPreferredPlayer() = onMain {
+        val bluetooth = field(com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient, "_snapshot") as
+            MutableStateFlow<com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient.BtSnapshot>
+        val radio = field(com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient, "_snapshot") as
+            MutableStateFlow<com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient.RadioSnapshot>
+        val savedBluetooth = bluetooth.value
+        val savedRadio = radio.value
+        try {
+            bluetooth.value = savedBluetooth.copy(a2dpConnected = false)
+            radio.value = savedRadio.copy(freqRaw = 100_300, stationName = "Radio actual", seeking = true)
+            source.value = MediaSourceCatalog.SOURCE_RADIO
+            val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+            for (preferred in listOf("com.jancar.bluetooth", "com.spotify.music", "com.jancar.radio")) {
+                setField(manager, "paquetePreferidoCache", MusicPreferredPackageCache({ preferred }, {}))
+                MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(manager, generation)
+                val state = manager.state.value
+                assertTrue(preferred, state.esRadio)
+                assertTrue(state.reproduciendo)
+                assertTrue(manager.estaReproduciendo())
+                assertEquals(com.ruben.launcherruby.features.music.policy.PlaybackStatus.PLAYING, state.playbackStatus)
+                assertTrue(state.esRadioNativaSinCaratula)
+                assertTrue(state.radioUsesSkip)
+                assertTrue(state.radioSeeking)
+                assertEquals("Radio actual", state.titulo)
+                assertEquals("100.3 MHz", state.frecuenciaRadio)
+                assertFalse(state.esCaratulaParaPalette)
+                assertNotEquals("com.jancar.bluetooth", state.paqueteApp)
+                assertNotEquals("com.spotify.music", state.paqueteApp)
+                assertEquals(manager.getPaqueteActivo().orEmpty(), state.paqueteApp)
+                assertNull(manager.artworkPublicationFlow.value.artwork)
+            }
+        } finally { bluetooth.value = savedBluetooth; radio.value = savedRadio }
     }
 
     @Test fun confirmedBluetoothWithoutControllerUsesBluetoothPackage() = onMain {

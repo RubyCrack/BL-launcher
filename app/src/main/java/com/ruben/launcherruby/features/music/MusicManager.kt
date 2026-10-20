@@ -451,9 +451,7 @@ class MusicManager(
         if (ctrl != null) {
             optimisticPlaybackCoordinator.togglePlayPause(transportController::togglePlayPause)
         } else {
-            val packageToOpen = if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL)
-                OemLocalMusic.PACKAGE_NAME else paquetePreferido
-            packageToOpen?.let { pkg ->
+            getPaqueteActivo()?.let { pkg ->
                 seleccionarApp(pkg)
             }
         }
@@ -585,7 +583,7 @@ class MusicManager(
 
     fun estaReproduciendo(): Boolean {
         if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL) return _state.value.reproduciendo
-        val ctrl   = controladorActivo ?: return false
+        val ctrl   = controladorActivo ?: return esRadioFmNativaOem()
         val estado = ctrl.playbackState?.state ?: return false
         val perfil = perfilActual()
         return perfil?.estadosReproduciendo?.contains(estado) ?: (estado == PlaybackState.STATE_PLAYING)
@@ -635,7 +633,7 @@ class MusicManager(
     private fun onSessionControllerChanged(nuevo: MediaController?) {
         synchronized(publicationLock) {
             playbackContextRevision++
-            optimisticPlaybackCoordinator.onSessionChanged()
+            optimisticPlaybackCoordinator.onContextChanged()
             albumArt.reset()
         }
         nextTrackPublicationCache.clear()
@@ -814,6 +812,32 @@ class MusicManager(
 
     private fun publicarEstadoSinControlador(generation: Long) {
         synchronized(publicationLock) { albumArt.reset() }
+        val active = activeSource()
+        if (active.nativeRadio) {
+            playbackSnapshotResolver.reset()
+            val radio = JancarRadioClient.snapshot.value
+            val station = radio.stationName.trim()
+            val frequency = radio.fmFrequencyLabel
+            statePublisher.publishNoControllerFallback(
+                generation = generation,
+                state = MusicState(
+                    playbackContextRevision = playbackContextRevision,
+                    paqueteApp = active.packageName.orEmpty(),
+                    appName = "Radio FM",
+                    reproduciendo = true,
+                    playbackStatus = PlaybackStatus.PLAYING,
+                    titulo = station.ifBlank { frequency.ifBlank { "Radio FM" } },
+                    artista = if (station.isNotBlank()) frequency else "",
+                    esRadio = true,
+                    esRadioNativaSinCaratula = true,
+                    esCaratulaParaPalette = false,
+                    frecuenciaRadio = frequency,
+                    radioSeeking = radio.seeking,
+                    radioUsesSkip = true
+                )
+            )
+            return
+        }
         val btSnapshot = JancarBluetoothClient.snapshot.value
         val bluetoothSourceActive = JancarMediaSourceClient.isBluetoothMusicSource(
             JancarMediaSourceClient.source.value
@@ -859,15 +883,12 @@ class MusicManager(
                 requestedContextRevision != playbackContextRevision ||
                 playbackProfileId != profilePrefs.activeProfile || localOemMetadata(null) != null
             ) return@resolveFallback
-            val nativeRadioActive = esRadioFmNativaOem()
             statePublisher.publishNoControllerFallback(
                 generation = generation,
                 state = MusicState(
                     playbackContextRevision = requestedContextRevision,
                     paqueteApp = presentation.packageName,
-                    appName = presentation.appName,
-                    esRadio = nativeRadioActive,
-                    radioUsesSkip = nativeRadioActive
+                    appName = presentation.appName
                 )
             )
         }
@@ -904,15 +925,16 @@ class MusicManager(
         )
     }
 
-    private fun synchronizePlaybackContext(): Boolean {
+    private fun synchronizePlaybackContext(): Boolean = synchronized(publicationLock) {
         val profileId = profilePrefs.activeProfile
         val source = JancarMediaSourceClient.source.value
-        if (profileId == playbackProfileId && source == playbackMediaSource) return false
+        if (profileId == playbackProfileId && source == playbackMediaSource) return@synchronized false
         playbackProfileId = profileId
         playbackMediaSource = source
         playbackContextRevision++
+        optimisticPlaybackCoordinator.onContextChanged()
         invalidatePerfilCache()
-        return true
+        true
     }
 
     internal fun seekTo(positionMs: Long, expectedState: MusicState): Boolean {
