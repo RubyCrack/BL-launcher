@@ -7,13 +7,12 @@ import android.media.MediaMetadata
 import android.graphics.Bitmap
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.music.packageinfo.*
-import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
+import com.ruben.launcherruby.features.music.playback.MusicOptimisticPlaybackCoordinator
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.policy.playbackIdentity
@@ -207,13 +206,16 @@ class MusicManagerSourceTransitionsTest {
         } finally { session.release() }
     }
 
+    @Suppress("UNCHECKED_CAST")
     @Test fun sessionChangeDiscardsPendingPauseExpectation() = onMain {
-        val policy = field(manager, "optimisticPlayPause") as OptimisticPlayPausePolicy
-        val nowMs = SystemClock.elapsedRealtime()
-        policy.onToggleRequested(displayedPlaying = true, nowMs = nowMs)
+        val coordinator = field(manager, "optimisticPlaybackCoordinator") as MusicOptimisticPlaybackCoordinator
+        (field(manager, "_state") as MutableStateFlow<MusicManager.MusicState>).value =
+            MusicManager.MusicState(reproduciendo = coordinator.applyOptimism(true))
+        coordinator.togglePlayPause { target -> assertFalse(target()); true }
+        assertFalse(manager.state.value.reproduciendo)
         MusicManager::class.java.getDeclaredMethod("onSessionControllerChanged", MediaController::class.java)
             .apply { isAccessible = true }.invoke(manager, null)
-        assertTrue(policy.resolveDisplayedPlaying(realPlaying = true, nowMs = nowMs + 1L))
+        assertTrue(coordinator.applyOptimism(true))
     }
 
     @Test fun confirmedBluetoothWithoutControllerUsesBluetoothPackage() = onMain {

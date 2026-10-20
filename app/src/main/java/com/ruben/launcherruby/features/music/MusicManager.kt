@@ -12,11 +12,10 @@ import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
 import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
-import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
+import com.ruben.launcherruby.features.music.playback.MusicOptimisticPlaybackCoordinator
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.policy.SmartLaunchDecision
 import com.ruben.launcherruby.features.music.policy.SmartMusicLaunchPolicy
-import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.queue.CurrentTrack
 import com.ruben.launcherruby.features.music.queue.MusicNextTrackPublicationCache
 import com.ruben.launcherruby.features.music.queue.NextTrack
@@ -53,69 +52,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * MusicManager v4.3 — Thread-Safety Edition
- *
- * FIXES v4.3:
- *
- * FIX-SESSION-THREAD: OnActiveSessionsChangedListener se disparaba en cualquier
- *   hilo del pool de Binder — AOSP no garantiza Main thread, y las ROMs chinas
- *   AC8257 no lo hacen en absoluto. MusicSessionConnectionController despacha los
- *   cambios mediante mainHandler, garantizando que las escrituras de sesión ocurran
- *   en Main thread.
- *
- * FIX-PKG-IO: getApplicationInfo() en publicarEstadoSinControlador() puede
- *   bloquear el PackageManager 50-200ms en eMMC lento del AC8257. Se mueve a
- *   DispatcherProvider.io; la publicación del estado resultante ocurre en Main.
- *   Mismo patrón que precargarNombreApp() ya usaba.
- *
- *
- * REVERT-WEAKREF: ultimaCaratulaRaw revertido de WeakReference<Bitmap> a referencia
- * fuerte Bitmap?. El bitmap de MediaMetadata permanece vivo mientras la sesión esté
- * activa — Android no lo recicla bajo nosotros. La WeakReference introducida en v4.1
- * permitía al GC limpiar la referencia de identidad (src === raw) justo cuando se
- * necesitaba como ancla de comparación, especialmente en álbumes donde varias canciones
- * comparten la misma carátula: el título cambia (caché primaria por título no matchea),
- * el fallback por identidad tiene la referencia recolectada, y se reprocesa el bitmap
- * innecesariamente. La referencia fuerte no introduce riesgo de leak porque el bitmap
- * pertenece a Android y se invalida con la sesión, no con nuestro código.
- *
- * FIXES v4.1:
- *
- * FIX-SCOPE: debounceRequestUpdate() creaba un CoroutineScope huérfano nuevo
- * en cada llamada a onMetadataChanged(). En streams de radio con alta frecuencia
- * de metadatos (Rock FM emite cada ~2s), esto acumulaba 10-20 scopes simultáneos
- * en el heap, cada uno con su propio Job y dispatcher thread. Ahora se lanza
- * dentro de `scope`, el scope de instancia ya existente con SupervisorJob.
- *
- * FIX-BITMAP: scaleBitmapIfNeeded() producía hasta 3 bitmaps vivos antes del GC
- * (scaled ARGB_8888 + copia intermedia + copia RGB_565). Reemplazado por un
- * Canvas.drawBitmap() directo sobre un Bitmap.createBitmap(RGB_565) que produce
- * solo 1 bitmap temporal. En 1GB RAM con el GC agresivo del AC8257, eliminar 2
- * bitmaps intermedios de 256×256 (~128KB cada uno) reduce la presión notablemente.
- *
- * FIX-PAINT: El Paint de escalado se precalcula una vez en companion en lugar de
- * crearse por cada carátula recibida.
- */
 class MusicManager(
     context: Context,
-    // FIX-C2: ProfilePrefsManager recibido por constructor en lugar de crear una
-    // instancia propia. Antes: MusicManager, HomeActivity, HomeMusicAppSelectorController
-    // y HomeAppFallbackController creían instancias separadas con locks y currentProfile
-    // independientes — podían ver perfiles diferentes tras un cambio rápido.
-    // Ahora la instancia única vive en HomeViewModel/HomeActivity y se comparte.
+    // Se comparte el almacén de perfiles para mantener coherencia al cambiar de usuario.
     private val profilePrefs: ProfilePrefsManager
 ) {
 
-    // FIX-CTX-LEAK: NUNCA retener el Context entrante tal cual. MainActivity construía
-    // MusicManager(this, …) pasando la Activity. iniciar() registra un listener en el
-    // MediaSessionManager (servicio de proceso): ese listener captura MusicManager → context.
-    // Si el context era la Activity, el servicio de proceso pinneaba la Activity (window,
-    // ViewBinding, jerarquía de vistas, bitmaps) mientras estuviese parada o si liberar()
-    // no llegaba a ejecutarse en onDestroy (excepción previa en una ROM AC8257).
-    // applicationContext vive lo que vive el proceso y no puede leakear una Activity.
-    // Todos los usos (getSystemService, sendBroadcast, contentResolver, packageManager,
-    // JancarAppCatalog.launch con FLAG_ACTIVITY_NEW_TASK) son válidos con app context.
+    // Los listeners de proceso nunca deben retener el Context de una Activity.
     private val context: Context = context.applicationContext
 
     data class MusicState(
@@ -135,7 +78,6 @@ class MusicManager(
         val radioSeeking: Boolean = false,
         val playbackStatus: PlaybackStatus = PlaybackStatus.IDLE,
         val metadataOrigin: MetadataOrigin = MetadataOrigin.NONE,
-        // Shuffle/Repeat (vía MediaSession; Spotify los soporta). soporta* = la sesión los expone.
         val shuffleOn: Boolean = false,
         val repeatMode: Int = android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_NONE,
         val soportaShuffle: Boolean = false,
@@ -149,18 +91,12 @@ class MusicManager(
 
     companion object {
         private const val APP_PACKAGE = "com.ruben.launcherruby"
-        // Margen sobre la ventana optimista para que la política ya haya vencido al re-resolver.
-        private const val ROLLBACK_SLACK_MS = 50L
         private const val NOTIFICATION_RECEIVER_CLASS = "com.ruben.launcherruby.core.notifications.NotificationReceiver"
-        // Deuda técnica V4: sesión 0 captura audio global en Android 9/10,
-        // pero Android 11+ lo restringe. Mantener fallback futuro por sesión real.
 
         private val NOTIFICATION_LISTENER_COMPONENT = ComponentName(
             APP_PACKAGE,
             NOTIFICATION_RECEIVER_CLASS
         )
-
-        // FIX-BITMAP: escalado/caché de carátula extraído a AlbumArtProcessor.
 
         private const val AUTO_RESUME_LAUNCH_WINDOW_MS = 30_000L
         private const val AUTO_RESUME_RETRY_INTERVAL_MS = 3_000L
@@ -171,21 +107,16 @@ class MusicManager(
 
     }
 
-    // ── Perfiles explícitos ───────────────────────────────────────────────
-
     private val sourceProfileResolver = MusicSourceProfileResolver()
     private val activeProfileLookup: () -> MusicAppProfile? = ::resolveActiveProfile
 
     private fun perfilPara(packageName: String): MusicAppProfile? =
         sourceProfileResolver.fallbackProfile(packageName)
 
-    // ── Detección heurística de radio genérica ────────────────────────────
-    // Extraída de este God-manager a RadioMetadataDetector (regex de frecuencia +
-    // heurística esRadioGenerica + su caché). Pura, sin Context ni sesión.
     private val radioDetector = RadioMetadataDetector()
 
-    // Resolución del estado/carátula extraída a un núcleo puro (comparte radioDetector).
     private val stateBuilder = MusicStateBuilder(radioDetector)
+    private val stateAssembler = MusicStateAssembler()
     private val playbackSnapshotResolver = MusicPlaybackSnapshotResolver(BLUETOOTH_METADATA_TTL_MS)
 
     private fun perfilEfectivo(
@@ -204,7 +135,6 @@ class MusicManager(
     private fun fuenteNativa(packageName: String?): MediaSourceResolver.Source =
         sourceProfileResolver.source(sourceInput(packageName))
 
-    /** La fuente de audio nativa activa es la radio y la sesión la publica radio/proxy OEM. */
     private fun fuenteEsRadioNativa(packageName: String?): Boolean =
         fuenteNativa(packageName) == MediaSourceResolver.Source.NATIVE_RADIO
 
@@ -214,11 +144,7 @@ class MusicManager(
         applicationName = { obtenerNombreApp(packageName) }
     )
 
-    /**
-     * Paquete a persistir como preferido para una sesión. Si la sesión es un proxy OEM pero la
-     * fuente real es la radio nativa, normaliza al paquete de radio (no a "Bluetooth"/"services").
-     * Para fuentes reales (BT music, apps de terceros) devuelve el paquete tal cual.
-     */
+    /** Normaliza el proxy OEM al paquete de radio antes de persistirlo. */
     private fun resolveSessionPackages(ctrlPackage: String): MusicSessionPackageResolution {
         val source = fuenteNativa(ctrlPackage)
         val preferredPackage = paquetePreferido
@@ -238,10 +164,6 @@ class MusicManager(
     private fun paquetePersistibleParaSesion(ctrlPackage: String): String? =
         resolveSessionPackages(ctrlPackage).persistentPackage
 
-    /**
-     * Paquete que debe ver la UI. La radio FM puede llegar por MediaSession de
-     * com.jancar.services/bluetooth/music, pero visualmente debe comportarse como la app Radio.
-     */
     private fun paqueteVisualParaSesion(ctrlPackage: String): String =
         resolveSessionPackages(ctrlPackage).visualPackage
 
@@ -257,8 +179,6 @@ class MusicManager(
 
     private fun invalidatePerfilCache() = sourceProfileResolver.invalidateProfileCache()
 
-    // ─────────────────────────────────────────────────────────────────────
-
     private val packageMetadataResolver = MusicPackageMetadataResolver(
         backend = AndroidMusicPackageBackend(context),
         taskRunner = AndroidMusicPackageTaskRunner { scope },
@@ -266,10 +186,6 @@ class MusicManager(
     )
 
     private val _state = MutableStateFlow(MusicState())
-    // OPTIMISTIC-PLAYPAUSE: expectativa del toque + último estado real de la sesión.
-    // Ambos se tocan solo bajo publicationLock (o Main en togglePlayPause).
-    private val optimisticPlayPause = OptimisticPlayPausePolicy()
-    private var reproduciendoReal = false
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
     private val _artworkPublication = MutableStateFlow(MusicArtworkPublication())
@@ -284,30 +200,36 @@ class MusicManager(
 
     private val updateCoalescer = MusicUpdateCoalescer()
 
-    // FIX-SCOPE: metaDebounceJob ahora se lanza dentro de `scope` en lugar de
-    // crear un CoroutineScope huérfano por cada callback de metadatos.
+    // Los metadatos RDS frecuentes comparten el scope cancelable de la instancia.
     private var metaDebounceJob: Job? = null
     private var publicationJob: Job? = null
-    private var optimisticRollbackJob: Job? = null
 
-    // FIX-C2: profilePrefs ahora es parámetro del constructor (ver firma de clase).
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
     private var playbackContextRevision = 0L
     private var playbackProfileId = profilePrefs.activeProfile
     private var playbackMediaSource = JancarMediaSourceClient.source.value
+    private val optimisticPlaybackCoordinator = MusicOptimisticPlaybackCoordinator(
+        publicationLock = publicationLock,
+        scopeProvider = { scope },
+        currentGeneration = { lifecycleGeneration.get() },
+        nowMs = SystemClock::elapsedRealtime,
+        displayedPlaying = { _state.value.reproduciendo },
+        emitPlaying = { playing -> _state.update { it.copy(reproduciendo = playing) } }
+    )
     private val statePublisher = MusicStatePublicationController(
         publicationLock = publicationLock,
         currentGeneration = { lifecycleGeneration.get() },
         stateSink = _state,
         publicationSink = _artworkPublication,
-        applyOptimism = ::conOptimismoPlayPause,
+        applyOptimism = { state ->
+            val displayed = optimisticPlaybackCoordinator.applyOptimism(state.reproduciendo)
+            if (displayed == state.reproduciendo) state else state.copy(reproduciendo = displayed)
+        },
         logMetadataTransition = ::logMetadataTransition
     )
-    // Continuidad de radio y caché de regex viven ahora en stateBuilder.
 
-    // El controller de sesión registra callbacks con Handler de Main: en ROMs AC8257
-    // pueden llegar por Binder, pero MusicManager mantiene el resolver de perfiles y state en Main.
+    // El controlador serializa los callbacks Binder en Main.
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionConnectionController by lazy {
         MusicSessionConnectionController(
@@ -350,16 +272,13 @@ class MusicManager(
             currentLifecycleGeneration = { lifecycleGeneration.get() },
             currentMediaSource = { JancarMediaSourceClient.source.value },
             currentSessionToken = { controladorActivo?.sessionToken },
-            // ProfilePrefsManager is already synchronized by the profile switch flow; this
-            // getter is intentionally sampled only when a native-radio seek is dispatched or
-            // its Main fallback is executed.
+            // Sample the live profile when native-radio seek or its Main fallback runs.
             currentProfileId = { profilePrefs.activeProfile }
         ),
         actionMinIntervalMs = MEDIA_ACTION_MIN_INTERVAL_MS,
         nowMs = SystemClock::elapsedRealtime
     )
 
-    // FIX-BITMAP: escalado/caché de carátula extraído de este God-manager.
     private val albumArt = AlbumArtProcessor()
     private val oemAlbumArt = OemAlbumArtProcessor(::requestUpdate)
 
@@ -443,7 +362,6 @@ class MusicManager(
         get() = paquetePreferidoCache.value
         set(value) { paquetePreferidoCache.value = value }
 
-    /** Reloads profile-backed music state after another Activity changes the active profile. */
     fun synchronizeActiveProfile() {
         val contextChanged = synchronizePlaybackContext()
         if (!paquetePreferidoCache.reload() && !contextChanged) return
@@ -453,15 +371,6 @@ class MusicManager(
         requestUpdate()
     }
 
-    /**
-     * FIX-SCOPE v4.1: Antes creaba un CoroutineScope nuevo en cada llamada
-     * (cada onMetadataChanged). En radio con metadatos frecuentes acumulaba
-     * 10-20 scopes huérfanos simultáneos en el heap del AC8257.
-     *
-     * Ahora usa `scope.launch(DispatcherProvider.main)` — el scope de instancia
-     * ya existente con SupervisorJob. El Job anterior se cancela correctamente
-     * con `metaDebounceJob?.cancel()` antes de lanzar el nuevo.
-     */
     private fun debounceRequestUpdate() {
         metaDebounceJob?.cancel()
         metaDebounceJob = scope.launch(DispatcherProvider.main) {
@@ -510,8 +419,7 @@ class MusicManager(
         publicationJob?.cancel()
         publicationJob = null
         updateCoalescer.clear()
-        optimisticRollbackJob?.cancel()
-        optimisticRollbackJob = null
+        optimisticPlaybackCoordinator.cancelRollback()
         autoResumeWaitController.clear()
         packageMetadataResolver.clear()
         nativeSourceCoordinator.stop()
@@ -529,8 +437,7 @@ class MusicManager(
             statePublisher.clear()
             stateBuilder.reset()
             playbackSnapshotResolver.reset()
-            optimisticPlayPause.reset()
-            reproduciendoReal = false
+            optimisticPlaybackCoordinator.reset()
             lastMetadataDiagnostic = null
             albumArt.reset()
             oemAlbumArt.reset()
@@ -542,30 +449,7 @@ class MusicManager(
     fun togglePlayPause() {
         val ctrl = controladorActivo
         if (ctrl != null) {
-            // OPTIMISTIC-PLAYPAUSE: el icono cambia al instante con la expectativa del toque;
-            // la sesión la confirma (o se revierte sola al vencer la ventana). Ver
-            // OptimisticPlayPausePolicy y spec 2026-07-05-optimistic-play-pause-design.md.
-            val ahora = SystemClock.elapsedRealtime()
-            val dispatched = runCatching {
-                transportController.togglePlayPause {
-                    synchronized(publicationLock) {
-                        val displayed = _state.value.reproduciendo
-                        optimisticPlayPause.onToggleRequested(displayed, ahora)
-                        !displayed
-                    }
-                }
-            }.getOrDefault(false)
-            if (!dispatched) {
-                synchronized(publicationLock) {
-                    optimisticPlayPause.reset()
-                    reemitirConOptimismo(ahora)
-                }
-                return
-            }
-            synchronized(publicationLock) {
-                reemitirConOptimismo(ahora)
-            }
-            programarRollbackOptimista()
+            optimisticPlaybackCoordinator.togglePlayPause(transportController::togglePlayPause)
         } else {
             val packageToOpen = if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL)
                 OemLocalMusic.PACKAGE_NAME else paquetePreferido
@@ -575,57 +459,14 @@ class MusicManager(
         }
     }
 
-    /**
-     * Overlay optimista sobre una emisión REAL: recuerda el último `reproduciendo` de la
-     * sesión (base de confirmación/rollback) y muestra la expectativa mientras esté viva.
-     */
-    private fun conOptimismoPlayPause(state: MusicState): MusicState {
-        reproduciendoReal = state.reproduciendo
-        val mostrado = optimisticPlayPause.resolveDisplayedPlaying(
-            state.reproduciendo, SystemClock.elapsedRealtime()
-        )
-        if (mostrado == state.reproduciendo) {
-            optimisticRollbackJob?.cancel()
-            optimisticRollbackJob = null
-        }
-        return if (mostrado == state.reproduciendo) state else state.copy(reproduciendo = mostrado)
-    }
-
-    /** Re-emite el estado actual con el overlay re-resuelto. Llamar bajo publicationLock. */
-    private fun reemitirConOptimismo(nowMs: Long) {
-        val mostrado = optimisticPlayPause.resolveDisplayedPlaying(reproduciendoReal, nowMs)
-        if (_state.value.reproduciendo != mostrado) {
-            _state.update { it.copy(reproduciendo = mostrado) }
-        }
-    }
-
-    /**
-     * Rollback silencioso: si la sesión nunca confirma, no llega emisión nueva y el icono
-     * quedaría mintiendo. Pasada la ventana se re-resuelve (la política ya habrá vencido).
-     */
-    private fun programarRollbackOptimista() {
-        optimisticRollbackJob?.cancel()
-        val generation = lifecycleGeneration.get()
-        optimisticRollbackJob = scope.launch {
-            kotlinx.coroutines.delay(OptimisticPlayPausePolicy.WINDOW_MS + ROLLBACK_SLACK_MS)
-            synchronized(publicationLock) {
-                if (generation != lifecycleGeneration.get()) return@launch
-                reemitirConOptimismo(SystemClock.elapsedRealtime())
-            }
-        }
-    }
-
-    /** Alterna shuffle on/off vía MediaControllerCompat. El estado real lo confirma el callback. */
     fun toggleShuffle() {
         transportController.toggleShuffle()
     }
 
-    /** Cicla repeat: ninguno → todas las pistas → una pista → ninguno. Confirmado por el callback. */
     fun cicloRepeat() {
         transportController.cycleRepeat()
     }
 
-    /** Avanza/retrocede dentro de la pista si la sesión anuncia ACTION_SEEK_TO. */
     fun seekTo(positionMs: Long): Boolean {
         return transportController.seekTo(
             positionMs = positionMs,
@@ -634,18 +475,7 @@ class MusicManager(
         )
     }
 
-    // ── Controles de emisora ──────────────────────────────────────────────
-
-    /**
-     * Distingue la radio FM NATIVA del head unit chino del resto.
-     *
-     * - `true`  → radio FM nativa OEM (com.jancar.radio / com.xyauto.radio / car.radio, o la
-     *   fuente RADIO surfaceada por el proxy del IVI). NO es una app MediaSession normal: el
-     *   cambio de emisora se delega al backend OEM, que intenta Binder y luego `FmService`.
-     * - `false` → radios/podcasts de terceros (RockFM, Podofo, iVoox, COPE, myTuner…) y cualquier
-     *   app de música: son apps MediaSession corrientes y cambian de emisora/pista con el skip
-     *   estándar. Aquí NUNCA se toca el FmService de la china.
-     */
+    // Solo la FM OEM usa Binder/FmService; las radios de terceros mantienen MediaSession.
     private fun esRadioFmNativaOem(): Boolean = activeSource().nativeRadio
 
     private fun activeSource(): MusicSourceProfileResolver.ActiveSource = sourceProfileResolver.activeSource(
@@ -770,12 +600,6 @@ class MusicManager(
         return esRadioFmNativaOem() || perfilActual()?.usaSkipParaEmisora == true
     }
 
-    /**
-     * Snapshot compacto de la fuente activa para diagnóstico de bugs de música/radio.
-     * Solo se serializa cuando hay sesión de log CAN activa (el caller lo pasa a
-     * CanBusDiagnosticLogger.log, que no-opera sin sesión), así que no tiene coste en uso normal.
-     * Mantiene encapsulados controladorActivo/paquetePreferido.
-     */
     fun diagnosticoFuente(): String {
         val activo = controladorActivo
         return "pref=${paquetePreferido ?: "--"} activo=${activo?.packageName ?: "--"} " +
@@ -786,10 +610,7 @@ class MusicManager(
     }
 
     fun tienePermisoNotificaciones(): Boolean =
-        // Chequeo EXACTO por componente (no contains(pkg)): un grant apuntando a una clase
-        // renombrada (regresión 3.6.8, core.common → core.notifications) daba falso positivo,
-        // getActiveSessions fallaba con SecurityException y el widget quedaba mudo en
-        // "Sin reproducción" sin mostrar la guía de acceso. Ver NotificationAccessPolicy.
+        // Un grant al paquete con una clase antigua no autoriza el componente actual.
         NotificationAccessPolicy.isComponentEnabled(
             android.provider.Settings.Secure.getString(
                 context.contentResolver, "enabled_notification_listeners"
@@ -798,8 +619,7 @@ class MusicManager(
             NOTIFICATION_RECEIVER_CLASS
         )
 
-    // sessionId = 0 captura el mix global de AudioFlinger.
-    // Sin reflexión sobre mSessionId para máxima compatibilidad con ROMs chinas.
+    // shortcut: sesión global 0 en Android 9/10; usar sesión real al soportar Android 11+.
     fun getAudioSessionId(): Int = 0
 
     private fun startPublication(generation: Long) {
@@ -815,9 +635,7 @@ class MusicManager(
     private fun onSessionControllerChanged(nuevo: MediaController?) {
         synchronized(publicationLock) {
             playbackContextRevision++
-            optimisticPlayPause.reset()
-            optimisticRollbackJob?.cancel()
-            optimisticRollbackJob = null
+            optimisticPlaybackCoordinator.onSessionChanged()
             albumArt.reset()
         }
         nextTrackPublicationCache.clear()
@@ -827,18 +645,13 @@ class MusicManager(
         playbackSnapshotResolver.reset()
         radioDetector.reset()
 
-        // FIX-PKG-PREF: si la nueva sesión activa es de una app distinta al paquete
-        // preferido Y está reproduciendo/buffering activamente, actualizamos el preferido.
-        // Esto corrige el caso en que el usuario abre Deezer o RockFM directamente
-        // sin pasar por seleccionarApp(): el paquete preferido quedaba apuntando a la
-        // última app guardada (p.ej. Spotify) y el icono del dock no se actualizaba.
+        // Una sesión activa abierta fuera del launcher también debe actualizar el dock.
         nuevo?.let { ctrl ->
             val estado = ctrl.playbackState?.state
             val activo = estado == PlaybackState.STATE_PLAYING ||
                     estado == PlaybackState.STATE_BUFFERING
             if (activo) {
-                // No persistir un paquete proxy del OEM como preferido cuando lo que suena es la
-                // radio nativa: si no, al parar la radio el dock/estado mostraría "Bluetooth".
+                // Persistir el proxy OEM haría aparecer Bluetooth al detener la radio nativa.
                 paquetePersistibleParaSesion(ctrl.packageName)?.let { persistible ->
                     if (persistible != paquetePreferido) paquetePreferido = persistible
                 }
@@ -926,8 +739,6 @@ class MusicManager(
     }
 
     private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? {
-        // Política extraída a SessionSelector (pura, testeable). Aquí solo clasificamos cada
-        // MediaController con lo que sabe MusicManager (Android + catálogo OEM + IMedia).
         val candidatos = controllers.map { ctrl ->
             SessionSelector.Candidate(
                 payload = ctrl,
@@ -975,44 +786,21 @@ class MusicManager(
         val meta          = ctrl.metadata
         val playbackState = ctrl.playbackState
         val perfil        = perfilActual()
-        val estadoInt     = playbackState?.state ?: PlaybackState.STATE_NONE
-
-        // OPT: leer los strings de MediaMetadata una sola vez. Antes TITLE se releía hasta 4×
-        // y ARTIST 2× por publicación, repartidos entre los helpers — cada getString es un
-        // lookup de Bundle. Se leen aquí y se pasan hacia abajo.
-        val tituloRaw      = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
-        val albumRaw       = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-        val artistRaw      = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-        val albumArtistRaw = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         val btSnapshot = JancarBluetoothClient.snapshot.value
         val c = compatController
         val actions = c?.playbackState?.actions ?: playbackState?.actions ?: 0L
-        val snapshot = playbackSnapshotResolver.resolve(
-            MusicPlaybackSnapshotResolver.Input(
-                sourceInput = sourceInput(ctrl.packageName),
-                hasController = true,
-                playbackState = estadoInt,
-                bluetoothConnected = btSnapshot.a2dpConnected,
-                mediaSessionMetadata = TrackMetadata(
-                title = tituloRaw,
-                artist = artistRaw ?: albumArtistRaw.orEmpty(),
-                album = albumRaw,
-                durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-                ),
-                oemBluetoothMetadata = btSnapshot.toTrackMetadata(),
-                originalArtistRaw = artistRaw,
-                fallbackArtist = obtenerNombreArtista(
-                    ctrl.packageName, artistRaw, albumArtistRaw, perfil
-                ),
-                position = playbackState?.position ?: 0L,
-                playbackSpeed = playbackState?.playbackSpeed ?: 0f,
-                positionUpdatedAtMs = playbackState?.lastPositionUpdateTime ?: 0L,
-                transportActions = actions,
-                shuffleMode = c?.shuffleMode,
-                repeatMode = c?.repeatMode,
-                nowMs = SystemClock.elapsedRealtime()
-            )
-        )
+        val snapshot = playbackSnapshotResolver.resolve(stateAssembler.sessionInput(
+            metadata = meta,
+            playback = playbackState,
+            source = sourceInput(ctrl.packageName),
+            bluetooth = btSnapshot,
+            profile = perfil,
+            applicationName = { obtenerNombreApp(ctrl.packageName) },
+            transportActions = actions,
+            shuffleMode = c?.shuffleMode,
+            repeatMode = c?.repeatMode,
+            nowMs = SystemClock.elapsedRealtime()
+        ))
         val caratulaRaw = runCatching {
             meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -1033,31 +821,11 @@ class MusicManager(
         val bluetoothPreferred = JancarAppCatalog.isNativeBluetoothSourcePackage(paquetePreferido)
         if (bluetoothSourceActive || (bluetoothPreferred && btSnapshot.a2dpConnected == false)) {
             val bluetoothPackage = sourceProfileResolver.bluetoothPackage(paquetePreferido)
-            val snapshot = playbackSnapshotResolver.resolve(
-                MusicPlaybackSnapshotResolver.Input(
-                    sourceInput = MediaSourceResolver.Input(
-                        radioSourceActive = false,
-                        bluetoothSourceActive = bluetoothSourceActive,
-                        nativeRadioPackage = false,
-                        nativeBluetoothPackage = true,
-                        oemProxyPackage = false
-                    ),
-                    hasController = false,
-                    playbackState = PlaybackState.STATE_NONE,
-                    bluetoothConnected = btSnapshot.a2dpConnected,
-                    mediaSessionMetadata = TrackMetadata(),
-                    oemBluetoothMetadata = btSnapshot.toTrackMetadata(),
-                    originalArtistRaw = null,
-                    fallbackArtist = "",
-                    position = 0L,
-                    playbackSpeed = 0f,
-                    positionUpdatedAtMs = 0L,
-                    transportActions = 0L,
-                    shuffleMode = null,
-                    repeatMode = null,
-                    nowMs = SystemClock.elapsedRealtime()
-                )
-            )
+            val snapshot = playbackSnapshotResolver.resolve(stateAssembler.bluetoothInput(
+                sourceActive = bluetoothSourceActive,
+                bluetooth = btSnapshot,
+                nowMs = SystemClock.elapsedRealtime()
+            ))
             val track = snapshot.metadata
             val status = snapshot.playbackStatus
             statePublisher.publish(
@@ -1113,41 +881,19 @@ class MusicManager(
         caratulaRaw: Bitmap?,
         mediaId: String
     ) {
-        // Datos dependientes de Android/OEM resueltos aquí; la combinación pura la hace stateBuilder.
-        val track = snapshot.metadata
         val caratulaProcesada = albumArt.scale(caratulaRaw)
         val pkg = ctrl.packageName
         val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
-
-        val result = stateBuilder.build(
-            MusicStateBuilder.Inputs(
-                titulo = track.title,
-                album = track.album,
-                artistRaw = snapshot.artistRaw,
-                artista = snapshot.artist,
-                perfil = perfil,
-                packageName = pkg,
-                reproduciendo = snapshot.playing,
-                caratulaProcesada = caratulaProcesada,
-                appName = nombreFuente(pkg),
-                paqueteVisual = paqueteVisualParaSesion(pkg),
-                duracionRaw = track.durationMs,
-                posicion = snapshot.position,
-                playbackSpeed = snapshot.playbackSpeed,
-                positionUpdatedAtMs = snapshot.positionUpdatedAtMs,
-                perfilFallbackEsRadioNativa = perfilPara(pkg)?.esRadioNativa == true,
-                nativeRadioStationName = nativeRadio?.stationName.orEmpty(),
-                nativeRadioFrequency = nativeRadio?.fmFrequencyLabel.orEmpty(),
-                nativeRadioSeeking = nativeRadio?.seeking == true,
-                playbackStatus = snapshot.playbackStatus,
-                metadataOrigin = snapshot.metadataOrigin,
-                shuffleOn = snapshot.shuffleOn,
-                repeatMode = snapshot.repeatMode,
-                soportaShuffle = snapshot.supportsShuffle,
-                soportaRepeat = snapshot.supportsRepeat,
-                soportaSeek = snapshot.supportsSeek
-            )
-        )
+        val result = stateBuilder.build(stateAssembler.stateInputs(
+            snapshot = snapshot,
+            profile = perfil,
+            packageName = pkg,
+            artwork = caratulaProcesada,
+            appName = nombreFuente(pkg),
+            visualPackage = paqueteVisualParaSesion(pkg),
+            fallbackNativeRadio = perfilPara(pkg)?.esRadioNativa == true,
+            nativeRadio = nativeRadio
+        ))
 
         statePublisher.publish(
             generation = generation,
@@ -1188,30 +934,6 @@ class MusicManager(
         if (diagnostic == lastMetadataDiagnostic) return
         lastMetadataDiagnostic = diagnostic
         CanBusDiagnosticLogger.log("MUSIC_METADATA $diagnostic")
-    }
-
-    private fun JancarBluetoothClient.BtSnapshot.toTrackMetadata() = TrackMetadata(
-        title = musicTitle,
-        artist = musicArtist,
-        album = musicAlbum,
-        durationMs = musicDurationMs.coerceAtLeast(0L)
-    )
-
-    private fun obtenerNombreArtista(
-        packageName: String,
-        artistRaw: String?,
-        albumArtistRaw: String?,
-        perfil: MusicAppProfile?
-    ): String {
-        var artista = artistRaw ?: albumArtistRaw ?: ""
-        if (artista.isEmpty()) {
-            artista = perfil?.nombreMostrable ?: run {
-                if (perfil?.esRadio == true) {
-                    obtenerNombreApp(packageName)
-                } else ""
-            }
-        }
-        return artista
     }
 
     private fun obtenerNombreApp(packageName: String): String =

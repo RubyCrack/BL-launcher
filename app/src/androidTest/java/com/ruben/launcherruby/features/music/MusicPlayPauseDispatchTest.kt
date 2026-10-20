@@ -8,7 +8,7 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.features.music.policy.OptimisticPlayPausePolicy
+import com.ruben.launcherruby.features.music.playback.MusicOptimisticPlaybackCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
@@ -59,8 +59,8 @@ class MusicPlayPauseDispatchTest {
             set(manager, "transportController", MusicTransportController(failing, 600L) { 1_000L })
             manager.togglePlayPause()
             assertTrue(manager.state.value.reproduciendo)
-            val policy = field(manager, "optimisticPlayPause") as OptimisticPlayPausePolicy
-            assertTrue(policy.resolveDisplayedPlaying(true, 1_000L))
+            val coordinator = field(manager, "optimisticPlaybackCoordinator") as MusicOptimisticPlaybackCoordinator
+            assertTrue(coordinator.applyOptimism(true))
         } finally { manager.liberar(); session.release() }
     }
 
@@ -83,9 +83,9 @@ class MusicPlayPauseDispatchTest {
             assertFalse(manager.state.value.reproduciendo)
             manager.togglePlayPause()
             assertTrue(manager.state.value.reproduciendo)
-            val policy = field(manager, "optimisticPlayPause") as OptimisticPlayPausePolicy
+            val coordinator = field(manager, "optimisticPlaybackCoordinator") as MusicOptimisticPlaybackCoordinator
             // A cleared expectation follows either real state, including a late first pause.
-            assertFalse(policy.resolveDisplayedPlaying(false, android.os.SystemClock.elapsedRealtime()))
+            assertFalse(coordinator.applyOptimism(false))
         } finally { manager.liberar(); session.release() }
     }
 
@@ -97,7 +97,7 @@ class MusicPlayPauseDispatchTest {
         set(connection, "activeController", MediaController(context, session.sessionToken))
         (field(manager, "_state") as MutableStateFlow<MusicManager.MusicState>).value =
             MusicManager.MusicState(reproduciendo = true)
-        set(manager, "reproduciendoReal", true)
+        (field(manager, "optimisticPlaybackCoordinator") as MusicOptimisticPlaybackCoordinator).applyOptimism(true)
         return manager
     }
 
