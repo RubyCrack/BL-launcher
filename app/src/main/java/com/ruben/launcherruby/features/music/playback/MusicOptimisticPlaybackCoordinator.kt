@@ -70,7 +70,7 @@ internal class MusicOptimisticPlaybackCoordinator(
         optimisticRollbackJob = null
     }
 
-    fun onSessionChanged() = synchronized(publicationLock) {
+    fun onContextChanged() = synchronized(publicationLock) {
         policy.reset()
         cancelRollback()
     }

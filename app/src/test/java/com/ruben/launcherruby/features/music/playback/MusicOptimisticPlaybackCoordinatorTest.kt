@@ -92,7 +92,7 @@ class MusicOptimisticPlaybackCoordinatorTest {
     @Test fun sessionChangeCancelsRollbackAndKeepsTheLastRealStateUntilPublication() = Fixture().use { f ->
         f.toggle()
         f.dispatcher.drain()
-        f.coordinator.onSessionChanged()
+        f.coordinator.onContextChanged()
         f.dispatcher.drain()
         assertEquals(0, f.pendingJobs())
         f.wakeAfter(1_550L)
