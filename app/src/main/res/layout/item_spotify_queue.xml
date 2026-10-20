@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="56dp"
+    android:layout_height="64dp"
     android:orientation="vertical"
-    android:paddingStart="6dp"
-    android:paddingEnd="6dp">
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,9 +15,9 @@
 
         <TextView
             android:id="@+id/spotifyQueueNumber"
-            android:layout_width="28dp"
+            android:layout_width="36dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="12dp"
             android:fontFamily="@font/inter"
             android:gravity="center_vertical|start"
             android:textSize="14sp"
@@ -35,9 +35,8 @@
                 android:id="@+id/spotifyQueueTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/inter"
-                android:textSize="18sp"
-                android:textStyle="bold"
+                android:fontFamily="@font/inter_medium"
+                android:textSize="15sp"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:includeFontPadding="false" />
@@ -46,9 +45,9 @@
                 android:id="@+id/spotifyQueueSubtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="6dp"
                 android:fontFamily="@font/inter"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:includeFontPadding="false" />
@@ -59,6 +58,6 @@
         android:id="@+id/spotifyQueueDivider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginStart="38dp"
+        android:layout_marginStart="48dp"
         android:importantForAccessibility="no" />
 </LinearLayout>

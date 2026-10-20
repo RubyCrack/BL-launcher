@@ -17,6 +17,7 @@ internal class SpotifyLibraryRepository(
         var playback: Entry<SpotifyPlaybackContext>? = null
         var name: Pair<String, Entry<String?>>? = null
         var queue: Entry<SpotifyQueue>? = null
+        val tracks = LinkedHashMap<Pair<String,Int>,Entry<SpotifyTrackPage>>()
     }
     private val lock = Any()
     private val caches = mutableMapOf<String, Cache>()
@@ -75,6 +76,24 @@ internal class SpotifyLibraryRepository(
     }
     suspend fun skipNext(profileId: String) {
         accounts.withAccessToken(profileId,setOf(SpotifyConfig.PLAYBACK_SCOPE),gateway::skipNext)
+        invalidatePlayback(profileId)
+    }
+    suspend fun tracks(profileId: String, playlistId: String, offset: Int, force: Boolean = false): SpotifyTrackPage {
+        require(offset in 0..100_000 && offset%20==0)
+        val key=playlistId to offset
+        synchronized(lock) { cache(profileId).tracks[key]?.takeIf { !force && fresh(it,300_000) }?.let { return it.value } }
+        val generation=accounts.generation(profileId)
+        val result=reads.withPermit { accounts.withAccessToken(profileId,readScopes) { gateway.tracks(it,playlistId,offset) } }
+        synchronized(lock) {
+            checkIdentity(profileId,generation)
+            val pages=cache(profileId).tracks
+            pages.remove(key); pages[key]=Entry(result,nowMs())
+            while(pages.size>3) pages.remove(pages.keys.first())
+        }
+        return result
+    }
+    suspend fun playTrack(profileId: String, playlistId: String, position: Int) {
+        accounts.withAccessToken(profileId,setOf(SpotifyConfig.PLAYBACK_SCOPE)) { gateway.playTrack(it,playlistId,position) }
         invalidatePlayback(profileId)
     }
     private fun invalidatePlayback(profileId: String) {

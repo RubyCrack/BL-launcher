@@ -153,4 +153,114 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(SpotifyFailure.NO_ACTIVE_DEVICE,model.state.value.failure); assertFalse(model.state.value.canPlay)
         assertEquals(1,gateway.playbackCalls); model.close()
     }
+    @Test fun readOnlyBrowsingOpensDetailWithoutPlayingAndBackRetainsGrid() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway()
+        val accounts = SpotifyLibraryRepositoryTest().accounts(SpotifyConfig.READ_SCOPES)
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); model.loadMore(); settle()
+        val playlist = model.state.value.rows[21]!!
+        model.openPlaylist(playlist.id); settle()
+        assertEquals(playlist.id, model.state.value.selectedPlaylist?.id)
+        assertEquals(20, model.state.value.tracks.size); assertFalse(model.state.value.canPlay)
+        model.playSelected(); model.playTrack(0); settle()
+        assertEquals(0, gateway.plays); assertTrue(gateway.trackPlays.isEmpty())
+        model.backToLibrary(); assertNull(model.state.value.selectedPlaylist)
+        assertTrue(model.state.value.tracks.isEmpty()); assertEquals(40, model.state.value.rows.size)
+        model.close()
+    }
+    @Test fun forbiddenDetailDoesNotDisableHeaderPlayOrCloseTheBrowser() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { trackFailure = SpotifyRequestException(SpotifyFailure.FORBIDDEN) }
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+        assertEquals(SpotifyFailure.FORBIDDEN, model.state.value.detailFailure)
+        assertTrue(model.state.value.canPlay); model.playSelected(); model.playSelected(); settle()
+        assertEquals(1, gateway.plays); assertTrue(model.state.value.visible)
+        assertNotNull(model.state.value.selectedPlaylist); assertFalse(model.state.value.sending)
+        model.close()
+    }
+    @Test fun detailPreservesNullSlotsAndDuplicateTrackPositions() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
+            trackRows = List(20) { if (it == 0) null else SpotifyTrackItem("1111111111111111111111", "Repeated", "Artist", 1) }
+            context = SpotifyPlaybackContext(true, true, "0000000000000000000000", "1111111111111111111111")
+        }
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); val id = model.state.value.rows[0]!!.id
+        model.openPlaylist(id); settle(); model.loadMore(); model.loadMore(); settle()
+        assertEquals(listOf(id to 0, id to 20), gateway.trackReads)
+        assertEquals(40, model.state.value.tracks.size); assertNull(model.state.value.tracks[20])
+        model.playTrack(20); model.playTrack(23); model.playTrack(24); settle()
+        assertEquals(listOf(id to 23), gateway.trackPlays)
+        assertEquals("1111111111111111111111", model.state.value.currentTrackId)
+        assertEquals(2, gateway.playbackCalls); assertTrue(model.state.value.visible)
+        model.close()
+    }
+    @Test fun backTabAndCloseCancelDetailWithoutPublishingLateTracks() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { trackGate = CompletableDeferred() }
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); val id = model.state.value.rows[0]!!.id
+        model.openPlaylist(id); settle(); assertTrue(model.state.value.loadingTracks)
+        model.backToLibrary(); gateway.trackGate!!.complete(Unit); settle()
+        assertNull(model.state.value.selectedPlaylist); assertTrue(model.state.value.tracks.isEmpty())
+        gateway.trackGate = CompletableDeferred(); model.openPlaylist(id); settle()
+        model.switchTab(SpotifyLibraryTab.QUEUE); gateway.trackGate!!.complete(Unit); settle()
+        assertEquals(SpotifyLibraryTab.QUEUE, model.state.value.tab); assertTrue(model.state.value.tracks.isEmpty())
+        model.switchTab(SpotifyLibraryTab.PLAYLISTS); settle(); gateway.trackGate = CompletableDeferred()
+        model.openPlaylist(id); settle(); model.close(); gateway.trackGate!!.complete(Unit); settle()
+        assertFalse(model.state.value.visible); assertTrue(model.state.value.tracks.isEmpty())
+    }
+    @Test fun profileChangeDuringDetailDropsOldResultsAndPlaybackConfirmation() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { trackGate = CompletableDeferred() }
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+        model.open("RUBEN"); gateway.trackGate!!.complete(Unit); settle()
+        assertNull(model.state.value.selectedPlaylist); assertTrue(model.state.value.tracks.isEmpty())
+        model.openPlaylist(model.state.value.rows[0]!!.id); settle(); accounts.invalidatePending("RUBEN"); settle()
+        assertFalse(model.state.value.visible); model.close()
+    }
+    @Test fun trackFailureRequiresExplicitRefreshWithoutRepeatingPlaybackCommands() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway()
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+        gateway.trackFailure = SpotifyRequestException(SpotifyFailure.NETWORK)
+        model.loadMore(); settle(); model.loadMore(); settle()
+        assertEquals(20, model.state.value.tracks.size); assertEquals(2, gateway.trackReads.size)
+        assertEquals(SpotifyFailure.NETWORK, model.state.value.detailFailure)
+        gateway.trackFailure = null; model.refresh(); settle()
+        assertNull(model.state.value.detailFailure); assertEquals(3, gateway.trackReads.size)
+        gateway.playbackFailure = SpotifyRequestException(SpotifyFailure.NETWORK)
+        model.playTrack(1); settle()
+        assertEquals(1, gateway.trackPlays.size); assertFalse(model.state.value.sending)
+        assertEquals(SpotifyFailure.NETWORK, model.state.value.failure)
+        gateway.playbackFailure = null; model.refresh(); settle()
+        assertNull(model.state.value.failure); assertTrue(model.state.value.canPlay)
+        assertEquals(1, gateway.trackPlays.size); model.close()
+    }
+    @Test fun detailRefreshRestoresPlaybackAfterDeviceAppearsEvenWhenTracksAreForbidden() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { context = SpotifyPlaybackContext(false, false, null) }
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+        assertFalse(model.state.value.canPlay)
+        gateway.context = SpotifyPlaybackContext(true, true, null)
+        gateway.trackFailure = SpotifyRequestException(SpotifyFailure.FORBIDDEN)
+        model.refresh(); settle()
+        assertTrue(model.state.value.canPlay); assertNull(model.state.value.failure)
+        assertEquals(SpotifyFailure.FORBIDDEN, model.state.value.detailFailure)
+        model.playSelected(); settle(); assertEquals(1, gateway.plays); model.close()
+    }
+    @Test fun backDuringDetailPlaybackRefreshDoesNotLeaveGridLoading() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway()
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle(); model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+        gateway.playbackGate = CompletableDeferred(); model.refresh(); settle()
+        assertTrue(model.state.value.loading); model.backToLibrary(); gateway.playbackGate!!.complete(Unit); settle()
+        assertFalse(model.state.value.loading); assertNull(model.state.value.selectedPlaylist)
+        model.loadMore(); settle(); assertEquals(40, model.state.value.rows.size); model.close()
+    }
 }

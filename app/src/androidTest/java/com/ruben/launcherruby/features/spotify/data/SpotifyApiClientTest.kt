@@ -103,4 +103,104 @@ class SpotifyApiClientTest {
         try { client.skipNext("fake"); fail() } catch(e:SpotifyRequestException) { assertEquals(SpotifyFailure.NO_ACTIVE_DEVICE,e.failure) }
         assertEquals(3,t.requests.size)
     }
+
+    @Test fun playlistImagesAreOptionalAndChooseHttpsArtworkClosestToThreeHundredPixels() = runBlocking {
+        val t = Transport(body = """{"offset":0,"total":3,"items":[
+            {"id":"1111111111111111111111","name":"Ruta","description":"<p>Ruta &amp; <b>Rock</b></p>","images":[
+                {"width":300,"url":"http://i.scdn.co/insecure"},
+                {"width":640,"url":"https://i.scdn.co/large"},
+                {"width":250,"url":"https://i.scdn.co/small"},
+                {"width":310,"url":"https://i.scdn.co/closest"}]},
+            {"id":"2222222222222222222222","name":"Sin carátula"},
+            {"id":"3333333333333333333333","name":"Vacía","description":null,"images":[]}]}""")
+        val page = SpotifyApiClient(SpotifyHttpClient(t)).playlists("fake", 0)
+        assertEquals("https://i.scdn.co/closest", page.items[0]!!.imageUrl)
+        assertEquals("Ruta & Rock", page.items[0]!!.description!!.trim())
+        assertFalse(page.items[0]!!.description!!.contains('<'))
+        assertNull(page.items[1]!!.imageUrl); assertNull(page.items[1]!!.description)
+        assertNull(page.items[2]!!.imageUrl); assertNull(page.items[2]!!.description)
+    }
+
+    @Test fun playlistItemPagesKeepAbsoluteSlotsAndDuplicatesWhileExcludingLocalTracksAndEpisodes() = runBlocking {
+        val song = """{"id":"1111111111111111111111","type":"track","name":"Repetida","artists":[{"name":"Uno"},{"name":"Dos"}],"duration_ms":123456}"""
+        val t = Transport(body = """{"offset":20,"total":27,"items":[
+            {"item":$song},{"item":$song},null,{"item":null},
+            {"is_local":true,"item":$song},
+            {"item":{"type":"episode","id":"2222222222222222222222","name":"Podcast"}},
+            {"item":{"id":"3333333333333333333333","type":"track","name":"No disponible","artists":[],"duration_ms":0,"is_playable":false}}]}""")
+        val page = SpotifyApiClient(SpotifyHttpClient(t)).tracks("fake", "4444444444444444444444", 20)
+        assertEquals(20, page.offset); assertEquals(27, page.total); assertFalse(page.hasNext)
+        assertEquals(7, page.items.size)
+        assertEquals("1111111111111111111111", page.items[0]!!.id)
+        assertEquals(page.items[0]!!.id, page.items[1]!!.id)
+        assertEquals("Repetida", page.items[0]!!.title)
+        assertEquals("Uno, Dos", page.items[0]!!.artist)
+        assertEquals(123456L, page.items[0]!!.durationMs)
+        assertTrue(page.items[0]!!.playable)
+        for (index in 2..5) assertNull("slot $index must keep its position", page.items[index])
+        assertFalse(page.items[6]!!.playable)
+        assertEquals("Artista no disponible", page.items[6]!!.artist)
+        val request = t.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals("https", request.url.scheme); assertEquals("api.spotify.com", request.url.host)
+        assertEquals("/v1/playlists/4444444444444444444444/items", request.url.encodedPath)
+        assertEquals("20", request.url.queryParameter("limit")); assertEquals("20", request.url.queryParameter("offset"))
+        assertEquals("offset,total,next,items(is_local,item(id,type,name,artists(name),duration_ms,is_playable))",
+            request.url.queryParameter("fields"))
+        assertEquals("Bearer fake", request.header("Authorization"))
+    }
+
+    @Test fun itemPagesRejectMalformedOffsetsAndPrematureEmptyPages() = runBlocking {
+        val t = Transport(); val client = SpotifyApiClient(SpotifyHttpClient(t))
+        for (offset in listOf("0", "-1", "20.5", "\"20\"", "null")) {
+            t.body = """{"offset":$offset,"total":20,"items":[]}"""
+            try { client.tracks("fake", "1111111111111111111111", 20); fail("invalid offset accepted: $offset") }
+            catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, e.failure) }
+            try { client.playlists("fake", 20); fail("invalid playlist offset accepted: $offset") }
+            catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, e.failure) }
+        }
+        t.body = """{"offset":20,"total":21,"items":[]}"""
+        try { client.tracks("fake", "1111111111111111111111", 20); fail("premature empty track page accepted") }
+        catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, e.failure) }
+        try { client.playlists("fake", 20); fail("premature empty playlist page accepted") }
+        catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, e.failure) }
+        t.body = """{"offset":20,"total":20,"items":[]}"""
+        val complete = client.tracks("fake", "1111111111111111111111", 20)
+        assertTrue(complete.items.isEmpty()); assertFalse(complete.hasNext)
+    }
+
+    @Test fun currentTrackIdRequiresAValidTrackAndDoesNotTreatEpisodesAsTracks() = runBlocking {
+        val t = Transport(body = """{"device":{"is_active":true,"is_restricted":false},"item":{"type":"track","id":"1111111111111111111111"}}""")
+        val client = SpotifyApiClient(SpotifyHttpClient(t))
+        val playback = client.playback("fake")
+        assertTrue(playback.available); assertTrue(playback.controllable)
+        assertEquals("1111111111111111111111", playback.trackId)
+        for (item in listOf("""{"type":"track","id":"invalid"}""", """{"type":"track","id":null}""",
+            """{"type":"track"}""", """{"type":"episode","id":"1111111111111111111111"}""", "null")) {
+            t.body = """{"item":$item}"""
+            assertNull(client.playback("fake").trackId)
+        }
+    }
+
+    @Test fun playTrackSendsOnlyPlaylistContextAndAbsolutePositionToActiveDevice() = runBlocking {
+        val t = Transport(204); val client = SpotifyApiClient(SpotifyHttpClient(t))
+        client.playTrack("fake", "1111111111111111111111", 37)
+        val request = t.requests.single(); val buffer = Buffer(); request.body!!.writeTo(buffer)
+        assertEquals("PUT", request.method); assertEquals("/v1/me/player/play", request.url.encodedPath)
+        assertNull(request.url.query); assertEquals("Bearer fake", request.header("Authorization"))
+        val payload = org.json.JSONObject(buffer.readUtf8())
+        assertEquals(2, payload.length())
+        assertEquals("spotify:playlist:1111111111111111111111", payload.getString("context_uri"))
+        assertEquals(1, payload.getJSONObject("offset").length())
+        assertEquals(37, payload.getJSONObject("offset").getInt("position"))
+    }
+
+    @Test fun forbiddenTrackReadAndPlaybackRemainErrorsWithoutRetryOrEmptySuccess() = runBlocking {
+        val t = Transport(403, "{}"); val client = SpotifyApiClient(SpotifyHttpClient(t))
+        try { client.tracks("fake", "1111111111111111111111", 0); fail("forbidden items became success") }
+        catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.FORBIDDEN, e.failure) }
+        try { client.playTrack("fake", "1111111111111111111111", 37); fail("forbidden playback became success") }
+        catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.FORBIDDEN, e.failure) }
+        assertEquals(2, t.requests.size)
+    }
 }

@@ -8,8 +8,11 @@ import com.ruben.launcherruby.features.spotify.auth.*
 /** Lazy application-only composition. Construction starts no work. */
 internal class SpotifyServices private constructor(context: Context) {
     private val libraryDelegate: Lazy<SpotifyLibraryRepository> = lazy { SpotifyLibraryRepository(accounts, SpotifyApiClient()) }
+    private val artworkDelegate = lazy { SpotifyArtworkLoader(context) }
+    val artwork: SpotifyArtworkLoader get() = artworkDelegate.value
     val accounts: SpotifyAccountRepository = SpotifyAccountRepository(AndroidSpotifyCredentialStore(context), SpotifyTokenGateway(), nowElapsedMs = SystemClock::elapsedRealtime, onInvalidated = { profile ->
         if (libraryDelegate.isInitialized()) libraryDelegate.value.invalidate(profile)
+        if (artworkDelegate.isInitialized()) artworkDelegate.value.invalidate(profile)
     })
     val library: SpotifyLibraryRepository get() = libraryDelegate.value
     companion object {

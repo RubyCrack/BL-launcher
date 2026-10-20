@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.spotify.data
 
 import com.ruben.launcherruby.features.spotify.auth.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -19,7 +20,14 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             val slots = (0 until items.length()).map { i ->
                 if (items.isNull(i)) null else {
                     val item = items.getJSONObject(i)
-                    SpotifyPlaylist(id(item.getString("id")), name(item.getString("name")))
+                    val images=item.optJSONArray("images")
+                    val image=(0 until (images?.length() ?: 0)).mapNotNull { images?.optJSONObject(it) }
+                        .filter { it.optString("url").startsWith("https://") }
+                        .minByOrNull { kotlin.math.abs(it.optInt("width",300)-300) }?.optString("url")
+                    val description=(item.opt("description") as? String)?.take(2_000)?.let {
+                        cleanText(android.text.Html.fromHtml(it,android.text.Html.FROM_HTML_MODE_LEGACY).toString()).ifBlank { null }
+                    }
+                    SpotifyPlaylist(id(item.getString("id")), name(item.getString("name")),image,description)
                 }
             }
             require(offset + slots.size <= total || slots.isEmpty())
@@ -35,7 +43,9 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             val playlistId = if (context?.optString("type") == "playlist") {
                 val uri = context.getString("uri"); require(uri.startsWith("spotify:playlist:")); id(uri.removePrefix("spotify:playlist:"))
             } else null
-            SpotifyPlaybackContext(true, device?.optBoolean("is_active") == true && !device.optBoolean("is_restricted", true), playlistId)
+            val track=json.optJSONObject("item")?.takeIf { it.optString("type")=="track" }?.opt("id") as? String
+            SpotifyPlaybackContext(true, device?.optBoolean("is_active") == true && !device.optBoolean("is_restricted", true), playlistId,
+                track?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) })
         }
     }
     override suspend fun playlistName(accessToken: String, playlistId: String): String = withContext(Dispatchers.IO) {
@@ -62,6 +72,33 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
     }
     override suspend fun skipNext(accessToken: String) = withContext(Dispatchers.IO) {
         val response=http.execute(builder(accessToken,"/me/player/next").post("".toRequestBody(null)).build())
+        if(response.status!=204) throw failure(response,playing=true)
+    }
+    override suspend fun tracks(accessToken: String, playlistId: String, offset: Int): SpotifyTrackPage = withContext(Dispatchers.IO) {
+        id(playlistId); require(offset in 0..100_000 && offset%20==0)
+        parse {
+            val fields="offset,total,next,items(is_local,item(id,type,name,artists(name),duration_ms,is_playable))"
+            val json=JSONObject(body(request(accessToken,"/playlists/$playlistId/items?limit=20&offset=$offset&fields=$fields")))
+            require(integer(json,"offset")==offset)
+            val total=integer(json,"total"); val items=json.getJSONArray("items"); require(items.length()<=20)
+            val rows=(0 until items.length()).map { index ->
+                val wrapper=items.optJSONObject(index)
+                val track=wrapper?.optJSONObject("item") ?: wrapper?.optJSONObject("track")
+                if(track==null || wrapper.optBoolean("is_local") || track.optString("type")!="track") null
+                else SpotifyTrackItem(id(track.getString("id")),cleanText(track.getString("name")).ifBlank { "Sin título" },
+                    track.optJSONArray("artists")?.let { artists -> cleanText((0 until artists.length())
+                        .mapNotNull { artists.optJSONObject(it)?.opt("name") as? String }.joinToString(", ")) }.orEmpty().ifBlank { "Artista no disponible" },
+                    integer(track,"duration_ms").toLong(),track.optBoolean("is_playable",true))
+            }
+            require(offset+rows.size<=total && (rows.isNotEmpty() || offset>=total))
+            SpotifyTrackPage(offset,total,rows,offset+rows.size<total)
+        }
+    }
+    override suspend fun playTrack(accessToken: String, playlistId: String, position: Int) = withContext(Dispatchers.IO) {
+        id(playlistId); require(position in 0..100_000)
+        val payload=JSONObject().put("context_uri","spotify:playlist:$playlistId")
+            .put("offset",JSONObject().put("position",position)).toString()
+        val response=http.execute(builder(accessToken,"/me/player/play").put(payload.toRequestBody("application/json".toMediaType())).build())
         if(response.status!=204) throw failure(response,playing=true)
     }
     private fun queueItem(item: JSONObject): SpotifyQueueItem? {
@@ -98,6 +135,7 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
         return raw.toInt().also { require(it >= 0 && raw.toDouble() == it.toDouble()) }
     }
     private inline fun <T> parse(block: () -> T): T = try { block() }
+        catch (e: CancellationException) { throw e }
         catch (e: SpotifyRequestException) { throw e }
         catch (_: Exception) { throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE) }
 }

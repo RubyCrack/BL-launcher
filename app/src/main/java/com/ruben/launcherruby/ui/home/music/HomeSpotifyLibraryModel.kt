@@ -21,6 +21,7 @@ internal class HomeSpotifyLibraryModel(
     private var identity = 0L
     private var operation: Job? = null
     private var identityWatcher: Job? = null
+    private var detailOperation: Job? = null
     fun open(profileId: String, tab: SpotifyLibraryTab = SpotifyLibraryTab.PLAYLISTS) {
         if (state.value.visible && profile == profileId && state.value.tab == tab) return
         stopWork(); SpotifyConfig.requireProfile(profileId)
@@ -36,10 +37,21 @@ internal class HomeSpotifyLibraryModel(
     fun loadMore() {
         val current = state.value
         if(current.tab!=SpotifyLibraryTab.PLAYLISTS) return
+        if (current.selectedPlaylist != null) {
+            if (current.detailFailure == null) current.nextTrackOffset?.let { loadTracks(it, false) }
+            return
+        }
         if (current.failure == null || current.failure == SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED ||
             current.failure == SpotifyFailure.NO_ACTIVE_DEVICE) current.nextOffset?.let { load(it, false, false) }
     }
-    fun refresh() { if(state.value.tab==SpotifyLibraryTab.QUEUE) loadQueue(true) else load(0, true, true) }
+    fun refresh() {
+        if (state.value.selectedPlaylist != null) {
+            if (operation?.isActive == true) return
+            loadTracks(0, true)
+            refreshPlayback()
+        }
+        else if(state.value.tab==SpotifyLibraryTab.QUEUE) loadQueue(true) else load(0, true, true)
+    }
     private fun valid(request: Long, selected: String): Boolean = request == version && selected == profile && accounts.generation(selected) == identity
     private fun load(offset: Int, force: Boolean, readPlayback: Boolean) {
         if (!state.value.visible || operation?.isActive == true) return
@@ -77,12 +89,100 @@ internal class HomeSpotifyLibraryModel(
                 } ?: "Sin playlist activa"
                 if (!valid(request, selected)) return@launch
                 mutable.value = availableState.copy(loading = false, contextLabel = label,
+                    currentTrackId = if (readPlayback) playbackValue?.trackId else previous.currentTrackId,
                     currentPlaylistId = if (readPlayback) playbackValue?.playlistId else previous.currentPlaylistId,
                     canPlay = canControl && (playbackValue?.controllable ?: previous.canPlay),
                     failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED else if (playbackValue != null && !playbackValue.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else if (playbackValue == null) previous.failure else null,
                     showAccountAction = !canControl, showPreviousData = if (readPlayback) false else previous.showPreviousData)
             } catch (e: CancellationException) { throw e }
             catch (e: SpotifyRequestException) { publishFailure(request, selected, e.failure, availableState) }
+        }
+    }
+    fun openPlaylist(playlistId: String) {
+        val current = state.value
+        if (!current.visible || current.tab != SpotifyLibraryTab.PLAYLISTS || current.sending) return
+        val playlist = current.rows.firstOrNull { it?.id == playlistId } ?: return
+        version++; operation?.cancel(); operation = null
+        detailOperation?.cancel(); detailOperation = null
+        mutable.value = current.copy(selectedPlaylist = playlist, tracks = emptyList(), trackTotal = 0,
+            nextTrackOffset = null, detailFailure = null, loading = false, loadingTracks = false)
+        loadTracks(0, false)
+    }
+    fun backToLibrary() {
+        val current = state.value
+        if (current.selectedPlaylist == null) return
+        version++; detailOperation?.cancel(); detailOperation = null
+        operation?.cancel(); operation = null
+        mutable.value = current.copy(selectedPlaylist = null, tracks = emptyList(), trackTotal = 0,
+            nextTrackOffset = null, loading = false, loadingTracks = false, detailFailure = null, sending = false)
+    }
+    private fun loadTracks(offset: Int, force: Boolean) {
+        val current = state.value
+        val playlist = current.selectedPlaylist ?: return
+        val selected = profile ?: return
+        if (!current.visible || detailOperation?.isActive == true) return
+        val request = version
+        mutable.value = current.copy(loadingTracks = true, detailFailure = null)
+        detailOperation = scope.launch {
+            try {
+                val page = repository.tracks(selected, playlist.id, offset, force)
+                if (page.offset != offset || (page.hasNext && page.items.size != 20))
+                    throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
+                if (!valid(request, selected)) return@launch
+                val latest = state.value
+                mutable.value = latest.copy(loadingTracks = false, trackTotal = page.total,
+                    tracks = (if (offset == 0) page.items else latest.tracks.take(offset) + page.items).take(page.total),
+                    nextTrackOffset = (offset + 20).takeIf { page.hasNext && it <= 100_000 })
+            } catch (e: CancellationException) { throw e }
+            catch (e: SpotifyRequestException) {
+                if (valid(request, selected)) mutable.value = state.value.copy(loadingTracks = false, detailFailure = e.failure)
+            }
+        }
+    }
+    private fun refreshPlayback() {
+        val selected = profile ?: return
+        val request = version
+        mutable.value = state.value.copy(loading = true)
+        operation = scope.launch {
+            try {
+                val canControl = accounts.canControlPlayback(selected)
+                val playback = repository.playback(selected, true)
+                if (valid(request, selected)) mutable.value = state.value.copy(loading = false,
+                    currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId,
+                    canPlay = canControl && playback.controllable, showAccountAction = !canControl,
+                    failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED
+                        else if (!playback.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else null)
+            } catch (e: CancellationException) { throw e }
+            catch (e: SpotifyRequestException) {
+                if (valid(request, selected)) publishFailure(request, selected, e.failure, state.value)
+            }
+        }
+    }
+    fun playSelected() { playDetail(null) }
+    fun playTrack(position: Int) { playDetail(position) }
+    private fun playDetail(position: Int?) {
+        val current = state.value
+        val playlist = current.selectedPlaylist ?: return
+        val selected = profile ?: return
+        if (!current.visible || current.sending || !current.canPlay || operation?.isActive == true) return
+        if (position != null && current.tracks.getOrNull(position)?.playable != true) return
+        val request = version
+        mutable.value = current.copy(sending = true, failure = null)
+        operation = scope.launch {
+            try {
+                if (position == null) repository.play(selected, playlist.id)
+                else repository.playTrack(selected, playlist.id, position)
+                if (!valid(request, selected)) return@launch
+                // Confirm once after ACK; the command is never retried on a read failure.
+                val playback = repository.playback(selected, true)
+                if (valid(request, selected)) mutable.value = state.value.copy(sending = false,
+                    currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId,
+                    canPlay = playback.controllable,
+                    failure = if (playback.controllable) null else SpotifyFailure.NO_ACTIVE_DEVICE)
+            } catch (e: CancellationException) { throw e }
+            catch (e: SpotifyRequestException) {
+                if (valid(request, selected)) publishFailure(request, selected, e.failure, state.value)
+            }
         }
     }
     fun select(playlistId: String) {
@@ -154,6 +254,6 @@ internal class HomeSpotifyLibraryModel(
     }
     private fun stopWork() {
         version++; identityWatcher?.cancel(); identityWatcher = null
-        operation?.cancel(); operation = null; profile = null
+        operation?.cancel(); operation = null; detailOperation?.cancel(); detailOperation = null; profile = null
     }
 }

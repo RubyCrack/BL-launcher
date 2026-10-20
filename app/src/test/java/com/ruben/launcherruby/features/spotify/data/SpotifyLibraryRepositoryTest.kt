@@ -11,6 +11,7 @@ class SpotifyLibraryRepositoryTest {
         var gate: CompletableDeferred<Unit>? = null
         var failure: SpotifyRequestException? = null
         var context = SpotifyPlaybackContext(true, true, null)
+        var playbackGate: CompletableDeferred<Unit>? = null
         var playbackFailure: SpotifyRequestException? = null
         var nameFailure: SpotifyRequestException? = null
         var playGate: CompletableDeferred<Unit>? = null
@@ -18,11 +19,21 @@ class SpotifyLibraryRepositoryTest {
         var queueValue=SpotifyQueue(SpotifyQueueItem("Actual","Artista"),listOf(SpotifyQueueItem("Siguiente","Artista")))
         var queueGate: CompletableDeferred<Unit>? = null; var skipGate: CompletableDeferred<Unit>? = null
         var queueFailure: SpotifyRequestException? = null; var skipFailure: SpotifyRequestException? = null
+        val trackReads = mutableListOf<Pair<String, Int>>()
+        val trackPlays = mutableListOf<Pair<String, Int>>()
+        var trackGate: CompletableDeferred<Unit>? = null
+        var trackRows: List<SpotifyTrackItem?>? = null
+        var trackFailure: SpotifyRequestException? = null
+        override suspend fun tracks(accessToken: String, playlistId: String, offset: Int): SpotifyTrackPage {
+            trackReads += playlistId to offset; trackGate?.await(); trackFailure?.let { throw it }
+            return SpotifyTrackPage(offset, 40, trackRows ?: List(20) { SpotifyTrackItem("1111111111111111111111", "Track", "Artist", 90_000) }, offset == 0)
+        }
+        override suspend fun playTrack(accessToken: String, playlistId: String, position: Int) { trackPlays += playlistId to position }
         override suspend fun playlists(accessToken: String, offset: Int): SpotifyPlaylistPage {
             offsets += offset; gate?.await(); failure?.let { throw it }
             return SpotifyPlaylistPage(offset, 100, (offset until offset + 20).map { SpotifyPlaylist(it.toString().padStart(22, '0'), "Playlist $it") }, offset < 80)
         }
-        override suspend fun playback(accessToken: String): SpotifyPlaybackContext { playbackCalls++; playbackFailure?.let { throw it }; return context }
+        override suspend fun playback(accessToken: String): SpotifyPlaybackContext { playbackCalls++; playbackGate?.await(); playbackFailure?.let { throw it }; return context }
         override suspend fun playlistName(accessToken: String, playlistId: String): String { names++; nameFailure?.let { throw it }; return "Outside page" }
         override suspend fun play(accessToken: String, playlistId: String) { plays++; playGate?.await() }
         override suspend fun queue(accessToken: String): SpotifyQueue {
@@ -84,5 +95,22 @@ class SpotifyLibraryRepositoryTest {
         val read=async { repo.queue("PAPA") }; yield(); account.invalidatePending("PAPA"); gateway.queueGate!!.complete(Unit)
         try { read.await(); fail("stale queue cached") } catch(_: CancellationException) { }
         repo.queue("PAPA"); assertEquals(2,gateway.queueCalls)
+    }
+    @Test fun tracksAreCachedByPlaylistPageProfileAndCredentialIdentity() = runBlocking {
+        val account=accounts(); val gateway=Gateway(); val repo=SpotifyLibraryRepository(account,gateway)
+        val a="1111111111111111111111"; val b="2222222222222222222222"
+        repo.tracks("PAPA",a,0); repo.tracks("PAPA",a,0); repo.tracks("PAPA",a,20)
+        repo.tracks("PAPA",b,0); repo.tracks("RUBEN",a,0)
+        assertEquals(listOf(a to 0,a to 20,b to 0,a to 0),gateway.trackReads)
+        account.invalidatePending("PAPA"); repo.tracks("PAPA",a,0)
+        assertEquals(5,gateway.trackReads.size)
+    }
+    @Test fun lateTrackPageIsRejectedAndPlayPreservesAbsolutePosition() = runBlocking {
+        val account=accounts(); val gateway=Gateway().apply { trackGate=CompletableDeferred() }
+        val repo=SpotifyLibraryRepository(account,gateway); val id="1111111111111111111111"
+        val read=async { repo.tracks("PAPA",id,0) }; yield(); account.invalidatePending("PAPA")
+        gateway.trackGate!!.complete(Unit)
+        try { read.await(); fail("old tracks accepted") } catch(_: CancellationException) { }
+        repo.playTrack("PAPA",id,23); assertEquals(listOf(id to 23),gateway.trackPlays)
     }
 }

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="64dp" android:focusable="true" android:clickable="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+        android:paddingStart="12dp" android:paddingEnd="12dp" android:gravity="center_vertical">
+    <TextView android:id="@+id/spotifyTrackNumber" android:layout_width="36dp" android:layout_height="match_parent" android:layout_marginEnd="10dp"
+        android:gravity="center_vertical" android:fontFamily="@font/inter" android:textSize="14sp" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:id="@+id/spotifyTrackTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:fontFamily="@font/inter_medium" android:textSize="15sp" android:includeFontPadding="false"
+            android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/spotifyTrackArtist" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:fontFamily="@font/inter" android:textSize="13sp" android:includeFontPadding="false"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <TextView android:id="@+id/spotifyTrackDuration" android:layout_width="48dp" android:layout_height="match_parent"
+        android:layout_marginStart="10dp" android:gravity="end|center_vertical" android:fontFamily="@font/inter"
+        android:textSize="14sp" android:importantForAccessibility="no" />
+</LinearLayout>
+    <View android:id="@+id/spotifyTrackDivider" android:layout_width="match_parent" android:layout_height="1dp"
+        android:layout_gravity="bottom" android:importantForAccessibility="no" />
+</FrameLayout>

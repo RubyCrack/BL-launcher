@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="96dp" android:orientation="vertical"
-    android:padding="8dp" android:gravity="center_vertical" android:focusable="true" android:clickable="true">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="28dp"
-        android:orientation="horizontal" android:gravity="center_vertical">
-        <ImageView android:id="@+id/spotifyFolderIcon" android:layout_width="32dp" android:layout_height="28dp"
-            android:src="@drawable/ic_spotify_folder" android:importantForAccessibility="no" />
-        <TextView android:id="@+id/spotifyFolderCurrent" android:layout_width="0dp" android:layout_height="match_parent"
-            android:layout_weight="1" android:gravity="end|center_vertical" android:text="@string/spotify_playlist_current"
-            android:fontFamily="@font/inter" android:textSize="12sp" android:textStyle="bold" android:includeFontPadding="false" android:visibility="invisible" />
-    </LinearLayout>
-    <TextView android:id="@+id/spotifyFolderName" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="4dp" android:fontFamily="@font/inter" android:textSize="18sp" android:textStyle="bold"
-        android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" />
-</LinearLayout>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:padding="8dp" android:focusable="true" android:clickable="true">
+    <ImageView android:id="@+id/spotifyAlbumArt" android:layout_width="0dp" android:layout_height="0dp"
+        android:scaleType="centerCrop" android:src="@drawable/ic_music_note" android:importantForAccessibility="no"
+        app:layout_constraintDimensionRatio="1:1" app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" />
+    <TextView android:id="@+id/spotifyFolderCurrent" android:layout_width="wrap_content" android:layout_height="24dp"
+        android:paddingStart="6dp" android:paddingEnd="6dp" android:gravity="center" android:text="@string/spotify_playlist_current"
+        android:fontFamily="@font/inter" android:textSize="12sp" android:textStyle="bold" android:includeFontPadding="false"
+        android:visibility="invisible" app:layout_constraintEnd_toEndOf="@id/spotifyAlbumArt" app:layout_constraintBottom_toBottomOf="@id/spotifyAlbumArt" />
+    <TextView android:id="@+id/spotifyFolderName" android:layout_width="0dp" android:layout_height="42dp"
+        android:layout_marginTop="6dp" android:fontFamily="@font/inter_medium" android:textSize="16sp"
+        android:lineSpacingExtra="2dp" android:paddingStart="4dp" android:paddingEnd="4dp"
+        android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end" android:gravity="center_vertical"
+        app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/spotifyAlbumArt" app:layout_constraintBottom_toBottomOf="parent" />
+</androidx.constraintlayout.widget.ConstraintLayout>
