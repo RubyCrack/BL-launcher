@@ -101,6 +101,7 @@ class CardMusicPresentationTest {
                             for(j in i+1 until ids.size) assertFalse("Transport overlaps at $width/$height/$style",Rect.intersects(bounds(root,button),bounds(root,find(ids[j]))))
                         }
                         assertFalse(Rect.intersects(bounds(root,find(R.id.btnSpotifyPlaylists)),bounds(root,album)))
+                        assertFalse(Rect.intersects(bounds(root,find(R.id.btnSelectorMusica)),bounds(root,album)))
                         find<android.widget.ProgressBar>(R.id.musicProgress).apply { max=257_000; progress=70_000 }
                         find<com.ruben.launcherruby.ui.views.HorizontalFillProgressView>(R.id.musicProgressBlock).apply { max=257_000; progress=70_000 }
                         find<com.ruben.launcherruby.ui.views.PillProgressView>(R.id.musicProgressRing).apply { max=257_000; progress=70_000 }
@@ -140,6 +141,146 @@ class CardMusicPresentationTest {
         } finally {
             instrumentation.runOnMainSync { activity.finish() }; art.recycle()
         }
+    }
+
+    @Test fun cardCoverUsesAvailableWidthBetweenHeaderActionsWhenHeightPermits() {
+        val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        try {
+            instrumentation.runOnMainSync {
+                val root=LayoutInflater.from(activity).inflate(R.layout.activity_home_card,null)
+                activity.setContentView(root)
+                root.findViewById<TextView>(R.id.txtSongName).text="Nombre del tema"
+                root.findViewById<TextView>(R.id.txtArtistAndAlbum).text="Artista"
+                val density=root.resources.displayMetrics.density
+                measure(root,(800*density).toInt(),(1200*density).toInt())
+                val content=root.findViewById<View>(R.id.cardMusicContent)
+                val album=root.findViewById<View>(R.id.cardAlbum)
+                val selector=root.findViewById<View>(R.id.btnSelectorMusica)
+                val available=content.width-2*(selector.width+(8*density+.5f).toInt())
+                assertEquals("A tall viewport must use the free width between actions",available,album.width)
+                assertTrue("The old percentage cap is gone",album.width>content.width*.46f)
+                assertEquals(album.width,album.height)
+                assertTrue(bounds(root,content).contains(bounds(root,album)))
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun classicLargerArtworkAndTouchTargetsFitCompactAndTallPanels() {
+        val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        try {
+            instrumentation.runOnMainSync {
+                for(scale in listOf(1f,1.3f)) for((width,height) in listOf(800 to 480,1024 to 600,1280 to 720))
+                    for(style in listOf("line","block","ring")) {
+                        val config=Configuration(activity.resources.configuration).apply { fontScale=scale }
+                        val context=activity.createConfigurationContext(config)
+                        val root=LayoutInflater.from(android.view.ContextThemeWrapper(context,R.style.Theme_LauncherRuby))
+                            .inflate(R.layout.activity_home,null)
+                        activity.setContentView(root)
+                        fun <T:View> find(id:Int):T = root.findViewById(id)
+                        find<TextView>(R.id.txtSongName).text="Una canción larga para comprobar el espacio"
+                        find<TextView>(R.id.txtArtistAndAlbum).text="Artista invitado · Álbum"
+                        find<TextView>(R.id.txtNextTrack).apply { text="Siguiente · Otra canción"; visibility=View.VISIBLE }
+                        find<View>(R.id.btnSpotifyPlaylists).visibility=View.VISIBLE
+                        find<TextView>(R.id.txtTimeCurrent).text="120:59"; find<TextView>(R.id.txtTimeTotal).text="180:00"
+                        val ui=HomeMusicUiController()
+                        ui.bindViews(HomeMusicUiController.MusicViews(find(R.id.musicProgress),find(R.id.musicProgressBlock),find(R.id.musicProgressRing),
+                            find(R.id.progressContainer),find(R.id.cardAlbum),find(R.id.txtTimeCurrent),find(R.id.txtTimeTotal),find(R.id.btnPlayPause),
+                            find(R.id.controlsLayout),find(R.id.btnPrev),find(R.id.btnNext),find(R.id.btnSelectorMusica)),false)
+                        ui.updateControls(false,false,true,style,257_000L,true,false)
+                        val density=root.resources.displayMetrics.density
+                        measure(root,(width*density).toInt(),(height*density).toInt())
+                        val widget=find<View>(R.id.musicWidget)
+                        val album=find<MaterialCardView>(R.id.cardAlbum)
+                        assertEquals(album.width,album.height)
+                        assertTrue(bounds(root,widget).contains(bounds(root,album)))
+                        val roomy=height==720
+                        if(height>=600) assertEquals(((if(roomy) 124 else 112)*density+.5f).toInt(),album.width)
+                        assertEquals(20*density,album.radius,.01f)
+                        val ids=listOf(R.id.btnShuffle,R.id.btnPrev,R.id.btnPlayPause,R.id.btnNext,R.id.btnRepeat)
+                        for((index,id) in ids.withIndex()) {
+                            val view=find<View>(id); val target=if(id==R.id.btnPlayPause) { if(roomy) 72 else 64 } else if(roomy) 56 else 52
+                            assertEquals((target*density+.5f).toInt(),view.width)
+                            assertEquals((target*density+.5f).toInt(),view.height)
+                            assertTrue("Button outside Classic $width/$height/$scale/$style",bounds(root,widget).contains(bounds(root,view)))
+                            assertFalse("Artwork overlaps transport",Rect.intersects(bounds(root,album),bounds(root,view)))
+                            for(other in ids.drop(index+1)) assertFalse(Rect.intersects(bounds(root,view),bounds(root,find(other))))
+                        }
+                        val times=find<View>(R.id.txtTimeCurrent)
+                        assertTrue(times.isShown); assertTrue(bounds(root,widget).contains(bounds(root,times)))
+                        if(style!="ring") {
+                            val seek=find<View>(R.id.musicProgressTouch)
+                            assertTrue(seek.height>=44*density)
+                            assertTrue(bounds(root,widget).contains(bounds(root,seek)))
+                            for(id in ids+listOf(R.id.cardAlbum,R.id.txtSongName,R.id.txtArtistAndAlbum,R.id.txtNextTrack,R.id.btnSpotifyPlaylists,R.id.btnSelectorMusica)) {
+                                val other=find<View>(id)
+                                if(other.isShown) assertFalse("Seek overlaps $id at $width/$height/$scale",Rect.intersects(bounds(root,seek),bounds(root,other)))
+                            }
+                        }
+                        for(id in listOf(R.id.txtSongName,R.id.txtArtistAndAlbum,R.id.txtNextTrack)) {
+                            val text=find<TextView>(id)
+                            if(text.isShown) assertTrue(bounds(root,widget).contains(bounds(root,text)))
+                        }
+                        if(scale==1f) {
+                            val image=Bitmap.createBitmap(widget.width,widget.height,Bitmap.Config.ARGB_8888)
+                            try { widget.draw(Canvas(image)); File(activity.externalCacheDir,"classic-music-$width-$height-$style.png")
+                                .outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) } }
+                            finally { image.recycle() }
+                        }
+                    }
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun classicRoomyPanelCentersProgressBelowLargerMetadata() {
+        val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        try {
+            instrumentation.runOnMainSync {
+                val root=LayoutInflater.from(activity).inflate(R.layout.activity_home,null)
+                activity.setContentView(root)
+                val widget=root.findViewById<ClassicMusicPanelLayout>(R.id.musicWidget)
+                fun <T:View> find(id:Int):T = widget.findViewById(id)
+                val density=widget.resources.displayMetrics.density
+                find<TextView>(R.id.txtSongName).text="Ay Bendito (with Manuel)"
+                find<TextView>(R.id.txtArtistAndAlbum).text="Pausado"
+                find<TextView>(R.id.txtNextTrack).apply { text="Siguiente · DAALE — mvrk"; visibility=View.VISIBLE }
+                find<View>(R.id.btnSpotifyPlaylists).visibility=View.VISIBLE
+                find<ImageView>(R.id.imgAppActual).setImageResource(R.drawable.ic_spotify)
+                find<ImageView>(R.id.imgAlbum).setImageResource(R.drawable.ic_music_note)
+                val ui=HomeMusicUiController()
+                ui.bindViews(HomeMusicUiController.MusicViews(find(R.id.musicProgress),find(R.id.musicProgressBlock),find(R.id.musicProgressRing),
+                    find(R.id.progressContainer),find(R.id.cardAlbum),find(R.id.txtTimeCurrent),find(R.id.txtTimeTotal),find(R.id.btnPlayPause),
+                    find(R.id.controlsLayout),find(R.id.btnPrev),find(R.id.btnNext),find(R.id.btnSelectorMusica)),false)
+                for(style in listOf("line","block","ring")) {
+                    ui.updateControls(false,false,true,style,175_000L,true,false)
+                    measure(widget,(560*density).toInt(),(280*density).toInt())
+                    assertEquals((124*density+.5f).toInt(),find<View>(R.id.cardAlbum).width)
+                    assertEquals((72*density+.5f).toInt(),find<View>(R.id.btnPlayPause).width)
+                    assertEquals((56*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
+                    assertEquals(32f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtSongName).textSize,.01f)
+                    assertEquals(22f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtArtistAndAlbum).textSize,.01f)
+                    assertEquals(18f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtNextTrack).textSize,.01f)
+                    val lane=bounds(widget,find(R.id.classicTimeline))
+                    assertTrue(lane.top>=bounds(widget,find(R.id.txtNextTrack)).bottom)
+                    assertTrue(lane.bottom<=bounds(widget,find(R.id.controlsLayout)).top)
+                    if(style!="ring") {
+                        val bar=bounds(widget,find<View>(if(style=="line") R.id.musicProgress else R.id.musicProgressBlock))
+                        assertTrue("Progress should sit below the middle: $bar",bar.centerY() in (widget.height*.55f).toInt()..(widget.height*.62f).toInt())
+                        assertEquals(widget.width-widget.paddingRight,bar.right)
+                        assertTrue(bar.right>bounds(widget,find(R.id.txtSongName)).right)
+                        val image=Bitmap.createBitmap(widget.width,widget.height,Bitmap.Config.ARGB_8888)
+                        try { widget.draw(Canvas(image)); File(activity.externalCacheDir,"classic-centered-$style.png")
+                            .outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) } }
+                        finally { image.recycle() }
+                    }
+                    ui.updateControls(true,false,true,style,0,true,false)
+                    measure(widget,(560*density).toInt(),(280*density).toInt())
+                    assertEquals((64*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
+                }
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 
     @Test fun staticPaletteCannotBeRestartedByLifecycleOrCanvasCallbacks() {

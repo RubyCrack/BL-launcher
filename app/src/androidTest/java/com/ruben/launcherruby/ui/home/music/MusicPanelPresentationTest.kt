@@ -279,8 +279,11 @@ class MusicPanelPresentationTest {
                 File(activity.filesDir, "radio-${if(card) "card" else "classic"}-$height.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 image.recycle()
                 ui.updateControls(false, false, true, "line", 180_000, false, false)
-                assertEquals((48 * density + 0.5f).toInt(), find<View>(R.id.btnPrev)!!.layoutParams.width)
-                assertEquals((56 * density + 0.5f).toInt(), controls.layoutParams.height)
+                root.measure(View.MeasureSpec.makeMeasureSpec((1024*density).toInt(),View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((height*density).toInt(),View.MeasureSpec.EXACTLY))
+                root.layout(0,0,root.measuredWidth,root.measuredHeight)
+                assertEquals(((if(card) 48 else 52) * density + 0.5f).toInt(), find<View>(R.id.btnPrev)!!.width)
+                assertEquals((64*density+0.5f).toInt(),controls.layoutParams.height)
             }
             wave.detener()
         }

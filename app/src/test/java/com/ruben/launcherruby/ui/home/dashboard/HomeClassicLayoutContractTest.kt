@@ -99,15 +99,23 @@ class HomeClassicLayoutContractTest {
             assertDimensionAtLeast(layout, id, "layout_width", 48)
             assertDimensionAtLeast(layout, id, "layout_height", 48)
         }
+        assertDimensionAtLeast(layout, "controlsLayout", "layout_height", 64)
+        assertDimensionAtLeast(layout, "btnPlayPause", "layout_width", 64)
+        assertDimensionAtLeast(layout, "btnPlayPause", "layout_height", 64)
+        listOf("btnPrev", "btnNext", "btnShuffle", "btnRepeat").forEach { id ->
+            assertDimensionAtLeast(layout,id,"layout_width",52)
+            assertDimensionAtLeast(layout,id,"layout_height",52)
+        }
         assertTrue(openingTag(layout, "btnShuffle").contains("@drawable/ic_classic_shuffle"))
         assertTrue(openingTag(layout, "btnRepeat").contains("@drawable/ic_classic_repeat"))
-        assertDimensionAtLeast(layout, "progressContainer", "layout_height", 48)
+        assertDimensionAtLeast(layout, "classicTimeline", "layout_height", 48)
+        assertTrue(openingTag(layout, "progressContainer").contains("android:layout_height=\"match_parent\""))
     }
 
     @Test
     fun classicMusicMetadataIsReadable() {
-        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"84dp\""))
-        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"84dp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_width=\"112dp\""))
+        assertTrue(openingTag(layout, "cardAlbum").contains("android:layout_height=\"112dp\""))
         assertTrue(openingTag(layout, "txtSongName").contains("android:textSize=\"27sp\""))
         assertTrue(openingTag(layout, "txtArtistAndAlbum").contains("android:textSize=\"18sp\""))
         assertTrue(openingTag(layout, "txtNextTrack").contains("android:textSize=\"16sp\""))
@@ -139,8 +147,9 @@ class HomeClassicLayoutContractTest {
         assertTrue(
             openingTag(layout, "musicProgressRing").contains("android:layout_height=\"0dp\"")
         )
-        assertDimensionAtLeast(layout, "progressContainer", "layout_height", 48)
-        assertDimensionAtLeast(layout, "musicProgressTouch", "layout_height", 48)
+        assertDimensionAtLeast(layout, "classicTimeline", "layout_height", 48)
+        assertTrue(openingTag(layout, "progressContainer").contains("android:layout_height=\"match_parent\""))
+        assertTrue(openingTag(layout, "musicProgressTouch").contains("android:layout_height=\"match_parent\""))
     }
 
     @Test

@@ -115,9 +115,11 @@ class HomeMusicUiController {
             if (widthToo) params.width = size
             view.layoutParams = params
         }
-        resize(controlsLayout, if (isRadio) 64 else 56, false)
+        val classicSizes=controlsLayout?.parent is ClassicMusicPanelLayout
+        if (!classicSizes && (!isCardLayout || isRadio || controlsLayout?.parent !is CardMusicPanelLayout))
+            resize(controlsLayout, if (isRadio || !isCardLayout) 64 else 56, false)
         fun adjustButton(button: View?) {
-            resize(button, if (isRadio) 64 else 48, true)
+            if (!classicSizes) resize(button, if (isRadio) 64 else if (isCardLayout) 48 else 52, true)
             (button as? ImageView)?.scaleType = if (isRadio) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER
             val padding = ((if (isRadio) 8 else 10) * density + 0.5f).toInt()
             if (button != null && button.paddingLeft != padding) {

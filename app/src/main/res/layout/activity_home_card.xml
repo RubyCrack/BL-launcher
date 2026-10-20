@@ -663,9 +663,7 @@
 
         <!-- ── Música (Spotify Style) ── -->
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/musicWidget"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:id="@+id/musicWidget" android:layout_width="0dp" android:layout_height="0dp"
             app:cardBackgroundColor="@android:color/transparent"
             app:cardCornerRadius="20dp"
             app:cardElevation="0dp"
@@ -675,70 +673,39 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
-
             <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent">
-
+                android:layout_width="match_parent" android:layout_height="match_parent">
                 <ImageView
-                    android:id="@+id/musicAlbumBackdrop"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:importantForAccessibility="no"
-                    android:scaleType="centerCrop"
-                    android:visibility="gone" />
-
+                    android:id="@+id/musicAlbumBackdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="centerCrop" android:visibility="gone" />
                 <com.ruben.launcherruby.ui.views.AnimatedGradientView
-                    android:id="@+id/musicAnimatedBackground"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"/>
-
+                    android:id="@+id/musicAnimatedBackground" android:layout_width="match_parent" android:layout_height="match_parent"/>
                 <View
-                    android:id="@+id/cardMusicGlassOverlay"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_dashboard_glass_overlay"
-                    android:importantForAccessibility="no"
-                    android:visibility="gone" />
-
+                    android:id="@+id/cardMusicGlassOverlay" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_dashboard_glass_overlay" android:importantForAccessibility="no" android:visibility="gone" />
                 <com.ruben.launcherruby.ui.home.music.CardMusicPanelLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:paddingTop="10dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="6dp">
-
-                    <!-- Header stays outside the artwork and metadata viewport. -->
+                    android:layout_width="match_parent" android:layout_height="match_parent" android:paddingTop="10dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingBottom="6dp">
+                    <!-- Header actions flank the artwork; metadata stays below the header. -->
                     <ImageView android:id="@+id/imgAppActual" android:layout_width="26dp" android:layout_height="26dp"
                         android:src="@drawable/ic_spotify" android:scaleType="fitCenter"
                         app:layout_constraintTop_toTopOf="@id/btnSelectorMusica"
                         app:layout_constraintBottom_toBottomOf="@id/btnSelectorMusica" app:layout_constraintStart_toStartOf="parent" />
                     <ImageButton android:id="@+id/btnSelectorMusica" android:layout_width="48dp" android:layout_height="48dp"
-                        android:contentDescription="@string/select_music_app" android:padding="12dp"
-                        android:src="@drawable/ic_more_vertical" android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/select_music_app" android:padding="12dp" android:src="@drawable/ic_more_vertical" android:background="?attr/selectableItemBackgroundBorderless"
                         app:tint="#FFFFFF" app:layout_constraintTop_toTopOf="parent" app:layout_constraintEnd_toEndOf="parent" />
                     <ImageView android:id="@+id/btnSpotifyPlaylists" android:layout_width="48dp" android:layout_height="48dp"
-                        android:layout_marginStart="8dp" android:padding="12dp" android:background="?attr/selectableItemBackgroundBorderless"
-                        android:src="@drawable/ic_playlist" android:contentDescription="@string/spotify_playlists_access" android:visibility="gone"
+                        android:layout_marginStart="8dp" android:padding="12dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_playlist" android:contentDescription="@string/spotify_playlists_access" android:visibility="gone"
                         app:layout_constraintStart_toEndOf="@id/imgAppActual" app:layout_constraintTop_toTopOf="parent" />
-                    <androidx.constraintlayout.widget.Barrier android:id="@+id/cardMusicHeaderBottom"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        app:barrierDirection="bottom" app:constraint_referenced_ids="imgAppActual,btnSpotifyPlaylists,btnSelectorMusica" />
 
                     <View android:id="@+id/cardPlaybackSurface" android:layout_width="0dp" android:layout_height="0dp"
                         android:background="@drawable/bg_card_music_playback" android:importantForAccessibility="no"
                         app:layout_constraintTop_toTopOf="@id/progressContainer" app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent" />
-
                     <androidx.constraintlayout.widget.ConstraintLayout android:id="@+id/cardMusicContent"
                         android:layout_width="0dp" android:layout_height="0dp" android:layout_marginTop="4dp" android:layout_marginBottom="4dp"
-                        app:layout_constraintTop_toBottomOf="@id/cardMusicHeaderBottom" app:layout_constraintBottom_toTopOf="@id/radioWaveView"
+                        app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toTopOf="@id/radioWaveView"
                         app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintVertical_weight="1">
                         <com.ruben.launcherruby.ui.home.music.AlbumArtCardView android:id="@+id/cardAlbum"
-                            android:layout_width="0dp" android:layout_height="0dp"
-                            android:clipToOutline="true" app:cardCornerRadius="16dp" app:cardElevation="0dp" app:cardUseCompatPadding="false" app:cardPreventCornerOverlap="false"
+                            android:layout_width="0dp" android:layout_height="0dp" android:clipToOutline="true" app:cardCornerRadius="16dp" app:cardElevation="0dp" app:cardUseCompatPadding="false" app:cardPreventCornerOverlap="false"
                             app:layout_constraintDimensionRatio="1:1" app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toTopOf="@id/cardMusicMetadata" app:layout_constraintStart_toStartOf="parent"
                             app:layout_constraintEnd_toEndOf="parent">
@@ -749,73 +716,41 @@
                             android:gravity="center" android:orientation="vertical" app:layout_constraintBottom_toTopOf="@id/cardNextTrackSlot"
                             app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">
                             <TextView android:id="@+id/txtSongName" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="#FFFFFF"
-                                android:textSize="20sp" android:textStyle="bold" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+                                android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
                             <TextView android:id="@+id/txtArtistAndAlbum" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp" android:fontFamily="@font/inter" android:includeFontPadding="false"
-                                android:textColor="@color/classic_music_text_secondary" android:textSize="14sp" android:gravity="center"
-                                android:maxLines="1" android:ellipsize="end" />
-
+                                android:layout_marginTop="6dp" android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="@color/classic_music_text_secondary" android:textSize="14sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
                         </LinearLayout>
                             <FrameLayout android:id="@+id/cardNextTrackSlot" android:layout_width="0dp" android:layout_height="wrap_content" android:paddingTop="10dp"
                                 app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintStart_toStartOf="parent"
                                 app:layout_constraintEnd_toEndOf="parent">
                                 <TextView android:id="@+id/txtNextTrack" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                    android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="@color/classic_music_text_secondary"
-                                    android:textSize="14sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
+                                    android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="@color/classic_music_text_secondary" android:textSize="14sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
                             </FrameLayout>
                     </androidx.constraintlayout.widget.ConstraintLayout>
-
                     <!-- Ondas de audio GRANDES — visibles en radio, ocultas en música -->
                     <com.ruben.launcherruby.ui.views.RadioWaveView
-                        android:id="@+id/radioWaveView"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:layout_marginHorizontal="4dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginBottom="10dp"
-                        android:visibility="gone"
+                        android:id="@+id/radioWaveView" android:layout_width="0dp" android:layout_height="0dp" android:layout_marginHorizontal="4dp" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" android:visibility="gone"
                         app:layout_constraintTop_toBottomOf="@id/cardMusicContent"
                         app:layout_constraintBottom_toTopOf="@id/progressContainer"
                         app:layout_constraintVertical_weight="1"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
-
                     <FrameLayout
-                        android:id="@+id/progressContainer"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginHorizontal="6dp"
-                        android:layout_marginBottom="2dp"
+                        android:id="@+id/progressContainer" android:layout_width="0dp" android:layout_height="48dp" android:layout_marginHorizontal="6dp" android:layout_marginBottom="2dp"
                         app:layout_constraintBottom_toTopOf="@id/txtTimeCurrent"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent">
                         <ProgressBar
                             android:id="@+id/musicProgress"
                             style="@style/Widget.AppCompat.ProgressBar.Horizontal"
-                            android:layout_width="match_parent"
-                            android:layout_height="14dp"
-                            android:layout_gravity="center_vertical" />
+                            android:layout_width="match_parent" android:layout_height="14dp" android:layout_gravity="center_vertical" />
                         <com.ruben.launcherruby.ui.views.HorizontalFillProgressView
-                            android:id="@+id/musicProgressBlock"
-                            android:layout_width="match_parent"
-                            android:layout_height="14dp"
-                            android:layout_gravity="center_vertical"
-                            android:visibility="gone" />
+                            android:id="@+id/musicProgressBlock" android:layout_width="match_parent" android:layout_height="14dp" android:layout_gravity="center_vertical" android:visibility="gone" />
                         <View
-                            android:id="@+id/musicProgressTouch"
-                            android:layout_width="match_parent"
-                            android:layout_height="48dp"
-                            android:background="@android:color/transparent"
-                            android:contentDescription="Posición de reproducción"
-                            android:clickable="true"
-                            android:focusable="false"
-                            android:visibility="gone" />
+                            android:id="@+id/musicProgressTouch" android:layout_width="match_parent" android:layout_height="48dp" android:background="@android:color/transparent" android:contentDescription="Posición de reproducción" android:clickable="true" android:focusable="false" android:visibility="gone" />
                     </FrameLayout>
-
                     <TextView
-                        android:id="@+id/txtTimeCurrent"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/txtTimeCurrent" android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:visibility="gone"
                         android:textColor="@color/classic_music_text_secondary"
@@ -825,7 +760,6 @@
                         android:layout_marginBottom="4dp"
                         app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent"/>
-
                     <TextView
                         android:id="@+id/txtTimeTotal"
                         android:layout_width="wrap_content"
@@ -838,7 +772,6 @@
                         android:layout_marginBottom="4dp"
                         app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                         app:layout_constraintEnd_toEndOf="parent"/>
-
                     <!-- Controles -->
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/controlsLayout"
@@ -851,7 +784,6 @@
                         android:layout_marginEnd="0dp"
                         app:layout_constraintStart_toEndOf="@id/btnShuffle"
                         app:layout_constraintEnd_toStartOf="@id/btnRepeat">
-
                         <!-- Progreso: Ring/Pill (Rodea los controles) -->
                         <com.ruben.launcherruby.ui.views.PillProgressView
                             android:id="@+id/musicProgressRing"
@@ -862,7 +794,6 @@
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintStart_toStartOf="parent"
                             app:layout_constraintEnd_toEndOf="parent"/>
-
                         <ImageButton
                             android:id="@+id/btnPrev"
                             android:layout_width="48dp"
@@ -877,7 +808,6 @@
                             app:layout_constraintStart_toStartOf="parent"
                             app:layout_constraintEnd_toStartOf="@id/btnPlayPause"
                             app:layout_constraintHorizontal_chainStyle="spread"/>
-
                         <ImageButton
                             android:id="@+id/btnPlayPause"
                             android:layout_width="56dp"
@@ -892,7 +822,6 @@
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintStart_toEndOf="@id/btnPrev"
                             app:layout_constraintEnd_toStartOf="@id/btnNext"/>
-
                         <ImageButton
                             android:id="@+id/btnNext"
                             android:layout_width="48dp"
@@ -906,9 +835,7 @@
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintStart_toEndOf="@id/btnPlayPause"
                             app:layout_constraintEnd_toEndOf="parent"/>
-
                     </androidx.constraintlayout.widget.ConstraintLayout>
-
                     <!-- Shuffle (aleatorio) — flanquea los controles, estilo Spotify -->
                     <ImageButton
                         android:id="@+id/btnShuffle"
@@ -924,7 +851,6 @@
                         app:layout_constraintTop_toTopOf="@id/controlsLayout"
                         app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                         app:layout_constraintStart_toStartOf="parent"/>
-
                     <!-- Repeat (off → todas las pistas → una pista) -->
                     <ImageButton
                         android:id="@+id/btnRepeat"
@@ -940,11 +866,9 @@
                         app:layout_constraintTop_toTopOf="@id/controlsLayout"
                         app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
                         app:layout_constraintEnd_toEndOf="parent"/>
-
                 </com.ruben.launcherruby.ui.home.music.CardMusicPanelLayout>
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
-
         <!-- Phone card: sustituye al music widget cuando hay una llamada BT (Fase A, informativa).
              Mismo slot y mismo fondo temático que la música (theme + AnimatedGradientView),
              SIN tinte por portada (aquí no hay carátula). La gobierna HomePhoneCardController. -->

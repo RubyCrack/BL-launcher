@@ -130,23 +130,21 @@
                 android:importantForAccessibility="no"
                 android:visibility="gone" />
 
-            <androidx.constraintlayout.widget.ConstraintLayout
+            <com.ruben.launcherruby.ui.home.music.ClassicMusicPanelLayout
                 android:id="@+id/musicWidget"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipChildren="true"
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="6dp">
-
                 <com.ruben.launcherruby.ui.home.music.AlbumArtCardView
                     android:id="@+id/cardAlbum"
-                    android:layout_width="84dp"
-                    android:layout_height="84dp"
-                    app:cardCornerRadius="18dp"
+                    android:layout_width="112dp"
+                    android:layout_height="112dp"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent">
-
                     <ImageView
                         android:id="@+id/imgAlbum"
                         android:layout_width="match_parent"
@@ -155,7 +153,6 @@
                         android:scaleType="centerCrop"
                         tools:src="@drawable/ic_music_note" />
                 </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
-
                 <com.ruben.launcherruby.ui.views.MiniEqualizerView
                     android:id="@+id/btnSelectorMusica"
                     android:layout_width="54dp"
@@ -165,7 +162,6 @@
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     app:tint="@color/classic_accent" />
-
                 <ImageView
                     android:id="@+id/btnSpotifyPlaylists"
                     android:layout_width="48dp"
@@ -178,7 +174,6 @@
                     android:visibility="gone"
                     app:layout_constraintEnd_toStartOf="@id/btnSelectorMusica"
                     app:layout_constraintTop_toTopOf="parent" />
-
                 <ImageView
                     android:id="@+id/imgAppActual"
                     android:layout_width="30dp"
@@ -188,7 +183,6 @@
                     app:layout_constraintStart_toEndOf="@id/cardAlbum"
                     app:layout_constraintTop_toTopOf="@id/cardAlbum"
                     tools:src="@drawable/ic_spotify" />
-
                 <TextView
                     android:id="@+id/txtSongName"
                     android:layout_width="0dp"
@@ -205,7 +199,6 @@
                     app:layout_constraintStart_toEndOf="@id/imgAppActual"
                     app:layout_constraintTop_toTopOf="@id/imgAppActual"
                     tools:text="Gelemiyorum Kendime" />
-
                 <TextView
                     android:id="@+id/txtArtistAndAlbum"
                     android:layout_width="0dp"
@@ -220,86 +213,51 @@
                     app:layout_constraintStart_toStartOf="@id/txtSongName"
                     app:layout_constraintTop_toBottomOf="@id/txtSongName"
                     tools:text="Hoyro · Bluetooth" />
-
+                <FrameLayout android:id="@+id/classicNextTrackSlot" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp" app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum"
+                    app:layout_constraintStart_toStartOf="@id/txtSongName" app:layout_constraintEnd_toEndOf="@id/txtSongName">
                 <TextView
                     android:id="@+id/txtNextTrack"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/classic_music_text_secondary"
                     android:textSize="16sp"
                     android:visibility="gone"
-                    app:layout_constraintEnd_toEndOf="@id/txtSongName"
-                    app:layout_constraintStart_toStartOf="@id/txtSongName"
-                    app:layout_constraintTop_toBottomOf="@id/txtArtistAndAlbum"
                     tools:text="Siguiente · Otra canción — Otro artista"
                     tools:visibility="visible" />
-
-                <FrameLayout
-                    android:id="@+id/progressContainer"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintBottom_toTopOf="@id/txtTimeCurrent"
-                    android:layout_marginBottom="2dp">
-
-                    <ProgressBar
-                        android:id="@+id/musicProgress"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="14dp"
-                        android:layout_gravity="center_vertical"
-                        android:max="1000"
-                        android:progress="360"
-                        android:progressBackgroundTint="@color/classic_track_inactive"
-                        android:progressTint="@color/classic_accent" />
-
-                    <com.ruben.launcherruby.ui.views.HorizontalFillProgressView
-                        android:id="@+id/musicProgressBlock"
-                        android:layout_width="match_parent"
-                        android:layout_height="14dp"
-                        android:layout_gravity="center_vertical"
-                        android:visibility="gone" />
-
-                    <View
-                        android:id="@+id/musicProgressTouch"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:background="@android:color/transparent"
-                        android:contentDescription="Posición de reproducción" />
                 </FrameLayout>
+                <androidx.constraintlayout.widget.Barrier android:id="@+id/classicMusicMetadataBottom"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" app:barrierDirection="bottom"
+                    app:barrierAllowsGoneWidgets="false" app:constraint_referenced_ids="txtSongName,txtArtistAndAlbum,classicNextTrackSlot" />
 
-                <TextView
-                    android:id="@+id/txtTimeCurrent"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0:00"
-                    android:textColor="@color/classic_music_text_secondary"
-                    android:textSize="13.5sp"
-                    android:layout_marginBottom="4dp"
-                    app:layout_constraintBottom_toTopOf="@id/controlsLayout"
-                    app:layout_constraintStart_toStartOf="@id/controlsLayout" />
-
-                <TextView
-                    android:id="@+id/txtTimeTotal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0:00"
-                    android:textColor="@color/classic_music_text_secondary"
-                    android:textSize="13.5sp"
-                    android:layout_marginBottom="4dp"
-                    app:layout_constraintBottom_toTopOf="@id/controlsLayout"
-                    app:layout_constraintEnd_toEndOf="@id/controlsLayout" />
+                <FrameLayout android:id="@+id/classicTimeline" android:layout_width="0dp" android:layout_height="48dp"
+                    android:layout_marginStart="12dp" android:layout_marginTop="4dp" android:layout_marginBottom="2dp"
+                    app:layout_constraintStart_toEndOf="@id/cardAlbum" app:layout_constraintEnd_toEndOf="@id/txtSongName"
+                    app:layout_constraintTop_toBottomOf="@id/classicMusicMetadataBottom"
+                    app:layout_constraintBottom_toTopOf="@id/controlsLayout" app:layout_constraintVertical_bias="0.75">
+                    <FrameLayout android:id="@+id/progressContainer" android:layout_width="match_parent" android:layout_height="match_parent">
+                        <ProgressBar android:id="@+id/musicProgress" style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="match_parent" android:layout_height="14dp" android:layout_gravity="top" android:layout_marginTop="6dp"
+                            android:max="1000" android:progress="360" android:progressBackgroundTint="@color/classic_track_inactive" android:progressTint="@color/classic_accent" />
+                        <com.ruben.launcherruby.ui.views.HorizontalFillProgressView android:id="@+id/musicProgressBlock"
+                            android:layout_width="match_parent" android:layout_height="14dp" android:layout_gravity="top" android:layout_marginTop="6dp" android:visibility="gone" />
+                        <View android:id="@+id/musicProgressTouch" android:layout_width="match_parent" android:layout_height="match_parent"
+                            android:background="@android:color/transparent" android:contentDescription="Posición de reproducción" />
+                    </FrameLayout>
+                    <TextView android:id="@+id/txtTimeCurrent" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|start" android:text="0:00" android:textColor="@color/classic_music_text_secondary" android:textSize="13.5sp" />
+                    <TextView android:id="@+id/txtTimeTotal" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|end" android:text="0:00" android:textColor="@color/classic_music_text_secondary" android:textSize="13.5sp" />
+                </FrameLayout>
 
                 <!-- Shuffle (aleatorio) — flanquea la cápsula de controles a la izquierda -->
                 <ImageButton
                     android:id="@+id/btnShuffle"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
                     android:background="@drawable/bg_music_mode_button"
                     android:contentDescription="Aleatorio"
                     android:padding="12dp"
@@ -313,8 +271,8 @@
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/controlsLayout"
                     android:layout_width="0dp"
-                    android:layout_height="56dp"
-                    android:layout_marginBottom="0dp"
+                    android:layout_height="64dp"
+                    android:layout_marginBottom="8dp"
                     app:layout_constraintBottom_toBottomOf="parent"
                     android:layout_marginStart="6dp"
                     android:layout_marginEnd="6dp"
@@ -324,8 +282,8 @@
 
                     <ImageButton
                         android:id="@+id/btnPrev"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Anterior"
                         android:padding="10dp"
@@ -339,11 +297,11 @@
 
                     <ImageButton
                         android:id="@+id/btnPlayPause"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
                         android:background="@drawable/bg_classic_dock_button"
                         android:contentDescription="Reproducir o pausar"
-                        android:padding="12dp"
+                        android:padding="14dp"
                         android:src="@drawable/ic_media_play"
                         app:tint="@color/classic_accent"
                         app:layout_constraintTop_toTopOf="parent"
@@ -353,8 +311,8 @@
 
                     <ImageButton
                         android:id="@+id/btnNext"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Siguiente"
                         android:padding="10dp"
@@ -382,8 +340,8 @@
                 <!-- Repeat (repetir) — flanquea la cápsula de controles a la derecha -->
                 <ImageButton
                     android:id="@+id/btnRepeat"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
                     android:background="@drawable/bg_music_mode_button"
                     android:contentDescription="Repetir"
                     android:padding="12dp"
@@ -405,7 +363,7 @@
                     app:layout_constraintTop_toBottomOf="@id/cardAlbum"
                     app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                     app:layout_constraintVertical_bias="0.5" />
-            </androidx.constraintlayout.widget.ConstraintLayout>
+            </com.ruben.launcherruby.ui.home.music.ClassicMusicPanelLayout>
 
             <FrameLayout
                 android:id="@+id/phoneWidget"
