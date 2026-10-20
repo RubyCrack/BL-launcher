@@ -14,7 +14,7 @@ import org.junit.Test
 
 class HomeRadarRuntimeIntegrationContractTest {
     private val home = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/startup/HomeStartupTasks.kt"
     ).readText()
 
     private val telemetry = File(
@@ -29,7 +29,7 @@ class HomeRadarRuntimeIntegrationContractTest {
         val essentials = home.substringAfter("private fun essentialRuntimeOperations")
             .substringBefore("private fun initializePendingMapIfSafe")
         val runtimeFactory = sourceMethod("fun ensureRadarRuntime")
-        val mapInitialization = balancedBlock(home, "private fun inicializarMapaPostLaunch")
+        val mapInitialization = balancedBlock(File("src/main/java/com/ruben/launcherruby/ui/home/map/HomeMapPresentationController.kt").readText(), "private fun initializeMap")
 
         assertTrue(essentials.contains("telemetryCoordinator.ensureRadarRuntime()"))
         assertTrue(runtimeFactory.contains("RadarRuntimeController("))
@@ -44,12 +44,12 @@ class HomeRadarRuntimeIntegrationContractTest {
         val real = fusion.substringAfter("applyRealLocation = { loc ->")
             .substringBefore("applyPredictedLocation")
         val predicted = fusion.substringAfter("applyPredictedLocation = { loc ->")
-        assertTrue(real.indexOf("forwardRadarLocation(loc, isPrediction = false)") < real.indexOf("mapManager?.actualizarPosicion(loc)"))
-        assertTrue(predicted.indexOf("forwardRadarLocation(loc, isPrediction = true)") < predicted.indexOf("mapManager?.actualizarPosicion(loc)"))
+        assertTrue(real.indexOf("forwardRadarLocation(loc, isPrediction = false)") < real.indexOf("output?.onRealLocation?.invoke(loc)"))
+        assertTrue(predicted.indexOf("forwardRadarLocation(loc, isPrediction = true)") < predicted.indexOf("output?.onPredictedLocation?.invoke(loc)"))
 
         val forwarding = sourceMethod("private fun forwardRadarLocation")
         assertTrue(forwarding.contains("runtime?.onLocation("))
-        assertTrue(forwarding.contains("mapManager?.animateNearbyRadar(location)"))
+        assertTrue(forwarding.contains("output?.onRadarLocation?.invoke(location)"))
         assertFalse(forwarding.contains("mapManager ?: return"))
     }
 
@@ -62,7 +62,8 @@ class HomeRadarRuntimeIntegrationContractTest {
                     "com.ruben.launcherruby.features.maps.radar.RadarRuntimeSnapshot);"
             ),
             JavapBytecode.invocation("MapSafetyState.updateRadar"),
-            JavapBytecode.invocation("MapManager.updateRadarRecords:")
+            JavapBytecode.invocation("Output.getOnRadarRecordsUpdated:"),
+            JavapBytecode.invocation("Function1.invoke:")
         )
     }
 
@@ -124,8 +125,13 @@ class HomeRadarRuntimeIntegrationContractTest {
         JavapBytecode.assertInOrder(
             JavapBytecode.homePresentationMethod("private final void refreshFunctionalHomeState();"),
             JavapBytecode.invocation("HomePrefsCache.refresh:"),
-            JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:")
+            JavapBytecode.invocation("Output.getOnTelemetryPreferencesChanged:"),
+            JavapBytecode.invocation("Function0.invoke:")
         )
+        val callback = JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_ACTIVITY,
+            "attachDashboard\$lambda", JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:"))
+        JavapBytecode.assertInOrder(callback, JavapBytecode.invocation("HomeTelemetryCoordinator.setWatchdogEnabled:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:"))
         JavapBytecode.assertInOrder(
             JavapBytecode.method(TELEMETRY, "public final void applyRadarPreference();"),
             JavapBytecode.invocation("ProfilePrefsManager.getBoolean:"),
@@ -155,7 +161,7 @@ class HomeRadarRuntimeIntegrationContractTest {
             JavapBytecode.invocation("AppCompatActivity.onDestroy:")
         )
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(TELEMETRY, "public final void releaseRadar();"),
+            JavapBytecode.cleanupMethod(TELEMETRY, "public final void releaseRadar();"),
             JavapBytecode.invocation("Job\$DefaultImpls.cancel\$default:"),
             JavapBytecode.invocation("RadarRuntimeController.release:"),
             JavapBytecode.invocation("onRadarRuntimeStateChanged:")

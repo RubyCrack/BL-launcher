@@ -77,13 +77,10 @@ class HomeResumeIntegrationContractTest {
     @Test
     fun incomingProfileOnlyQueuesRefreshUntilResume() {
         val method = JavapBytecode.method(HOME, "private final boolean routeSystemEntry(boolean);")
-        JavapBytecode.assertInOrder(method, JavapBytecode.invocation("HomeDashboardCoordinator.markProfileRefreshPending:"))
+        JavapBytecode.assertInOrder(method, JavapBytecode.invocation("HomeStartupTasks.getResume:"),
+            JavapBytecode.invocation("HomeResumeCoordinator.markProfileRefreshPending:"))
         assertFalse(method.contains("HomeAlbumArtController.onActiveProfileChanged:"))
         assertFalse(method.contains("HomeThemeMotionController.applyTheme"))
-        JavapBytecode.assertInOrder(
-            JavapBytecode.method(JavapBytecode.HOME_DASHBOARD, "public final void markProfileRefreshPending();"),
-            JavapBytecode.invocation("HomeResumeCoordinator.markProfileRefreshPending:")
-        )
     }
 
     @Test
@@ -120,6 +117,6 @@ class HomeResumeIntegrationContractTest {
 
     private companion object {
         const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
-        const val PORT = "com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator\$resumeCoordinator\$1\$1"
+        const val PORT = "com.ruben.launcherruby.ui.home.startup.HomeStartupTasks\$resume\$1"
     }
 }

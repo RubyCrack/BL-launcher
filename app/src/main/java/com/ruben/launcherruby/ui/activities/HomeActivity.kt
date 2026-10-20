@@ -21,11 +21,46 @@ import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator
 import com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator
+import com.ruben.launcherruby.ui.home.startup.HomeStartupTasks
 import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
 import com.ruben.launcherruby.ui.home.startup.StartupPermissionFollowUpGate
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
+import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
+import android.content.pm.PackageManager
+import android.view.View
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.ruben.launcherruby.ui.home.HomePeriodicTasksController
+import com.ruben.launcherruby.BlackBirdApplication
+import com.ruben.launcherruby.ui.home.HomeAppFallbackController
+import com.ruben.launcherruby.ui.home.profile.HomeProfileSwitchController
+import com.ruben.launcherruby.ui.home.HomeMemoryPressurePolicy
+import com.ruben.launcherruby.ui.home.startup.HomeResumeResult
+import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
+import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
+import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
+import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
+import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import com.ruben.launcherruby.hardware.apps.AppIconCache
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
+import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.activities.SettingsActivity
+import com.ruben.launcherruby.ui.home.dashboard.*
+import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 
 class HomeActivity : AppCompatActivity() {
     internal val views = HomeViews()
@@ -38,7 +73,7 @@ class HomeActivity : AppCompatActivity() {
         ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs))
     }
 
-    internal val autoLaunchController by lazy {
+    private val autoLaunchDelegate = lazy {
         HomeAutoLaunchController(
             applicationContext,
             profilePrefs,
@@ -53,14 +88,15 @@ class HomeActivity : AppCompatActivity() {
                 musicManager.tryResumePackageInBackground(pkg)
             },
             onPackageLaunched = { pkg -> musicManager.markStartupAutoLaunch(pkg) },
-            // No lanzar apps de arranque encima de otra app (p.ej. Ajustes): solo con Home visible.
             isLauncherForeground = {
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
             },
-            // No devolver al dashboard mientras el usuario está en los Ajustes del launcher.
             isUserBusyInSettings = { SettingsActivity.enPrimerPlano }
         )
     }
+
+    internal val autoLaunchController by autoLaunchDelegate
+    internal fun cancelAutoLaunch() { if (autoLaunchDelegate?.isInitialized() == true) autoLaunchController.destroy() }
 
     internal val viewModel: HomeViewModel by lazy {
         ViewModelProvider(this)[HomeViewModel::class.java]
@@ -85,8 +121,8 @@ class HomeActivity : AppCompatActivity() {
             return
         }
         if (routeSystemEntry(initialCreate = true)) return
-        dashboardCoordinator.attach(this)
-        dashboardCoordinator.onCreate(savedInstanceState)
+        attachDashboard()
+        initializeHome(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -133,67 +169,483 @@ class HomeActivity : AppCompatActivity() {
                     return true
                 }
                 if (!initialCreate) {
-                    dashboardCoordinator.markProfileRefreshPending()
+                    startupTasks.resume.markProfileRefreshPending()
                 }
             }
         }
         return false
     }
 
+    private fun attachDashboard() {
+        dashboardCoordinator.attach(this, HomeDashboardCoordinator.Output(
+            onDetach = ::detachHomeRuntime,
+            applyProgressColor = mediaCoordinator::aplicarColorProgreso,
+            refreshMusicIconTheme = mediaCoordinator::refreshIconTheme,
+            clearDynamicPalette = { mediaCoordinator.albumArtController.clearDynamicPalette() },
+            reapplyMusicPalette = { mediaCoordinator.albumArtController.reaplicarFondoMusicalActual() },
+            reevaluateBackdrop = { mediaCoordinator.albumArtController.reevaluateBackdropTransition() },
+            updateMiniEqualizer = mediaCoordinator::updateMiniEqualizerMotion,
+            updateVinylMotion = { mediaCoordinator.vinylController.onMotionPolicyChanged() },
+            manageWave = { mediaCoordinator.radioWaveController.gestionar(musicManager.state.value) },
+            hideWave = { mediaCoordinator.radioWaveController.ocultar() },
+            clearArtworkTheme = { mediaCoordinator.albumArtController.clearArtworkThemeColor() },
+            renderMusicModes = { mediaCoordinator.actualizarShuffleRepeat(musicManager.state.value) },
+            suppressArtworkTheme = { mediaCoordinator.albumArtController.suppressArtworkThemeColorForCurrentArtwork() },
+            onBackdropVisibilityChanged = { mediaCoordinator.albumArtController.onBackdropHostVisibilityChanged() },
+            onDrivingStateChanged = mediaCoordinator::onDrivingStateChanged,
+            stopMusicText = { mediaCoordinator.musicTextController.onStop() },
+            onDrivingSpeedChanged = { telemetryCoordinator.thermalBudget.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh) },
+            onTelemetryPreferencesChanged = { telemetryCoordinator.setWatchdogEnabled(prefsCache.thermalWatchdogOn); telemetryCoordinator.applyRadarPreference() },
+            updateStatusIcons = telemetryCoordinator::updateStatusIconsIfNeeded,
+            bindDeferredMedia = { mediaCoordinator.nativeRadioPresentationController.cacheDefaults(); telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth); mediaCoordinator.bindViews() },
+            hostResumed = { mediaCoordinator.hostResumed },
+            musicCanvasActive = { mediaCoordinator.albumArtController.isMusicCanvasActivo() },
+            motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed },
+            thermalLevel = { telemetryCoordinator.thermalBudget.level }))
+    }
+
+    internal val startupTasks by lazy { HomeStartupTasks(this) }
+    internal val dock by lazy { com.ruben.launcherruby.ui.home.HomeDockController(this) }
+
+    private fun initializeHome(savedInstanceState: Bundle?) {
+        telemetryCoordinator.attach(this, HomeTelemetryCoordinator.Output(
+            createThermalBudget = ::createTelemetryThermalBudget,
+            onTelemetryStateChanged = dashboardCoordinator::renderTelemetryState,
+            onRealLocation = { dashboardCoordinator.nightModeController.onLocation(it); mapManager?.actualizarPosicion(it) },
+            onPredictedLocation = { mapManager?.actualizarPosicion(it) },
+            onGpsSpeedChanged = dashboardCoordinator::onGpsSpeedChanged,
+            onGpsLocationChanged = dashboardCoordinator::onGpsLocationChanged,
+            onGnssSignalChanged = dashboardCoordinator::onGnssSignalChanged,
+            onGpsStatusChanged = { mapPresentationController.updateGpsStatus(it) },
+            onRadarRecordsUpdated = { mapManager?.updateRadarRecords(it) },
+            onRadarLocation = { mapManager?.animateNearbyRadar(it) },
+            onReverseChanged = dashboardCoordinator::aplicarEstadoMarchaAtras))
+        dashboardCoordinator.inflate()
+        mediaCoordinator.attach(this, HomeMediaCoordinator.Output(
+            dashboardType = { dashboardCoordinator.dashboardActual }, applyTheme = { dashboardCoordinator.themeMotionController.applyTheme(it) },
+            applyCanvasMode = { dashboardCoordinator.themeMotionController.applyCanvasMode() }, syncLeds = dashboardCoordinator::sincronizarLedsFisicos,
+            accentColor = dashboardCoordinator::colorAcentoActual, onArtworkThemeColorsChanged = dashboardCoordinator::onArtworkThemeColorsChanged,
+            startupMotionAllowed = dashboardCoordinator::isStartupMotionAllowed, transitionMotionAllowed = dashboardCoordinator::isTransitionMotionAllowed,
+            updateCruiseMusicState = { dashboardCoordinator.cruisePanel?.onMusicState(it) }, updateCruiseMusicUi = { dashboardCoordinator.cruisePanel?.onMusicUi(it) },
+            clearCruiseListener = { dashboardCoordinator.cruisePanel?.setMusicStripVisibilityListener(null) },
+            updateAnimatedBackground = { dashboardCoordinator.themeMotionController.updateAnimatedBackground() },
+            classicPresentation = { dashboardCoordinator.classicDashboard != null }, artworkAccent = { dashboardCoordinator.artworkMusicModeAccentColor },
+            thermalLevel = { telemetryCoordinator.thermalBudget.level }, motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed }))
+        dashboardCoordinator.initViews()
+        diagnosticHomeToken = DiagnosticGraphicsContext.home.register(dashboardCoordinator.dashboardActual ?: "classic")
+        PerfProbe.attachFrames(this, "Home")
+        window.setBackgroundDrawable(null)
+        dashboardCoordinator.applyShellPresentation()
+        dashboardCoordinator.applyGraphicsQualityPresentation(false)
+        mapPresentationController.attach(this, dashboardCoordinator.root,
+            dashboardCoordinator.dashboardActual ?: "classic", cardMapEnabled = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED),
+            inflateCardMap = { dashboardCoordinator.cardDashboardForMap?.inflateMapContent() == true },
+            onPanelBound = ::bindCardMapPanel,
+            onMapSubmitted = startupTasks.stages::onMapSubmitted,
+            onPhase = startupTasks::publishStartupMapPhase,
+            onInitialized = { if (mapManager != null) dashboardCoordinator.nightModeController.reapplyAfterMapInflation(); dashboardCoordinator.publishFrameMetricsSection() },
+            motionAllowed = { dashboardCoordinator.isStartupMotionAllowed() && prefsCache.motion.transitions },
+            thermalLevel = { telemetryCoordinator.thermalBudget.level },
+            radarRecords = telemetryCoordinator::onMapAttached,
+            applyMotion = { dashboardCoordinator.themeMotionController.applyMapMotionPreference() })
+        mapPresentationController.scheduleAfterFirstFrame(savedInstanceState)
+        PerfProbe.startupMilestone(StartupMilestone.DASHBOARD_READY)
+        PerfProbe.mark("Home.shell.ready")
+    }
+
+    internal val mapPresentationController by lazy { HomeMapPresentationController() }
+    internal val mapManager get() = mapPresentationController.manager
+
+    internal var presentationScope: CoroutineScope? = null
+
+    internal val homeScope: CoroutineScope
+        get() = presentationScope ?: lifecycleScope.let { parent ->
+            CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+        }.also { presentationScope = it }
+
+    internal val navigationController = HomeNavigationController()
+
+    internal var periodicTasksControllerRef: HomePeriodicTasksController? = null
+
+    internal val periodicTasksController: HomePeriodicTasksController
+        get() = periodicTasksControllerRef ?: run {
+            HomePeriodicTasksController(this, object : HomePeriodicTasksController.Port {
+                override fun updateClockNightModeAndMap() {
+                    dashboardCoordinator.actualizarRelojYCalendario()
+                    dashboardCoordinator.nightModeController.applyIfAutomatic()
+                    mapPresentationController.refreshFallback()
+                }
+                override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn
+                override suspend fun checkThermalHealth() = telemetryCoordinator.checkThermalHealth()
+                override fun updateClassic(nowMillis: Long) {
+                    val reading = viewModel.carManager.resolvedInstantConsumption(nowMillis)
+                    dashboardCoordinator.classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading)
+                }
+                override fun updatePerformanceTrip(nowMillis: Long) {
+                    val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)
+                    dashboardCoordinator.perfDashboard?.onTripTick(speed?.speedKmh, speed?.sampledAtMs, nowMillis)
+                }
+                override fun pausePerformanceTrip() { dashboardCoordinator.perfDashboard?.pauseTrip() }
+                override fun refreshWeather() { viewModel.weatherManager.pedirConPrefs() }
+            })
+
+        }.also { periodicTasksControllerRef = it }
+
+    internal var appFallbackControllerRef: HomeAppFallbackController? = null
+
+    internal val appFallbackController: HomeAppFallbackController
+        get() = appFallbackControllerRef ?: run {
+            HomeAppFallbackController(this, homeScope, profilePrefs)
+
+        }.also { appFallbackControllerRef = it }
+
+    internal var profileSwitchControllerRef: HomeProfileSwitchController? = null
+
+    internal val profileSwitchController: HomeProfileSwitchController
+        get() = profileSwitchControllerRef ?: run {
+            HomeProfileSwitchController(
+                activity = this,
+                profilePrefs = profilePrefs,
+                sessionCoordinator = profileSessionCoordinator,
+                scope = homeScope
+            )
+
+        }.also { profileSwitchControllerRef = it }
+
+    internal var startupPermissionsControllerRef: HomeStartupPermissionsController? = null
+
+    internal val startupPermissionsController: HomeStartupPermissionsController
+        get() = startupPermissionsControllerRef ?: run {
+            HomeStartupPermissionsController(this, prefs) { result ->
+                telemetryCoordinator.startSensors()
+                telemetryCoordinator.updateStatusIcons()
+                startupPermissionFollowUpGate.onPermissionResult(result)
+                val allowsFollowUp = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
+                if (dashboardCoordinator.isStartupMotionAllowed()) {
+                    mediaCoordinator.radioWaveController.gestionar(dashboardCoordinator.musicManager.state.value)
+                } else {
+                    mediaCoordinator.radioWaveController.ocultar()
+                }
+                if (allowsFollowUp) {
+                    solicitarPermisoSiNecesario()
+                }
+            }
+
+        }.also { startupPermissionsControllerRef = it }
+
+    internal var startupHealthControllerRef: HomeStartupHealthController? = null
+
+    internal val startupHealthController: HomeStartupHealthController
+        get() = startupHealthControllerRef ?: run {
+            HomeStartupHealthController(this, homeScope, dashboardCoordinator.musicManager, viewModel.carManager)
+
+        }.also { startupHealthControllerRef = it }
+
+    internal var observersJob: Job? = null
+
+    internal var diagnosticHomeToken = 0L
+
+    internal fun observarFlujosDeDatos() {
+        observersJob = homeScope.launch(DispatcherProvider.mainImmediate) {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                mediaCoordinator.observeMusic(this)
+                if (views.txtNextTrack != null) {
+                    mediaCoordinator.observeNextTrack(this)
+                }
+                launch { viewModel.weatherUiState.collectLatest { dashboardCoordinator.onWeatherUiStateChanged(it) } }
+                telemetryCoordinator.observeTelemetry(this)
+                mediaCoordinator.observeArtwork(this)
+                telemetryCoordinator.observeMcu(this)
+                launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
+                launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
+                launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
+                launch { CombinedDiagnosticRecording.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
+                launch { DiagnosticRecordingTransitions.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
+            }
+        }
+        periodicTasksController.startDashboard(when (dashboardCoordinator.dashboardActual) {
+            "classic" -> HomePeriodicTasksController.Dashboard.CLASSIC
+            "performance" -> HomePeriodicTasksController.Dashboard.PERFORMANCE
+            else -> HomePeriodicTasksController.Dashboard.CARD
+        })
+    }
+
+    internal fun onMapSafetyStateChanged(state: MapSafetyState.State) {
+        dashboardCoordinator.performanceSafetyController.onMapSafetyState(state)
+    }
+
+    internal fun onCanBusLoggerStateChanged(state: CanBusDiagnosticLogger.SessionState) {
+        dashboardCoordinator.performanceSafetyController.onCanLog(state.active)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (!dashboardCoordinator.isAttached) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (startupPermissionsController.onRequestPermissionsResult(requestCode, grantResults)) return
+        when (requestCode) {
+            REQ_RECORD_AUDIO -> {
+                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                if (granted && dashboardCoordinator.isStartupMotionAllowed()) {
+                    mediaCoordinator.radioWaveController.gestionar(dashboardCoordinator.musicManager.state.value)
+                }
+            }
+            REQ_CAN_LOG_WRITE_STORAGE -> {
+                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+                DiagnosticRecordingTransitions.permissionResult(granted)
+                dashboardCoordinator.performanceSafetyController.refresh()
+            }
+        }
+    }
+
+    internal fun solicitarPermisoSiNecesario() {
+        if (dashboardCoordinator.musicManager.tienePermisoNotificaciones()) return
+        if (prefs.getBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, false)) return
+        prefs.edit { putBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, true) }
+        runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+    }
+
+    internal fun createTelemetryThermalBudget(): HomeThermalBudgetController {
+        return HomeThermalBudgetController(
+            renderStatus = { texto, hot, tempC ->
+                dashboardCoordinator.perfDashboard?.renderThermalStatus(texto, hot)
+                views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
+                views.txtThermalWarningGlobal?.text =
+                    if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
+            },
+            aplicarNivelesTermicos = { level ->
+                dashboardCoordinator.classicDashboard?.setThermalLevel(level)
+                mediaCoordinator.vinylController.setThermalLevel(level)
+                mediaCoordinator.updateMiniEqualizerMotion()
+                mediaCoordinator.radioWaveController.setThermalLevel(level)
+                mapManager?.setCamaraCalmada(level != ThermalLevel.NORMAL)
+                if (level == ThermalLevel.HOT) {
+                    views.phoneAnimatedBackground?.pausarAnimador()
+                }
+                dashboardCoordinator.phoneCardController.onMotionPolicyChanged()
+            },
+            calmarDecoraciones = {
+                dashboardCoordinator.cancelDecorativeTransitions()
+                mediaCoordinator.updateMiniEqualizerMotion()
+                mediaCoordinator.vinylController.onMotionPolicyChanged()
+                mediaCoordinator.albumArtController.reevaluateBackdropTransition()
+                views.animatedBackground?.pausarAnimador()
+                views.musicAnimatedBackground
+                    ?.takeIf { it !== views.animatedBackground }
+                    ?.pausarAnimador()
+                views.phoneAnimatedBackground?.pausarAnimador()
+                mediaCoordinator.radioWaveController.ocultar()
+                mapManager?.setAnimacionesDecorativas(false)
+            },
+            restaurarPreferenciaMovimiento = dashboardCoordinator.themeMotionController::applyMotionPreference,
+            refrescarDecoracionesMusica = {
+                mediaCoordinator.vinylController.onPreferenceChanged()
+            },
+            isReverseActive = { telemetryCoordinator.reverseActive == true },
+            reduceMotionWhileDriving = { prefsCache.reduceMotionWhileDriving },
+            currentGpsSpeed = { telemetryCoordinator.speedSnapshot }
+        )
+    }
+
+    internal fun bindCardMapPanel() {
+        telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth)
+        navigationController.bind(
+            HomeNavigationController.NavigationViews(
+                card = views.navInfoCard,
+                progress = views.navProgressBar,
+                distance = views.txtNavDist,
+                street = views.txtNavStreet,
+                turn = views.imgNavTurn,
+                eta = views.txtNavEta
+            )
+        )
+        dashboardCoordinator.accentViews = dashboardCoordinator.buildAccentViews()
+        dashboardCoordinator.applyThemeAccents()
+    }
     override fun onStart() {
         super.onStart()
-        dashboardCoordinator.onStart()
+        if (!dashboardCoordinator.isAttached) return
+        dashboardCoordinator.activeDashboard?.start()
+        startupTasks.stages.onStarted()
+        val mapInitializedNow = mapPresentationController.initializeIfSafe()
+        if (!mapInitializedNow) mapManager?.iniciar()
+        startupTasks.resume.registerTelemetryIfReady(startupTasks.stages.hasCompletedEssentials)
     }
 
     override fun onResume() {
         super.onResume()
-        dashboardCoordinator.onResume()
+        if (!dashboardCoordinator.isAttached) return
+        if ((dashboardCoordinator.isAttached) && !isFinishing) {
+            autoLaunchController.onHomeResumed()
+            dashboardCoordinator.musicManager.cancelAutoResumeReturn()
+        }
+        dashboardCoordinator.prefsRefreshedDuringResume = false
+        dashboardCoordinator.resumeCoordinatorInProgress = true
+        val result = try {
+            startupTasks.resume.resume()
+        } finally {
+            dashboardCoordinator.resumeCoordinatorInProgress = false
+        }
+        if (result == HomeResumeResult.RESUMED) {
+            (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
+            mediaCoordinator.hostResumed = true
+            DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
+            views.tachoViewCard?.setMotionActive(true)
+            if (!dashboardCoordinator.prefsRefreshedDuringResume) prefsCache.refresh()
+            mediaCoordinator.updateMiniEqualizerMotion()
+            mediaCoordinator.radioWaveController.onResume()
+            mediaCoordinator.vinylController.onResume()
+            dashboardCoordinator.themeMotionController.onResume()
+            dashboardCoordinator.phoneCardController.onResume()
+            dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = true)
+        } else {
+            mediaCoordinator.hostResumed = false
+            mediaCoordinator.updateMiniEqualizerMotion()
+            DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+            views.tachoViewCard?.setMotionActive(false)
+            dashboardCoordinator.activeDashboard?.pause()
+            mediaCoordinator.radioWaveController.detener()
+            mediaCoordinator.vinylController.onPause()
+            dashboardCoordinator.themeMotionController.onPause()
+            dashboardCoordinator.phoneCardController.stop()
+            startupTasks.stages.onPaused()
+        }
+        if (result == HomeResumeResult.RECREATE) recreate()
     }
 
     override fun onPause() {
-        dashboardCoordinator.onPause()
+        if (!dashboardCoordinator.isAttached) { super.onPause(); return }
+        mediaCoordinator.pauseLibrary()
+        mediaCoordinator.hostResumed = false
+        dashboardCoordinator.cancelDecorativeTransitions()
+        mediaCoordinator.updateMiniEqualizerMotion()
+        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+        if (dashboardCoordinator.isAttached) views.tachoViewCard?.setMotionActive(false)
+        mediaCoordinator.radioWaveController.detener()
+        mediaCoordinator.vinylController.onPause()
+        dashboardCoordinator.themeMotionController.onPause()
+        dashboardCoordinator.phoneCardController.stop()
+        startupTasks.stages.onPaused()
+        musicManager.onHomeForegroundChanged(false)
+        dashboardCoordinator.activeDashboard?.pause()
+        mediaCoordinator.albumArtController.onPause()
         super.onPause()
-        dashboardCoordinator.afterPause()
+
+        if (!dashboardCoordinator.isAttached) return
+        FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
+        telemetryCoordinator.stopSensors()
+        mapManager?.pausar()
     }
 
     override fun onStop() {
-        dashboardCoordinator.onStop()
+        if (!dashboardCoordinator.isAttached) { super.onStop(); return }
+        startupTasks.stages.onStopped()
+        mediaCoordinator.musicProgressController.detener()
+        telemetryCoordinator.unregisterTelemetry()
+        mapManager?.detener()
+        mediaCoordinator.musicTextController.onStop()
         super.onStop()
-    }
-
-    override fun onDestroy() {
-        if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace()
-        dashboardCoordinator.prepareDestroy()
-        super.onDestroy()
-        dashboardCoordinator.destroy()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        dashboardCoordinator.onSaveInstanceState(outState)
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        dashboardCoordinator.onTrimMemory(level)
+        if (!dashboardCoordinator.isAttached) return
+        mapManager?.bajaMemoria()
+        if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
+            AppIconCache.trim()
+            mediaCoordinator.albumArtController.onTrimMemory()
+        }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        dashboardCoordinator.onLowMemory()
+        if (!dashboardCoordinator.isAttached) return
+        mapManager?.bajaMemoria()
+        AppIconCache.trim()
+        mediaCoordinator.albumArtController.onLowMemory()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        dashboardCoordinator.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!dashboardCoordinator.isAttached) return
+        mapManager?.guardarEstado(outState)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        dashboardCoordinator.onWindowFocusChanged(hasFocus)
+        if (!dashboardCoordinator.isAttached) return
+        if (hasFocus) window.ocultarBarrasSistema()
     }
 
-    companion object {
-        internal const val REQ_RECORD_AUDIO = 1001
+    private fun prepareHomeDestroy() {
+        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return
+        dashboardCoordinator.destructionPrepared = true
+        mediaCoordinator.destroyLibrary()
+        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+        if (!dashboardCoordinator.isAttached) {
+            PerfProbe.cancelStartupMapTrace()
+            return
+        }
+        dashboardCoordinator.phoneCardController.onDestroy()
+        dashboardCoordinator.phoneCardControllerRef = null
+        dashboardCoordinator.themeMotionController.onDestroy()
+        dashboardCoordinator.themeMotionControllerRef = null
+        startupTasks.stages.onDestroyed()
+        telemetryCoordinator.releaseRadar()
+        mapPresentationController.cancelPendingMapWork()
+        PerfProbe.cancelStartupMapTrace()
+        dashboardCoordinator.needleSweepController.cancel()
+        dashboardCoordinator.needleSweepControllerRef = null
+        mediaCoordinator.musicTextController.clear()
+        navigationController.clear()
+        dashboardCoordinator.performanceSafetyController.clear()
+        dashboardCoordinator.performanceSafetyControllerRef = null
+        profileSwitchController.close()
+        profileSwitchControllerRef = null
+        dashboardCoordinator.nightModeController.clear()
+        dashboardCoordinator.nightModeControllerRef = null
+        dashboardCoordinator.activeDashboard?.destroy()
+        dashboardCoordinator.activeDashboard = null
     }
+    private var runtimeDetached = false
+    internal fun detachHomeRuntime() {
+        if (runtimeDetached) return
+        runtimeDetached = true
+        try { BestEffortCleanupRunner.run(
+            { mediaCoordinator.releasePlaybackUi() },
+            { telemetryCoordinator.detach() },
+            { mapPresentationController.detach() },
+            { mediaCoordinator.dismissSelector() },
+            { appFallbackControllerRef?.dismissDialogs() },
+            { startupPermissionsControllerRef?.dismissDialogs() },
+            { mediaCoordinator.detach() },
+            { cancelAutoLaunch() },
+            { startupTasks.stop() },
+            { periodicTasksControllerRef?.detach() },
+            { navigationController.clear() },
+            { profileSwitchControllerRef?.close() },
+            { dock.detach() },
+            { presentationScope?.cancel() }
+        )?.let { throw it } } finally {
+            presentationScope = null
+            observersJob = null
+            appFallbackControllerRef = null
+            startupPermissionsControllerRef = null
+            profileSwitchControllerRef = null
+            periodicTasksControllerRef = null
+            startupHealthControllerRef = null
+        }
+    }
+
+    override fun onDestroy() {
+        if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace()
+        try { prepareHomeDestroy() } finally {
+            try { super.onDestroy() } finally { dashboardCoordinator.detach() }
+        }
+    }
+
+    companion object { internal const val REQ_RECORD_AUDIO = 1001; internal const val REQ_CAN_LOG_WRITE_STORAGE = 1002 }
 }

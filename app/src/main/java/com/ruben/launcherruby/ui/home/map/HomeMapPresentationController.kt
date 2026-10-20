@@ -1,9 +1,25 @@
 package com.ruben.launcherruby.ui.home.map
 
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.TextView
+import androidx.core.view.OneShotPreDrawListener
+import androidx.core.view.doOnPreDraw
+import androidx.lifecycle.Lifecycle
+import com.google.android.gms.maps.MapView
+import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
+import com.ruben.launcherruby.features.maps.MapManager
+import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
+import com.ruben.launcherruby.features.maps.radar.RadarRecord
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapFallbackPolicy
@@ -66,6 +82,252 @@ internal object HomeMapStatusPolicy {
 }
 
 class HomeMapPresentationController {
+    private var activity: HomeActivity? = null
+    private var root: View? = null
+    private var dashboardType: String? = null
+    private var cardMapEnabled = true
+    private var detached = false
+    private var mapWorkCancelled = false
+    private var firstFrameReached = false
+    private var initializationPending = false
+    private var mapInflated = false
+    private var pendingSavedState: Bundle? = null
+    private var mapPreDraw: OneShotPreDrawListener? = null
+    private var backgroundPreDraw: OneShotPreDrawListener? = null
+    private var inflateCardMap: (() -> Boolean)? = null
+    private var onPanelBound: (() -> Unit)? = null
+    private var onMapSubmitted: (() -> Unit)? = null
+    private var onPhase: ((StartupMapPhase, String?) -> Unit)? = null
+    private var onInitialized: (() -> Unit)? = null
+    private var motionAllowed: (() -> Boolean)? = null
+    private var thermalLevel: (() -> ThermalLevel)? = null
+    private var radarRecords: (() -> List<RadarRecord>)? = null
+    private var applyMotion: (() -> Unit)? = null
+    var manager: MapManager? = null
+        private set
+    private val mapInitializationRunnable = Runnable { initializeIfSafe() }
+    private val postMapStartupRunnable = Runnable {
+        if (activity != null && !detached && !mapWorkCancelled) {
+            onMapSubmitted?.invoke()
+            mapInitializationRunnable.run()
+        }
+    }
+
+    fun attach(
+        activity: HomeActivity,
+        root: View,
+        dashboardType: String,
+        cardMapEnabled: Boolean,
+        inflateCardMap: () -> Boolean,
+        onPanelBound: () -> Unit,
+        onMapSubmitted: () -> Unit,
+        onPhase: (StartupMapPhase, String?) -> Unit,
+        onInitialized: () -> Unit,
+        motionAllowed: () -> Boolean,
+        thermalLevel: () -> ThermalLevel,
+        radarRecords: () -> List<RadarRecord>,
+        applyMotion: () -> Unit,
+    ) {
+        check(!detached && (this.activity == null || this.activity === activity))
+        this.activity = activity
+        this.root = root
+        this.dashboardType = dashboardType
+        this.cardMapEnabled = cardMapEnabled
+        this.inflateCardMap = inflateCardMap
+        this.onPanelBound = onPanelBound
+        this.onMapSubmitted = onMapSubmitted
+        this.onPhase = onPhase
+        this.onInitialized = onInitialized
+        this.motionAllowed = motionAllowed
+        this.thermalLevel = thermalLevel
+        this.radarRecords = radarRecords
+        this.applyMotion = applyMotion
+    }
+
+    fun scheduleAfterFirstFrame(savedState: Bundle?) {
+        val host = activity ?: return
+        if (detached || mapWorkCancelled) return
+        initializationPending = true
+        pendingSavedState = savedState
+        publishPhase(StartupMapPhase.DEFERRED)
+        PerfProbe.mark("Home.map.deferred")
+        mapPreDraw = host.window.decorView.doOnPreDraw {
+            mapPreDraw = null
+            if (activity == null || detached || mapWorkCancelled) return@doOnPreDraw
+            firstFrameReached = true
+            PerfProbe.mark("Home.shell.preDraw")
+            activity?.window?.decorView?.post(postMapStartupRunnable)
+        }
+        backgroundPreDraw = host.window.decorView.doOnPreDraw {
+            backgroundPreDraw = null
+            if (!detached && !mapWorkCancelled) activity?.window?.setBackgroundDrawable(null)
+        }
+    }
+
+    fun initializeIfSafe(): Boolean {
+        val host = activity ?: return false
+        if (detached || mapWorkCancelled || !HomeMapStartupGate.canInitialize(
+                firstFrameReached = firstFrameReached,
+                lifecycleStarted = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                finishing = host.isFinishing,
+                destroyed = host.isDestroyed,
+                alreadyInitialized = manager != null || !initializationPending,
+            )) return false
+        initializationPending = false
+        if (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)) {
+            MapDiagnostics.beginMapAttempt()
+            onMapAttemptStarting()
+            publishPhase(StartupMapPhase.INFLATE_START)
+            PerfProbe.mark("Home.map.inflate.start")
+            val inflationSucceeded = try {
+                if (inflateCardMap?.invoke() == true) {
+                    mapInflated = true
+                    onPanelBound?.invoke()
+                }
+                true
+            } catch (error: Exception) {
+                val failureClass = error.javaClass.simpleName
+                MapDiagnostics.markFatalError("Home map inflate: $failureClass")
+                publishPhase(StartupMapPhase.FAILED, failureClass)
+                android.util.Log.e("HomeActivity", "No se pudo inflar la superficie del mapa", error)
+                refreshFallback()
+                false
+            }
+            PerfProbe.mark("Home.map.inflate.end")
+            if (inflationSucceeded) initializeMap(pendingSavedState)
+            pendingSavedState = null
+        } else {
+            if (dashboardType == "card") onPanelBound?.invoke()
+            pendingSavedState = null
+            publishPhase(StartupMapPhase.UNAVAILABLE)
+            PerfProbe.mark("Home.map.skipped:$dashboardType")
+        }
+        PerfProbe.startupMilestone(StartupMilestone.MAP_INITIALIZED)
+        PerfProbe.mark("Home.map.init.end")
+        onInitialized?.invoke()
+        return true
+    }
+
+    private fun initializeMap(savedState: Bundle?): Boolean {
+        val host = activity ?: return false
+        // Binding root avoids the intermediate DecorView layers on Android 9 head units.
+        val bindingRoot = root ?: return false
+        val mapView: MapView? = bindingRoot.findViewById(R.id.mapView)
+        bind(bindingRoot, cardDashboard = dashboardType == "card", onMapLoadUnconfirmed = {
+            root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
+        })
+        refreshFallback()
+        if (mapView == null) {
+            publishPhase(StartupMapPhase.UNAVAILABLE)
+            MapDiagnostics.markFatalError("Home mapView null; mapInflated=$mapInflated")
+            refreshFallback()
+            android.util.Log.e("HomeActivity", "inicializarMapaPostLaunch: mapView es null — " +
+                "stub no inflado o id incorrecto. mapInflated=$mapInflated")
+            return false
+        }
+        publishPhase(StartupMapPhase.INFLATE_END)
+        manager = MapManager(
+            context = host,
+            mapView = mapView,
+            onMapLoaded = loaded@{
+                if (activity == null || detached || mapWorkCancelled) return@loaded
+                onMapLoaded()
+                refreshFallback()
+                PerfProbe.mark("Home.map.loaded")
+                val shield = root?.findViewById<View>(R.id.mapFlashbangShield)
+                if (motionAllowed?.invoke() == true) {
+                    shield?.animate()?.alpha(0f)?.setDuration(500)?.withEndAction {
+                        shield.visibility = View.GONE
+                    }
+                } else shield?.visibility = View.GONE
+            },
+            onAutoCenterPausedChanged = center@{ paused ->
+                if (activity == null || detached || mapWorkCancelled) return@center
+                renderAutoCenterPaused(paused)
+            },
+            onStartupPhase = phase@{ phase, failureClass ->
+                if (activity == null || detached || mapWorkCancelled) return@phase
+                publishPhase(phase, failureClass)
+                when (phase) {
+                    StartupMapPhase.MAP_READY_CONFIGURED -> refreshFallback()
+                    StartupMapPhase.FAILED,
+                    StartupMapPhase.UNAVAILABLE -> onMapInitializationFailed()
+                    else -> Unit
+                }
+                if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {
+                    root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
+                    refreshFallback()
+                }
+            },
+        ).also {
+            startMapInitialization(MapDiagnostics.inspect(host))
+            it.setCamaraCalmada(thermalLevel?.invoke() != ThermalLevel.NORMAL)
+            it.inicializar(savedState)
+            it.updateRadarRecords(radarRecords?.invoke().orEmpty())
+            it.setPreferenciaEstilo(
+                host.profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
+            )
+            if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) it.iniciar()
+            if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !JancarMcuEventMonitor.state.value.reverseActive
+            ) it.reanudar()
+        }
+        applyMotion?.invoke()
+        refreshFallback()
+        return true
+    }
+
+    private fun publishPhase(phase: StartupMapPhase, failureClass: String? = null) {
+        activity?.let { PerfProbe.mapPhase(it.applicationContext, phase, failureClass) }
+        onPhase?.invoke(phase, failureClass)
+    }
+
+    fun refreshFallback() {
+        if (isBound) activity?.let { render(MapDiagnostics.inspect(it)) }
+    }
+
+    fun cancelPendingMapWork() {
+        mapWorkCancelled = true
+        initializationPending = false
+        pendingSavedState = null
+        val mapListener = mapPreDraw.also { mapPreDraw = null }
+        val backgroundListener = backgroundPreDraw.also { backgroundPreDraw = null }
+        BestEffortCleanupRunner.run(
+            { activity?.window?.decorView?.removeCallbacks(mapInitializationRunnable) },
+            { activity?.window?.decorView?.removeCallbacks(postMapStartupRunnable) },
+            { mapListener?.removeListener() },
+            { backgroundListener?.removeListener() },
+        )?.let { throw it }
+    }
+
+    fun detach() {
+        if (detached) return
+        detached = true
+        try {
+            BestEffortCleanupRunner.run(
+                ::cancelPendingMapWork,
+                { root?.findViewById<View>(R.id.mapFlashbangShield)?.animate()
+                    ?.withEndAction(null)?.setListener(null)?.cancel() },
+                { manager?.liberar() },
+                ::clear,
+            )?.let { throw it }
+        } finally {
+            manager = null
+            root = null
+            activity = null
+            dashboardType = null
+            inflateCardMap = null
+            onPanelBound = null
+            onMapSubmitted = null
+            onPhase = null
+            onInitialized = null
+            motionAllowed = null
+            thermalLevel = null
+            radarRecords = null
+            applyMotion = null
+        }
+    }
+
     private var fallbackContainer: View? = null
     private var fallbackReason: TextView? = null
     private var statusBanner: TextView? = null
@@ -78,7 +340,7 @@ class HomeMapPresentationController {
     private var mapLoadTimedOut = false
     private var mapLoadTimeoutRunnable: Runnable? = null
     private var watchdogGeneration = 0L
-    private var onMapLoadUnconfirmed: () -> Unit = {}
+    private var onMapLoadUnconfirmed: (() -> Unit)? = null
     private val statusHandler = Handler(Looper.getMainLooper())
 
     val isBound: Boolean
@@ -119,10 +381,10 @@ class HomeMapPresentationController {
 
         mapLoadTimeoutRunnable = Runnable {
             mapLoadTimeoutRunnable = null
-            if (generation != watchdogGeneration || !mapInitializationActive) return@Runnable
+            if (detached || mapWorkCancelled || generation != watchdogGeneration || !mapInitializationActive) return@Runnable
             mapLoadTimedOut = true
             latestMapState?.let(::render)
-            onMapLoadUnconfirmed()
+            onMapLoadUnconfirmed?.invoke()
             startupStatusBanner?.visibility = View.GONE
         }.also {
             statusHandler.postDelayed(it, MAP_LOAD_CONFIRMATION_TIMEOUT_MS)
@@ -182,14 +444,17 @@ class HomeMapPresentationController {
     }
 
     fun clear() {
-        finishMapInitialization()
-        fallbackContainer = null
-        fallbackReason = null
-        statusBanner = null
-        startupStatusBanner = null
-        autoCenterPausedBanner = null
-        latestMapState = null
-        onMapLoadUnconfirmed = {}
+        try {
+            finishMapInitialization()
+        } finally {
+            fallbackContainer = null
+            fallbackReason = null
+            statusBanner = null
+            startupStatusBanner = null
+            autoCenterPausedBanner = null
+            latestMapState = null
+            onMapLoadUnconfirmed = null
+        }
     }
 
     private fun renderLegacyMapStatus(state: MapDiagnostics.State) {

@@ -102,7 +102,8 @@ class HomeMusicBackdropIntegrationContractTest {
             themeMotionController,
             "private fun applyMotionPreference(snapshot: Environment)"
         )
-        val thermalBudget = kotlinBlock(homeActivity, "internal fun createTelemetryThermalBudget()")
+        val host = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        val thermalBudget = kotlinBlock(host, "internal fun createTelemetryThermalBudget()")
         val calmDecorations = kotlinBlock(thermalBudget, "calmarDecoraciones =")
         val reverse = kotlinBlock(homeActivity, "internal fun aplicarEstadoMarchaAtras(")
 
@@ -110,7 +111,8 @@ class HomeMusicBackdropIntegrationContractTest {
         assertTrue(albumController.contains("backdropController.onTransitionPolicyChanged()"))
         assertTrue(motion.contains("port.reevaluateBackdropTransition()"))
         assertTrue(calmDecorations.contains("albumArtController.reevaluateBackdropTransition()"))
-        assertTrue(reverse.contains("albumArtController.reevaluateBackdropTransition()"))
+        assertTrue(reverse.contains("output?.reevaluateBackdrop?.invoke()"))
+        assertTrue(host.contains("reevaluateBackdrop = { mediaCoordinator.albumArtController.reevaluateBackdropTransition() }"))
         assertTrue(homeActivity.contains("HomeTransitionMotionPolicy.allowsTransition("))
     }
 
@@ -127,7 +129,8 @@ class HomeMusicBackdropIntegrationContractTest {
             "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCruisePanelController.kt"
         ).readText()
         assertTrue(cruise.contains("if (musicVisibilityChanged) onMusicStripVisibilityChanged?.invoke()"))
-        assertTrue(homeActivity.contains("albumArtController.onBackdropHostVisibilityChanged()"))
+        assertTrue(homeActivity.contains("output?.onBackdropVisibilityChanged?.invoke()"))
+        assertTrue(File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText().contains("onBackdropVisibilityChanged = { mediaCoordinator.albumArtController.onBackdropHostVisibilityChanged() }"))
     }
 
     @Test
@@ -222,7 +225,7 @@ class HomeMusicBackdropIntegrationContractTest {
 
     @Test
     fun activityKeepsBackdropStateInsideAlbumControllerAndPerformancePanelLocal() {
-        val initViews = kotlinBlock(homeActivity, "private fun initViews()")
+        val initViews = kotlinBlock(homeActivity, "internal fun initViews()")
 
         assertFalse(Regex("private var .*Backdrop.*Bitmap").containsMatchIn(homeActivity))
         assertFalse(Regex("private var .*backdrop.*Job", RegexOption.IGNORE_CASE).containsMatchIn(homeActivity))

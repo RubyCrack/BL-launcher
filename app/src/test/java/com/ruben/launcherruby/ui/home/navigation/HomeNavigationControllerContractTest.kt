@@ -14,7 +14,7 @@ class HomeNavigationControllerContractTest {
         "src/main/java/com/ruben/launcherruby/ui/home/navigation/HomeNavigationPresentation.kt"
     ).readText()
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
 
     @Test
@@ -42,7 +42,7 @@ class HomeNavigationControllerContractTest {
         assertTrue(activity.contains("HomeNavigationController()"))
         assertTrue(activity.contains("navigationController.bind("))
         assertTrue(activity.contains("navigationController.render(s)"))
-        assertTrue(activity.contains("navigationController.render(NavigationState.state.value)"))
+        assertTrue(File("src/main/java/com/ruben/launcherruby/ui/home/startup/HomeStartupTasks.kt").readText().contains("activity.navigationController.render(NavigationState.state.value)"))
         assertFalse(activity.contains("navigationController.showLoading"))
         assertFalse(activity.contains("fun activarNavegacionUI("))
         assertFalse(activity.contains("fun onNavigationStateChanged("))

@@ -64,8 +64,8 @@ class HomeBackgroundIntegrationContractTest {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(
                 JavapBytecode.HOME_DASHBOARD,
-                "private final com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController\$Environment " +
-                    "themeMotionEnvironment();"
+                "public final com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController\$Environment " +
+                    "themeMotionEnvironment\$app();"
             ),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),

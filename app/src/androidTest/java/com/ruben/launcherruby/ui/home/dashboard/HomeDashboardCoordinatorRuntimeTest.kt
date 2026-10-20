@@ -38,7 +38,12 @@ class HomeDashboardCoordinatorRuntimeTest {
             listOf("Classic", "Card", "Performance").forEach { type ->
                 val home = HomeActivity()
                 val views = home.views
-                val coordinator = home.dashboardCoordinator.apply { attach(home) }
+                val coordinator = home.dashboardCoordinator.apply {
+                    attach(home, HomeDashboardCoordinator.Output(onDetach = {
+                        home.telemetryCoordinator.detach()
+                        home.mediaCoordinator.detach()
+                    }))
+                }
                 home.telemetryCoordinator.attach(home)
                 home.mediaCoordinator.attach(home)
                 val binding: ViewBinding = when (type) {
@@ -106,31 +111,31 @@ class HomeDashboardCoordinatorRuntimeTest {
                     isAccessible = true
                     set(home, activity.window)
                 }
-                val coordinator = home.dashboardCoordinator.apply { attach(home) }
-                home.mediaCoordinator.attach(home)
-                home.telemetryCoordinator.attach(home)
+                val mapOwner = com.ruben.launcherruby.ui.home.map.HomeMapPresentationController()
                 val binding = ActivityHomeCardBinding.inflate(activity.layoutInflater)
-                val boxed = Class.forName("${HomeDashboardCoordinator::class.java.name}\$Binding\$Card")
-                    .declaredConstructors.single().apply { isAccessible = true }.newInstance(binding)
-                setField(coordinator, "ui", boxed)
-                HomeDashboardCoordinator::class.java.getDeclaredMethod("scheduleMapInitializationAfterFirstFrame", android.os.Bundle::class.java)
-                    .apply { isAccessible = true }.invoke(coordinator, null)
-                HomeDashboardCoordinator::class.java.getDeclaredMethod("limpiarFondoArranqueTrasPrimerFrame")
-                    .apply { isAccessible = true }.invoke(coordinator)
-                assertNotNull(field(coordinator, "mapPreDraw"))
-                assertNotNull(field(coordinator, "backgroundPreDraw"))
-                val map = field(coordinator, "mapInitializationRunnable") as Runnable
-                val post = field(coordinator, "postMapStartupRunnable") as Runnable
+                mapOwner.attach(home, binding.root, "card", true,
+                    inflateCardMap = { false }, onPanelBound = {}, onMapSubmitted = {},
+                    onPhase = { _, _ -> }, onInitialized = {}, motionAllowed = { false },
+                    thermalLevel = { com.ruben.launcherruby.core.thermal.ThermalLevel.NORMAL },
+                    radarRecords = { emptyList() }, applyMotion = {})
+                mapOwner.scheduleAfterFirstFrame(null)
+                assertNotNull(field(mapOwner, "mapPreDraw"))
+                assertNotNull(field(mapOwner, "backgroundPreDraw"))
+                val map = field(mapOwner, "mapInitializationRunnable") as Runnable
+                val post = field(mapOwner, "postMapStartupRunnable") as Runnable
                 activity.window.decorView.post(map)
                 activity.window.decorView.post(post)
-                coordinator.detach()
+                mapOwner.detach()
                 activity.window.decorView.viewTreeObserver.dispatchOnPreDraw()
                 map.run()
                 post.run()
-                listOf("mapPreDraw", "backgroundPreDraw", "pendingMapSavedState", "mapManager", "stagedStartupControllerRef",
-                    "activity", "viewRefs", "ui").forEach { assertNull(it, field(coordinator, it)) }
-                assertFalse(field(coordinator, "mapInitializationPending") as Boolean)
-                assertFalse(field(coordinator, "mapFirstFrameReached") as Boolean)
+                listOf("mapPreDraw", "backgroundPreDraw", "pendingSavedState", "manager", "root", "activity",
+                    "inflateCardMap", "onPanelBound", "onMapSubmitted", "onPhase", "onInitialized",
+                    "motionAllowed", "thermalLevel", "radarRecords", "applyMotion").forEach {
+                    assertNull(it, field(mapOwner, it))
+                }
+                assertFalse(field(mapOwner, "initializationPending") as Boolean)
+                assertFalse(field(mapOwner, "firstFrameReached") as Boolean)
             }
         }
     }

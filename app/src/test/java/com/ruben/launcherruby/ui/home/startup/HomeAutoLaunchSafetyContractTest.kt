@@ -12,26 +12,25 @@ class HomeAutoLaunchSafetyContractTest {
 
     @Test
     fun returningHomeInvalidatesSequenceAndMusicReturnBeforeRestoringStartup() {
-        val resume = dashboard.substringAfter("fun onResume() {")
+        val resume = home.substringAfter("fun onResume() {")
             .substringBefore("private fun applyShellPresentation()")
         val cancel = resume.indexOf("autoLaunchController.onHomeResumed()")
         assertTrue(cancel >= 0)
-        assertTrue(cancel < resume.indexOf("resumeCoordinator.resume()"))
+        assertTrue(cancel < resume.indexOf("startupTasks.resume.resume()"))
         val cancelMusic = resume.indexOf("musicManager.cancelAutoResumeReturn()")
         assertTrue(cancelMusic >= 0)
-        assertTrue(cancelMusic < resume.indexOf("resumeCoordinator.resume()"))
+        assertTrue(cancelMusic < resume.indexOf("startupTasks.resume.resume()"))
     }
 
     @Test
     fun selectorRedirectPreservesTheBootGuardAndSkipsUiTeardown() {
-        val destroy = dashboard.substringAfter("fun prepareDestroy() {")
-            .substringBefore("fun onLowMemory()")
-        val earlyExit = destroy.indexOf("if (ui == null)")
+        val destroy = home.substringAfter("private fun prepareHomeDestroy() {")
+            .substringBefore("private var runtimeDetached")
+        val earlyExit = destroy.indexOf("if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return")
         assertTrue("Home without a binding must exit before creating controllers", earlyExit >= 0)
         assertTrue(earlyExit < destroy.indexOf("phoneCardController.onDestroy()"))
-        assertTrue(destroy.contains("if (activity == null || destructionPrepared) return"))
-        assertTrue(home.contains("if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace()"))
-        assertTrue(home.indexOf("if (routeSystemEntry(initialCreate = true)) return") < home.indexOf("dashboardCoordinator.attach(this)"))
+        assertTrue(home.contains("try { prepareHomeDestroy() } finally"))
+        assertTrue(home.indexOf("if (routeSystemEntry(initialCreate = true)) return") < home.indexOf("attachDashboard()"))
         assertFalse("A selector redirect must not reset once-per-boot auto-launch", destroy.contains("clearProfile("))
     }
 }

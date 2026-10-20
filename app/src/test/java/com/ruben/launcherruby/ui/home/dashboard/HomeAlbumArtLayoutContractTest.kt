@@ -23,7 +23,7 @@ class HomeAlbumArtLayoutContractTest {
     @Test
     fun albumArtCollectorDoesNotWriteThroughCruisePanel() {
         val homeActivity = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
         ).readText()
 
         assertFalse(
@@ -35,7 +35,7 @@ class HomeAlbumArtLayoutContractTest {
     @Test
     fun homeConsumesTheImmutableArtworkPublicationInsteadOfTheBitmapFlow() {
         val homeActivity = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
         ).readText()
 
         assertTrue(homeActivity.contains("mediaCoordinator.observeArtwork(this)"))
@@ -52,7 +52,7 @@ class HomeAlbumArtLayoutContractTest {
     @Test
     fun albumArtControllerOwnsRadioIconRendering() {
         val homeActivity = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+            "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
         ).readText()
         val controller = controllerSource()
         val coordinator = coordinatorSource()

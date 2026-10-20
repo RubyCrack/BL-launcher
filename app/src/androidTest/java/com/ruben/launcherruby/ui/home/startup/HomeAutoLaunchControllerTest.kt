@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.ComponentName
 import android.os.Looper
+import android.os.ResultReceiver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -13,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -134,6 +137,85 @@ class HomeAutoLaunchControllerTest {
         }
     }
 
+    @Test fun destroyCancelsStartupAndRejectsLateSchedulingWhileOwnerIsStillResumed() {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                val pending = f.launchJob() as Job
+                assertTrue(pending.isActive)
+                f.controller.destroy()
+                assertTrue(pending.isCancelled)
+                assertTrue("Controller teardown must not rely on Activity scope cancellation", f.job.isActive)
+                assertEquals(Lifecycle.State.RESUMED, f.lifecycleState())
+                f.controller.schedulePostStartup()
+                f.controller.onMusicAppOpening("player")
+                f.controller.scheduleReturnAfterAutoResume("player")
+                assertNull(f.launchJob())
+                assertNull(f.controllerField("returnJob"))
+                assertNull(f.controllerField("selectionTarget"))
+            }
+            assertEquals(0, f.opened)
+            assertEquals(0, f.commits)
+        }
+    }
+
+    @Test fun destroyCancelsReturnTimerWithoutDestroyingTheLiveOwner() {
+        Fixture().use { f ->
+            f.foreground = false
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.scheduleReturn()
+                val pending = f.controllerField("returnJob") as Job
+                assertTrue(pending.isActive)
+                f.controller.destroy()
+                assertTrue(pending.isCancelled)
+                assertNull(f.controllerField("returnJob"))
+                assertTrue(f.job.isActive)
+                assertEquals(Lifecycle.State.RESUMED, f.lifecycleState())
+                f.controller.onMusicAppOpening("player")
+                f.controller.scheduleReturnAfterAutoResume("player")
+                assertNull(f.controllerField("returnJob"))
+            }
+            android.os.SystemClock.sleep(300L)
+            instrumentation.waitForIdleSync()
+            assertEquals(0, f.opened)
+        }
+    }
+
+    @Test fun destroyStopsOverlayAndIgnoresAnAlreadyDeliveredResult() {
+        Fixture().use { f ->
+            f.foreground = false
+            lateinit var receiver: ResultReceiver
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.onMusicAppOpening("player")
+                f.overlayController().start()
+                assertEquals(1, f.overlayStarts)
+                assertTrue(f.overlayController().isActive)
+                receiver = requireNotNull(f.overlayReceiver)
+                f.controller.destroy()
+                assertFalse(f.overlayController().isActive)
+                assertEquals(1, f.overlayStops)
+                assertNull(f.controllerField("selectionTarget"))
+                assertTrue(f.job.isActive)
+                assertEquals(Lifecycle.State.RESUMED, f.lifecycleState())
+            }
+            receiver.send(AutoResumeOverlayReturnController.Event.RETURN.code, null)
+            receiver.send(AutoResumeOverlayReturnController.Event.UNAVAILABLE.code, null)
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                assertNull(f.controllerField("returnJob"))
+                assertFalse(f.overlayController().isActive)
+                assertEquals(1, f.overlayStarts)
+                assertEquals(1, f.overlayStops)
+            }
+            assertEquals(0, f.opened)
+        }
+    }
+
     private inner class Fixture(val failWrite: Boolean = false, val throwWrite: Boolean = false) : AutoCloseable {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -141,6 +223,9 @@ class HomeAutoLaunchControllerTest {
         @Volatile var commitOnMain = false
         @Volatile var commits = 0
         @Volatile var opened = 0
+        var overlayStarts = 0
+        var overlayStops = 0
+        var overlayReceiver: ResultReceiver? = null
         var alreadyPlaying = true
         var foreground = true
         var stayedInApp: Boolean? = null
@@ -149,6 +234,12 @@ class HomeAutoLaunchControllerTest {
         val context = object : ContextWrapper(instrumentation.targetContext) {
             override fun getApplicationContext(): Context = this
             override fun startActivity(intent: Intent) { opened++ }
+            override fun startService(service: Intent): ComponentName? {
+                overlayStarts++
+                overlayReceiver = service.getParcelableExtra(AutoResumeOverlayService.EXTRA_CALLBACK)
+                return service.component
+            }
+            override fun stopService(name: Intent): Boolean { overlayStops++; return true }
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
                 val store = stores.getOrPut(name) { super.getSharedPreferences(prefix + name, mode) }
                 return object : SharedPreferences by store {
@@ -208,6 +299,15 @@ class HomeAutoLaunchControllerTest {
         }
         fun launchJob(): Any? = HomeAutoLaunchController::class.java.getDeclaredField("launchJob")
             .apply { isAccessible = true }.get(controller)
+
+        fun controllerField(name: String): Any? = HomeAutoLaunchController::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }.get(controller)
+        fun overlayController() = controllerField("overlayReturnController") as AutoResumeOverlayReturnController
+        fun lifecycleState() = owner.lifecycle.currentState
+        fun resume() {
+            owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
 
         override fun close() {
             release.countDown()

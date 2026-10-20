@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.music
 
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
 import com.ruben.launcherruby.features.music.queue.NextTrack
@@ -28,6 +29,43 @@ class HomeMediaCoordinatorTest {
         coordinator.detach()
         assertDetached(coordinator)
         assertThrows(IllegalStateException::class.java) { coordinator.attach(fixture.home) }
+    }
+
+    @Test fun attachKeepsTheOutputAndDetachClearsItOnce() {
+        val fixture = fixture()
+        var cleared = 0
+        val output = HomeMediaCoordinator.Output(clearCruiseListener = { cleared++ })
+        val coordinator = HomeMediaCoordinator().apply { attach(fixture.home, output) }
+        assertSame(output, field(coordinator, "output"))
+        coordinator.detach()
+        coordinator.detach()
+        assertEquals(1, cleared)
+        assertDetached(coordinator)
+        assertTrue(fixture.managerScope.isActive)
+        fixture.managerScope.cancel()
+    }
+
+    @Test fun failingCruiseCleanupStillDropsOutputViewsAndHost() {
+        val fixture = fixture()
+        val failure = IllegalStateException("cruise")
+        val coordinator = HomeMediaCoordinator().apply {
+            attach(fixture.home, HomeMediaCoordinator.Output(clearCruiseListener = { throw failure }))
+        }
+        assertSame(failure, assertThrows(IllegalStateException::class.java) { coordinator.detach() })
+        assertDetached(coordinator)
+        assertTrue(fixture.managerScope.isActive)
+        fixture.managerScope.cancel()
+    }
+
+    @Test fun defaultOutputDoesNotEnableMotionOrAssumeAnotherPresentation() {
+        val output = HomeMediaCoordinator.Output()
+        assertNull(output.dashboardType())
+        assertFalse(output.startupMotionAllowed())
+        assertFalse(output.transitionMotionAllowed())
+        assertFalse(output.classicPresentation())
+        assertNull(output.artworkAccent())
+        assertEquals(ThermalLevel.NORMAL, output.thermalLevel())
+        assertFalse(output.motionSuppressedBySpeed())
     }
 
     @Test fun detachCancelsRealObserversWithoutCancellingTheParentOrManager() {
@@ -104,7 +142,7 @@ class HomeMediaCoordinatorTest {
     }
 
     private fun assertDetached(coordinator: HomeMediaCoordinator) {
-        listOf("activity", "viewRefs", "callbackManager", "autoResumeCallback", "appOpeningCallback",
+        listOf("activity", "viewRefs", "output", "callbackManager", "autoResumeCallback", "appOpeningCallback",
             "controlsLayoutView").plus(observerFields).plus(controllerFields(coordinator)).forEach {
             assertNull(it, field(coordinator, it))
         }
@@ -135,7 +173,7 @@ class HomeMediaCoordinatorTest {
         setField(home, "views", views)
         setField(model, "musicManager", manager)
         setField(home, "viewModel\$delegate", lazyOf(model))
-        setField(home, "autoLaunchController\$delegate", lazyOf(allocate<HomeAutoLaunchController>()))
+        setField(home, "autoLaunchDelegate", lazyOf(allocate<HomeAutoLaunchController>()))
         setField(manager, "scope", scope)
         setField(manager, "lifecycleGeneration", generation)
         return Fixture(home, views, manager, scope, generation)

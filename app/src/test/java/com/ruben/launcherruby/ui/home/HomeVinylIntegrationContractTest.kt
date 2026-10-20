@@ -40,8 +40,8 @@ class HomeVinylIntegrationContractTest {
     fun vinylMotionProviderReadsStartupSpeedAndLiveReverseState() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(MEDIA, "private final boolean vinylMotionAllowed();"),
-            JavapBytecode.invocation("isStartupMotionAllowed\$app:"),
-            JavapBytecode.invocation("HomeThermalBudgetController.getMotionSuppressedBySpeed:"),
+            JavapBytecode.invocation("Output.getStartupMotionAllowed:"),
+            JavapBytecode.invocation("Output.getMotionSuppressedBySpeed:"),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
             JavapBytecode.invocation("McuState.getReverseActive:")
@@ -52,15 +52,20 @@ class HomeVinylIntegrationContractTest {
     fun reverseChangesNotifyVinylImmediately() {
         JavapBytecode.assertInOrder(
             homeMethod("public final void aplicarEstadoMarchaAtras\$app(boolean);"),
-            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:"),
-            JavapBytecode.invocation("HomeAlbumArtController.reevaluateBackdropTransition:")
+            JavapBytecode.invocation("Output.getUpdateVinylMotion:"),
+            JavapBytecode.invocation("Function0.invoke:"),
+            JavapBytecode.invocation("Output.getReevaluateBackdrop:"),
+            JavapBytecode.invocation("Function0.invoke:")
         )
+        val home = java.io.File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        assertTrue(home.contains("updateVinylMotion = { mediaCoordinator.vinylController.onMotionPolicyChanged() }"))
+        assertTrue(home.contains("reevaluateBackdrop = { mediaCoordinator.albumArtController.reevaluateBackdropTransition() }"))
     }
 
     @Test
     fun speedCalmPathNotifiesVinylBeforeOtherDecorations() {
         val calm = JavapBytecode.methodContainingInvocation(
-            JavapBytecode.HOME_DASHBOARD,
+            JavapBytecode.HOME_ACTIVITY,
             "createTelemetryThermalBudget\$lambda",
             JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
         )
@@ -77,13 +82,14 @@ class HomeVinylIntegrationContractTest {
         val phoneMotion = JavapBytecode.methodContainingInvocation(
             JavapBytecode.HOME_DASHBOARD,
             "_get_themeMotionController_\$lambda",
-            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
+            JavapBytecode.invocation("Output.getUpdateVinylMotion:")
         )
 
         JavapBytecode.assertInOrder(
             phoneMotion,
             JavapBytecode.invocation("HomePhoneCardController.onMotionPolicyChanged:"),
-            JavapBytecode.invocation("HomeVinylController.onMotionPolicyChanged:")
+            JavapBytecode.invocation("Output.getUpdateVinylMotion:"),
+            JavapBytecode.invocation("Function0.invoke:")
         )
     }
 

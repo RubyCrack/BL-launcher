@@ -7,14 +7,14 @@ import org.junit.Test
 
 class HomeMusicAppIconContractTest {
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
     ).readText()
 
     private val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
 
     @Test
     fun activityDelegatesAppIconAndLifecycleOwnership() {
-        assertTrue(activity.contains("mediaCoordinator.refreshIconTheme(theme)"))
+        assertTrue(activity.contains("refreshMusicIconTheme = mediaCoordinator::refreshIconTheme"))
         assertTrue(activity.contains("mediaCoordinator.releasePlaybackUi()"))
         assertTrue(media.contains("HomeMusicAppIconController("))
         assertTrue(media.contains("updateAppIcon = { musicAppIconController.render(it.paqueteApp) }"))

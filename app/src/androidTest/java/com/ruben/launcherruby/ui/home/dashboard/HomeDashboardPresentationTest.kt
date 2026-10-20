@@ -130,7 +130,7 @@ class HomeDashboardPresentationTest {
             .get(view) as ClassicSpeedometerState).displayText
 
     private fun invoke(dashboard: HomeDashboardCoordinator, name: String, types: Array<Class<*>>, vararg values: Any?) {
-        HomeDashboardCoordinator::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }.invoke(dashboard, *values)
+        HomeDashboardCoordinator::class.java.getDeclaredMethod("$name\$app", *types).apply { isAccessible = true }.invoke(dashboard, *values)
     }
 
     private class RecordingDashboard(override val root: View) : HomeDashboardPresentation {

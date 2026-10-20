@@ -10,13 +10,13 @@ class MapDiagnosticsAttemptContractTest {
     fun newAttemptClearsPriorEvidenceBeforeHomeRendersItsFirstStatus() {
         val diagnostics = File("src/main/java/com/ruben/launcherruby/features/maps/MapDiagnostics.kt")
             .readText()
-        val activity = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt")
+        val activity = File("src/main/java/com/ruben/launcherruby/ui/home/map/HomeMapPresentationController.kt")
             .readText()
         val presentation = File(
             "src/main/java/com/ruben/launcherruby/ui/home/map/HomeMapPresentationController.kt"
         ).readText()
-        val startup = activity.substringAfter("private fun initializePendingMapIfSafe()")
-            .substringBefore("private fun limpiarFondoArranqueTrasPrimerFrame()")
+        val startup = activity.substringAfter("fun initializeIfSafe()")
+            .substringBefore("private fun initializeMap(")
         val beginAttempt = diagnostics.substringAfter("fun beginMapAttempt()")
             .substringBefore("fun markMapReady()")
         val markReady = diagnostics.substringAfter("fun markMapReady()")
@@ -31,14 +31,14 @@ class MapDiagnosticsAttemptContractTest {
         )
         assertTrue(
             startup.indexOf("MapDiagnostics.beginMapAttempt()") <
-                startup.indexOf("actualizarFallbackMapa()")
+                startup.indexOf("refreshFallback()")
         )
         assertTrue(
             startup.indexOf("MapDiagnostics.beginMapAttempt()") <
-                startup.indexOf("inicializarMapaPostLaunch(")
+                startup.indexOf("initializeMap(")
         )
         assertTrue(
-            startup.indexOf("mapPresentationController.onMapAttemptStarting()") >
+            startup.indexOf("onMapAttemptStarting()") >
                 startup.indexOf("MapDiagnostics.beginMapAttempt()")
         )
         assertTrue(beginAttempt.contains("runtimeEvidence = RuntimeEvidence()"))

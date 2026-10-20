@@ -12,9 +12,9 @@ class HomeActivityMapControlsContractTest {
 
     @Test
     fun cardMapControlsDelegateToMapManager() {
-        assertTrue(source.contains("onMapZoomIn = { mapManager?.zoomIn() }"))
-        assertTrue(source.contains("onMapZoomOut = { mapManager?.zoomOut() }"))
-        assertTrue(source.contains("onMapCenter = { mapManager?.centrarEnMiUbicacion() }"))
+        assertTrue(source.contains("onMapZoomIn = { host.mapManager?.zoomIn() }"))
+        assertTrue(source.contains("onMapZoomOut = { host.mapManager?.zoomOut() }"))
+        assertTrue(source.contains("onMapCenter = { host.mapManager?.centrarEnMiUbicacion() }"))
         assertFalse(source.contains("mapManager?.googleMap"))
     }
 }

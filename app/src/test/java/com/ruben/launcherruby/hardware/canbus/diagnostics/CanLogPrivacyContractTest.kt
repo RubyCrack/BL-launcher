@@ -44,7 +44,7 @@ class CanLogPrivacyContractTest {
         val gate = source("features/maps/radar/RadarRuntimeDiagnosticGate.kt")
         val state = source("features/maps/radar/RadarRuntimeState.kt")
         val repository = source("features/maps/data/RadarRepository.kt")
-        val home = source("ui/home/dashboard/HomeDashboardCoordinator.kt")
+        val home = source("ui/home/startup/HomeStartupTasks.kt")
         val telemetry = source("ui/home/telemetry/HomeTelemetryCoordinator.kt")
         assertTrue(home.contains("telemetryCoordinator.ensureRadarRuntime()"))
         assertTrue(state.contains("val lastErrorCode: String? = null"))

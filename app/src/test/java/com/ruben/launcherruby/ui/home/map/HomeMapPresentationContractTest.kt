@@ -34,8 +34,8 @@ class HomeMapPresentationContractTest {
     fun homeRendersMapManagerPauseStateWithoutAnimation() {
         assertTrue(controller.contains("fun renderAutoCenterPaused(paused: Boolean)"))
         assertTrue(controller.contains("autoCenterPausedBanner?.visibility = if (paused) View.VISIBLE else View.GONE"))
-        assertTrue(activity.contains("onAutoCenterPausedChanged = center@{ paused ->"))
-        assertTrue(activity.contains("mapPresentationController.renderAutoCenterPaused(paused)"))
+        assertTrue(controller.contains("onAutoCenterPausedChanged = center@{ paused ->"))
+        assertTrue(controller.contains("renderAutoCenterPaused(paused)"))
         assertTrue(!controller.contains("renderAutoCenterPaused(paused: Boolean) {\n        autoCenterPausedBanner?.animate"))
     }
 

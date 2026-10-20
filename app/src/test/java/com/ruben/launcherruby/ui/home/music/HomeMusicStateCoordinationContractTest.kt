@@ -8,7 +8,7 @@ import org.junit.Test
 class HomeMusicStateCoordinationContractTest {
 
     private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
+        "src/main/java/com/ruben/launcherruby/ui/home/startup/HomeStartupTasks.kt"
     ).readText()
 
     private val media = File(
@@ -17,7 +17,7 @@ class HomeMusicStateCoordinationContractTest {
 
     @Test
     fun activityDelegatesMusicStateAndReadsCoordinatorSnapshot() {
-        assertTrue(activity.contains("mediaCoordinator.onMusicStateChanged(musicManager.state.value)"))
+        assertTrue(activity.contains("mediaCoordinator.onMusicStateChanged(activity.dashboardCoordinator.musicManager.state.value)"))
         assertTrue(media.contains("val musicStateCoordinator: HomeMusicStateCoordinator"))
         assertTrue(media.contains("musicStateCoordinator.onMusicStateChanged("))
         assertTrue(media.contains("musicStateCoordinator.currentState"))

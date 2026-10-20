@@ -52,6 +52,7 @@ class HomeAutoLaunchController(
         BootSessionPolicy.leerBootIdActual()
     }
     private val autoReturnHandler = Handler(Looper.getMainLooper())
+    private var destroyed = false
     private var launchJob: kotlinx.coroutines.Job? = null
     private var returnJob: kotlinx.coroutines.Job? = null
     private var selectionTarget: AutoLaunchTarget? = null
@@ -90,6 +91,7 @@ class HomeAutoLaunchController(
     )
 
     fun schedulePostStartup() {
+        if (destroyed) return
         val activeProfile = profilePrefs.activeProfile
         if (activeProfile in autoLaunchExecutedProfiles || yaLanzadoEnEsteArranque()) return
         if (launchJob?.isActive == true || !autoLaunchEnabled()) return
@@ -133,6 +135,7 @@ class HomeAutoLaunchController(
 
     /** Called for user app choices before opening them; startup launches use their own sequence. */
     fun onMusicAppOpening(packageName: String) {
+        if (destroyed) return
         onHomeResumed()
         selectionTarget = AutoLaunchTarget(packageName, System.currentTimeMillis())
     }
@@ -143,7 +146,7 @@ class HomeAutoLaunchController(
         overlayReturnController.cancel()
     }
 
-    private fun hostAvailable(): Boolean = !isActivityUnavailable() && !isUserBusyInSettings()
+    private fun hostAvailable(): Boolean = !destroyed && !isActivityUnavailable() && !isUserBusyInSettings()
 
     private fun autoLaunchEnabled(): Boolean =
         profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)
@@ -179,11 +182,13 @@ class HomeAutoLaunchController(
     }
 
     fun destroy() {
+        destroyed = true
         onHomeResumed()
         autoReturnHandler.removeCallbacksAndMessages(null)
     }
 
     fun scheduleReturnAfterAutoResume(packageName: String) {
+        if (destroyed) return
         val target = selectionTarget?.takeIf { it.packageName == packageName } ?: return
         if (overlayReturnController.isManual || !hostAvailable()) return
         cancelPendingReturn()

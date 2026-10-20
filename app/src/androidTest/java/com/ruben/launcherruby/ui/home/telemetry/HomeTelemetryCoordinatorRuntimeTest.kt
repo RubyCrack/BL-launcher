@@ -28,11 +28,11 @@ class HomeTelemetryCoordinatorRuntimeTest {
             val initialObservers = owner.lifecycle.observerCount
             val home = HomeActivity()
             val coordinator = HomeTelemetryCoordinator().apply { attach(home) }
-            var lateUiUpdates = 0
+            var terminalSpeedUpdates = 0
             val location = HomeLocationStatusController(
                 context, context.getSharedPreferences("telemetry-detach-test", Context.MODE_PRIVATE), owner,
                 isActivityDestroyed = { field(coordinator, "activity") == null },
-                updateGpsSpeed = { if (field(coordinator, "activity") != null) lateUiUpdates++ },
+                updateGpsSpeed = { if (field(coordinator, "activity") != null) terminalSpeedUpdates++ },
                 updateMapPosition = {}, updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
             )
             try {
@@ -48,9 +48,9 @@ class HomeTelemetryCoordinatorRuntimeTest {
                     "locationListener", "gnssCallback", "providersChangedReceiver", "gpsFixExpiryRunnable"
                 ).forEach { assertNull(it, field(location, it)) }
                 assertEquals(initialObservers, owner.lifecycle.observerCount)
-                assertEquals(0, lateUiUpdates)
+                assertEquals("Detach must publish the final GPS speed before dropping Home", 1, terminalSpeedUpdates)
                 coordinator.detach()
-                assertEquals(0, lateUiUpdates)
+                assertEquals("Repeated detach must not publish again", 1, terminalSpeedUpdates)
             } finally {
                 coordinator.detach()
                 owner.lifecycle.currentState = Lifecycle.State.DESTROYED

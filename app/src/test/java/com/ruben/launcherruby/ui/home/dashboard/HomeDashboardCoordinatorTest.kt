@@ -23,58 +23,47 @@ class HomeDashboardCoordinatorTest {
         assertThrows(IllegalStateException::class.java) { coordinator.attach(home) }
     }
 
-    @Test fun detachCancelsPresentationAndObserverJobsWithoutCancellingParent() {
-        val coordinator = HomeDashboardCoordinator().apply { attach(home()) }
+    @Test fun detachInvokesTheRuntimeOwnerBeforeDroppingVisualReferences() {
+        val coordinator = HomeDashboardCoordinator()
+        val home = home()
         val parent = Job()
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob(parent))
         val observer = scope.launch { awaitCancellation() }
-        val recording = scope.launch { awaitCancellation() }
-        setField(coordinator, "presentationScope", scope)
-        setField(coordinator, "observersJob", observer)
-        setField(coordinator, "recordingJob", recording)
-        setField(coordinator, "mapInitializationPending", true)
+        var cleanupCalls = 0
+        coordinator.attach(home, HomeDashboardCoordinator.Output(onDetach = {
+            cleanupCalls++
+            assertSame(home, field(coordinator, "activity"))
+            scope.cancel()
+        }))
         coordinator.detach()
-        assertFalse(field(coordinator, "mapInitializationPending") as Boolean)
         assertTrue(observer.isCancelled)
-        assertTrue(recording.isCancelled)
         assertFalse(scope.isActive)
         assertTrue(parent.isActive)
+        assertEquals(1, cleanupCalls)
         assertDetached(coordinator)
+        coordinator.detach()
+        assertEquals(1, cleanupCalls)
         parent.cancel()
     }
 
-    @Test fun destroyOfUnboundOrAlreadyDetachedPresentationIsIdempotent() {
+    @Test fun failingRuntimeCleanupStillReleasesEveryVisualReference() {
         val coordinator = HomeDashboardCoordinator()
-        coordinator.prepareDestroy()
-        coordinator.destroy()
-        coordinator.detach()
-        coordinator.prepareDestroy()
-        coordinator.destroy()
-        coordinator.onStart()
-        coordinator.onResume()
-        coordinator.onPause()
-        coordinator.afterPause()
-        coordinator.onStop()
-        coordinator.onLowMemory()
-        coordinator.onTrimMemory(80)
-        coordinator.onWindowFocusChanged(true)
-        (field(coordinator, "mapInitializationRunnable") as Runnable).run()
-        (field(coordinator, "postMapStartupRunnable") as Runnable).run()
+        coordinator.attach(home(), HomeDashboardCoordinator.Output(onDetach = { error("Injected runtime cleanup failure") }))
+        assertThrows(IllegalStateException::class.java) { coordinator.detach() }
         assertDetached(coordinator)
+        coordinator.detach()
     }
 
-    @Test fun destroyAfterAttachWithoutInflationReleasesHostWithoutCreatingControllers() {
-        val coordinator = HomeDashboardCoordinator().apply { attach(home()) }
-        coordinator.destroy()
+    @Test fun detachOfUnboundPresentationIsIdempotentAndCreatesNoControllers() {
+        val coordinator = HomeDashboardCoordinator()
+        coordinator.detach()
+        coordinator.detach()
         assertDetached(coordinator)
-        coordinator.destroy()
         assertThrows(IllegalStateException::class.java) { coordinator.attach(home()) }
     }
 
     private fun assertDetached(coordinator: HomeDashboardCoordinator) {
-        (controllerFields() + listOf("activity", "viewRefs", "ui", "cruisePanel", "mapManager",
-            "mapPreDraw", "backgroundPreDraw", "pendingMapSavedState", "observersJob", "recordingJob",
-            "presentationScope", "activeDashboard")).forEach { assertNull(it, field(coordinator, it)) }
+        (controllerFields() + listOf("activity", "viewRefs", "ui", "cruisePanel", "output", "activeDashboard")).forEach { assertNull(it, field(coordinator, it)) }
         assertTrue((field(coordinator, "accentViews") as List<*>).isEmpty())
         assertTrue(field(coordinator, "detached") as Boolean)
     }

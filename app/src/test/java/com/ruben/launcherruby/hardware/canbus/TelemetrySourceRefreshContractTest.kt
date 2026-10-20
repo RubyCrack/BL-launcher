@@ -48,7 +48,7 @@ class TelemetrySourceRefreshContractTest {
     fun `home refreshes telemetry source whenever it resumes`() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(
-                "com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator\$resumeCoordinator\$1\$1",
+                "com.ruben.launcherruby.ui.home.startup.HomeStartupTasks\$resume\$1",
                 "public void refreshTelemetrySource();"
             ),
             JavapBytecode.invocation("HomeTelemetryCoordinator.refreshTelemetrySource:")

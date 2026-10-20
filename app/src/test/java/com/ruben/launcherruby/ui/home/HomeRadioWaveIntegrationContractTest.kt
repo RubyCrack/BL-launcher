@@ -53,8 +53,8 @@ class HomeRadioWaveIntegrationContractTest {
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("isHostGone:"),
-            JavapBytecode.invocation("isStartupMotionAllowed\$app:"),
-            JavapBytecode.invocation("HomeThermalBudgetController.getMotionSuppressedBySpeed:"),
+            JavapBytecode.invocation("Output.getStartupMotionAllowed:"),
+            JavapBytecode.invocation("Output.getMotionSuppressedBySpeed:"),
             JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
             JavapBytecode.invocation("StateFlow.getValue:"),
             JavapBytecode.invocation("McuState.getReverseActive:")

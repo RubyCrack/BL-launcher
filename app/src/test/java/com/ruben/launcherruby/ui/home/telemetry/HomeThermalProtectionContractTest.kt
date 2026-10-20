@@ -9,6 +9,7 @@ class HomeThermalProtectionContractTest {
     private val homeActivity = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt"
     ).readText()
+    private val host = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
     private val phoneController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/HomePhoneCardController.kt"
     ).readText()
@@ -26,29 +27,28 @@ class HomeThermalProtectionContractTest {
         assertTrue(watchdog.contains("if (port.isThermalWatchdogEnabled()) port.checkThermalHealth()"))
         assertTrue(watchdog.contains("waitForNextTick(THERMAL_INTERVAL_MS)"))
         assertTrue(periodicTasks.contains("const val THERMAL_INTERVAL_MS = 10_000L"))
-        assertTrue(homeActivity.contains("override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn"))
-        assertTrue(homeActivity.contains("override suspend fun checkThermalHealth() = comprobarSaludTermica()"))
+        assertTrue(host.contains("override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn"))
+        assertTrue(host.contains("override suspend fun checkThermalHealth() = telemetryCoordinator.checkThermalHealth()"))
     }
 
     @Test
     fun hotThermalStateIsInjectedAndPausesPhoneBackgroundCentrally() {
-        val thermalBudget = kotlinBlock(homeActivity, "internal fun createTelemetryThermalBudget()")
+        val thermalBudget = kotlinBlock(host, "internal fun createTelemetryThermalBudget()")
         val phoneCard = normalizeWhitespace(
-            kotlinBlock(homeActivity, "private val phoneCardController:")
+            kotlinBlock(homeActivity, "internal val phoneCardController:")
         )
 
         assertTrue(phoneCard.contains("thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel }"))
         assertTrue(phoneCard.contains(
-            "motionSuppressedBySpeedProvider = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed }"
+            "motionSuppressedBySpeedProvider = { (output?.motionSuppressedBySpeed?.invoke() == true) }"
         ))
         val coordinator = File("src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt").readText()
-        assertTrue(coordinator.contains("budgetController ?: checkNotNull(activity).dashboardCoordinator.createTelemetryThermalBudget()"))
+        assertTrue(coordinator.contains("budgetController ?: checkNotNull(output?.createThermalBudget).invoke()"))
         assertTrue(coordinator.contains("if (activity != null) thermalBudget.onThermalUpdate(level, tempC)"))
-        assertTrue(kotlinBlock(homeActivity, "private suspend fun comprobarSaludTermica()")
-            .contains("telemetryCoordinator.checkThermalHealth()"))
+        assertTrue(host.contains("createThermalBudget = ::createTelemetryThermalBudget"))
         assertTrue(coordinator.contains("suspend fun checkThermalHealth() = hmiSafetyController.checkThermalHealth()"))
         assertTrue(thermalBudget.contains("views.phoneAnimatedBackground?.pausarAnimador()"))
-        assertTrue(thermalBudget.contains("phoneCardController.onMotionPolicyChanged()"))
+        assertTrue(thermalBudget.contains("dashboardCoordinator.phoneCardController.onMotionPolicyChanged()"))
         assertTrue(phoneController.contains("thermalLevelProvider: () -> ThermalLevel"))
         assertTrue(phoneController.contains("motionSuppressedBySpeedProvider: () -> Boolean"))
         assertTrue(phoneController.contains("fun onMotionPolicyChanged()"))

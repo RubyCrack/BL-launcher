@@ -36,8 +36,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("AppCompatActivity.onPause:"),
-            JavapBytecode.invocation("HomeTelemetryCoordinator.stopFusion:"),
-            JavapBytecode.invocation("detenerGPS:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.stopSensors:"),
             JavapBytecode.invocation("MapManager.pausar:")
         )
     }
@@ -49,20 +48,14 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeViewModel.desregistrarTelemetria:")
         )
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(TELEMETRY, "public final void stopFusion();"),
-            JavapBytecode.invocation("HomeMapFusionController.stop:")
-        )
-        JavapBytecode.assertInOrder(
-            homeMethod("private final void detenerGPS();"),
-            JavapBytecode.invocation("HomeTelemetryCoordinator.stopGps:")
-        )
-        JavapBytecode.assertInOrder(
-            JavapBytecode.method(TELEMETRY, "public final void stopGps();"),
+            JavapBytecode.cleanupMethod(TELEMETRY, "public final void stopSensors();"),
+            JavapBytecode.invocation("HomeMapFusionController.stop:"),
             JavapBytecode.invocation("HomeLocationStatusController.stopGpsForScreenStop:")
         )
         JavapBytecode.assertInOrder(
-            JavapBytecode.method(TELEMETRY, "public final void detach();"),
+            JavapBytecode.cleanupMethod(TELEMETRY, "public final void detach();"),
             JavapBytecode.invocation("releaseRadar:"),
+            JavapBytecode.invocation("unregisterTelemetry:"),
             JavapBytecode.invocation("HomeMapFusionController.stop:"),
             JavapBytecode.invocation("HomeLocationStatusController.detach:")
         )
@@ -101,19 +94,29 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeMediaCoordinator.releasePlaybackUi:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.detach:"),
-            JavapBytecode.invocation("MapManager.liberar:"),
-            JavapBytecode.invocation("HomeMapPresentationController.clear:"),
+            JavapBytecode.invocation("HomeMapPresentationController.detach:"),
             JavapBytecode.invocation("HomeMediaCoordinator.dismissSelector:"),
             JavapBytecode.invocation("HomeStartupPermissionsController.dismissDialogs:"),
             JavapBytecode.invocation("HomeMediaCoordinator.detach:"),
-            JavapBytecode.invocation("HomeAutoLaunchController.destroy:")
+            JavapBytecode.invocation("cancelAutoLaunch\$app:")
         )
+        JavapBytecode.assertInOrder(JavapBytecode.methodNamed(HOME_ACTIVITY, "cancelAutoLaunch"),
+            JavapBytecode.invocation("Lazy.isInitialized:"),
+            JavapBytecode.invocation("HomeAutoLaunchController.destroy:"))
+        val mapDetach = JavapBytecode.cleanupMethod(JavapBytecode.HOME_MAP, "public final void detach();")
+        JavapBytecode.assertInOrder(mapDetach, JavapBytecode.invocation("MapManager.liberar:"))
+        assertTrue(mapDetach.contains("HomeMapPresentationController\$detach\$1"))
+        assertTrue(mapDetach.contains("HomeMapPresentationController\$detach\$4"))
+        JavapBytecode.assertInOrder(JavapBytecode.method(JavapBytecode.HOME_MAP + "\$detach\$1", "public final void invoke();"),
+            JavapBytecode.invocation("HomeMapPresentationController.cancelPendingMapWork:"))
+        JavapBytecode.assertInOrder(JavapBytecode.method(JavapBytecode.HOME_MAP + "\$detach\$4", "public final void invoke();"),
+            JavapBytecode.invocation("HomeMapPresentationController.clear:"))
     }
 
     @Test
     fun deferredMapTeardownCancelsBothDecorCallbacksAndPreDrawListeners() {
         val cancellation = JavapBytecode.instructions(
-            JavapBytecode.method(JavapBytecode.HOME_DASHBOARD, "private final void cancelPendingMapWork();")
+            JavapBytecode.cleanupMethod(JavapBytecode.HOME_MAP, "public final void cancelPendingMapWork();")
         )
         assertEquals(2, cancellation.count { it.opcode.startsWith("invoke") && it.operand.contains("View.removeCallbacks:") })
         assertEquals(2, cancellation.count { it.opcode.startsWith("invoke") && it.operand.contains("OneShotPreDrawListener.removeListener:") })
@@ -176,19 +179,22 @@ class HomeLifecycleContractTest {
 
         JavapBytecode.assertInOrder(
             method,
-            JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"),
+            JavapBytecode.invocation("Output.getUpdateCruiseMusicUi:"),
             JavapBytecode.invocation("MusicUiState.getTituloMostrable:"),
             JavapBytecode.invocation("MusicUiState.getSubtituloMostrable:"),
             JavapBytecode.invocation("MusicUiState.isPlaying:"),
             JavapBytecode.invocation("HomeMusicTextController.render:")
         )
+        JavapBytecode.assertInOrder(JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_ACTIVITY,
+            "initializeHome\$lambda", JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:")),
+            JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"))
     }
 
     @Test fun musicTransitionsUseTheSharedMotionDecisionAndPauseCancelsThem() {
         assertTrue(JavapBytecode.method(MEDIA,
             "public final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
-        ).contains("isTransitionMotionAllowed\$app:"))
-        assertTrue(homeMethod("protected void onPause();").contains("cancelDecorativeTransitions:"))
+        ).contains("Output.getTransitionMotionAllowed:"))
+        assertTrue(homeMethod("protected void onPause();").contains("cancelDecorativeTransitions\$app:"))
         assertTrue(homeMethod("private final void applyGraphicsQualityPresentationNow(boolean);")
             .contains("isTransitionMotionAllowed\$app:"))
     }
@@ -237,10 +243,10 @@ class HomeLifecycleContractTest {
             ),
             JavapBytecode.invocation("HomeNightModeController.onLightsChanged:")
         )
-        JavapBytecode.assertInOrder(
-            homeMethod("private final boolean initializePendingMapIfSafe();"),
-            JavapBytecode.invocation("HomeNightModeController.reapplyAfterMapInflation:")
-        )
+        val mapInitialization = homeMethod("private final boolean initializePendingMapIfSafe();")
+        JavapBytecode.assertInOrder(mapInitialization, JavapBytecode.invocation("Function0.invoke:"))
+        val source = java.io.File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        assertTrue(source.contains("onInitialized = { if (mapManager != null) dashboardCoordinator.nightModeController.reapplyAfterMapInflation()"))
     }
 
     @Test
@@ -257,21 +263,26 @@ class HomeLifecycleContractTest {
     fun deferredViewBinding_bindsMusicTextControllerBeforeObservers() {
         JavapBytecode.assertInOrder(
             homeMethod("private final void finishDeferredViewBindings();"),
-            JavapBytecode.invocation("HomeMediaCoordinator.bindViews:")
+            JavapBytecode.invocation("Output.getBindDeferredMedia:")
         )
         JavapBytecode.assertInOrder(
             JavapBytecode.method(MEDIA, "public final void bindViews();"),
             JavapBytecode.invocation("HomeMusicUiController.bindViews:"),
             JavapBytecode.invocation("HomeMusicTextController.bindViews:")
         )
+        JavapBytecode.assertInOrder(JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_ACTIVITY,
+            "attachDashboard\$lambda", JavapBytecode.invocation("HomeMediaCoordinator.bindViews:")),
+            JavapBytecode.invocation("HomeNativeRadioPresentationController.cacheDefaults:"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.bindIcons:"),
+            JavapBytecode.invocation("HomeMediaCoordinator.bindViews:"))
     }
 
     @Test
     fun bottomDockOptimizerDelegatesToController() {
         JavapBytecode.assertInOrder(
             JavapBytecode.methodContainingInvocation(
-                className = JavapBytecode.HOME_DASHBOARD,
-                signatureToken = "configurarBotones\$lambda\$",
+                className = JavapBytecode.HOME_DOCK,
+                signatureToken = "bind\$lambda\$",
                 invocation = JavapBytecode.invocation(
                     "HomeMemoryOptimizerController.optimize:"
                 )
@@ -628,32 +639,69 @@ internal object JavapBytecode {
         Regex("""^\s*(\d+):\s+([a-z][a-z0-9_]*)\b(?:\s+(.*))?$""")
 
     const val HOME_DASHBOARD = "com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator"
-    private const val HOME_ACTIVITY = "com.ruben.launcherruby.ui.activities.HomeActivity"
 
-    /** Follow concrete delegation only after proving its order around the Android lifecycle call. */
+    const val HOME_ACTIVITY = "com.ruben.launcherruby.ui.activities.HomeActivity"
+    const val HOME_MAP = "com.ruben.launcherruby.ui.home.map.HomeMapPresentationController"
+    const val HOME_STARTUP = "com.ruben.launcherruby.ui.home.startup.HomeStartupTasks"
+    const val HOME_DOCK = "com.ruben.launcherruby.ui.home.HomeDockController"
+
+    /** Resolve each responsibility explicitly; lifecycle branches stay in their real compiled method. */
     fun homePresentationMethod(signature: String): String {
-        val lifecycle = mapOf(
-            "protected void onStart();" to listOf("super", "onStart"),
-            "protected void onResume();" to listOf("super", "onResume"),
-            "protected void onPause();" to listOf("onPause", "super", "afterPause"),
-            "protected void onStop();" to listOf("onStop", "super"),
-            "protected void onDestroy();" to listOf("prepareDestroy", "super", "destroy"),
-            "public void onTrimMemory(int);" to listOf("super", "onTrimMemory"),
-            "public void onLowMemory();" to listOf("super", "onLowMemory")
-        )[signature] ?: return method(HOME_DASHBOARD, signature)
-        val name = signature.substringBefore('(').substringAfterLast(' ')
-        val entry = method(HOME_ACTIVITY, signature)
-        assertInOrder(entry, *lifecycle.map {
-            invocation(if (it == "super") "AppCompatActivity.$name:" else "HomeDashboardCoordinator.$it:")
-        }.toTypedArray())
-        val parameters = if (name == "onTrimMemory") "int" else ""
-        // Resume branch offsets must stay local to the actual implementation for control-flow assertions.
-        if (name == "onStart" || name == "onResume") {
-            return method(HOME_DASHBOARD, "public final void $name($parameters);")
+        val name = signature.substringBefore('(').substringAfterLast(' ').substringBefore('$')
+        if (name == "onDestroy") {
+            val entry = method(HOME_ACTIVITY, signature)
+            assertInOrder(entry, invocation("prepareHomeDestroy:"), invocation("AppCompatActivity.onDestroy:"),
+                invocation("HomeDashboardCoordinator.detach:"))
+            val dashboardDetach = method(HOME_DASHBOARD, "public final void detach();")
+            assertInOrder(dashboardDetach, invocation("Output.getOnDetach:"), invocation("Function0.invoke:"))
+            val callback = method(HOME_ACTIVITY + "\$attachDashboard\$1", "public final void invoke();")
+            assertInOrder(callback, invocation("detachHomeRuntime\$app:"))
+            return method(HOME_ACTIVITY, "private final void prepareHomeDestroy();") + "\n" + entry + "\n" +
+                cleanupMethod(HOME_ACTIVITY, "public final void detachHomeRuntime\$app();")
         }
-        return lifecycle.joinToString("\n") {
-            if (it == "super") entry else method(HOME_DASHBOARD, "public final void $it($parameters);")
+        if (name in setOf("onStart", "onResume", "onPause", "onStop", "onTrimMemory", "onLowMemory")) {
+            return method(HOME_ACTIVITY, signature)
         }
+        if (name == "applyWarmResumeState") return method(HOME_STARTUP, signature)
+        if (name == "inicializarMapaPostLaunch") return method(HOME_MAP, signature.replace(name, "initializeMap"))
+        if (name == "initializePendingMapIfSafe") return method(HOME_MAP,
+            "public final boolean initializeIfSafe();")
+        if (name == "memoryOptimizationProtectedPackages") return methodNamed(HOME_DOCK, name)
+        val owner = if (name in setOf("onMapSafetyStateChanged", "onCanBusLoggerStateChanged")) HOME_ACTIVITY else HOME_DASHBOARD
+        return methodNamed(owner, name)
+    }
+
+    fun methodNamed(className: String, name: String): String {
+        val lines = classDisassembly(className).lines()
+        val declaration = lines.single { isMethodDeclaration(it) &&
+            it.substringBefore('(').substringAfterLast(' ').substringBefore('$') == name }
+        return method(className, declaration.trim())
+    }
+
+    /** Follow only lambdas actually linked at this call site by the JVM bootstrap table. */
+    fun linkedLambdas(className: String, caller: String): List<String> {
+        val verbose = classDisassembly(className, verbose = true)
+        val table = verbose.substringAfter("BootstrapMethods:")
+        return instructions(caller).filter { it.opcode == "invokedynamic" }.map { instruction ->
+            val index = Regex("InvokeDynamic #(\\d+):").find(instruction.operand)!!.groupValues[1]
+            val block = Regex("(?ms)^  " + index + ": #.*?(?=^  \\d+: #|\\z)").find(table)?.value
+                ?: error("Missing bootstrap $index in $className")
+            val target = Regex("REF_invokeStatic ([^ ]+):").findAll(block).map { it.groupValues[1] }
+                .first { !it.startsWith("java/lang/invoke/") }
+            val owner = target.substringBeforeLast('.').replace('/', '.')
+            val name = target.substringAfterLast('.')
+            check(owner == className) { "Unexpected lambda owner $owner" }
+            val declaration = classDisassembly(owner).lines().single {
+                isMethodDeclaration(it) && it.substringBefore('(').substringAfterLast(' ') == name
+            }
+            method(owner, declaration.trim())
+        }
+    }
+
+    fun cleanupMethod(className: String, signature: String): String {
+        val caller = method(className, signature)
+        assertInOrder(caller, invocation("BestEffortCleanupRunner.run:"))
+        return caller + "\n" + linkedLambdas(className, caller).joinToString("\n")
     }
 
     fun method(className: String, signature: String): String {
@@ -689,7 +737,7 @@ internal object JavapBytecode {
         return matches.single()
     }
 
-    private fun classDisassembly(className: String): String {
+    private fun classDisassembly(className: String, verbose: Boolean = false): String {
         val output = StringWriter()
         val errors = StringWriter()
         val outWriter = PrintWriter(output)
@@ -701,6 +749,7 @@ internal object JavapBytecode {
             errorWriter,
             "-c",
             "-p",
+            if (verbose) "-v" else "-s",
             "-classpath",
             System.getProperty("java.class.path"),
             className

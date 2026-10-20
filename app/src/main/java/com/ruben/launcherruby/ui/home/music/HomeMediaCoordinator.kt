@@ -27,6 +27,26 @@ import kotlinx.coroutines.flow.collectLatest
 
 /** Owns Home's media presentation; playback and its lifetime remain with HomeViewModel. */
 internal class HomeMediaCoordinator {
+    class Output(
+        val dashboardType: () -> String? = { null },
+        val applyTheme: (String) -> Unit = {},
+        val applyCanvasMode: () -> Unit = {},
+        val syncLeds: (Int?) -> Unit = {},
+        val accentColor: () -> Int = { android.graphics.Color.WHITE },
+        val onArtworkThemeColorsChanged: (Int?, Int?) -> Unit = { _, _ -> },
+        val startupMotionAllowed: () -> Boolean = { false },
+        val transitionMotionAllowed: () -> Boolean = { false },
+        val updateCruiseMusicState: (MusicManager.MusicState) -> Unit = {},
+        val updateCruiseMusicUi: (MusicUiState) -> Unit = {},
+        val clearCruiseListener: () -> Unit = {},
+        val updateAnimatedBackground: () -> Unit = {},
+        val classicPresentation: () -> Boolean = { false },
+        val artworkAccent: () -> Int? = { null },
+        val thermalLevel: () -> ThermalLevel = { ThermalLevel.NORMAL },
+        val motionSuppressedBySpeed: () -> Boolean = { false }
+    )
+
+    private var output: Output? = null
     private var activity: HomeActivity? = null
     private var viewRefs: HomeViews? = null
     private var detached = false
@@ -64,9 +84,10 @@ internal class HomeMediaCoordinator {
     private var spotifyLibraryModelRef: HomeSpotifyLibraryModel? = null
     private var spotifyLibraryControllerRef: HomeSpotifyLibraryController? = null
 
-    fun attach(activity: HomeActivity) {
+    fun attach(activity: HomeActivity, output: Output = Output()) {
         check(!detached && (this.activity == null || this.activity === activity))
         this.activity = activity
+        this.output = output
         viewRefs = activity.views
     }
 
@@ -102,7 +123,7 @@ internal class HomeMediaCoordinator {
             state.collectLatest { publication ->
                 if (detached) return@collectLatest
                 albumArtController.onMusicPublication(publication)
-                if (host.dashboardCoordinator.dashboardActual == "card") (views.btnPlayPause as? android.widget.ImageView)?.imageTintList =
+                if (output?.dashboardType?.invoke() == "card") (views.btnPlayPause as? android.widget.ImageView)?.imageTintList =
                     android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
             }
         }
@@ -124,7 +145,7 @@ internal class HomeMediaCoordinator {
                 views.btnNext,
                 views.btnSelectorMusica
             ),
-            host.dashboardCoordinator.dashboardActual == "card"
+            output?.dashboardType?.invoke() == "card"
         )
         musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum)
     }
@@ -208,7 +229,7 @@ internal class HomeMediaCoordinator {
             context = applicationContext,
             views = views,
             onDefaultIconRendered = {
-                host.dashboardCoordinator.themeMotionController.applyTheme(prefsCache.uiTheme)
+                output?.applyTheme?.invoke(prefsCache.uiTheme)
                 albumArtController.reaplicarFondoMusicalActual()
             },
             currentTheme = { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
@@ -218,7 +239,7 @@ internal class HomeMediaCoordinator {
         get() = nativeRadioPresentationControllerRef ?: HomeNativeRadioPresentationController(
             views = views,
             density = resources.displayMetrics.density,
-            isCard = { host.dashboardCoordinator.dashboardActual == "card" }
+            isCard = { output?.dashboardType?.invoke() == "card" }
         ).also { nativeRadioPresentationControllerRef = it }
 
     val radioWaveController: HomeRadioWaveController
@@ -267,14 +288,14 @@ internal class HomeMediaCoordinator {
             vinylController  = vinylController,
             fmTunerActive    = { nativeRadioPresentationController.isActive },
             isActivityDestroyed = { isHostGone() },
-            onApplyTheme        = { host.dashboardCoordinator.themeMotionController.applyTheme(prefsCache.uiTheme) },
-            onApplyCanvasMode   = host.dashboardCoordinator.themeMotionController::applyCanvasMode,
+            onApplyTheme        = { output?.applyTheme?.invoke(prefsCache.uiTheme) },
+            onApplyCanvasMode   = { output?.applyCanvasMode?.invoke() },
             onApplyProgressColor = ::aplicarColorProgreso,
-            onSyncLeds          = { activity?.dashboardCoordinator?.sincronizarLedsFisicos(it) },
-            accentColor         = { host.dashboardCoordinator.colorAcentoActual() },
-            onArtworkThemeColorsChanged = { dominant, vibrant -> activity?.dashboardCoordinator?.onArtworkThemeColorsChanged(dominant, vibrant) },
-            decorativeEffectsAllowed = { activity?.dashboardCoordinator?.isStartupMotionAllowed() == true },
-            backdropTransitionAllowed = { activity?.dashboardCoordinator?.isTransitionMotionAllowed() == true }
+            onSyncLeds          = { output?.syncLeds?.invoke(it) },
+            accentColor         = { output?.accentColor?.invoke() ?: android.graphics.Color.WHITE },
+            onArtworkThemeColorsChanged = { dominant, vibrant -> output?.onArtworkThemeColorsChanged?.invoke(dominant, vibrant) },
+            decorativeEffectsAllowed = { output?.startupMotionAllowed?.invoke() == true },
+            backdropTransitionAllowed = { output?.transitionMotionAllowed?.invoke() == true }
         ).also { albumArtControllerRef = it }
 
     val musicStateCoordinator: HomeMusicStateCoordinator
@@ -287,10 +308,10 @@ internal class HomeMediaCoordinator {
                 hideRadioWave = { radioWaveController.ocultar() },
                 updateAppIcon = { musicAppIconController.render(it.paqueteApp) },
                 updateProgress = { musicProgressController.actualizarProgreso(it) },
-                updateAnimatedBackground = host.dashboardCoordinator.themeMotionController::updateAnimatedBackground,
+                updateAnimatedBackground = { output?.updateAnimatedBackground?.invoke() },
                 updateModes = ::actualizarShuffleRepeat,
                 updateVinyl = { vinylController.onMusicStateChanged(it) },
-                updateCruisePanel = { activity?.dashboardCoordinator?.cruisePanel?.onMusicState(it) },
+                updateCruisePanel = { output?.updateCruiseMusicState?.invoke(it) },
                 recordControlsLayout = ::registrarPosicionControles
             )
         ).also { musicStateCoordinatorRef = it }
@@ -304,32 +325,32 @@ internal class HomeMediaCoordinator {
     val spotifyLibraryController: HomeSpotifyLibraryController
         get() = spotifyLibraryControllerRef ?: HomeSpotifyLibraryController(
             host, lifecycleScope, views, { profilePrefs.activeProfile },
-            if (host.dashboardCoordinator.dashboardActual == "card") SpotifyPopupDirection.LEFT
+            if (output?.dashboardType?.invoke() == "card") SpotifyPopupDirection.LEFT
             else SpotifyPopupDirection.BELOW,
             { spotifyLibraryModel },
             { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
         ).also { spotifyLibraryControllerRef = it }
     private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
         hostAvailable = !isHostGone(),
-        startupMotionAllowed = activity?.dashboardCoordinator?.isStartupMotionAllowed() == true,
+        startupMotionAllowed = output?.startupMotionAllowed?.invoke() == true,
         ambientMotionEnabled = prefsCache.motion.ambient,
-        suppressedBySpeed = host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
+        suppressedBySpeed = output?.motionSuppressedBySpeed?.invoke() == true,
         reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
     )
 
     private fun vinylMotionAllowed(): Boolean =
-        (activity?.dashboardCoordinator?.isStartupMotionAllowed() == true) &&
-            !host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed &&
+        (output?.startupMotionAllowed?.invoke() == true) &&
+            !(output?.motionSuppressedBySpeed?.invoke() == true) &&
             !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
 
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
         val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
             hostResumed = hostResumed,
-            startupMotionAllowed = host.dashboardCoordinator.isStartupMotionAllowed(),
+            startupMotionAllowed = output?.startupMotionAllowed?.invoke() == true,
             ambientMotionEnabled = prefsCache.motion.ambient,
-            thermalLevel = host.telemetryCoordinator.thermalBudget.level,
-            suppressedBySpeed = host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed,
+            thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,
+            suppressedBySpeed = output?.motionSuppressedBySpeed?.invoke() == true,
             reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
         )
         (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
@@ -375,9 +396,9 @@ internal class HomeMediaCoordinator {
         musicStateCoordinator.onMusicStateChanged(
             state = state,
             timestampMs = SystemClock.elapsedRealtime(),
-            allowRadioWave = host.dashboardCoordinator.isStartupMotionAllowed() &&
-                host.telemetryCoordinator.thermalBudget.level != ThermalLevel.HOT &&
-                !host.telemetryCoordinator.thermalBudget.motionSuppressedBySpeed
+            allowRadioWave = (output?.startupMotionAllowed?.invoke() == true) &&
+                (output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL) != ThermalLevel.HOT &&
+                !(output?.motionSuppressedBySpeed?.invoke() == true)
         )
     }
 
@@ -420,23 +441,23 @@ internal class HomeMediaCoordinator {
 
     fun onMusicUiStateChanged(uiState: MusicUiState) {
         if (detached) return
-        activity?.dashboardCoordinator?.cruisePanel?.onMusicUi(uiState)   // mini-player del cruise panel (Performance)
+        output?.updateCruiseMusicUi?.invoke(uiState)   // mini-player del cruise panel (Performance)
         musicTextController.render(
             title = uiState.tituloMostrable,
             subtitle = uiState.subtituloMostrable,
-            motionAllowed = host.dashboardCoordinator.isTransitionMotionAllowed(),
+            motionAllowed = output?.transitionMotionAllowed?.invoke() == true,
             isPlaying = uiState.isPlaying
         )
     }
 
     fun actualizarShuffleRepeat(state: MusicManager.MusicState) {
         if (detached) return
-        val useClassicPresentation = host.dashboardCoordinator.classicDashboard != null
+        val useClassicPresentation = output?.classicPresentation?.invoke() == true
         musicModeControlsController.render(
             state = state,
             isRadio = musicManager.esRadioActiva(),
             useClassicPresentation = useClassicPresentation,
-            accent = host.dashboardCoordinator.artworkMusicModeAccentColor ?: host.dashboardCoordinator.colorAcentoActual()
+            accent = output?.artworkAccent?.invoke() ?: output?.accentColor?.invoke() ?: android.graphics.Color.WHITE
         )
     }
 
@@ -475,7 +496,8 @@ internal class HomeMediaCoordinator {
         if (manager?.onMusicAppOpening === appOpeningCallback) manager?.onMusicAppOpening = null
         autoResumeCallback = null
         appOpeningCallback = null
-        activity?.dashboardCoordinator?.cruisePanel?.setMusicStripVisibilityListener(null)
+        val clearCruiseListener = output?.clearCruiseListener
+        output = null
         activity = null
         val music = musicObserver
         val next = nextTrackObserver
@@ -496,11 +518,13 @@ internal class HomeMediaCoordinator {
         musicStateCoordinatorRef = null
         musicModeControlsControllerRef = null
         nativeRadioPresentationControllerRef = null
-        try { destroyLibrary() } finally {
-            try { text?.clear(); controls?.clear() } finally {
-                try { releasePlaybackUi() } finally {
-                    try { dismissSelector() } finally {
-                        try { boundViews?.clearMusicViews() } finally { viewRefs = null }
+        try { clearCruiseListener?.invoke() } finally {
+            try { destroyLibrary() } finally {
+                try { text?.clear(); controls?.clear() } finally {
+                    try { releasePlaybackUi() } finally {
+                        try { dismissSelector() } finally {
+                            try { boundViews?.clearMusicViews() } finally { viewRefs = null }
+                        }
                     }
                 }
             }
