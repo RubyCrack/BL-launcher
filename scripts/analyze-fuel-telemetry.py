@@ -28,11 +28,15 @@ def read_events(path):
     gps_rate_summaries = 0
     wall_day_offset_ms = 0
     previous_wall_ms = None
+    fuel_contract = {}
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if " FUEL_CONTRACT " in line:
+            fuel_contract = dict(FIELD.findall(line.split(" FUEL_CONTRACT ", 1)[1]))
+            continue
         event = EVENT.search(line)
         if event is None:
             continue
-        fields = dict(FIELD.findall(event.group(3)))
+        fields = {**fuel_contract, **dict(FIELD.findall(event.group(3)))}
         event_type = event.group(2)
         # Prefer the monotonic sample clock. Old logs have a session-relative
         # +Nms prefix; the earliest log has only a wall clock timestamp.
@@ -62,8 +66,10 @@ def read_events(path):
         elif event_type == "PSA_TRIP":
             # Earlier PSA_TRIP logs predate the explicit sample fields and
             # speed marker; keep their raw fuel values visible in the audit.
-            fields.setdefault("avgFuelSample", fields.get("avgFuel", "--"))
-            fields.setdefault("instFuelSample", fields.get("instFuel", "--"))
+            if "avgFuel" in fields:
+                fields.setdefault("avgFuelSample", fields["avgFuel"])
+            if "instFuel" in fields:
+                fields.setdefault("instFuelSample", fields["instFuel"])
             fields["_source"] = event_type
             trips.append((elapsed_ms, fields))
         elif event_type == "PSA_TRIP_SAMPLE":
@@ -131,7 +137,7 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
     times = [sample[0] for sample in gps]
     verified_fixes.sort(key=lambda sample: sample[0])
     fix_times = [sample[0] for sample in verified_fixes]
-    observations = fuel_samples if fuel_samples else trips
+    observations = fuel_samples if fuel_samples else [row for row in trips if "instFuelSample" in row[1]]
     paired = []
     verified_pairs = []
     for elapsed_ms, fields in observations:
@@ -191,13 +197,19 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
     print(f"CAN speed explicitly unknown: {sum(fields.get('speedKmh') == '--' for _, fields in observations)}")
     print(f"CAN speed field absent: {sum('speedKmh' not in fields for _, fields in observations)}")
     print(f"trip1Km=9999: {sum(fields.get('trip1Km') == '9999' for _, fields in trips)}")
-    print(f"avgFuelSample=0.0: {sum(fields.get('avgFuelSample') == '0.0' for _, fields in observations)}")
+    if any("avgFuelSample" in fields for _, fields in observations):
+        print(f"avgFuelSample=0.0: {sum(fields.get('avgFuelSample') == '0.0' for _, fields in observations)}")
+    else:
+        print("Average fuel: not recorded")
     print(f"instFuelSample=-0.1: {sum(fields.get('instFuelSample') == '-0.1' for _, fields in observations)}")
     print(f"Decoded fuel units (missing metadata = unknown): {dict(collections.Counter(fields.get('fuelUnit', 'unknown') for _, fields in observations))}")
     print("Fuel values are preserved as received from the OEM decoder; units metadata does not validate physical accuracy.")
     if valid_fuel:
         print(f"Nonnegative instFuelSample: {len(valid_fuel)}; range {min(valid_fuel):.1f}..{max(valid_fuel):.1f}")
-    print(f"Gear counts: {dict(collections.Counter(fields.get('gear', '--') for _, fields in trips))}")
+    if any("gear" in fields for _, fields in trips):
+        print(f"Gear counts: {dict(collections.Counter(fields.get('gear', '--') for _, fields in trips))}")
+    else:
+        print("Gear: not recorded")
     print(f"Pairs with GPS >=30 km/h: {len(moving)}")
     print(f"  instFuelSample=-0.1: {sum(row[1].get('instFuelSample') == '-0.1' for row in moving)}")
     if source_counts["PSA_TRIP"] and not fuel_samples:

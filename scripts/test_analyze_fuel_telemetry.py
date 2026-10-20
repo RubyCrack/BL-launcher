@@ -31,6 +31,28 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual(3_723_004, trips[0][0])
         self.assertEqual(777, samples[0][0])
 
+    def test_compact_samples_inherit_contract_without_inventing_gear_or_average(self):
+        trips, samples, _, _ = self.events(
+            "12:00:00.000 +1ms queueDelayMs=0 FUEL_CONTRACT fuelUnit=L/100km fuelValidation=unvalidated",
+            "12:00:00.001 +2ms queueDelayMs=0 PSA_TRIP trip1Km=9999 rangeKm=620 ambientC=17.0",
+            "12:00:00.002 +3ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=1003 instFuelSample=4.8",
+            "12:00:01.000 +1001ms queueDelayMs=0 FUEL_CONTRACT fuelUnit=unknown fuelValidation=unvalidated",
+            "12:00:01.001 +1002ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=2002 instFuelSample=-0.1",
+        )
+        self.assertNotIn("instFuelSample", trips[0][1])
+        self.assertNotIn("avgFuelSample", samples[0][1])
+        self.assertNotIn("gear", samples[0][1])
+        self.assertEqual("L/100km", samples[0][1]["fuelUnit"])
+        self.assertEqual("unknown", samples[1][1]["fuelUnit"])
+        self.assertEqual("-0.1", samples[1][1]["instFuelSample"])
+
+    def test_legacy_samples_keep_per_line_contract(self):
+        _, samples, _, _ = self.events(
+            "12:00:00.000 +1ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=1001 avgFuelSample=0.0 instFuelSample=4.8 fuelUnit=L/100km",
+        )
+        self.assertEqual("0.0", samples[0][1]["avgFuelSample"])
+        self.assertEqual("L/100km", samples[0][1]["fuelUnit"])
+
 
 if __name__ == "__main__":
     unittest.main()

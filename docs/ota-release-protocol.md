@@ -23,6 +23,13 @@ archivo parcial mediante HTTP Range y comprueba tamaño, SHA-256, package name,
 `versionCode` y certificado antes de ofrecer **Instalar**. Android muestra su diálogo
 oficial. La app no instala en segundo plano ni comprueba automáticamente al arrancar.
 
+Una comprobación conserva el APK anterior hasta que se verifica y guarda su reemplazo.
+Si quedó un APK sin metadatos por un corte de alimentación, una nueva comprobación
+revalida también su paquete y firma y reconstruye sus metadatos para usarlo sin conexión.
+Al abrir la pestaña, se eliminan los archivos de versiones ya instaladas y los parciales,
+temporales y APK sin metadatos abandonados durante más de 24 horas. Los APK con
+metadatos válidos de versiones posteriores se conservan para su restauración local.
+
 Las releases anteriores sin `versionCode` solo se reconocen como antiguas cuando su
 etiqueta estable de tres números es inferior a la versión ya instalada. Para cualquier
 release nueva faltante o ambigua, la comprobación muestra un error y no descarga.
