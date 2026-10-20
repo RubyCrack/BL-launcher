@@ -165,11 +165,8 @@ class WeatherManager internal constructor(
         lastGpsFix = WeatherLocationPolicy.GpsFix(coordinates, location.elapsedRealtimeNanos / 1_000_000L)
         val previous = lastFetchCoordinates
         if (previous == null || WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)) {
-            if (WeatherPolicy.puedePedir(nowMs(), ultimaConsultaOkMs,
-                    ultimoIntentoMs, GPS_THROTTLE_MS, ignorarThrottle = false)) {
-                lanzarPeticion(ignorarThrottle = false, throttleMs = GPS_THROTTLE_MS) {
-                    RequestTarget(lastGpsCoordinates ?: coordinates)
-                }
+            lanzarPeticion(ignorarThrottle = false, throttleMs = GPS_THROTTLE_MS) {
+                RequestTarget(lastGpsCoordinates ?: coordinates)
             }
         }
     }
@@ -245,18 +242,22 @@ class WeatherManager internal constructor(
                     val coordinates = destination.coordinates
                     if (!coordinates.isValid()) return@withLock
                     val previous = activeRequest?.takeUnless { it.job.isCompleted }
-                    if (previous != null) {
-                        if (!destination.configured || previous.coordinates == coordinates) return@withLock
+                    fun locationChanged(previous: WeatherLocationPolicy.Coordinates): Boolean =
+                        if (destination.configured) previous != coordinates
+                        else WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)
+                    val sameRequest = previous != null && !locationChanged(previous.coordinates)
+                    if (previous != null && !sameRequest) {
                         previous.job.cancelAndJoin()
                     }
-                    if (destination.configured) {
+                    if (lastFetchCoordinates?.let(::locationChanged) == true) {
                         withContext(mainDispatcher) {
-                            if (weatherReducerState.apiState != null && lastFetchCoordinates != coordinates) {
+                            if (weatherReducerState.apiState != null) {
                                 reducirEstado(WeatherStateReducer.Event.MarkStale)
                                 publicarEstadoActual()
                             }
                         }
                     }
+                    if (sameRequest) return@withLock
                     if (!WeatherPolicy.puedePedir(nowMs(), ultimaConsultaOkMs, ultimoIntentoMs,
                             throttleMs, ignorarThrottle ||
                                 (destination.configured && lastAttemptCoordinates != coordinates))) return@withLock

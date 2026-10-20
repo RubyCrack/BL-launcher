@@ -26,6 +26,48 @@ import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(AndroidJUnit4::class)
 class WeatherRecoveryTest {
+    @Test fun movedGpsInvalidatesLiveWeatherBeforeThrottleAllowsAnotherRequest() = runBlocking {
+        val f = Fixture()
+        try {
+            f.manager.pedir(40.0, -3.0, true)
+            f.awaitIdle(1)
+            assertFalse(f.manager.state.value.stale)
+            f.manager.actualizarPosicionGps(location(40.001, -3.0))
+            delay(50L)
+            assertFalse(f.manager.state.value.stale)
+            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            withTimeout(5_000L) { f.manager.state.first { it.stale } }
+            f.awaitIdle(1)
+            assertEquals(1, f.urls.size)
+            assertEquals(20, f.manager.state.value.tempCelsius)
+            f.now.addAndGet(300_001L)
+            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.awaitIdle(2)
+            assertFalse(f.manager.state.value.stale)
+            assertEquals(WeatherLocationPolicy.Coordinates(41.0, 2.0), f.cache.load()?.coordinates)
+        } finally { f.close() }
+    }
+
+    @Test fun oldLocationResponseCannotBecomeFreshAfterGpsMovedDuringThrottle() = runBlocking {
+        val f = Fixture()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            f.manager.pedir(40.0, -3.0, true)
+            f.awaitIdle(1)
+            f.beforeResponse = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+            f.manager.pedir(40.0, -3.0, true)
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            withTimeout(5_000L) { f.manager.state.first { it.stale } }
+            release.countDown()
+            f.awaitIdle(2)
+            assertEquals(2, f.urls.size)
+            assertTrue(f.manager.state.value.stale)
+            assertEquals(WeatherLocationPolicy.Coordinates(40.0, -3.0), f.cache.load()?.coordinates)
+        } finally { release.countDown(); f.close() }
+    }
+
     @Test fun legacyCacheWithoutAttemptCoordinatesRetainsThrottleUntilDestinationChanges() = runBlocking {
         val f = Fixture()
         try {
