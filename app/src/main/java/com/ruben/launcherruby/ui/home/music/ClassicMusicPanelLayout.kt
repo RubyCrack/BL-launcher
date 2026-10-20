@@ -81,10 +81,16 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         show(timeline,laneHeight>0)
         val laneParams=timeline.layoutParams as LayoutParams
         val expandedTimeline=roomy && seek.visibility==VISIBLE
+        val centeredTimeline=expandedTimeline && topSpace>=dp(124)+laneHeight+dp(6)
         val timelineEnd=if(expandedTimeline) LayoutParams.PARENT_ID else R.id.txtSongName
         val timelineBias=if(expandedTimeline) 1f else .75f
-        if(laneParams.endToEnd!=timelineEnd || laneParams.verticalBias!=timelineBias) {
+        val timelineStart=if(centeredTimeline) LayoutParams.PARENT_ID else LayoutParams.UNSET
+        val timelineAfter=if(centeredTimeline) LayoutParams.UNSET else R.id.cardAlbum
+        val timelineMargin=if(centeredTimeline) 0 else dp(12)
+        if(laneParams.endToEnd!=timelineEnd || laneParams.verticalBias!=timelineBias ||
+            laneParams.startToStart!=timelineStart || laneParams.startToEnd!=timelineAfter || laneParams.marginStart!=timelineMargin) {
             laneParams.endToEnd=timelineEnd; laneParams.verticalBias=timelineBias
+            laneParams.startToStart=timelineStart; laneParams.startToEnd=timelineAfter; laneParams.marginStart=timelineMargin
             timeline.layoutParams=laneParams; changed=true
         }
         val gap=if(compact) (topSpace-title.lineHeight-laneHeight).coerceIn(0,dp(4)) else dp(4)
@@ -93,9 +99,9 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             timeline.layoutParams=laneParams; changed=true
         }
         val metadataSpace=topSpace-laneHeight-gap-laneParams.bottomMargin
-        val showArtist=metadataSpace>=title.lineHeight+dp(3)+artist.lineHeight
+        val showArtist=artist.text.isNotBlank() && metadataSpace>=title.lineHeight+dp(3)+artist.lineHeight
         show(artist,showArtist)
-        show(nextSlot,next.visibility==VISIBLE && showArtist && metadataSpace>=title.lineHeight+dp(3)+artist.lineHeight+dp(2)+next.lineHeight)
+        show(nextSlot,next.visibility==VISIBLE && metadataSpace>=title.lineHeight+(if(showArtist) dp(3)+artist.lineHeight else 0)+dp(2)+next.lineHeight)
         val size=minOf(dp(if(roomy) 124 else 112),(topSpace-if(wave.visibility==VISIBLE) dp(24) else 0).coerceAtLeast(1))
         if(album.layoutParams.width!=size || album.layoutParams.height!=size) {
             album.layoutParams=album.layoutParams.apply { width=size; height=size }; changed=true

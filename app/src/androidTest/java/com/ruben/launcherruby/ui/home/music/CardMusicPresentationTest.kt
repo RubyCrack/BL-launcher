@@ -269,6 +269,8 @@ class CardMusicPresentationTest {
                         val bar=bounds(widget,find<View>(if(style=="line") R.id.musicProgress else R.id.musicProgressBlock))
                         assertTrue("Progress should sit below the middle: $bar",bar.centerY() in (widget.height*.55f).toInt()..(widget.height*.62f).toInt())
                         assertEquals(widget.width-widget.paddingRight,bar.right)
+                        assertEquals(widget.paddingLeft,bar.left)
+                        assertEquals(widget.width/2,bar.centerX())
                         assertTrue(bar.right>bounds(widget,find(R.id.txtSongName)).right)
                         val image=Bitmap.createBitmap(widget.width,widget.height,Bitmap.Config.ARGB_8888)
                         try { widget.draw(Canvas(image)); File(activity.externalCacheDir,"classic-centered-$style.png")
@@ -278,6 +280,41 @@ class CardMusicPresentationTest {
                     ui.updateControls(true,false,true,style,0,true,false)
                     measure(widget,(560*density).toInt(),(280*density).toInt())
                     assertEquals((64*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
+                }
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun subtitleVisibilityUsesContentAndSpaceWithoutReservingAnEmptyRow() {
+        val activity=instrumentation.startActivitySync(Intent(instrumentation.targetContext,DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        try {
+            instrumentation.runOnMainSync {
+                for(card in listOf(false,true)) {
+                    val root=LayoutInflater.from(activity).inflate(if(card) R.layout.activity_home_card else R.layout.activity_home,null)
+                    activity.setContentView(root)
+                    val widget=root.findViewById<View>(R.id.musicWidget)
+                    val title=root.findViewById<TextView>(R.id.txtSongName)
+                    val artist=root.findViewById<TextView>(R.id.txtArtistAndAlbum)
+                    val album=root.findViewById<View>(R.id.cardAlbum)
+                    val text=HomeMusicTextController()
+                    text.bindViews(title,artist)
+                    val density=root.resources.displayMetrics.density
+                    fun layout()=measure(widget,(560*density).toInt(),(280*density).toInt())
+                    text.render("Canción","Artista",false,true); layout()
+                    assertEquals(View.VISIBLE,artist.visibility)
+                    val coverWithArtist=album.width
+                    for(empty in listOf("","   ")) {
+                        text.render("Canción",empty,false,true); layout()
+                        repeat(3) { widget.requestLayout(); layout(); assertEquals(View.GONE,artist.visibility) }
+                        assertTrue(album.width>=coverWithArtist)
+                    }
+                    text.render("Canción","Artista",false,true); layout()
+                    assertEquals(View.VISIBLE,artist.visibility)
+                    measure(widget,(300*density).toInt(),(160*density).toInt())
+                    assertEquals("Subtitle must yield space in compact ${if(card) "Card" else "Classic"}",View.GONE,artist.visibility)
+                    layout(); assertEquals(View.VISIBLE,artist.visibility)
+                    text.clear()
                 }
             }
         } finally { instrumentation.runOnMainSync { activity.finish() } }
