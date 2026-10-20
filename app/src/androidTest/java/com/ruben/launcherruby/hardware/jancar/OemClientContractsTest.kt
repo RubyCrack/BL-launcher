@@ -99,7 +99,12 @@ class OemClientContractsTest {
         @Suppress("UNCHECKED_CAST")
         val state = field(client, "_snapshot").get(client) as MutableStateFlow<JancarBluetoothClient.BtSnapshot>
         val original = state.value
-        val callback = field(client, "callback").get(client) as IBinder
+        val binderField = field(client, "serviceBinder")
+        val previousBinder = binderField.get(client)
+        val owner = Binder()
+        binderField.set(client, owner)
+        val callback = client.javaClass.getDeclaredMethod("createCallback", IBinder::class.java, Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(client, owner, field(client, "callbackGeneration").getLong(client)) as IBinder
         try {
             state.value = JancarBluetoothClient.BtSnapshot(musicTitle = "Track", musicDurationMs = 42_000L)
             for ((status, stopped) in listOf(4 to false, 3 to true, 4 to true)) {
@@ -126,7 +131,7 @@ class OemClientContractsTest {
             } finally { request.recycle(); reply.recycle() }
             assertEquals(false, state.value.a2dpConnected)
             assertEquals("", state.value.musicTitle)
-        } finally { state.value = original }
+        } finally { binderField.set(client, previousBinder); state.value = original }
     }
 
     @Test fun icarCachesEvenMissingMetadataButStillSamplesLiveSignalsAndReloadsOnReconnect() {

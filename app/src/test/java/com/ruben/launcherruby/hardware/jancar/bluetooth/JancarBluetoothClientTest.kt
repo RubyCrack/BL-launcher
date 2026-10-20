@@ -52,7 +52,7 @@ class JancarBluetoothClientTest {
     }
 
     @Test fun diagnosticBluetoothLogs_usePresenceStateAndDurationOnly() {
-        val logs = source.substringAfter("private val callback")
+        val logs = source.substringAfter("private fun createCallback")
             .substringBefore("private val connection")
         assertTrue(logs.contains("BT_CONNECT_STATUS status=${'$'}status namePresent=") && logs.contains("addrPresent="))
         assertTrue(logs.contains("BT_CALL_STATUS status=${'$'}status numberPresent=") && logs.contains("namePresent="))
@@ -70,9 +70,10 @@ class JancarBluetoothClientTest {
             .substringBefore("override fun onBindingDied")
         val bindingDied = connection.substringAfter("override fun onBindingDied")
             .substringBefore("override fun onNullBinding")
-        assertTrue(disconnected.contains("clearedForServiceLoss()"))
+        assertTrue(disconnected.contains("""clearConnection("serviceDisconnected")"""))
+        assertTrue(source.substringAfter("private fun clearConnection").substringBefore("private val connection").contains("clearedForServiceLoss()"))
         assertFalse(disconnected.contains("bound = false"))
-        assertTrue(bindingDied.contains("clearedForServiceLoss()"))
+        assertTrue(bindingDied.contains("""clearConnection("bindingDied")"""))
         assertTrue(bindingDied.contains("bound = false"))
         assertTrue(bindingDied.contains("unbindService(this)"))
         assertTrue(bindingDied.contains("reconnect.schedule()"))

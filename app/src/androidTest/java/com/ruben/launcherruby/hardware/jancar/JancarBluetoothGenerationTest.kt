@@ -1,0 +1,103 @@
+package com.ruben.launcherruby.hardware.jancar
+
+import android.content.ComponentName
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RunWith(AndroidJUnit4::class)
+class JancarBluetoothGenerationTest {
+    @Test fun disconnectedDeadAndNullBindingsRejectOldA2dpMetadataAndCallsEvenWithTheSameBinder() {
+        val client = JancarBluetoothClient
+        fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        assumeTrue("Do not replace a real OEM connection", field("serviceBinder").get(client) == null)
+        val saved = listOf("serviceBinder", "listenerReady", "bound", "appContext", "callback", "callbackGeneration")
+            .associate { name -> field(name) to field(name).get(client) }
+        @Suppress("UNCHECKED_CAST")
+        val snapshot = field("_snapshot").get(client) as MutableStateFlow<JancarBluetoothClient.BtSnapshot>
+        val original = snapshot.value
+        val reconnect = field("reconnect").get(client) as ServiceReconnectController
+        val connection = field("connection").get(client) as ServiceConnection
+        val callbacks = CopyOnWriteArrayList<IBinder>()
+        val component = ComponentName("test", "Bluetooth")
+        val service = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                assertEquals(38, code)
+                data.enforceInterface("com.jancar.btservice.bluetooth.IBluetooth")
+                callbacks += requireNotNull(data.readStrongBinder())
+                reply?.writeNoException()
+                return true
+            }
+        }
+        fun main(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+        fun connect(): IBinder {
+            val before = callbacks.size
+            main { connection.onServiceConnected(component, service) }
+            val deadline = System.nanoTime() + 3_000_000_000L
+            while (callbacks.size == before && System.nanoTime() < deadline) Thread.sleep(10)
+            assertEquals(before + 1, callbacks.size)
+            return callbacks.last()
+        }
+        fun send(callback: IBinder, code: Int, write: (Parcel) -> Unit) {
+            val data = Parcel.obtain(); val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken("com.jancar.btservice.bluetooth.IBluetoothCallback")
+                write(data)
+                assertTrue(callback.transact(code, data, reply, 0)); reply.readException()
+            } finally { data.recycle(); reply.recycle() }
+        }
+        fun emit(callback: IBinder, title: String) {
+            send(callback, 4) { it.writeInt(4); it.writeInt(0) }
+            send(callback, 5) { it.writeString(title); it.writeString("Artist"); it.writeString("Album"); it.writeLong(42_000L) }
+            send(callback, 2) { it.writeInt(4); it.writeString("123"); it.writeString("Contact") }
+        }
+        try {
+            for (loss in 0..2) {
+                val old = connect()
+                emit(old, "Old")
+                assertEquals(true, snapshot.value.a2dpConnected)
+                main {
+                    when (loss) {
+                        0 -> connection.onServiceDisconnected(component)
+                        1 -> connection.onBindingDied(component)
+                        else -> connection.onNullBinding(component)
+                    }
+                }
+                val cleared = snapshot.value
+                assertNull(cleared.a2dpConnected)
+                assertEquals("", cleared.musicTitle)
+                assertEquals(-1, cleared.callStatus)
+                emit(old, "Late")
+                assertEquals(cleared, snapshot.value)
+                val current = connect()
+                assertNotSame(old, current)
+                emit(current, "Current")
+                val fresh = snapshot.value
+                assertEquals("Current", fresh.musicTitle)
+                assertEquals(4, fresh.callStatus)
+                emit(old, "Late after reconnect")
+                assertEquals(fresh, snapshot.value)
+            }
+        } finally {
+            main {
+                reconnect.connected()
+                (field("registrationJob").get(client) as? Job)?.cancel()
+                field("registrationJob").set(client, null)
+                saved.forEach { (field, value) -> field.set(client, value) }
+                snapshot.value = original
+            }
+        }
+    }
+}
