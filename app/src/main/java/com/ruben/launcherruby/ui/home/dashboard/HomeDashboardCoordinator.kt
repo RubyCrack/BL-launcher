@@ -92,13 +92,7 @@ internal class HomeDashboardCoordinator {
 
     internal val prefsCache get() = host.prefsCache
 
-    internal val profileSessionCoordinator get() = host.profileSessionCoordinator
-
     internal val viewModel get() = host.viewModel
-
-    internal val autoLaunchController get() = host.autoLaunchController
-
-    internal val startupPermissionFollowUpGate get() = host.startupPermissionFollowUpGate
 
     val isAttached: Boolean get() = activity != null
 
@@ -359,14 +353,6 @@ internal class HomeDashboardCoordinator {
 
     internal var accentViews: List<View> = emptyList()
 
-    internal var modoNocheForzado: String
-        get() = nightModeController.mode
-        set(value) {
-            if (nightModeController.mode == value) return
-            nightModeController.setMode(value)
-            profilePrefs.putString(Prefs.Key.MODO_NOCHE, value)
-        }
-
     internal fun isStartupMotionAllowed(): Boolean =
         !detached && !destructionPrepared && HomeStartupPresentationPolicy.allowsMotion(startupPresentationOwner)
 
@@ -582,8 +568,7 @@ internal class HomeDashboardCoordinator {
                     it.bindTripReset()
                     cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(
                         b,
-                        musicManager,
-                        host.applicationContext
+                        musicManager
                     ).also { panel ->
                         panel.bind()
                         panel.setMusicStripVisibilityListener {
@@ -796,19 +781,6 @@ internal class HomeDashboardCoordinator {
             views.txtClock?.text = clock.time
             cacheUltimoReloj = clock.time
             perfDashboard?.renderDate("${clock.dayName}, ${clock.dayNumber} ${clock.month}")
-        }
-    }
-
-    internal fun View.setBounceClickListener(action: (View) -> Unit) {
-        setOnClickListener { v ->
-            if (!prefsCache.motion.touch) {
-                action(v)
-                return@setOnClickListener
-            }
-            v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).withLayer().withEndAction {
-                v.animate().scaleX(1f).scaleY(1f).setDuration(120).withLayer().start()
-            }.start()
-            action(v)
         }
     }
 

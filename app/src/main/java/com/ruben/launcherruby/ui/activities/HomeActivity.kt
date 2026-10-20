@@ -197,7 +197,11 @@ class HomeActivity : AppCompatActivity() {
             onDrivingSpeedChanged = { telemetryCoordinator.thermalBudget.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh) },
             onTelemetryPreferencesChanged = { telemetryCoordinator.setWatchdogEnabled(prefsCache.thermalWatchdogOn); telemetryCoordinator.applyRadarPreference() },
             updateStatusIcons = telemetryCoordinator::updateStatusIconsIfNeeded,
-            bindDeferredMedia = { mediaCoordinator.nativeRadioPresentationController.cacheDefaults(); telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth); mediaCoordinator.bindViews() },
+            bindDeferredMedia = {
+                mediaCoordinator.nativeRadioPresentationController.cacheDefaults()
+                telemetryCoordinator.bindIcons(views.iconGps, views.iconBluetooth, dashboardCoordinator.cruisePanel?.let { it::renderStatusIcons })
+                mediaCoordinator.bindViews()
+            },
             hostResumed = { mediaCoordinator.hostResumed },
             musicCanvasActive = { mediaCoordinator.albumArtController.isMusicCanvasActivo() },
             motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed },

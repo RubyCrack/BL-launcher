@@ -1,14 +1,11 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothProfile
-import android.content.Context
 import android.content.res.ColorStateList
-import android.location.LocationManager
-import android.net.ConnectivityManager
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.View
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
+import com.ruben.launcherruby.ui.home.map.HomeStatusIconsState
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.MusicUiState
@@ -29,7 +26,6 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicPresentationPolicy
 class HomeCruisePanelController(
     private val binding: ActivityHomePerformanceBinding,
     private val musicManager: MusicManager,
-    private val appContext: Context,
 ) {
     private var cacheText: String? = null
     private var cacheWeather: String? = null
@@ -132,9 +128,6 @@ class HomeCruisePanelController(
             binding.cruiseWeatherStripPerf.alpha = uiState.staleAlpha
             cacheWeather = key
         }
-        // El estado de conectividad no viaja en WeatherUiState; se relee del sistema en cada
-        // actualización de tiempo (frecuencia suficiente para un indicador de estado).
-        refreshStatusIcons()
     }
 
     /** Música y tiempo comparten el gating de safety-mode con el SafeRouteView. */
@@ -147,47 +140,19 @@ class HomeCruisePanelController(
         binding.cruiseTripStripPerf.visibility = visibility
         binding.cruiseStatusStripPerf.visibility = visibility
         if (musicVisibilityChanged) onMusicStripVisibilityChanged?.invoke()
-        if (active) refreshStatusIcons()
     }
 
-    /** WiFi / Bluetooth / GPS: disponible (tenue), conectado (blanco), apagado (muy tenue). */
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun refreshStatusIcons() {
-        // WiFi
-        val wifiConnected = runCatching {
-            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            @Suppress("DEPRECATION")
-            cm?.activeNetworkInfo?.let { it.isConnected && it.type == ConnectivityManager.TYPE_WIFI } == true
-        }.getOrDefault(false)
-        binding.iconWifiCruise.imageTintList = ColorStateList.valueOf(if (wifiConnected) ACCENT else OFF)
-
-        // Bluetooth
-        runCatching {
-            val bluetoothManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
-            val adapter = bluetoothManager?.adapter
-            when {
-                adapter == null || !adapter.isEnabled -> {
-                    binding.iconBtCruise.setImageResource(R.drawable.ic_bluetooth)
-                    binding.iconBtCruise.imageTintList = ColorStateList.valueOf(OFF)
-                }
-                adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED ||
-                    adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED -> {
-                    binding.iconBtCruise.setImageResource(R.drawable.ic_bluetooth_connected)
-                    binding.iconBtCruise.imageTintList = ColorStateList.valueOf(ACCENT)
-                }
-                else -> {
-                    binding.iconBtCruise.setImageResource(R.drawable.ic_bluetooth)
-                    binding.iconBtCruise.imageTintList = ColorStateList.valueOf(DIM)
-                }
-            }
-        }
-
-        // GPS: proveedor habilitado = disponible.
-        val gpsOn = runCatching {
-            val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
-        }.getOrDefault(false)
-        binding.iconGpsCruise.imageTintList = ColorStateList.valueOf(if (gpsOn) ACCENT else OFF)
+    /** Receives the shared off-main sample; weather rendering never queries services. */
+    internal fun renderStatusIcons(state: HomeStatusIconsState) {
+        binding.iconWifiCruise.imageTintList = ColorStateList.valueOf(if (state.wifiConnected) ACCENT else OFF)
+        binding.iconBtCruise.setImageResource(if (state.bluetooth == BluetoothConnectionState.CONNECTED)
+            R.drawable.ic_bluetooth_connected else R.drawable.ic_bluetooth)
+        binding.iconBtCruise.imageTintList = ColorStateList.valueOf(when (state.bluetooth) {
+            BluetoothConnectionState.CONNECTED -> ACCENT
+            BluetoothConnectionState.AVAILABLE -> DIM
+            BluetoothConnectionState.OFF, BluetoothConnectionState.UNKNOWN -> OFF
+        })
+        binding.iconGpsCruise.imageTintList = ColorStateList.valueOf(if (state.gpsEnabled) ACCENT else OFF)
     }
 
     private companion object {

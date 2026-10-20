@@ -27,6 +27,23 @@ import org.junit.runner.RunWith
 class HomeStatusIconsRuntimeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun cruiseUsesTheSameOffMainOemSampleAndClearsItsRendererOnDetach() = withFixture { f ->
+        var sample: HomeStatusIconsState? = null
+        onMain {
+            bluetoothSnapshot().value = bluetoothSnapshot().value.copy(a2dpConnected = true)
+            f.controller.onStatusIconsSampled = {
+                assertEquals(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
+                sample = it
+            }
+            f.controller.bindIcons(null, null)
+        }
+        f.joinSample()
+        assertEquals(com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState.CONNECTED, sample?.bluetooth)
+        assertEquals(0, f.context.bluetoothReads.get())
+        assertEquals(1, f.context.gpsReads.get())
+        onMain { f.controller.detach(); assertNull(f.controller.onStatusIconsSampled) }
+    }
+
     @Test fun missingIconsDoNotReadServicesAndBluetoothOnlyDoesNotReadGps() = withFixture { f ->
         onMain { repeat(10) { f.controller.updateStatusIcons() } }
         assertEquals(0, f.context.bluetoothReads.get())
@@ -110,6 +127,8 @@ class HomeStatusIconsRuntimeTest {
         val started = List(2) { CountDownLatch(1) }
         val release = List(2) { CountDownLatch(1) }
         override fun getSystemService(name: String): Any? {
+            if (name in listOf(BLUETOOTH_SERVICE, LOCATION_SERVICE, CONNECTIVITY_SERVICE))
+                assertNotEquals(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
             if (name == BLUETOOTH_SERVICE) {
                 val index = bluetoothReads.getAndIncrement()
                 if (index < 2) {

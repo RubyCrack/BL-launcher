@@ -19,6 +19,18 @@ import org.junit.runner.RunWith
 class HomeCruiseWeatherRenderingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun sharedOemBluetoothStateIsNotOverwrittenByWeatherOrSafetyRendering() = withPanel { binding, panel ->
+        val connected = com.ruben.launcherruby.ui.home.map.HomeStatusIconsState(null,
+            com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState.CONNECTED)
+        panel.renderStatusIcons(connected)
+        assertEquals(android.graphics.Color.WHITE, binding.iconBtCruise.imageTintList!!.defaultColor)
+        panel.onWeatherUi(WeatherUiState())
+        panel.setSafetyMode(true)
+        assertEquals(android.graphics.Color.WHITE, binding.iconBtCruise.imageTintList!!.defaultColor)
+        panel.renderStatusIcons(connected.copy(bluetooth = com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState.OFF))
+        assertEquals(0x40FFFFFF, binding.iconBtCruise.imageTintList!!.defaultColor)
+    }
+
     @Test fun sourceColorOnlyChangeRepaintsWithoutChangingLabelsOrAlpha() = withPanel { binding, panel ->
         val live = WeatherUiState(tempStr = "25°", weatherDesc = "Nubes", cityName = "Madrid",
             sourceLabel = "CAN", sourceColor = 0xFF4CAF50.toInt(), staleAlpha = 1f)
@@ -73,7 +85,7 @@ class HomeCruiseWeatherRenderingTest {
             try {
                 val context = ContextThemeWrapper(app, R.style.Theme_LauncherRuby)
                 val binding = ActivityHomePerformanceBinding.inflate(LayoutInflater.from(context))
-                test(binding, HomeCruisePanelController(binding, music, app))
+                test(binding, HomeCruisePanelController(binding, music))
             } finally { music.liberar() }
         }
     }

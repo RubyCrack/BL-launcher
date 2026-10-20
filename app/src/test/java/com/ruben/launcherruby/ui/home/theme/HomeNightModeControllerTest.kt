@@ -1,11 +1,23 @@
 package com.ruben.launcherruby.ui.home.theme
 
+import com.ruben.launcherruby.ui.home.JavapBytecode
+
 import android.location.Location
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeNightModeControllerTest {
+    @Test
+    fun dashboardInflationAppliesThePersistedNightMode() {
+        JavapBytecode.assertInOrder(
+            JavapBytecode.methodNamed("com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator", "inflate"),
+            JavapBytecode.constant("String modo_noche"),
+            JavapBytecode.invocation("ProfilePrefsManager.getString:"),
+            JavapBytecode.invocation("HomeNightModeController.setMode:")
+        )
+    }
+
 
     private var currentHour = 12
     private var startHour = 21

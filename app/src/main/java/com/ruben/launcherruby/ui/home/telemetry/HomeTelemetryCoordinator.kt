@@ -113,7 +113,10 @@ internal class HomeTelemetryCoordinator {
         mcuObserver = scope.launch { JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
     }
 
-    fun bindIcons(gps: ImageView?, bluetooth: ImageView?) = locationStatusController.bindIcons(gps, bluetooth)
+    fun bindIcons(gps: ImageView?, bluetooth: ImageView?, renderStatus: ((com.ruben.launcherruby.ui.home.map.HomeStatusIconsState) -> Unit)? = null) {
+        locationStatusController.onStatusIconsSampled = renderStatus
+        locationStatusController.bindIcons(gps, bluetooth)
+    }
     val speedSnapshot: GpsSpeedSnapshot get() = locationStatusController.speedSnapshot
     fun startSensors() = locationStatusController.startGps()
     fun stopSensors() {

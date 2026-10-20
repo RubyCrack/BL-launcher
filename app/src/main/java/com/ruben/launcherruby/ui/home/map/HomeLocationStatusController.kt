@@ -46,6 +46,13 @@ import kotlinx.coroutines.withContext
 
 internal enum class HomeLocationProvider { GPS, NETWORK }
 
+internal data class HomeStatusIconsState(
+    val gpsColor: Int?,
+    val bluetooth: BluetoothConnectionState,
+    val wifiConnected: Boolean = false,
+    val gpsEnabled: Boolean = false
+)
+
 internal data class HomeLocationProviderTransition(
     val currentProvider: HomeLocationProvider?,
     val preferredProvider: HomeLocationProvider?
@@ -116,6 +123,7 @@ class HomeLocationStatusController(
     private var gpsSessionActive = false
     private var iconGps: ImageView? = null
     private var iconBluetooth: ImageView? = null
+    internal var onStatusIconsSampled: ((HomeStatusIconsState) -> Unit)? = null
     private var lastStatusIconUpdate = 0L
     private var statusIconGeneration = 0L
     private var statusIconJob: Job? = null
@@ -148,6 +156,7 @@ class HomeLocationStatusController(
             lifecycleOwner = null
             iconGps = null
             iconBluetooth = null
+            onStatusIconsSampled = null
             locationManager = null
             statusIconJob?.cancel()
             statusIconJob = null
@@ -427,18 +436,28 @@ class HomeLocationStatusController(
                     statusIconRefreshPending = false
                     val generation = statusIconGeneration
                     val needsGps = iconGps != null
-                    val needsBluetooth = iconBluetooth != null
-                    val colors = withContext(DispatcherProvider.io) {
+                    val needsCruise = onStatusIconsSampled != null
+                    val needsBluetooth = iconBluetooth != null || needsCruise
+                    val state = withContext(DispatcherProvider.io) {
                         val gpsColor = if (needsGps) resolveGpsColor() else null
-                        val bluetoothColor = if (needsBluetooth) {
-                            if (BluetoothConnectionResolver.sample(context) == BluetoothConnectionState.CONNECTED)
-                                BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR
-                        } else null
-                        gpsColor to bluetoothColor
+                        val bluetooth = if (needsBluetooth) BluetoothConnectionResolver.sample(context)
+                            else BluetoothConnectionState.UNKNOWN
+                        val wifi = needsCruise && runCatching {
+                            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                            @Suppress("DEPRECATION")
+                            manager?.activeNetworkInfo?.let { it.isConnected && it.type == android.net.ConnectivityManager.TYPE_WIFI } == true
+                        }.getOrDefault(false)
+                        val gps = needsCruise && runCatching {
+                            (context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)
+                                ?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+                        }.getOrDefault(false)
+                        HomeStatusIconsState(gpsColor, bluetooth, wifi, gps)
                     }
                     if (generation == statusIconGeneration && canUpdateStatusIcons()) {
-                        colors.first?.let { iconGps?.imageTintList = ColorStateList.valueOf(it) }
-                        colors.second?.let { iconBluetooth?.imageTintList = ColorStateList.valueOf(it) }
+                        state.gpsColor?.let { iconGps?.imageTintList = ColorStateList.valueOf(it) }
+                        iconBluetooth?.imageTintList = ColorStateList.valueOf(
+                            if (state.bluetooth == BluetoothConnectionState.CONNECTED) BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR)
+                        onStatusIconsSampled?.invoke(state)
                     }
                 }
             } finally {
@@ -449,7 +468,7 @@ class HomeLocationStatusController(
 
     private fun canUpdateStatusIcons(): Boolean = !isActivityDestroyed() &&
         lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
-        (iconGps != null || iconBluetooth != null)
+        (iconGps != null || iconBluetooth != null || onStatusIconsSampled != null)
 
     private fun invalidateStatusIcons() {
         statusIconGeneration++
