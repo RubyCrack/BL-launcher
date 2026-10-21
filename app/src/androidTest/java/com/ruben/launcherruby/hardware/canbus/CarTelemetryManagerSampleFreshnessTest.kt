@@ -270,7 +270,8 @@ class CarTelemetryManagerSampleFreshnessTest {
         while (SystemClock.elapsedRealtime() < deadline) {
             val blockedInUpdateState = thread.state == Thread.State.BLOCKED &&
                 thread.stackTrace.any {
-                    it.className == CarTelemetryManager::class.java.name && it.methodName == "updateState"
+                    it.className == CarTelemetryManager::class.java.name &&
+                        it.methodName in setOf("updateState", "getTelemetrySource")
                 }
             if (blockedInUpdateState) return
             Thread.yield()

@@ -124,7 +124,8 @@ class CarTelemetryManager(
         // sin confirmar en captura para este vehículo — ver torque_pid_map_and_capture.md.
         // NaN = sin dato, no un cero falso.
         val throttlePosition:    Float   = UNKNOWN_FLOAT,
-        val mapPressure:         Float   = UNKNOWN_FLOAT
+        val mapPressure:         Float   = UNKNOWN_FLOAT,
+        val telemetrySourceRevision: Long = 0L
     )
 
     data class VehicleSpeedSnapshot(
@@ -141,6 +142,7 @@ class CarTelemetryManager(
     private val receiverLock = Any()
     private val stateLock = Any()
     private var pendingState: CarState? = null
+    private var telemetrySourceRevision = 0L
     private var emitJob: Job? = null
     private val nativeCanRecoveryPolicy = CanHealthRecoveryPolicy(
         gracePeriodMs = NATIVE_CAN_RECOVERY_GRACE_MS,
@@ -165,24 +167,29 @@ class CarTelemetryManager(
     @Volatile private var lastObdSignalTimes: Map<String, Long> = emptyMap()
 
     fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? = synchronized(stateLock) {
+        refreshTelemetrySourceIfStale()
         resolvedSpeedSnapshot(pendingState ?: _state.value)
     }
 
     /** Resolves the supplied emission without observing a newer pending manager state. */
-    fun resolvedSpeedSnapshot(state: CarState): VehicleSpeedSnapshot? =
+    fun resolvedSpeedSnapshot(state: CarState): VehicleSpeedSnapshot? = synchronized(stateLock) {
+        val source = telemetrySource
+        if (state.telemetrySourceRevision != telemetrySourceRevision) return@synchronized null
         CarTelemetryStateReducer.resolveSpeedSnapshot(
             state = state,
-            source = telemetrySource,
+            source = source,
             lastCanSpeedEventMs = lastCanSpeedEventMs,
             lastObdSpeedEventMs = lastObdSpeedEventMs,
             nowMs = android.os.SystemClock.elapsedRealtime()
         )
+    }
 
     /** Muestra para integración de viaje, fechada por un dato de velocidad efectivo. */
     fun resolvedTripSpeedSnapshot(nowMs: Long): VehicleSpeedSnapshot? = synchronized(stateLock) {
+        val source = telemetrySource
         CarTelemetryStateReducer.resolveTripSpeedSnapshot(
             state = currentState(),
-            source = telemetrySource,
+            source = source,
             lastCanSpeedEventMs = lastCanSpeedEventMs,
             lastObdSpeedEventMs = lastObdSpeedEventMs,
             nowMs = nowMs
@@ -231,26 +238,50 @@ class CarTelemetryManager(
     @Volatile private var cachedTelemetrySourceTimeMs: Long = 0L
 
     private val telemetrySource: String
-        get() {
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (now - cachedTelemetrySourceTimeMs > 2000L) {
-                cachedTelemetrySource = normalizeTelemetrySource(
-                    profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
-                )
-                cachedTelemetrySourceTimeMs = now
-            }
-            return cachedTelemetrySource
+        get() = synchronized(stateLock) {
+            refreshTelemetrySourceIfStale()
+            cachedTelemetrySource
         }
 
-    fun refreshTelemetrySource() {
+    private fun refreshTelemetrySourceIfStale() {
+        if (android.os.SystemClock.elapsedRealtime() - cachedTelemetrySourceTimeMs > 2_000L) {
+            refreshTelemetrySource()
+        }
+    }
+
+    fun refreshTelemetrySource() = synchronized(stateLock) {
         val refreshed = normalizeTelemetrySource(
             profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
         )
+        val changed = cachedTelemetrySource != refreshed
         val now = android.os.SystemClock.elapsedRealtime()
         cachedTelemetrySource = refreshed
         cachedTelemetrySourceTimeMs = now
-
-        updateState { applyTelemetryTimeouts(it, now) }
+        if (changed) telemetrySourceRevision++
+        updateState { old ->
+            var current = old.copy(telemetrySourceRevision = telemetrySourceRevision)
+            if (changed) {
+                // CAN slots merge multiple backends, so a source switch must drop their old ownership.
+                lastCanEventMs = 0L
+                lastCanSpeedEventMs = 0L
+                lastCanRpmEventMs = 0L
+                nativeCanRecoveryPolicy.reset()
+                current = CarTelemetryStateReducer.clearCanTelemetry(current)
+                if (!allowsTorque(refreshed)) {
+                    lastObdEventMs = 0L
+                    lastObdSpeedEventMs = 0L
+                    lastObdRpmEventMs = 0L
+                    lastObdSignalTimes = emptyMap()
+                    instantConsumptionSample = null
+                    current = CarTelemetryStateReducer.clearObdTelemetry(current)
+                }
+            }
+            applyTelemetryTimeouts(current, now)
+        }
+        if (changed) {
+            procesarCanbusNativo(JancarCanBusClient.state.value)
+            procesarJancarCarService(JancarCarServiceClient.state.value)
+        }
     }
 
     private fun currentState(): CarState =
@@ -353,11 +384,12 @@ class CarTelemetryManager(
         val now = android.os.SystemClock.elapsedRealtime()
         val extras = IntentCanTelemetryExtras(intent)
         updateState { old ->
+            if (cachedTelemetrySource != SOURCE_AUTO) return@updateState old
             lastCanEventMs = now
             if (CanBroadcastTelemetryReducer.hasSpeedSample(extras)) lastCanSpeedEventMs = now
             if (CanBroadcastTelemetryReducer.hasRpmSample(extras)) lastCanRpmEventMs = now
             CarTelemetryStateReducer.resolvePriorities(
-                CanBroadcastTelemetryReducer.reduceCarInfo(old, extras), telemetrySource
+                CanBroadcastTelemetryReducer.reduceCarInfo(old, extras), cachedTelemetrySource
             )
         }
     }
@@ -367,9 +399,10 @@ class CarTelemetryManager(
         val now = android.os.SystemClock.elapsedRealtime()
         val extras = IntentCanTelemetryExtras(intent)
         updateState { old ->
+            if (cachedTelemetrySource != SOURCE_AUTO) return@updateState old
             lastCanEventMs = now
             CarTelemetryStateReducer.resolvePriorities(
-                CanBroadcastTelemetryReducer.reduceHvac(old, extras), telemetrySource
+                CanBroadcastTelemetryReducer.reduceHvac(old, extras), cachedTelemetrySource
             )
         }
     }
@@ -384,7 +417,7 @@ class CarTelemetryManager(
         logTorquePidsToSession(keys, values, count)
         val now = android.os.SystemClock.elapsedRealtime()
         updateState { old ->
-            if (!allowsTorque()) return@updateState old
+            if (!allowsTorque(cachedTelemetrySource)) return@updateState old
             val sampledSignals = TorqueTelemetryParser.sampledSignalNames(keys, values)
             if (sampledSignals.isNotEmpty()) {
                 lastObdEventMs = now
@@ -394,7 +427,7 @@ class CarTelemetryManager(
             if (TorqueTelemetryParser.hasRpmSample(keys, values)) lastObdRpmEventMs = now
             TorqueTelemetryParser.consumptionSample(keys, values, now)?.let { instantConsumptionSample = it }
             CarTelemetryStateReducer.resolvePriorities(
-                TorqueTelemetryParser.apply(old, keys, values), telemetrySource
+                TorqueTelemetryParser.apply(old, keys, values), cachedTelemetrySource
             )
         }
     }
@@ -438,7 +471,7 @@ class CarTelemetryManager(
     }
 
     private fun applyTelemetryTimeouts(state: CarState, nowMs: Long): CarState = run {
-        val source = telemetrySource
+        val source = cachedTelemetrySource
         discardSharedObdClocksWhenTorqueDisabled(source)
         val native = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
@@ -477,7 +510,7 @@ class CarTelemetryManager(
     }
 
     private fun isObdSignalFresh(name: String, nowMs: Long): Boolean =
-        allowsTorque(telemetrySource) && (lastObdSignalTimes[name] ?: 0L).let { sampledAtMs ->
+        allowsTorque(cachedTelemetrySource) && (lastObdSignalTimes[name] ?: 0L).let { sampledAtMs ->
             sampledAtMs in 1..nowMs && nowMs - sampledAtMs < SOURCE_TIMEOUT_MS
         }
 
@@ -515,12 +548,12 @@ class CarTelemetryManager(
 
     private fun procesarCanbusNativo(nativeState: JancarCanBusClient.NativeCanState) {
         if (!allowsAutoAiCan()) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        nativeCanRecoveryPolicy.observeConnection(nativeState.connected, now)
-        if (!nativeState.connected) return
-        if (!CarTelemetryStateReducer.isFreshSample(nativeState.lastDashboardAtMs, now, SOURCE_TIMEOUT_MS)) return
-
         updateState { old ->
+            if (cachedTelemetrySource != SOURCE_AUTO && cachedTelemetrySource != SOURCE_AUTOAI) return@updateState old
+            val now = android.os.SystemClock.elapsedRealtime()
+            nativeCanRecoveryPolicy.observeConnection(nativeState.connected, now)
+            if (!nativeState.connected ||
+                !CarTelemetryStateReducer.isFreshSample(nativeState.lastDashboardAtMs, now, SOURCE_TIMEOUT_MS)) return@updateState old
             val speedAccepted = acceptsDriveSample(nativeState.speed, nativeState.lastSpeedAtMs, lastCanSpeedEventMs, now)
             val rpmAccepted = acceptsDriveSample(nativeState.rpm, nativeState.lastRpmAtMs, lastCanRpmEventMs, now)
             val reduction = NativeCanTelemetryReducer.reduce(
@@ -544,10 +577,11 @@ class CarTelemetryManager(
 
     private fun procesarJancarCarService(carServiceState: JancarCarServiceClient.CarServiceState) {
         if (!allowsIcar()) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!carServiceState.connected ||
-            !CarTelemetryStateReducer.isFreshSample(carServiceState.lastSampleAtMs, now, SOURCE_TIMEOUT_MS)) return
         updateState { old ->
+            if (cachedTelemetrySource != SOURCE_AUTO && cachedTelemetrySource != SOURCE_ICAR) return@updateState old
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!carServiceState.connected ||
+                !CarTelemetryStateReducer.isFreshSample(carServiceState.lastSampleAtMs, now, SOURCE_TIMEOUT_MS)) return@updateState old
             val speedAccepted = acceptsDriveSample(carServiceState.speed, carServiceState.lastSpeedAtMs, lastCanSpeedEventMs, now)
             val rpmAccepted = acceptsDriveSample(carServiceState.rpm, carServiceState.lastRpmAtMs, lastCanRpmEventMs, now)
             val reduction = IcarTelemetryReducer.reduce(
@@ -568,13 +602,16 @@ class CarTelemetryManager(
         value >= 0 && sampledAtMs >= acceptedAtMs &&
             CarTelemetryStateReducer.isFreshSample(sampledAtMs, nowMs, SOURCE_TIMEOUT_MS)
 
-    override fun onWatchdogTick(nowMs: Long) {
-        checkNativeCanHealth(nowMs)
-        updateState { applyTelemetryTimeouts(it, nowMs) }
+    override fun onWatchdogTick(nowMs: Long) = synchronized(stateLock) {
+        refreshTelemetrySourceIfStale()
+        updateState {
+            checkNativeCanHealth(nowMs)
+            applyTelemetryTimeouts(it, nowMs)
+        }
     }
 
     private fun checkNativeCanHealth(nowMs: Long) {
-        if (!allowsAutoAiCan()) return
+        if (cachedTelemetrySource != SOURCE_AUTO && cachedTelemetrySource != SOURCE_AUTOAI) return
         val recovery = nativeCanRecoveryPolicy.nextRecovery(nowMs) ?: return
         JancarCanBusClient.requestPassiveRecovery(
             reason = "connected_without_useful_dashboard_data",

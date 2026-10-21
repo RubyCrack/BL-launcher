@@ -103,6 +103,35 @@ internal object CarTelemetryStateReducer {
         val icarBatteryAtMs: Long = 0L
     )
 
+    fun clearCanTelemetry(state: CarState): CarState = state.copy(
+        lucesEncendidas = CarTelemetryManager.UNKNOWN_INT,
+        lucesLargasActivas = CarTelemetryManager.UNKNOWN_INT,
+        frenoActivo = CarTelemetryManager.UNKNOWN_INT,
+        temperaturaExterior = CarTelemetryManager.UNKNOWN_INT,
+        puertaAbierta = CarTelemetryManager.UNKNOWN_INT,
+        doorMask = CarTelemetryManager.UNKNOWN_INT,
+        lightMask = CarTelemetryManager.UNKNOWN_INT,
+        rangeKm = CarTelemetryManager.UNKNOWN_INT,
+        tempHvacConductor = CarTelemetryManager.UNKNOWN_FLOAT,
+        canRpm = CarTelemetryManager.UNKNOWN_INT,
+        canSpeed = CarTelemetryManager.UNKNOWN_INT,
+        canTimedOut = true
+    )
+
+    fun clearObdTelemetry(state: CarState): CarState = state.copy(
+        turboBoost = CarTelemetryManager.UNKNOWN_FLOAT,
+        engineLoad = CarTelemetryManager.UNKNOWN_FLOAT,
+        throttlePosition = CarTelemetryManager.UNKNOWN_FLOAT,
+        mapPressure = CarTelemetryManager.UNKNOWN_FLOAT,
+        intakeTemp = CarTelemetryManager.UNKNOWN_INT,
+        oilTemp = CarTelemetryManager.UNKNOWN_INT,
+        instantConsumption = CarTelemetryManager.UNKNOWN_FLOAT,
+        avgConsumption = CarTelemetryManager.UNKNOWN_FLOAT,
+        obdRpm = CarTelemetryManager.UNKNOWN_INT,
+        obdSpeed = CarTelemetryManager.UNKNOWN_INT,
+        obdTimedOut = true
+    )
+
     fun applyTimeouts(
         state: CarState,
         source: String,
@@ -123,20 +152,7 @@ internal object CarTelemetryStateReducer {
         fun voltageFallback(): Float = fallbacks.icarBattery.takeIf { icarEnabled && fresh(fallbacks.icarBatteryAtMs) && it.isFinite() }
             ?: CarTelemetryManager.UNKNOWN_FLOAT
         if (!state.canTimedOut && nowMs - clocks.canEventMs >= timeoutMs) {
-            current = current.copy(
-                lucesEncendidas = CarTelemetryManager.UNKNOWN_INT,
-                lucesLargasActivas = CarTelemetryManager.UNKNOWN_INT,
-                frenoActivo = CarTelemetryManager.UNKNOWN_INT,
-                temperaturaExterior = CarTelemetryManager.UNKNOWN_INT,
-                puertaAbierta = CarTelemetryManager.UNKNOWN_INT,
-                doorMask = CarTelemetryManager.UNKNOWN_INT,
-                lightMask = CarTelemetryManager.UNKNOWN_INT,
-                rangeKm = CarTelemetryManager.UNKNOWN_INT,
-                tempHvacConductor = CarTelemetryManager.UNKNOWN_FLOAT,
-                canRpm = CarTelemetryManager.UNKNOWN_INT,
-                canSpeed = CarTelemetryManager.UNKNOWN_INT,
-                canTimedOut = true
-            )
+            current = clearCanTelemetry(current)
         }
         if (!state.canTimedOut && nowMs - clocks.canRpmEventMs >= timeoutMs) {
             current = current.copy(canRpm = CarTelemetryManager.UNKNOWN_INT)
@@ -169,19 +185,7 @@ internal object CarTelemetryStateReducer {
             )
         }
         if (!state.obdTimedOut && nowMs - clocks.obdEventMs >= timeoutMs) {
-            current = current.copy(
-                turboBoost = CarTelemetryManager.UNKNOWN_FLOAT,
-                engineLoad = CarTelemetryManager.UNKNOWN_FLOAT,
-                throttlePosition = CarTelemetryManager.UNKNOWN_FLOAT,
-                mapPressure = CarTelemetryManager.UNKNOWN_FLOAT,
-                intakeTemp = CarTelemetryManager.UNKNOWN_INT,
-                oilTemp = CarTelemetryManager.UNKNOWN_INT,
-                instantConsumption = CarTelemetryManager.UNKNOWN_FLOAT,
-                avgConsumption = CarTelemetryManager.UNKNOWN_FLOAT,
-                obdRpm = CarTelemetryManager.UNKNOWN_INT,
-                obdSpeed = CarTelemetryManager.UNKNOWN_INT,
-                obdTimedOut = true
-            )
+            current = clearObdTelemetry(current)
         }
         val freshObdCoolant = torqueEnabled && fresh(clocks.obdSignalTimes["COOLANT"] ?: 0L)
         val freshObdVoltage = torqueEnabled && fresh(clocks.obdSignalTimes["VOLTAGE"] ?: 0L)

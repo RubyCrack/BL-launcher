@@ -39,7 +39,7 @@ class InstantConsumptionSelectionTest {
                     super.getSharedPreferences(prefix + name, mode)
             }
             val prefs = ProfilePrefsManager(context)
-            val manager = CarTelemetryManager(context, prefs)
+            val manager = CarTelemetryManager(context, prefs).apply { refreshTelemetrySource() }
             val client = JancarCanBusClient
             @Suppress("UNCHECKED_CAST")
             val native = client.javaClass.getDeclaredField("_state").apply { isAccessible = true }

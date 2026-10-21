@@ -14,7 +14,6 @@ import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.policy.ReceiverRegistrationTransaction
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -50,9 +49,6 @@ internal class TelemetrySourceConnectionController(
     private var receiverThread: HandlerThread? = null
     private var receiverHandler: Handler? = null
     private var scope: CoroutineScope? = null
-    private var nativeCanJob: Job? = null
-    private var carServiceJob: Job? = null
-    private var watchdogJob: Job? = null
 
     val isStarted: Boolean
         get() = gate.isStarted
@@ -102,26 +98,23 @@ internal class TelemetrySourceConnectionController(
         unregisterReceiver(torqueReceiver)
         scope?.cancel()
         scope = null
-        nativeCanJob = null
-        carServiceJob = null
-        watchdogJob = null
         stopReceiverThread()
     }
 
     private fun startJobs(generation: Long) {
         val connectionScope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
         scope = connectionScope
-        nativeCanJob = connectionScope.launch {
+        connectionScope.launch {
             JancarCanBusClient.state.collectLatest { state ->
                 if (gate.accepts(generation)) listenerRef.get()?.onNativeCanState(state)
             }
         }
-        carServiceJob = connectionScope.launch {
+        connectionScope.launch {
             JancarCarServiceClient.state.collectLatest { state ->
                 if (gate.accepts(generation)) listenerRef.get()?.onCarServiceState(state)
             }
         }
-        watchdogJob = connectionScope.launch {
+        connectionScope.launch {
             while (isActive) {
                 delay(WATCHDOG_INTERVAL_MS)
                 if (gate.accepts(generation)) listenerRef.get()?.onWatchdogTick(SystemClock.elapsedRealtime())
