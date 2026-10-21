@@ -10,8 +10,8 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityAdminBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
@@ -20,12 +20,14 @@ import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.replaceStringsSync
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
 import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSelectionController
 import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSlot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 
 /**
  * Profile management screen for names, photos, launcher choices, and defaults.
@@ -39,7 +41,6 @@ class AdminActivity : AppCompatActivity() {
     private var opcionesLauncher: List<Pair<String, String>> = emptyList()
     private var indicePapa = 0
     private var indiceRuben = 0
-    private var perfilPorDefectoSeleccionado = Prefs.Default.PERFIL_POR_DEFECTO
 
     private val photoController by lazy { MainProfilePhotoController(lifecycleScope) }
     private val photoSelectionController by lazy {
@@ -64,13 +65,24 @@ class AdminActivity : AppCompatActivity() {
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        lifecycleScope.launch {
-            escanearLaunchersHome()
-            cargarDatos() // Cargar datos después de tener los launchers
-        }
-
         configurarClipPerfil()
         configurarListeners()
+        cargarDatos()
+        binding.framePapaAdmin.isEnabled = false
+        binding.frameRubenAdmin.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                escanearLaunchersHome()
+                cargarLaunchersGuardados()
+                binding.framePapaAdmin.isEnabled = opcionesLauncher.isNotEmpty()
+                binding.frameRubenAdmin.isEnabled = opcionesLauncher.isNotEmpty()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("Admin", "No se pudieron cargar los launchers", error)
+                AlertUtils.show(this@AdminActivity, "No se pudieron cargar los launchers")
+            }
+        }
     }
 
     private fun configurarClipPerfil() {
@@ -142,10 +154,10 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun seleccionarPerfilPorDefecto(valor: String) {
-        perfilPorDefectoSeleccionado = resolverPerfilPorDefecto(valor)
-        binding.radioPapaDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_PAPA
-        binding.radioRubenDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_RUBEN
-        binding.radioNoneDefault.isChecked = perfilPorDefectoSeleccionado == ProfilePrefsManager.PROFILE_NONE
+        val perfil = resolverPerfilPorDefecto(valor)
+        binding.radioPapaDefault.isChecked = perfil == ProfilePrefsManager.PROFILE_PAPA
+        binding.radioRubenDefault.isChecked = perfil == ProfilePrefsManager.PROFILE_RUBEN
+        binding.radioNoneDefault.isChecked = perfil == ProfilePrefsManager.PROFILE_NONE
     }
 
     /**
@@ -182,7 +194,9 @@ class AdminActivity : AppCompatActivity() {
 
         showPhoto(ProfilePhotoSlot.PAPA, prefs.getString(Prefs.Key.FOTO_PAPA, null))
         showPhoto(ProfilePhotoSlot.RUBEN, prefs.getString(Prefs.Key.FOTO_RUBEN, null))
+    }
 
+    private fun cargarLaunchersGuardados() {
         if (opcionesLauncher.isNotEmpty()) {
             val pkgP = validarLauncherGuardado(Prefs.Key.PKG_PAPA)
             indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.takeIf { it >= 0 } ?: 0
@@ -198,11 +212,11 @@ class AdminActivity : AppCompatActivity() {
         val guardado = prefs.getString(key, packageName) ?: packageName
         if (opcionesLauncher.any { it.second == guardado }) return guardado
 
-        prefs.edit { putString(key, packageName) }
         return packageName
     }
 
     private fun guardarCambios() {
+        if (!binding.btnGuardar.isEnabled) return
         val nP = binding.editNombrePapa.text.toString().trim()
         val nR = binding.editNombreRuben.text.toString().trim()
 
@@ -211,19 +225,43 @@ class AdminActivity : AppCompatActivity() {
             return
         }
 
-        prefs.edit {
-            putString(Prefs.Key.NOMBRE_PAPA, nP)
-            putString(Prefs.Key.NOMBRE_RUBEN, nR)
-            putString(Prefs.Key.PERFIL_POR_DEFECTO, perfilPorDefectoSeleccionado)
+        val defaultProfile = when {
+            binding.radioPapaDefault.isChecked -> ProfilePrefsManager.PROFILE_PAPA
+            binding.radioRubenDefault.isChecked -> ProfilePrefsManager.PROFILE_RUBEN
+            else -> ProfilePrefsManager.PROFILE_NONE
+        }
+        val values = mutableMapOf(
+            Prefs.Key.NOMBRE_PAPA to nP,
+            Prefs.Key.NOMBRE_RUBEN to nR,
+            Prefs.Key.PERFIL_POR_DEFECTO to defaultProfile
+        ).apply {
             if (opcionesLauncher.isNotEmpty()) {
-                putString(Prefs.Key.PKG_PAPA, opcionesLauncher[indicePapa].second)
-                putString(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
+                put(Prefs.Key.PKG_PAPA, opcionesLauncher[indicePapa].second)
+                put(Prefs.Key.PKG_RUBEN, opcionesLauncher[indiceRuben].second)
             }
         }
-
         binding.btnGuardar.isEnabled = false
-        AlertUtils.show(this, getString(R.string.toast_guardados))
-        finish()
+        lifecycleScope.launch {
+            val saved = withContext(DispatcherProvider.io) {
+                try {
+                    prefs.replaceStringsSync(values) != null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    android.util.Log.w("Admin", "No se pudieron guardar los perfiles", error)
+                    false
+                }
+            }
+            lifecycle.withResumed {
+                if (saved) {
+                    AlertUtils.show(applicationContext, getString(R.string.toast_guardados))
+                    finish()
+                } else {
+                    binding.btnGuardar.isEnabled = true
+                    AlertUtils.show(this@AdminActivity, getString(R.string.error_guardar_perfil))
+                }
+            }
+        }
     }
 
     private fun showPhoto(slot: ProfilePhotoSlot, path: String?) {

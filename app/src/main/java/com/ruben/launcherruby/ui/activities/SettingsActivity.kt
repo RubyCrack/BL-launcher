@@ -731,7 +731,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private val settingsResetController by lazy {
-        SettingsResetController(this, profilePrefs, prefs,
+        SettingsResetController(this, profilePrefs,
             onSuccess = {
                 tabHostController.clear()
                 AlertUtils.show(this, "Reset ✓")

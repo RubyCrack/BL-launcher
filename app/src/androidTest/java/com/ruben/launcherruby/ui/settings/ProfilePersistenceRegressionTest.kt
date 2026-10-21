@@ -56,7 +56,7 @@ class ProfilePersistenceRegressionTest {
         assertFalse(f.prefs.contains(Prefs.Key.SESION_ACTIVA))
     }
 
-    @Test fun pausedSettingsCommitsOneCoherentSelectionWithoutLateNavigation() = Fixture().use { f ->
+    @Test fun pausedSettingsDeliversItsCommittedSelectionOnlyAfterResuming() = Fixture().use { f ->
         f.prefs.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA").putString(Prefs.Key.SESION_ACTIVA, "PAPA").commit()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -80,6 +80,8 @@ class ProfilePersistenceRegressionTest {
             assertEquals("RUBEN", f.profiles.activeProfile)
             assertEquals("RUBEN", f.prefs.getString(Prefs.Key.SESION_ACTIVA, null))
             assertTrue(f.prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false))
+            f.scenario.moveToState(Lifecycle.State.RESUMED)
+            assertTrue(f.navigated.await(2, TimeUnit.SECONDS))
         } finally { release.countDown() }
     }
 
@@ -189,7 +191,7 @@ class ProfilePersistenceRegressionTest {
             editor.commit()
         }
         f.main {
-            val controller = SettingsResetController(f.activity, f.profiles, f.prefs,
+            val controller = SettingsResetController(f.activity, f.profiles,
                 onSuccess = { success.countDown() }, onFailure = { fail("Reset failed") })
             controller.reset()
             controller.reset()
@@ -208,7 +210,7 @@ class ProfilePersistenceRegressionTest {
             f.commit = { _, editor -> editor.commit(); commits.incrementAndGet() != failureAt }
             lateinit var controller: SettingsResetController
             f.main {
-                controller = SettingsResetController(f.activity, f.profiles, f.prefs,
+                controller = SettingsResetController(f.activity, f.profiles,
                     onSuccess = { success.countDown() }, onFailure = { failures.countDown() })
                 controller.reset()
             }
@@ -223,7 +225,7 @@ class ProfilePersistenceRegressionTest {
         }
     }
 
-    @Test fun pausedResetFinishesStorageWithoutLateUiCallbacks() = Fixture().use { f ->
+    @Test fun pausedResetDeliversItsResultOnlyAfterResuming() = Fixture().use { f ->
         f.seedResetFiles()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -239,7 +241,7 @@ class ProfilePersistenceRegressionTest {
         }
         try {
             f.main {
-                SettingsResetController(f.activity, f.profiles, f.prefs,
+                SettingsResetController(f.activity, f.profiles,
                     onSuccess = { callbacks.countDown() }, onFailure = { callbacks.countDown() }).reset()
             }
             assertTrue(entered.await(2, TimeUnit.SECONDS))
@@ -248,13 +250,85 @@ class ProfilePersistenceRegressionTest {
             assertTrue(completed.await(2, TimeUnit.SECONDS))
             assertFalse(callbacks.await(500, TimeUnit.MILLISECONDS))
             f.assertResetFilesEmpty()
+            f.scenario.moveToState(Lifecycle.State.RESUMED)
+            assertTrue(callbacks.await(2, TimeUnit.SECONDS))
         } finally { release.countDown() }
+    }
+
+    @Test fun successfulResetDeletesOwnedImagesAndPreservesOtherFiles() = Fixture().use { f ->
+        val token = UUID.randomUUID().toString()
+        val photo = java.io.File(f.files, "foto_papa_perfil_$token.jpg").apply { writeText("photo") }
+        val wallpaper = java.io.File(f.files, "papa_wallpaper_custom_$token.jpg").apply { writeText("wallpaper") }
+        val prepared = java.io.File(f.files, "papa_wallpaper_custom_${token}_fb.jpg").apply { writeText("prepared") }
+        val unrelated = java.io.File(f.files, "keep.txt").apply { writeText("keep") }
+        val outside = java.io.File(f.files.parentFile, "foto_ruben_perfil_$token.jpg").apply { writeText("outside") }
+        val link = java.io.File(f.files, "foto_ruben_perfil_$token.jpg")
+        try {
+            android.system.Os.symlink(outside.path, link.path)
+            f.prefs.edit().putString(Prefs.Key.FOTO_PAPA, photo.path)
+                .putString(Prefs.Key.FOTO_RUBEN, outside.path).putString(Prefs.Key.WALLPAPER_PATH, unrelated.path).commit()
+            f.context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE).edit()
+                .putString(Prefs.Key.WALLPAPER_PATH, wallpaper.path)
+                .putString(Prefs.Key.WALLPAPER_PREPARED_PATH, prepared.path).commit()
+            // The same image can be referenced from multiple preference stores.
+            f.context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE).edit()
+                .putString(Prefs.Key.WALLPAPER_PATH, wallpaper.path)
+                .putString(Prefs.Key.FOTO_RUBEN, link.path).putInt(Prefs.Key.FOTO_PAPA, 42).commit()
+            val success = CountDownLatch(1)
+            f.main {
+                SettingsResetController(f.activity, f.profiles,
+                    onSuccess = { success.countDown() }, onFailure = { fail("Reset failed") }).reset()
+            }
+            assertTrue(success.await(2, TimeUnit.SECONDS))
+            f.assertResetFilesEmpty()
+            assertFalse(photo.exists())
+            assertFalse(wallpaper.exists())
+            assertFalse(prepared.exists())
+            assertTrue(unrelated.isFile)
+            assertTrue(outside.isFile)
+            assertTrue(link.exists())
+        } finally { outside.delete() }
+    }
+
+    @Test fun failedResetRetainsImagesUntilAllStoresConfirmTheClear() = Fixture().use { f ->
+        val photo = java.io.File(f.files, "foto_papa_perfil_${UUID.randomUUID()}.jpg").apply { writeText("photo") }
+        f.prefs.edit().putString(Prefs.Key.FOTO_PAPA, photo.path).commit()
+        f.commit = { _, _ -> false }
+        val failure = CountDownLatch(1)
+        f.main {
+            SettingsResetController(f.activity, f.profiles,
+                onSuccess = { fail("Reset must fail") }, onFailure = { failure.countDown() }).reset()
+        }
+        assertTrue(failure.await(2, TimeUnit.SECONDS))
+        assertTrue(photo.isFile)
+    }
+
+    @Test fun resetKeepsAnImageThatWasReferencedAgainBeforeCleanup() = Fixture().use { f ->
+        val photo = java.io.File(f.files, "foto_papa_perfil_${UUID.randomUUID()}.jpg").apply { writeText("photo") }
+        f.prefs.edit().putString(Prefs.Key.FOTO_PAPA, photo.path).commit()
+        f.commit = { name, editor ->
+            editor.commit().also {
+                if (name == Prefs.FILE) {
+                    f.commit = { _, next -> next.commit() }
+                    f.prefs.edit().putString(Prefs.Key.FOTO_PAPA, photo.path).commit()
+                }
+            }
+        }
+        val success = CountDownLatch(1)
+        f.main {
+            SettingsResetController(f.activity, f.profiles,
+                onSuccess = { success.countDown() }, onFailure = { fail("Reset failed") }).reset()
+        }
+        assertTrue(success.await(2, TimeUnit.SECONDS))
+        assertEquals(photo.path, f.prefs.getString(Prefs.Key.FOTO_PAPA, null))
+        assertTrue(photo.isFile)
     }
 
     private class Fixture : AutoCloseable {
         private val instrumentation = InstrumentationRegistry.getInstrumentation()
         private val target = instrumentation.targetContext
         private val prefix = "profile-regression-${UUID.randomUUID()}-"
+        val files = java.io.File(target.cacheDir, prefix).apply { mkdirs() }
         private val stores = CopyOnWriteArraySet<String>()
         private val speedFields = listOf("vehicle", "gps").map { name ->
             DrivingActionSignals.javaClass.getDeclaredField(name).apply { isAccessible = true }
@@ -275,6 +349,7 @@ class ProfilePersistenceRegressionTest {
                 DrivingActionSignals.updateVehicle(0, SystemClock.elapsedRealtime())
                 context = object : ContextWrapper(activity) {
                     override fun getApplicationContext(): Context = this
+                    override fun getFilesDir() = files
                     override fun startActivity(intent: Intent) { navigated.countDown() }
                     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
                         stores += prefix + name
@@ -327,6 +402,7 @@ class ProfilePersistenceRegressionTest {
             scenario.close()
             speedFields.forEachIndexed { index, field -> field.set(DrivingActionSignals, previousSpeeds[index]) }
             stores.forEach { target.deleteSharedPreferences(it) }
+            files.deleteRecursively()
         }
     }
 }

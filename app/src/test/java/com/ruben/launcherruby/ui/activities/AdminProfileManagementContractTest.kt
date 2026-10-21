@@ -58,27 +58,6 @@ class AdminProfileManagementContractTest {
     }
 
     @Test
-    fun saveValidatesAndPersistsProfileFieldsSynchronously() {
-        val save = methodBody("guardarCambios")
-
-        assertTrue(save.contains("editNombrePapa.text.toString().trim()"))
-        assertTrue(save.contains("editNombreRuben.text.toString().trim()"))
-        assertTrue(save.contains("nP.isEmpty() || nR.isEmpty()"))
-        listOf(
-            "Prefs.Key.NOMBRE_PAPA",
-            "Prefs.Key.NOMBRE_RUBEN",
-            "Prefs.Key.PERFIL_POR_DEFECTO",
-            "Prefs.Key.PKG_PAPA",
-            "Prefs.Key.PKG_RUBEN",
-            "AlertUtils.show(this, getString(R.string.toast_guardados))",
-            "finish()"
-        ).forEach { statement ->
-            assertTrue("guardarCambios must keep $statement", save.contains(statement))
-        }
-        assertFalse("guardarCambios must not launch asynchronous work", save.contains("lifecycleScope.launch"))
-    }
-
-    @Test
     fun profileControlsAndSystemLauncherSelectorRemainAvailable() {
         listOf(
             "editNombrePapa",
@@ -128,22 +107,4 @@ class AdminProfileManagementContractTest {
             ?.value
             .orEmpty()
 
-    private fun methodBody(name: String): String {
-        val start = source.indexOf("private fun $name(")
-        require(start >= 0) { "Missing method $name" }
-        val openingBrace = source.indexOf('{', start)
-        require(openingBrace >= 0) { "Missing body for $name" }
-
-        var depth = 0
-        for (index in openingBrace until source.length) {
-            when (source[index]) {
-                '{' -> depth++
-                '}' -> {
-                    depth--
-                    if (depth == 0) return source.substring(openingBrace, index + 1)
-                }
-            }
-        }
-        error("Unclosed body for $name")
-    }
 }

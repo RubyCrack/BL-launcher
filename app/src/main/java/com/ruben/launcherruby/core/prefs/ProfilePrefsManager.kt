@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.WorkerThread
 import androidx.core.content.edit
+import java.io.File
+import java.io.IOException
 
 class ProfilePrefsManager(context: Context) {
 
@@ -119,10 +121,33 @@ class ProfilePrefsManager(context: Context) {
     }
 
     @WorkerThread
-    fun clearAllProfiles(): Boolean {
-        for (profileId in PROFILES) {
-            if (!appContext.getSharedPreferences(profilePrefsFile(profileId), Context.MODE_PRIVATE)
-                .edit().clear().commit()) return false
+    fun clearAllSettings(): Boolean {
+        val stores = PROFILES.map {
+            appContext.getSharedPreferences(profilePrefsFile(it), Context.MODE_PRIVATE)
+        } + globalPrefs
+        val imageKeys = listOf(Prefs.Key.FOTO_PAPA, Prefs.Key.FOTO_RUBEN,
+            Prefs.Key.WALLPAPER_PATH, Prefs.Key.WALLPAPER_PREPARED_PATH)
+        val images = stores.flatMap { store -> imageKeys.mapNotNull {
+            store.getSafeString(it, "").takeIf(String::isNotBlank)
+        } }.toSet()
+        for (store in stores) {
+            if (!store.edit().clear().commit()) return false
+        }
+        val retained = stores.flatMap { store -> imageKeys.mapNotNull {
+            store.getSafeString(it, "").takeIf(String::isNotBlank)
+        } }.toSet()
+        images.filterNot { it in retained }.forEach { path ->
+            try {
+                val file = File(path).absoluteFile
+                val directory = appContext.filesDir.canonicalFile
+                if (file.parentFile?.canonicalFile == directory &&
+                    file.canonicalFile == File(directory, file.name) &&
+                    ownedImageName.matches(file.name) && file.isFile && !file.delete()) {
+                    android.util.Log.w("ProfilePrefs", "No se pudo eliminar la imagen: ${file.name}")
+                }
+            } catch (error: IOException) {
+                android.util.Log.w("ProfilePrefs", "No se pudo limpiar una imagen del perfil", error)
+            }
         }
         return true
     }
@@ -142,6 +167,9 @@ class ProfilePrefsManager(context: Context) {
 
     companion object {
         private val lock = Any()
+        private val ownedImageName = Regex(
+            "(foto_(papa|ruben)_perfil|((papa|ruben)_)?wallpaper_custom)(_[0-9a-f-]+)?(_fb)?\\.jpg"
+        )
         const val PROFILE_PAPA  = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
         const val PROFILE_NONE  = "NONE"

@@ -9,6 +9,7 @@ import android.widget.ImageView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.withResumed
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
@@ -40,7 +41,6 @@ class SettingsUserController(
 
     init {
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onPause(owner: LifecycleOwner) { switchJob?.cancel() }
             override fun onDestroy(owner: LifecycleOwner) { switchJob?.cancel() }
         })
     }
@@ -108,9 +108,10 @@ class SettingsUserController(
                     profilePrefs.setActiveProfileAndSession(profileId,
                         if (profileId != null) BootSessionPolicy.leerBootIdActual() else null)
                 }
-                if (!isResumed()) return@launch
-                if (saved) openProfileSelection()
-                else AlertUtils.show(context, context.getString(R.string.error_guardar_perfil))
+                lifecycleOwner.lifecycle.withResumed {
+                    if (saved) openProfileSelection()
+                    else AlertUtils.show(context, context.getString(R.string.error_guardar_perfil))
+                }
             }
         }
     }
