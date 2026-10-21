@@ -52,6 +52,52 @@ android {
     }
 }
 
+// A real, higher-version package for OTA verification; never installed by the tests.
+val otaFixtureAssets = objects.directoryProperty().value(layout.buildDirectory.dir("generated/otaTestAssets"))
+val otaFixtureUnsigned = layout.buildDirectory.file("intermediates/otaFixture/unsigned.apk")
+val otaFixtureCode = android.defaultConfig.versionCode!! + 1
+val otaFixturePackage = android.defaultConfig.applicationId!!
+val otaFixtureSdk = androidComponents.sdkComponents.sdkDirectory
+val otaFixtureBuildTools = android.buildToolsVersion
+val linkOtaTestApk = tasks.register<Exec>("linkOtaTestApk") {
+    inputs.property("versionCode", otaFixtureCode)
+    inputs.property("packageName", otaFixturePackage)
+    outputs.file(otaFixtureUnsigned)
+    doFirst {
+        val manifest = otaFixtureUnsigned.get().asFile.resolveSibling("AndroidManifest.xml")
+        manifest.parentFile.mkdirs()
+        manifest.writeText("""
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                package="$otaFixturePackage" android:versionCode="$otaFixtureCode" android:versionName="ota-test">
+                <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+                <application android:hasCode="false" android:label="OTA test fixture" />
+            </manifest>
+        """.trimIndent())
+        val sdk = otaFixtureSdk.get().asFile
+        commandLine(sdk.resolve("build-tools/$otaFixtureBuildTools/aapt2"), "link",
+            "--manifest", manifest, "-I", sdk.resolve("platforms/android-35/android.jar"),
+            "-o", otaFixtureUnsigned.get().asFile)
+    }
+}
+val signOtaTestApk = tasks.register<Exec>("signOtaTestApk") {
+    dependsOn(linkOtaTestApk, "validateSigningDebug")
+    inputs.file(otaFixtureUnsigned)
+    val signing = android.signingConfigs.getByName("debug")
+    inputs.file(signing.storeFile!!)
+    outputs.dir(otaFixtureAssets)
+    doFirst {
+        val output = otaFixtureAssets.get().asFile.resolve("ota-update.apk")
+        output.parentFile.mkdirs()
+        commandLine(otaFixtureSdk.get().asFile.resolve("build-tools/$otaFixtureBuildTools/apksigner"),
+            "sign", "--ks", signing.storeFile!!, "--ks-key-alias", signing.keyAlias!!,
+            "--ks-pass", "pass:${signing.storePassword}", "--key-pass", "pass:${signing.keyPassword}",
+            "--out", output, otaFixtureUnsigned.get().asFile)
+    }
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(signOtaTestApk) { otaFixtureAssets }
+}
+
 dependencies {
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.appcompat)

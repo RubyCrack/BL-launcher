@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.system.Os
+import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -93,11 +95,19 @@ internal object OtaUpdater {
                 }.sortedByDescending { it.versionCode }
                 for (release in releases) {
                     val apk = readyFile(context, release)
-                    val verified = verifyApk(context, apk, release)
+                    val partial = partialFile(context, release)
+                    val verifiedFile = when {
+                        verifyApk(context, apk, release) -> apk
+                        verifyApk(context, partial, release) -> partial
+                        else -> null
+                    }
                     currentCoroutineContext().ensureActive()
-                    if (!verified) {
+                    if (verifiedFile == null) {
                         removeCachedRelease(context, release.sha256)
                         continue
+                    }
+                    if (verifiedFile == partial) {
+                        require(partial.renameTo(apk)) { "No se pudo recuperar el APK verificado" }
                     }
                     synchronized(channelLock) {
                         if (!checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
@@ -253,11 +263,13 @@ internal object OtaUpdater {
             val partial = partialFile(context, release)
             val ready = readyFile(context, release)
             partial.parentFile?.mkdirs()
+            var partialVerified = false
             try {
                 if (paused) error("Descarga pausada")
                 if (partial.length() == release.size) {
                     cacheMutex.withLock {
                         if (verifyApk(context, partial, release)) {
+                            partialVerified = true
                             completeDownload(context, partial, ready, release)
                             return@withContext
                         }
@@ -326,6 +338,7 @@ internal object OtaUpdater {
                 }
                 cacheMutex.withLock {
                     require(verifyApk(context, partial, release)) { "APK, tamaño, SHA-256 o firma no válidos" }
+                    partialVerified = true
                     completeDownload(context, partial, ready, release)
                 }
             } catch (failure: Exception) {
@@ -335,7 +348,7 @@ internal object OtaUpdater {
                     message = if (interrupted) "Descarga pausada. Puedes reanudarla."
                     else failure.message ?: "Error de descarga"
                 )
-                if (!interrupted && partial.length() >= release.size) partial.delete()
+                if (!interrupted && !partialVerified && partial.length() >= release.size) partial.delete()
                 if (failure is CancellationException) throw failure
             } finally {
                 activeCall = null
@@ -345,8 +358,11 @@ internal object OtaUpdater {
     private suspend fun completeDownload(context: Context, partial: File, ready: File, release: OtaRelease) {
         currentCoroutineContext().ensureActive()
         if (paused) error("Descarga pausada")
-        require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
+        // Persist recovery information before consuming the only verified payload.
         saveVerifiedMetadata(context, release)
+        currentCoroutineContext().ensureActive()
+        if (paused) error("Descarga pausada")
+        require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
         pruneOldDownloads(context, release)
         mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
     }
@@ -396,7 +412,10 @@ internal object OtaUpdater {
         val installedCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
         currentCoroutineContext().ensureActive()
         val files = updateDirectory(context).listFiles().orEmpty()
-        val releases = files.filter { it.name.endsWith(".json") }.mapNotNull { metadata ->
+        val releases = files.filter {
+            it.name.endsWith(".json") ||
+                (it.name.endsWith(".json.tmp") && !File(it.path.removeSuffix(".tmp")).exists())
+        }.mapNotNull { metadata ->
             currentCoroutineContext().ensureActive()
             val release = try {
                 val saved = JSONObject(metadata.readText())
@@ -404,7 +423,7 @@ internal object OtaUpdater {
                     saved.getString("tag"), saved.getString("notes"),
                     listOf(OtaReleaseParser.Asset("update.apk", saved.getString("url"),
                         saved.getLong("size"), "sha256:${saved.getString("sha256")}")), OtaChannel.BETA)
-                    .also { require(metadata.name == "${it.sha256}.json") }
+                    .also { require(metadata.name.removeSuffix(".tmp") == "${it.sha256}.json") }
             } catch (failure: Exception) {
                 if (failure is CancellationException || failure is IOException) throw failure
                 metadata.delete()
@@ -413,14 +432,23 @@ internal object OtaUpdater {
             if (release.versionCode <= installedCode) {
                 removeCachedRelease(context, release.sha256)
                 null
-            } else release
+            } else {
+                if (metadata.name.endsWith(".tmp")) {
+                    require(metadata.renameTo(File(metadata.path.removeSuffix(".tmp")))) {
+                        "No se pudo recuperar el estado de actualización"
+                    }
+                }
+                release
+            }
         }
-        val retainedApks = releases.mapTo(HashSet()) { "${it.sha256}.apk" }
+        val retainedPayloads = releases.flatMapTo(HashSet()) {
+            listOf("${it.sha256}.apk", "${it.sha256}.part")
+        }
         val cutoff = System.currentTimeMillis() - abandonedFileAgeMs
         files.forEach { file ->
             currentCoroutineContext().ensureActive()
             if (cacheFileName.matches(file.name) && !file.name.endsWith(".json") &&
-                file.name !in retainedApks && file.lastModified() < cutoff) file.delete()
+                file.name !in retainedPayloads && file.lastModified() < cutoff) file.delete()
         }
         return releases
     }
@@ -449,6 +477,12 @@ internal object OtaUpdater {
             output.fd.sync()
         }
         require(temp.renameTo(file)) { "No se pudo guardar el estado de actualización" }
+        val directory = Os.open(file.parent, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(directory)
+        } finally {
+            Os.close(directory)
+        }
     }
     private fun partialFile(context: Context, release: OtaRelease) =
         File(updateDirectory(context), "${release.sha256}.part")
@@ -547,7 +581,8 @@ internal object OtaUpdater {
     @Suppress("DEPRECATION")
     private fun verifyPackage(context: Context, file: File, release: OtaRelease): Boolean {
         val pm = context.packageManager
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        // Android 9 needs the legacy flag to populate archive signingInfo as well.
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
         val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
         val installed = pm.getPackageInfo(context.packageName, flags)
         val archiveSigners = archive.signingInfo?.apkContentsSigners ?: return false

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.core.updater
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,7 +28,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class OtaRecoveryTest {
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
-    private val directory = File(target.cacheDir, "ota-${UUID.randomUUID()}")
+    private val directory = File(target.filesDir, "updates/ota-${UUID.randomUUID()}")
     private val context = object : ContextWrapper(target) {
         override fun getFilesDir() = directory
     }
@@ -82,6 +83,138 @@ class OtaRecoveryTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(200).message("fixture").body(json.toResponseBody()).build()
         }.build())
+    }
+
+    private fun signedUpdate(): ByteArray {
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("ota-update.apk").use { it.readBytes() }
+        val fixture = File(directory, "fixture.apk").apply { writeBytes(bytes) }
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        val archive = requireNotNull(target.packageManager.getPackageArchiveInfo(fixture.path, flags)) {
+            "Android must parse the signed OTA fixture"
+        }
+        assertEquals(target.packageName, archive.packageName)
+        assertEquals(installed.longVersionCode + 1, archive.longVersionCode)
+        assertEquals(target.packageManager.getPackageInfo(target.packageName, flags).signingInfo!!
+            .apkContentsSigners.map { it.toCharsString() },
+            archive.signingInfo!!.apkContentsSigners.map { it.toCharsString() })
+        fixture.delete()
+        return bytes
+    }
+
+    @Test fun signedUpdateDownloadsRestoresAndProducesAReadableInstallerIntent() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        var requests = 0
+        clientField.set(null, originalClient.newBuilder().addInterceptor { chain ->
+            requests++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("fixture")
+                .body(if (chain.request().url.toString() == release.apkUrl) bytes.toResponseBody()
+                    else catalog(release).toResponseBody()).build()
+        }.build())
+        OtaUpdater.check(context)
+        assertEquals(OtaState.Phase.AVAILABLE, state.value.phase)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(state.value.message, OtaState.Phase.READY, state.value.phase)
+        assertEquals(100, state.value.progress)
+        assertEquals(2, requests)
+        assertFalse(File(cache, "${release.sha256}.part").exists())
+        assertTrue(File(cache, "${release.sha256}.json").isFile)
+
+        state.value = OtaState()
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertEquals(2, requests)
+        val apk = requireNotNull(OtaUpdater.verifiedApk(context))
+        val intent = OtaUpdater.installIntent(context, apk)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("application/vnd.android.package-archive", intent.type)
+        assertEquals("${target.packageName}.updater", intent.data?.authority)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(0, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertArrayEquals(bytes, target.contentResolver.openInputStream(requireNotNull(intent.data))!!.use {
+            it.readBytes()
+        })
+    }
+
+    @Test fun failedMetadataWriteKeepsTheVerifiedPartialForAnOfflineRetry() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes) }
+        val blockedMetadata = File(cache, "${release.sha256}.json.tmp").apply { mkdir() }
+        clientField.set(null, originalClient.newBuilder().addInterceptor {
+            throw AssertionError("A complete verified partial must not be downloaded again")
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+        assertArrayEquals(bytes, partial.readBytes())
+        assertFalse(File(cache, "${release.sha256}.apk").exists())
+        assertTrue(blockedMetadata.delete())
+
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun interruptedPromotionRecoversAnOldCompletePartial() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        metadata(release)
+        val partial = File(cache, "${release.sha256}.part").apply {
+            writeBytes(bytes)
+            assertTrue(setLastModified(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2)))
+        }
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertFalse(partial.exists())
+        assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun failedApkRenameKeepsMetadataAndTheVerifiedPartialForRecovery() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes) }
+        val blockedApk = File(cache, "${release.sha256}.apk").apply { mkdir() }
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+        assertArrayEquals(bytes, partial.readBytes())
+        assertTrue(File(cache, "${release.sha256}.json").isFile)
+
+        assertTrue(blockedApk.delete())
+        state.value = OtaState()
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun interruptedMetadataRenameRecoversTheSignedPartial() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        val saved = metadata(release)
+        assertTrue(saved.renameTo(File(cache, "${release.sha256}.json.tmp")))
+        File(cache, "${release.sha256}.part").writeBytes(bytes)
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertTrue(saved.isFile)
+        assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun recoveryStillRejectsACorruptedCompletePartial() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        metadata(release)
+        File(cache, "${release.sha256}.part").writeBytes(bytes.apply { this[0] = (this[0] + 1).toByte() })
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.IDLE, state.value.phase)
+        assertNull(OtaUpdater.verifiedApk(context))
+        assertFalse(File(cache, "${release.sha256}.apk").exists())
     }
 
     @Test fun matchingHashCannotMakeAnInvalidPackageReady() = runBlocking {
