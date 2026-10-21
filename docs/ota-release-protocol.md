@@ -24,11 +24,15 @@ archivo parcial mediante HTTP Range y comprueba tamaño, SHA-256, package name,
 oficial. La app no instala en segundo plano ni comprueba automáticamente al arrancar.
 
 Una comprobación conserva el APK anterior hasta que se verifica y guarda su reemplazo.
-Si quedó un APK sin metadatos por un corte de alimentación, una nueva comprobación
-revalida también su paquete y firma y reconstruye sus metadatos para usarlo sin conexión.
+Si quedó un APK sin metadatos o un archivo parcial `.part` 100% descargado por un corte de alimentación,
+una nueva comprobación o reapertura de la pestaña revalida también su integridad, tamaño, SHA-256,
+paquete y firma (usando `GET_SIGNING_CERTIFICATES or GET_SIGNATURES` para compatibilidad total con Android 9),
+promoviéndolo automáticamente a `.apk` verificado y reconstruyendo sus metadatos sin descargar nada repetido.
+Asimismo, cualquier archivo temporal de metadatos `.json.tmp` interrumpido se recupera como `.json`, y la
+escritura de metadatos fuerza la sincronización física del directorio padre en flash eMMC (`Os.fsync(directory)`).
 Al abrir la pestaña, se eliminan los archivos de versiones ya instaladas y los parciales,
-temporales y APK sin metadatos abandonados durante más de 24 horas. Los APK con
-metadatos válidos de versiones posteriores se conservan para su restauración local.
+temporales y archivos sin metadatos abandonados durante más de 24 horas. Los archivos `.apk` y `.part` con
+metadatos válidos de versiones posteriores se conservan intactos para su restauración local fuera de línea.
 
 Las releases anteriores sin `versionCode` solo se reconocen como antiguas cuando su
 etiqueta estable de tres números es inferior a la versión ya instalada. Para cualquier
