@@ -179,23 +179,31 @@ class HomeMapPresentationController {
             onMapAttemptStarting()
             publishPhase(StartupMapPhase.INFLATE_START)
             PerfProbe.mark("Home.map.inflate.start")
-            val inflationSucceeded = try {
-                if (inflateCardMap?.invoke() == true) {
-                    mapInflated = true
-                    onPanelBound?.invoke()
+            try {
+                try {
+                    if (inflateCardMap?.invoke() == true) {
+                        mapInflated = true
+                        onPanelBound?.invoke()
+                    }
+                } finally {
+                    PerfProbe.mark("Home.map.inflate.end")
                 }
-                true
+                initializeMap(pendingSavedState)
             } catch (error: Exception) {
+                val failedManager = manager.also { manager = null }
+                BestEffortCleanupRunner.run(
+                    { failedManager?.liberar() },
+                    ::onMapInitializationFailed,
+                    { root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE },
+                )?.takeIf { it !== error }?.let(error::addSuppressed)
                 val failureClass = error.javaClass.simpleName
-                MapDiagnostics.markFatalError("Home map inflate: $failureClass")
+                MapDiagnostics.markFatalError("Home map startup: $failureClass")
                 publishPhase(StartupMapPhase.FAILED, failureClass)
-                android.util.Log.e("HomeActivity", "No se pudo inflar la superficie del mapa", error)
+                android.util.Log.e("HomeActivity", "No se pudo iniciar la superficie del mapa", error)
                 refreshFallback()
-                false
+            } finally {
+                pendingSavedState = null
             }
-            PerfProbe.mark("Home.map.inflate.end")
-            if (inflationSucceeded) initializeMap(pendingSavedState)
-            pendingSavedState = null
         } else {
             if (dashboardType == "card") onPanelBound?.invoke()
             pendingSavedState = null
@@ -226,7 +234,7 @@ class HomeMapPresentationController {
             return false
         }
         publishPhase(StartupMapPhase.INFLATE_END)
-        manager = MapManager(
+        val createdManager = MapManager(
             context = host,
             mapView = mapView,
             onMapLoaded = loaded@{
@@ -259,19 +267,20 @@ class HomeMapPresentationController {
                     refreshFallback()
                 }
             },
-        ).also {
-            startMapInitialization(MapDiagnostics.inspect(host))
-            it.setCamaraCalmada(thermalLevel?.invoke() != ThermalLevel.NORMAL)
-            it.inicializar(savedState)
-            it.updateRadarRecords(radarRecords?.invoke().orEmpty())
-            it.setPreferenciaEstilo(
-                host.profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
-            )
-            if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) it.iniciar()
-            if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                !JancarMcuEventMonitor.state.value.reverseActive
-            ) it.reanudar()
-        }
+        )
+        // Own the instance before SDK lifecycle calls can fail.
+        manager = createdManager
+        startMapInitialization(MapDiagnostics.inspect(host))
+        createdManager.setCamaraCalmada(thermalLevel?.invoke() != ThermalLevel.NORMAL)
+        createdManager.inicializar(savedState)
+        createdManager.updateRadarRecords(radarRecords?.invoke().orEmpty())
+        createdManager.setPreferenciaEstilo(
+            host.profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
+        )
+        if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) createdManager.iniciar()
+        if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !JancarMcuEventMonitor.state.value.reverseActive
+        ) createdManager.reanudar()
         applyMotion?.invoke()
         refreshFallback()
         return true

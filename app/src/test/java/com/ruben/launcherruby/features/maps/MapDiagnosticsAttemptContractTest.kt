@@ -27,7 +27,7 @@ class MapDiagnosticsAttemptContractTest {
         assertTrue(startup.indexOf("MapDiagnostics.beginMapAttempt()") >= 0)
         assertTrue(
             startup.indexOf("MapDiagnostics.beginMapAttempt()") <
-                startup.indexOf("val inflationSucceeded")
+                startup.indexOf("inflateCardMap?.invoke()")
         )
         assertTrue(
             startup.indexOf("MapDiagnostics.beginMapAttempt()") <
