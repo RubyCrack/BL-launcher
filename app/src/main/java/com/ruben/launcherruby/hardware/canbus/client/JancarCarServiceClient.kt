@@ -92,7 +92,9 @@ object JancarCarServiceClient {
     // y orden de lectura verificados en ICarCallback.java (Stub.onTransact). Alimenta el
     // mismo _state que el poll → aditivo y sin regresión: si el firmware no empuja, el
     // poll sigue cubriendo. onDoorChanged trae changeMask+statusMask (qué puerta cambió).
-    private val carCallback = object : Binder() {
+    private var carCallback: IBinder? = null
+
+    private fun createCallback(service: IBinder, token: Long) = object : Binder() {
         init { attachInterface(null, ICAR_CALLBACK_DESCRIPTOR) }
 
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -101,19 +103,25 @@ object JancarCarServiceClient {
                 return true
             }
             return runCatching {
-                when (code) {
-                    CB_ACC_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushAcc(data.readInt() != 0) }
-                    CB_DOOR_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushDoor(data.readInt(), data.readInt()) }
-                    CB_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushLight(data.readInt(), data.readInt()) }
-                    CB_HEAD_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushHeadLight(data.readInt() != 0) }
-                    CB_OUTSIDE_TEMP_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushOutsideTemp(data.readInt()) }
-                    CB_REAL_TIME_INFO_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushRealTime(data.readInt(), data.readFloat()) }
-                    CB_EXTRA_STATE_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushExtraState(data.readInt(), data.readFloat()) }
-                    CB_FAST_REVERSE_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushFastReverse(data.readInt() != 0) }
-                    else -> return@runCatching super.onTransact(code, data, reply, flags)
+                synchronized(bindingLock) {
+                    if (binder !== service || !generation.isCurrent(token)) {
+                        reply?.writeNoException()
+                        return@runCatching true
+                    }
+                    when (code) {
+                        CB_ACC_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushAcc(data.readInt() != 0) }
+                        CB_DOOR_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushDoor(data.readInt(), data.readInt()) }
+                        CB_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushLight(data.readInt(), data.readInt()) }
+                        CB_HEAD_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushHeadLight(data.readInt() != 0) }
+                        CB_OUTSIDE_TEMP_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushOutsideTemp(data.readInt()) }
+                        CB_REAL_TIME_INFO_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushRealTime(data.readInt(), data.readFloat()) }
+                        CB_EXTRA_STATE_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushExtraState(data.readInt(), data.readFloat()) }
+                        CB_FAST_REVERSE_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushFastReverse(data.readInt() != 0) }
+                        else -> return@runCatching super.onTransact(code, data, reply, flags)
+                    }
+                    reply?.writeNoException()
+                    true
                 }
-                reply?.writeNoException()
-                true
             }.getOrElse { error ->
                 CanBusDiagnosticLogger.log("ICAR_CALLBACK_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
                 reply?.writeNoException()
@@ -133,7 +141,10 @@ object JancarCarServiceClient {
             }
             publishConnection(true, "service_connected")
             scope.launch {
-                if (binder === service) registerCarCallbacks(service)
+                val callback = synchronized(bindingLock) {
+                    carCallback.takeIf { binder === service }
+                } ?: return@launch
+                registerCarCallbacks(service, callback)
             }
             startPolling()
         }
@@ -184,6 +195,7 @@ object JancarCarServiceClient {
                 if (binder !== service) return@synchronized false
                 binder = null
                 deathRecipient = null
+                carCallback = null
                 true
             }
             if (cleared) {
@@ -196,6 +208,8 @@ object JancarCarServiceClient {
             service.linkToDeath(recipient, 0)
             binder = service
             deathRecipient = recipient
+            carCallback = createCallback(service, currentGeneration)
+            synchronized(stateLock) { _state.value = CarServiceState(lastEvent = "binder_installed") }
             true
         }.getOrElse { error ->
             generation.invalidate()
@@ -219,6 +233,7 @@ object JancarCarServiceClient {
         }
         binder = null
         deathRecipient = null
+        carCallback = null
     }
 
     private fun scheduleReconnect(reason: String) {
@@ -252,6 +267,7 @@ object JancarCarServiceClient {
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
+            var sampledBinder: IBinder? = null
             while (isActive) {
                 // Una excepción no atrapada en readSnapshot (p.ej. reply mal formado) mataría
                 // este coroutine; con SupervisorJob a nivel de scope NO se reinicia, y el rebind
@@ -260,7 +276,12 @@ object JancarCarServiceClient {
                 // siempre. Atrapar aquí mantiene el poll vivo ante una muestra mala puntual.
                 // Mismo criterio que JancarMediaSourceClient.readSource().
                 try {
-                    readSnapshot()
+                    val current = binder
+                    if (current != null && (current !== sampledBinder || _state.subscriptionCount.value > 0 ||
+                            CanBusDiagnosticLogger.isAcceptingEvents)) {
+                        readSnapshot()
+                        sampledBinder = current
+                    }
                 } catch (error: Exception) {
                     CanBusDiagnosticLogger.log("ICAR_POLL_ERROR ${error.javaClass.simpleName}:${error.message}")
                 }
@@ -452,17 +473,17 @@ object JancarCarServiceClient {
         }
     }
 
-    private fun registerCarCallbacks(service: IBinder) {
+    private fun registerCarCallbacks(service: IBinder, callback: IBinder) {
         runCatching {
             transact(service, TRANSACTION_REGISTER_CALLBACK) { data ->
-                data.writeStrongBinder(carCallback)
+                data.writeStrongBinder(callback)
             }?.recycle()
             // La info en tiempo real (velocidad/rpm/dirección) es alta frecuencia y va
             // detrás de un registro por-id explícito para no saturar a los listeners.
             intArrayOf(REALTIME_SPEED, REALTIME_RPM, REALTIME_STEERING).forEach { id ->
                 transact(service, TRANSACTION_REGISTER_REAL_TIME_INFO) { data ->
                     data.writeInt(id)
-                    data.writeStrongBinder(carCallback)
+                    data.writeStrongBinder(callback)
                 }?.recycle()
             }
             CanBusDiagnosticLogger.log("ICAR_CALLBACKS_REGISTERED")
