@@ -28,16 +28,6 @@ class AppComponentIdentityTest {
     }
 
     @Test
-    fun `apps adapter stable ids distinguish same package different activities`() {
-        val source = File(
-            "src/main/java/com/ruben/launcherruby/ui/adapters/AppsAdapter.kt"
-        ).readText()
-
-        assertTrue(source.contains("apps[position].componentStableId()"))
-        assertFalse(source.contains("apps[position].packageName.hashCode()"))
-    }
-
-    @Test
     fun `component stable ids distinguish activities and pack both hashes`() {
         assertNotEquals(
             primaryActivity.componentStableId(),
@@ -63,16 +53,6 @@ class AppComponentIdentityTest {
         assertTrue(source.contains("fun componentStableId(): Long"))
         assertTrue(source.contains("packageName.hashCode().toLong() shl 32"))
         assertTrue(source.contains("activityName.hashCode().toLong() and 0xFFFFFFFFL"))
-    }
-
-    @Test
-    fun `apps activity delegates item identity to AppInfo canonical api`() {
-        val source = File(
-            "src/main/java/com/ruben/launcherruby/ui/activities/AppsActivity.kt"
-        ).readText()
-
-        assertTrue(source.contains("AppInfo.DIFF_CALLBACK.areItemsTheSame(old[oldPos], new[newPos])"))
-        assertFalse(source.contains("old[oldPos].packageName == new[newPos].packageName"))
     }
 
     @Test

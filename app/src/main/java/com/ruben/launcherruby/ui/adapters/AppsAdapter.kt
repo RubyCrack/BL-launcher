@@ -8,6 +8,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.ListAdapter
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.models.AppInfo
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -30,23 +31,20 @@ import kotlinx.coroutines.*
  * FIX-ADAPTER-POS / FIX-ITEM-ID-OVERFLOW se conservan (ver onBindViewHolder / getItemId).
  */
 class AppsAdapter(
-    private var apps: List<AppInfo>,
+    apps: List<AppInfo>,
     private val scope: CoroutineScope,
     private val onAppClick: (AppInfo) -> Unit
-) : RecyclerView.Adapter<AppsAdapter.ViewHolder>() {
+) : ListAdapter<AppInfo, AppsAdapter.ViewHolder>(AppInfo.DIFF_CALLBACK) {
 
     private val touchInterpolator = DecelerateInterpolator()
 
     init {
         setHasStableIds(true)
+        submitList(apps)
     }
 
     /** Llamar desde Activity.onTrimMemory() para liberar bajo presión de RAM. */
     fun trimCache() = AppIconCache.trim()
-
-    fun actualizarLista(newApps: List<AppInfo>) {
-        this.apps = newApps
-    }
 
     // ── ViewHolder ────────────────────────────────────────────────────────
 
@@ -61,7 +59,7 @@ class AppsAdapter(
                 @Suppress("DEPRECATION")
                 val pos = adapterPosition
                 if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
-                val app = apps.getOrNull(pos) ?: return@setOnClickListener
+                val app = currentList.getOrNull(pos) ?: return@setOnClickListener
                 // Launch now; navigation must not depend on an animation completion callback.
                 onAppClick(app)
                 itemView.animate().cancel()
@@ -95,7 +93,7 @@ class AppsAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val app = apps[position]
+        val app = getItem(position)
         val component = ComponentName(app.packageName, app.activityName)
         holder.loadJob?.cancel()
         holder.loadJob = null
@@ -125,7 +123,7 @@ class AppsAdapter(
                 @Suppress("DEPRECATION")
                 val currentPos = holder.adapterPosition
                 if (currentPos == RecyclerView.NO_POSITION ||
-                    apps.getOrNull(currentPos)?.isSameComponent(app) != true
+                    currentList.getOrNull(currentPos)?.isSameComponent(app) != true
                 ) return@withContext
 
                 if (drawable != null) holder.icon.setImageDrawable(drawable)
@@ -145,11 +143,9 @@ class AppsAdapter(
         holder.icon.setImageDrawable(null)
     }
 
-    override fun getItemCount(): Int = apps.size
-
     // Stable ID combines the package and activity 32-bit hashes into one Long.
     override fun getItemId(position: Int): Long =
-        apps[position].componentStableId()
+        getItem(position).componentStableId()
 
     private companion object {
         private const val APP_PRESS_SCALE   = 0.95f

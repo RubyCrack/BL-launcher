@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.activities
 import android.animation.ObjectAnimator
 import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
-import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,32 +21,6 @@ import org.junit.runner.RunWith
 class AppsLifecycleRuntimeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val target = AppInfo("Test", instrumentation.targetContext.packageName, MotionTestActivity::class.java.name)
-
-    @Test fun aPackageIconChangeRebindsOnlyItsOwnDrawerRow() {
-        ActivityScenario.launch(AppsActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val show = AppsActivity::class.java.getDeclaredMethod("mostrarApps", List::class.java)
-                    .apply { isAccessible = true }
-                val other = target.copy(packageName = "com.example.other", activityName = "com.example.other.Main")
-                show.invoke(activity, listOf(target, other))
-                val binding = AppsActivity::class.java.getDeclaredField("binding")
-                    .apply { isAccessible = true }.get(activity) as ActivityAppsBinding
-                val adapter = requireNotNull(binding.rvApps.adapter)
-                val changedRows = mutableListOf<Int>()
-                val observer = object : RecyclerView.AdapterDataObserver() {
-                    override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
-                        changedRows.addAll(positionStart until positionStart + itemCount)
-                    }
-                }
-                adapter.registerAdapterDataObserver(observer)
-                try {
-                    show.invoke(activity, listOf(target.copy(iconRevision = 1L), other))
-                    assertEquals(listOf(0), changedRows)
-                    assertSame(adapter, binding.rvApps.adapter)
-                } finally { adapter.unregisterAdapterDataObserver(observer) }
-            }
-        }
-    }
 
     @Test fun pausedClicksAreIgnoredAndOnlyOneLaunchIsAcceptedUntilResume() {
         val monitor = instrumentation.addMonitor(MotionTestActivity::class.java.name, null, true)

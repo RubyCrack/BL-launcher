@@ -7,7 +7,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
@@ -22,7 +21,7 @@ import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProces
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class AppsActivity : AppCompatActivity() {
@@ -32,7 +31,6 @@ class AppsActivity : AppCompatActivity() {
     private var temaAplicado: String? = null
 
     private var appsAdapter: AppsAdapter? = null
-    private var appsMostradas: List<AppInfo>? = null
     private var launchInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,8 +117,8 @@ class AppsActivity : AppCompatActivity() {
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                AppRegistryManager.state.collectLatest { apps ->
-                    if (apps != null && apps != appsMostradas && !isFinishing && !isDestroyed) {
+                AppRegistryManager.state.collect { apps ->
+                    if (apps != null && !isFinishing && !isDestroyed) {
                         mostrarApps(apps)
                     }
                 }
@@ -128,10 +126,7 @@ class AppsActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            val apps = AppRegistryManager.loadApps(applicationContext)
-            if (isFinishing || isDestroyed) return@launch
-            if (apps == appsMostradas) return@launch
-            mostrarApps(apps)
+            AppRegistryManager.loadApps(applicationContext)
         }
     }
 
@@ -141,22 +136,9 @@ class AppsActivity : AppCompatActivity() {
         binding.txtAppsEmpty.visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
 
         val existingAdapter = appsAdapter
-        if (existingAdapter != null && binding.rvApps.adapter === existingAdapter) {
-            // FIX: reusar adapter existente en lugar de recrearlo en cada actualización.
-            // La versión anterior creaba un nuevo AppsAdapter (y su LruCache de iconos)
-            // en cada llamada a mostrarApps(). Si AppRegistryManager.state emite varias
-            // veces (p.ej. cambio de tema seguido de carga completa), se destruía y
-            // recreaba el adapter innecesariamente, descartando bitmaps ya cacheados y
-            // causando un rebind completo del RecyclerView.
-            // Con DiffUtil solo se animan/revinculan los ítems que cambian realmente.
-            val oldList = appsMostradas ?: emptyList()
-            val diffResult = calcularDiff(oldList, apps)
-            appsMostradas = apps
-            existingAdapter.actualizarLista(apps)
-            diffResult.dispatchUpdatesTo(existingAdapter)
+        if (existingAdapter != null) {
+            existingAdapter.submitList(apps)
         } else {
-            // Primera vez: crear adapter.
-            appsMostradas = apps
             val adapter = AppsAdapter(apps, lifecycleScope) { app -> lanzarApp(app) }
             appsAdapter = adapter
             binding.rvApps.adapter = adapter
@@ -197,17 +179,6 @@ class AppsActivity : AppCompatActivity() {
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
             AlertUtils.show(this, "No se pudo abrir ${app.label}")
         }
-    }
-
-    private fun calcularDiff(old: List<AppInfo>, new: List<AppInfo>): DiffUtil.DiffResult {
-        return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize() = old.size
-            override fun getNewListSize() = new.size
-            override fun areItemsTheSame(oldPos: Int, newPos: Int) =
-                AppInfo.DIFF_CALLBACK.areItemsTheSame(old[oldPos], new[newPos])
-            override fun areContentsTheSame(oldPos: Int, newPos: Int) =
-                AppInfo.DIFF_CALLBACK.areContentsTheSame(old[oldPos], new[newPos])
-        })
     }
 
 }
