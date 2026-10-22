@@ -2,6 +2,9 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import android.content.Intent
 import android.os.SystemClock
+import android.os.Handler
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import androidx.lifecycle.Lifecycle
@@ -88,22 +91,45 @@ class ClassicRuntimeRegressionTest {
         }
     }
 
-    @Test fun repeatedVolumeStartDoesNotQueryOrRewriteUntilRestarted() = instrumentation.runOnMainSync {
-        val fixture = Fixture()
-        val b = fixture.binding
-        val volume = HomeMediaVolumeController(b.root.context, b.classicVolumeSeek, b.btnVolumeDown, b.btnVolumeUp)
+    @Test fun repeatedVolumeStartDoesNotQueryOrRewriteUntilRestarted() {
+        lateinit var fixture: Fixture
+        lateinit var volume: HomeMediaVolumeController
+        instrumentation.runOnMainSync {
+            fixture = Fixture()
+            val b = fixture.binding
+            volume = HomeMediaVolumeController(b.root.context, b.classicVolumeSeek, b.btnVolumeDown, b.btnVolumeUp)
+        }
+        fun drainVolume() {
+            val completed = CountDownLatch(1)
+            val handler = field(volume, "workerHandler") as Handler
+            assertTrue(handler.post { completed.countDown() })
+            assertTrue(completed.await(3, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+        }
         try {
-            volume.start()
-            val actual = b.classicVolumeSeek.progress
-            assertTrue(b.classicVolumeSeek.max > 0)
-            val edited = (actual + 1) % (b.classicVolumeSeek.max + 1)
-            b.classicVolumeSeek.progress = edited
-            repeat(20) { volume.start() }
-            assertEquals(edited, b.classicVolumeSeek.progress)
-            volume.stop()
-            volume.start()
-            assertEquals(actual, b.classicVolumeSeek.progress)
-        } finally { volume.release(); fixture.close() }
+            instrumentation.runOnMainSync { volume.start() }
+            drainVolume()
+            var actual = 0
+            var edited = 0
+            instrumentation.runOnMainSync {
+                val seek = fixture.binding.classicVolumeSeek
+                actual = seek.progress
+                assertTrue(seek.max > 0)
+                edited = (actual + 1) % (seek.max + 1)
+                seek.progress = edited
+                repeat(20) { volume.start() }
+            }
+            drainVolume()
+            instrumentation.runOnMainSync {
+                assertEquals(edited, fixture.binding.classicVolumeSeek.progress)
+                volume.stop()
+                volume.start()
+            }
+            drainVolume()
+            instrumentation.runOnMainSync { assertEquals(actual, fixture.binding.classicVolumeSeek.progress) }
+        } finally {
+            instrumentation.runOnMainSync { volume.release(); fixture.close() }
+        }
     }
 
     @Test fun hotInstrumentStillRedrawsFreshValuesAndResumesAnimationAfterCooling() {
