@@ -713,6 +713,12 @@ internal class HomeDashboardCoordinator {
     }
 
     internal fun actualizarRelojYCalendario() {
+        if (ThemeManager.syncAutomaticTheme(profilePrefs)) {
+            prefsCache.refresh()
+            themeMotionController.applyTheme(prefsCache.uiTheme)
+            applyThemeAccents()
+            aplicarWowModeEfectos()
+        }
         val clock = clockFormatter.snapshot(prefsCache.formatoHora)
 
         if (clock.time != cacheUltimoReloj) {

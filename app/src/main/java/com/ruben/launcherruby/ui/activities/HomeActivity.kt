@@ -315,7 +315,6 @@ class HomeActivity : AppCompatActivity() {
             HomeProfileSwitchController(
                 activity = this,
                 profilePrefs = profilePrefs,
-                sessionCoordinator = profileSessionCoordinator,
                 scope = homeScope
             )
 

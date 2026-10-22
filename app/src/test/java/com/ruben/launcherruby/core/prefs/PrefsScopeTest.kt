@@ -59,6 +59,7 @@ class PrefsScopeTest {
         // Regresión: estas reabrieron la trampa en el pasado. Si alguien las pasa a global,
         // este test lo caza antes de que el bug llegue al coche.
         listOf(
+            Prefs.Key.MODO_OSCURO,
             Prefs.Key.NEON_GLOW_ON,
             Prefs.Key.THERMAL_GLOW_ON,
             Prefs.Key.METAL_GLOW_ON,

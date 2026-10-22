@@ -11,8 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
-import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchController
@@ -79,8 +77,7 @@ class StartupNavigationRegressionTest {
             try {
                 scenario.onActivity { activity ->
                     val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-                    val controller = MainProfileLaunchController(activity, prefs, ProfilePrefsManager(context),
-                        ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(prefs)))
+                    val controller = MainProfileLaunchController(activity, prefs, ProfilePrefsManager(context))
                     assertTrue(controller.launchProfile("PAPA", activateSession = true))
                 }
                 assertTrue(entered.await(2, TimeUnit.SECONDS))

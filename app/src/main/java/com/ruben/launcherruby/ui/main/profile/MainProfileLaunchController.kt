@@ -9,14 +9,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.prefs.replaceStringsSync
-import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
+import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.common.AlertUtils
 import java.io.IOException
@@ -24,8 +22,7 @@ import java.io.IOException
 internal class MainProfileLaunchController(
     private val activity: AppCompatActivity,
     private val prefs: SharedPreferences,
-    private val profilePrefs: ProfilePrefsManager,
-    private val sessionCoordinator: ProfileSessionCoordinator
+    private val profilePrefs: ProfilePrefsManager
 ) {
     private var launchJob: Job? = null
 
@@ -68,9 +65,10 @@ internal class MainProfileLaunchController(
             try {
                 val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
                 val configuredPackage = withContext(DispatcherProvider.io) {
-                    if (!profilePrefs.setActiveProfile(profile)) throw IOException("Cannot save active profile")
-                    currentCoroutineContext().ensureActive()
-                    if (activateSession) sessionCoordinator.activate(profile)
+                    val saved = if (activateSession) {
+                        profilePrefs.setActiveProfileAndSession(profile, BootSessionPolicy.leerBootIdActual())
+                    } else profilePrefs.setActiveProfile(profile)
+                    if (!saved) throw IOException("Cannot save profile selection")
                     prefs.getString(preferenceKey, null)
                 }
                 when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {

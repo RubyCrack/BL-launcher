@@ -28,11 +28,4 @@ internal class SharedPreferencesProfileSessionStore(
         preferences.edit { remove(Prefs.Key.SESION_CONFIRMADA) }
     }
 
-    override fun save(activeProfile: String, bootId: String?) {
-        preferences.edit {
-            putString(Prefs.Key.SESION_ACTIVA, activeProfile)
-            putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
-            putString(Prefs.Key.SESION_BOOT_ID, bootId)
-        }
-    }
 }

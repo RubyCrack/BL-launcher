@@ -8,13 +8,11 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
+import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,7 +23,6 @@ import kotlinx.coroutines.withContext
 internal class HomeProfileSwitchController(
     private val activity: Activity,
     private val profilePrefs: ProfilePrefsManager,
-    private val sessionCoordinator: ProfileSessionCoordinator,
     private val scope: CoroutineScope
 ) {
     private var switchInProgress = false
@@ -101,10 +98,7 @@ internal class HomeProfileSwitchController(
                 )
 
                 val saved = withContext(DispatcherProvider.io) {
-                    if (!profilePrefs.setActiveProfile(nextProfile)) return@withContext false
-                    currentCoroutineContext().ensureActive()
-                    sessionCoordinator.activate(nextProfile)
-                    true
+                    profilePrefs.setActiveProfileAndSession(nextProfile, BootSessionPolicy.leerBootIdActual())
                 }
                 if (activity.isFinishing || activity.isDestroyed) return@launch
                 if (!saved) {

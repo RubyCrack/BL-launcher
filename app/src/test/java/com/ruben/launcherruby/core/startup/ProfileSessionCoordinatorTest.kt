@@ -2,7 +2,6 @@ package com.ruben.launcherruby.core.startup
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProfileSessionCoordinatorTest {
@@ -104,18 +103,6 @@ class ProfileSessionCoordinatorTest {
     }
 
     @Test
-    fun activatePersistsProfileForCurrentBoot() {
-        val store = FakeProfileSessionStore()
-        val coordinator = ProfileSessionCoordinator(store) { "boot-2" }
-
-        coordinator.activate("RUBEN")
-
-        assertEquals("RUBEN", store.activeProfile)
-        assertTrue(store.confirmed)
-        assertEquals("boot-2", store.bootId)
-    }
-
-    @Test
     fun invalidStoredProfileFallsBackToValidDefault() {
         val store = FakeProfileSessionStore("UNKNOWN", true, "boot-1")
         val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
@@ -140,18 +127,6 @@ class ProfileSessionCoordinatorTest {
         assertNull(store.activeProfile)
     }
 
-    @Test
-    fun invalidActivationClearsSession() {
-        val store = FakeProfileSessionStore("PAPA", true, "boot-1")
-        val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
-
-        coordinator.activate("UNKNOWN")
-
-        assertNull(store.activeProfile)
-        assertEquals(false, store.confirmed)
-        assertNull(store.bootId)
-    }
-
     private class FakeProfileSessionStore(
         override var activeProfile: String? = null,
         override var confirmed: Boolean = false,
@@ -167,10 +142,5 @@ class ProfileSessionCoordinatorTest {
             confirmed = false
         }
 
-        override fun save(activeProfile: String, bootId: String?) {
-            this.activeProfile = activeProfile
-            confirmed = true
-            this.bootId = bootId
-        }
     }
 }

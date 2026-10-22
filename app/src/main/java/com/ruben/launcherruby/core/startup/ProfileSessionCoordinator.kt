@@ -9,7 +9,6 @@ internal interface ProfileSessionStore {
 
     fun clear()
     fun consumeConfirmation()
-    fun save(activeProfile: String, bootId: String?)
 }
 
 /** Owns profile-session decisions while Android navigation remains in the Activity. */
@@ -58,14 +57,6 @@ internal class ProfileSessionCoordinator(
         return defaultProfile.takeIf { it in ProfilePrefsManager.PROFILES }
             ?.let { StartupAction.LaunchProfile(it, reuseHome = false) }
             ?: StartupAction.ShowSelector
-    }
-
-    fun activate(profile: String) {
-        if (profile !in ProfilePrefsManager.PROFILES) {
-            store.clear()
-            return
-        }
-        store.save(profile, currentBootId())
     }
 
     fun clear() {

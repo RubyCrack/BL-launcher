@@ -15,8 +15,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.core.startup.ProfileSessionCoordinator
-import com.ruben.launcherruby.core.startup.SharedPreferencesProfileSessionStore
 import com.ruben.launcherruby.ui.home.profile.HomeProfileSwitchController
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchController
 import com.ruben.launcherruby.ui.activities.HomeActivity
@@ -36,6 +34,52 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class ProfilePersistenceRegressionTest {
+    @Test fun homeCommitsProfileAndSessionTogetherBeforeRecreating() = assertAtomicLaunch("home")
+
+    @Test fun selectorCommitsProfileAndSessionTogetherBeforeOpeningHome() = assertAtomicLaunch("selector")
+
+    private fun assertAtomicLaunch(origin: String) = Fixture().use { f ->
+        f.prefs.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA")
+            .putString(Prefs.Key.SESION_ACTIVA, "PAPA").putBoolean(Prefs.Key.SESION_CONFIRMADA, true)
+            .putString(Prefs.Key.SESION_BOOT_ID, "previous-boot").commit()
+        val committed = CountDownLatch(1)
+        val selections = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, String?>>()
+        f.commit = { _, editor ->
+            assertNotEquals(Looper.getMainLooper(), Looper.myLooper())
+            editor.commit().also {
+                selections += f.prefs.getString(Prefs.Key.PERFIL_ACTIVO, null) to
+                    f.prefs.getString(Prefs.Key.SESION_ACTIVA, null)
+                committed.countDown()
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? =
+                if (intent.component?.className == HomeActivity::class.java.name) Instrumentation.ActivityResult(0, null) else null
+        }
+        var home: HomeProfileSwitchController? = null
+        instrumentation.addMonitor(monitor)
+        try {
+            f.main {
+                if (origin == "home") {
+                    home = HomeProfileSwitchController(f.activity, f.profiles, f.activity.lifecycleScope)
+                    home!!.toggleProfile()
+                } else {
+                    MainProfileLaunchController(f.activity, f.prefs, f.profiles)
+                        .launchProfile("RUBEN", activateSession = true)
+                }
+            }
+            assertTrue(committed.await(2, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            assertEquals("Navigation must follow one complete durable selection",
+                listOf("RUBEN" to "RUBEN"), selections.toList())
+            assertTrue(f.prefs.getBoolean(Prefs.Key.SESION_CONFIRMADA, false))
+        } finally {
+            instrumentation.runOnMainSync { home?.close() }
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
     @Test fun failedProfileCommitRestoresThePreviousSelection() = Fixture().use { f ->
         assertTrue(f.prefs.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA").commit())
         f.commit = { _, editor -> editor.commit(); false }
@@ -142,12 +186,11 @@ class ProfilePersistenceRegressionTest {
             var homeController: HomeProfileSwitchController? = null
             try {
                 f.main {
-                    val session = ProfileSessionCoordinator(SharedPreferencesProfileSessionStore(f.prefs))
                     if (origin == "home") {
-                        homeController = HomeProfileSwitchController(f.activity, f.profiles, session, f.activity.lifecycleScope)
+                        homeController = HomeProfileSwitchController(f.activity, f.profiles, f.activity.lifecycleScope)
                         homeController!!.toggleProfile()
                     } else {
-                        MainProfileLaunchController(f.activity, f.prefs, f.profiles, session)
+                        MainProfileLaunchController(f.activity, f.prefs, f.profiles)
                             .launchProfile("RUBEN", activateSession = true)
                     }
                 }
@@ -398,7 +441,7 @@ class ProfilePersistenceRegressionTest {
             }
         }
         override fun close() {
-            main { guard.close() }
+            instrumentation.runOnMainSync { guard.close() }
             scenario.close()
             speedFields.forEachIndexed { index, field -> field.set(DrivingActionSignals, previousSpeeds[index]) }
             stores.forEach { target.deleteSharedPreferences(it) }

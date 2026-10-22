@@ -72,8 +72,7 @@ class MainActivity : AppCompatActivity() {
         profileLaunchController = MainProfileLaunchController(
             activity = this,
             prefs = prefs,
-            profilePrefs = profilePrefs,
-            sessionCoordinator = profileSessionCoordinator
+            profilePrefs = profilePrefs
         )
         configurarBackBloqueado()
 

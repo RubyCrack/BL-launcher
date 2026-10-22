@@ -247,7 +247,9 @@ class HomeReleaseCandidateScenarioTest {
         private val coordinator = ProfileSessionCoordinator(store) { "boot-1" }
 
         fun activate(profile: String): ProfileSessionCoordinator.StartupAction.LaunchProfile {
-            coordinator.activate(profile)
+            store.activeProfile = profile
+            store.confirmed = true
+            store.bootId = "boot-1"
             return coordinator.resolveStartup(
                 openedFromDrawer = false,
                 hasHomeCategory = true
@@ -295,11 +297,6 @@ class HomeReleaseCandidateScenarioTest {
             confirmed = false
         }
 
-        override fun save(activeProfile: String, bootId: String?) {
-            this.activeProfile = activeProfile
-            confirmed = true
-            this.bootId = bootId
-        }
     }
 
     private fun artwork(instanceId: Int) =

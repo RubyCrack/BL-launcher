@@ -79,6 +79,7 @@ class HomePrefsCache(
 
     /** Re-lee el snapshot completo. Llamar desde onResume(). */
     fun refresh() {
+        com.ruben.launcherruby.core.theme.ThemeManager.syncAutomaticTheme(profilePrefs)
         animatedBgMode = profilePrefs.getInt(
             Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE
         )

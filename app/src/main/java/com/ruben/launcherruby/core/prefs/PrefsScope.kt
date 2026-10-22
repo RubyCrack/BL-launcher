@@ -23,6 +23,7 @@ object PrefsScope {
     /** Claves por-perfil (PAPA/RUBEN tienen su propio valor; sin valor → fallback global). */
     val PROFILED: Set<String> = setOf(
         Prefs.Key.UI_THEME,
+        Prefs.Key.MODO_OSCURO,
         Prefs.Key.FORMATO_HORA,
         Prefs.Key.UNIDAD_VEL,
         Prefs.Key.UNIDAD_TEMP,
@@ -106,7 +107,6 @@ object PrefsScope {
         Prefs.Key.LON_TRABAJO,
         Prefs.Key.RADAR_ON,
         // Display de dispositivo
-        Prefs.Key.MODO_OSCURO,
         Prefs.Key.BRILLO_MODO,
         Prefs.Key.BRILLO_VALOR,
         Prefs.Key.PANTALLA_ON,

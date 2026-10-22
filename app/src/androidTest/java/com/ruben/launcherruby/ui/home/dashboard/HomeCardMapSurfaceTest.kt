@@ -112,9 +112,12 @@ class HomeCardMapSurfaceTest {
                 activity.setContentView(binding.root)
                 assertTrue(binding.switchCardMap.isChecked && binding.switchCardMap.isEnabled)
                 assertFalse(binding.switchDynamicZoom.isChecked)
+                assertFalse(binding.switchDynamicZoom.isEnabled)
+                binding.switchGpsMaster.isChecked = true
                 assertTrue(binding.switchDynamicZoom.isEnabled)
                 binding.switchDynamicZoom.performClick()
                 assertTrue(profile.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, false))
+                binding.switchGpsMaster.isChecked = false
                 binding.switchCardMap.performClick()
                 assertFalse(profile.getBoolean(Prefs.Key.CARD_MAP_ENABLED, true))
                 assertFalse(profile.getBoolean(Prefs.Key.GPS_ACTIVADO, true))
