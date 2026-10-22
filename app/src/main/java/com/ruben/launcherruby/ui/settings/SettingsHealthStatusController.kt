@@ -82,8 +82,12 @@ class SettingsHealthStatusController internal constructor(
     }
 
     suspend fun renderDiagnostics(binding: TabAdvancedDiagnosticsBinding, health: LauncherEventBus.HealthState) {
-        val diagnostics = withContext(DispatcherProvider.io) {
-            collectDiagnostics(health)
+        val (diagnostics, gps, bluetooth) = withContext(DispatcherProvider.io) {
+            Triple(
+                collectDiagnostics(health),
+                resolveGpsState(health, SystemClock.elapsedRealtime()),
+                resolveBluetoothState()
+            )
         }
         val nowElapsedMs = SystemClock.elapsedRealtime()
         binding.rowTelemetryValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
@@ -99,9 +103,9 @@ class SettingsHealthStatusController internal constructor(
             nowElapsedMs
         ))
         binding.rowThermalValue.setTextIfChanged(SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC))
-        binding.rowGpsValue.setTextIfChanged(resolveGpsState(health, nowElapsedMs))
+        binding.rowGpsValue.setTextIfChanged(gps)
         binding.rowWeatherValue.setTextIfChanged(resolveWeatherState(System.currentTimeMillis()))
-        binding.rowBluetoothValue.setTextIfChanged(resolveBluetoothState())
+        binding.rowBluetoothValue.setTextIfChanged(bluetooth)
         binding.rowAppsValue.setTextIfChanged(SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName))
     }
 

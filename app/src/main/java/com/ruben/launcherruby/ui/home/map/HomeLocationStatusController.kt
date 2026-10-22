@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.diagnostics.recording.GpsRateSummaryWindow
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
@@ -28,6 +29,12 @@ import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.util.Locale
 import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 internal enum class HomeLocationProvider { GPS, NETWORK }
 
@@ -89,7 +96,14 @@ class HomeLocationStatusController(
             } catch (_: SecurityException) {
                 false
             }
-        }
+        },
+    private val sendAgpsCommand: (LocationManager, String) -> Unit = { manager, command ->
+        manager.sendExtraCommand(LocationManager.GPS_PROVIDER, command, null)
+    },
+    private val releaseGpsResources: (LocationManager, LocationListener?, GnssStatus.Callback?) -> Unit = { manager, listener, callback ->
+        listener?.let { runCatching { manager.removeUpdates(it) } }
+        callback?.let { runCatching { manager.unregisterGnssStatusCallback(it) } }
+    }
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
@@ -100,6 +114,7 @@ class HomeLocationStatusController(
     var speedSnapshot = GpsSpeedSnapshot(0L, -1)
         private set
     private var gnssCallback: SafeGnssStatusCallback? = null
+    private var agpsJob: Job? = null
     private var gnssRegistrationAttempts = 0
     private val statusHandler = Handler(Looper.getMainLooper())
     private var gpsFixExpiryRunnable: Runnable? = null
@@ -152,9 +167,15 @@ class HomeLocationStatusController(
     private fun inyectarAyudaAGpsSiArranqueFrio(manager: LocationManager, provider: String) {
         if (provider != LocationManager.GPS_PROVIDER) return
         if (LauncherEventBus.health.value.lastGpsFixAtMs != 0L) return
-        runCatching {
-            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_xtra_injection", null)
-            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_time_injection", null)
+        agpsJob?.cancel()
+        val sendCommand = sendAgpsCommand
+        agpsJob = gpsIoScope.launch {
+            runCatching {
+                ensureActive()
+                sendCommand(manager, "force_xtra_injection")
+                ensureActive()
+                sendCommand(manager, "force_time_injection")
+            }.onFailure { if (it is CancellationException) throw it }
         }
     }
 
@@ -324,38 +345,24 @@ class HomeLocationStatusController(
     }
 
     private fun cleanupGpsResources() {
+        agpsJob?.cancel()
+        agpsJob = null
         gpsSessionActive = false
         gnssRegistrationAttempts = 0
         providerSessionGeneration++
         unregisterProviderChangeReceiver()
         cancelGpsFixExpiry()
-        // AUDIT Codex mapas #4: marcar el listener inerte ANTES de removeUpdates().
-        // Si la ROM lanza y no desregistra de verdad, el listener viejo podría seguir
-        // recibiendo fixes (duplicando callbacks hasta que muera la WeakReference).
-        // Con active=false, onLocationChanged() retorna de inmediato aunque siga vivo.
-        locationListener?.active = false
-        try {
-            locationListener?.let { locationManager?.removeUpdates(it) }
-        } catch (_: Exception) {
-            // Ignorado — ROM china puede lanzar aquí.
-        }
-        // FIX-A1: Siempre limpiar la referencia al listener, incluso si removeUpdates
-        // falla. Sin esto, startGps() → stopGps() → startGps() puede acumular dos
-        // listeners activos si removeUpdates lanzó excepción silenciosa.
+        val manager = locationManager
+        val listener = locationListener?.also { it.active = false }
+        val callback = gnssCallback?.also { it.active = false }
         locationListener = null
         selectedProvider = null
-
-        // WIN3: desregistrar el callback GNSS en el MISMO teardown que removeUpdates. Se
-        // registró sobre el LocationManager del applicationContext (singleton de proceso);
-        // no desregistrarlo fugaría el controller → Activity. Mismo patrón inerte+try que el
-        // listener: active=false primero por si la ROM china no desregistra de verdad.
-        gnssCallback?.active = false
-        try {
-            gnssCallback?.let { locationManager?.unregisterGnssStatusCallback(it) }
-        } catch (_: Exception) {
-            // Ignorado — ROM china puede lanzar aquí.
-        }
         gnssCallback = null
+        if (manager != null && (listener != null || callback != null)) {
+            val release = releaseGpsResources
+            // Cleanup outlives Home; these retired callbacks hold only weak references.
+            gpsIoScope.launch { runCatching { release(manager, listener, callback) } }
+        }
         publishGpsSpeed(null)
         updateGnssQuality(null)
         lastGnssSignal = GnssSignalSnapshot()
@@ -540,6 +547,7 @@ class HomeLocationStatusController(
     }
 
     private companion object {
+        private val gpsIoScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
         // Suelo bajado de 2000→1000 ms (1 Hz). Si se mantuviera en 2000, coerceIn volvería a
         // clampar el nuevo default de 1000 ms a 2000.
         private const val GPS_INTERVAL_MIN_MS = 1_000L

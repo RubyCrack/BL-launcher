@@ -11,11 +11,21 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
 import com.ruben.launcherruby.features.maps.MapManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Pestaña de ajustes de GPS/mapa, extraída de SettingsActivity: switch maestro y dependientes,
@@ -34,6 +44,25 @@ class SettingsGpsController(
         setupMapStyleSelector(binding)
         setupIntervalSeek(binding)
         setupCoordinatesEditor(binding)
+    }
+
+    fun onShow(binding: TabDisplayGpsBinding): Job = activity.lifecycleScope.launch {
+        activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var request: Job? = null
+            binding.btnObtenerActuales.setOnClickListener {
+                if (request?.isActive == true) return@setOnClickListener
+                request = launch { obtenerUbiActual(binding.etLatDefault, binding.etLonDefault) }
+            }
+            binding.btnGuardarCoordenadas.setOnClickListener {
+                request?.cancel()
+                guardarCoords(binding.etLatDefault, binding.etLonDefault)
+            }
+            try { awaitCancellation() }
+            finally {
+                binding.btnObtenerActuales.setOnClickListener(null)
+                binding.btnGuardarCoordenadas.setOnClickListener(null)
+            }
+        }
     }
 
     private fun setupMapStyleSelector(binding: TabDisplayGpsBinding) {
@@ -157,28 +186,29 @@ class SettingsGpsController(
 
         binding.etLatDefault.setText(latStr)
         binding.etLonDefault.setText(lonStr)
-
-        binding.btnObtenerActuales.setOnClickListener {
-            obtenerUbiActual(binding.etLatDefault, binding.etLonDefault)
-        }
-        binding.btnGuardarCoordenadas.setOnClickListener {
-            guardarCoords(binding.etLatDefault, binding.etLonDefault)
-        }
     }
 
-    private fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
+    private suspend fun obtenerUbiActual(etLat: EditText, etLon: EditText) {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED) {
             AlertUtils.show(activity, "Permiso de ubicación no concedido")
             return
         }
 
-        val lm = activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val appContext = activity.applicationContext
+        val previousLatitude = etLat.text.toString()
+        val previousLongitude = etLon.text.toString()
 
         try {
-            @Suppress("MissingPermission")
-            val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            val loc = withContext(DispatcherProvider.io) {
+                val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                @Suppress("MissingPermission")
+                val gps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ensureActive()
+                @Suppress("MissingPermission")
+                gps ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            }
+            if (etLat.text.toString() != previousLatitude || etLon.text.toString() != previousLongitude) return
 
             if (loc == null) {
                 AlertUtils.show(activity, "Sin ubicación disponible. Activa el GPS y conduce un momento.")
@@ -197,6 +227,7 @@ class SettingsGpsController(
             etLon.setText(loc.longitude.toString())
 
         } catch (e: SecurityException) {
+            currentCoroutineContext().ensureActive()
             android.util.Log.e("Settings", "GPS permiso denegado en tiempo de ejecución: ${e.message}")
             AlertUtils.show(activity, "Sin acceso al GPS")
         }

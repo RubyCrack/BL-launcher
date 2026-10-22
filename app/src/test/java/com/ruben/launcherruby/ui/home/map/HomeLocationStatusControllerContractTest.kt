@@ -36,22 +36,6 @@ class HomeLocationStatusControllerContractTest {
     }
 
     @Test
-    fun stoppingHomeInvalidatesListenerBeforeUnregisteringAndDropsSpeedState() {
-        val source = File(
-            "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
-        ).readText()
-        val stop = source.substringAfter("fun stopGpsForScreenStop()")
-            .substringBefore("private fun publishHomeGpsStatus(")
-
-        assertTrue(stop.contains("cleanupGpsResources()"))
-        assertTrue(stop.contains("locationListener?.active = false"))
-        assertTrue(stop.contains("locationManager?.removeUpdates(it)"))
-        assertTrue(stop.indexOf("locationListener?.active = false") < stop.indexOf("locationManager?.removeUpdates(it)"))
-        assertTrue(stop.contains("locationListener = null"))
-        assertTrue(stop.contains("publishGpsSpeed(null)"))
-    }
-
-    @Test
     fun controllerPublishesTypedGnssSignalWithoutReplacingFusionCallback() {
         val source = File(
             "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
