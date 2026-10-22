@@ -28,8 +28,9 @@ class HomeAutoLaunchSafetyContractTest {
             .substringBefore("private var runtimeDetached")
         val earlyExit = destroy.indexOf("if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return")
         assertTrue("Home without a binding must exit before creating controllers", earlyExit >= 0)
-        assertTrue(earlyExit < destroy.indexOf("phoneCardController.onDestroy()"))
-        assertTrue(home.contains("try { prepareHomeDestroy() } finally"))
+        assertTrue(earlyExit < destroy.indexOf("dashboardCoordinator.prepareDestroy()"))
+        assertTrue(home.contains("{ prepareHomeDestroy() }"))
+        assertTrue(dashboard.contains("if (destructionPrepared) return"))
         assertTrue(home.indexOf("if (routeSystemEntry(initialCreate = true)) return") < home.indexOf("attachDashboard()"))
         assertFalse("A selector redirect must not reset once-per-boot auto-launch", destroy.contains("clearProfile("))
     }

@@ -18,7 +18,7 @@ class SettingsXmlHierarchyContractTest {
 
     @Test
     fun diagnosticsResourceRowsKeepCompactLabelsAndSafeHeights() {
-        val layout = File("src/main/res/layout/tab_general_health.xml")
+        val layout = File("src/main/res/layout/tab_advanced_diagnostics.xml")
         val rows = mapOf(
             "rowSystemMemoryValue" to "RAM total del sistema",
             "rowLauncherMemoryValue" to "RAM de BL-LAUNCHER",
@@ -30,7 +30,7 @@ class SettingsXmlHierarchyContractTest {
         assertLayoutContains(layout, *rows.keys.toTypedArray())
         rows.forEach { (id, label) ->
             val row = semanticRowAncestor(findElement(layout, id))
-                ?: error("tab_general_health.xml $id has no semantic row")
+                ?: error("tab_advanced_diagnostics.xml $id has no semantic row")
             assertEquals("$label must remain the row label", label, attribute(findTextElement(layout.name, label), "text"))
             val expectedHeight = if (id == "rowExternalAppsValue") 96 else 64
             assertEquals("$id must preserve its safe row height", expectedHeight, resolvedSize(row, "layout_height", "minHeight"))
@@ -45,7 +45,7 @@ class SettingsXmlHierarchyContractTest {
 
         val externalAppsValue = findElement(layout, "rowExternalAppsValue")
         val externalAppsRow = semanticRowAncestor(externalAppsValue)
-            ?: error("tab_general_health.xml rowExternalAppsValue has no semantic row")
+            ?: error("tab_advanced_diagnostics.xml rowExternalAppsValue has no semantic row")
         assertEquals("@drawable/bg_toggle_container", attribute(externalAppsRow, "background"))
         assertEquals("false", attribute(externalAppsRow, "clickable"))
         assertEquals("16dp", attribute(externalAppsRow, "paddingHorizontal"))
@@ -211,7 +211,11 @@ class SettingsXmlHierarchyContractTest {
         assertTouchTargetHeights("tab_display_brightness.xml", "seekBrillo")
         assertDisplayControls(
             "tab_display_darkmode.xml",
-            "btnLight", "btnDark", "btnAuto", "btnScreenOff", "btnScreenOn",
+            "btnLight", "btnDark", "btnAuto"
+        )
+        assertDisplayControls("tab_display_screen.xml", "btnScreenOff", "btnScreenOn")
+        assertDisplayControls(
+            "tab_appearance_motion.xml",
             "btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom",
             "infoMotionPresets", "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient",
             "infoMotionCanvas", "infoMotionMap",
@@ -235,27 +239,48 @@ class SettingsXmlHierarchyContractTest {
     }
 
     @Test
+    fun appearanceModeScreenAndMotionPagesInflateOnlyTheirOwnRows() {
+        val pages = mapOf(
+            "tab_display_darkmode.xml" to ("Modo claro y oscuro" to listOf("rowAppearanceMode")),
+            "tab_display_screen.xml" to ("Pantalla encendida" to listOf("rowKeepScreenOn")),
+            "tab_appearance_motion.xml" to (
+                "Efectos y movimiento" to listOf("rowMotionPresets", "layoutMotionCustom", "rowReduceMotionDriving")
+            )
+        )
+        val allRows = pages.values.flatMap { it.second }
+        pages.forEach { (layoutName, page) ->
+            val (title, rows) = page
+            assertAttribute(layoutName, "txtAppearanceSectionTitle", "text", title)
+            val ids = elements(parseXml(File(resDirectory, "layout/$layoutName")).getElementsByTagName("*"))
+                .map { it.getAttribute(ANDROID_ID).removePrefix("@+id/") }
+            allRows.forEach { id ->
+                assertEquals("$layoutName must own only its controls: $id", id in rows, id in ids)
+            }
+        }
+    }
+
+    @Test
     fun displayRefactorPreservesVisualSemantics() {
         assertAttribute("tab_display_darkmode.xml", "btnLight", "background", "@drawable/bg_segment_item_left")
         assertAttribute("tab_display_darkmode.xml", "btnAuto", "background", "@drawable/bg_segment_item_right")
-        assertAttribute("tab_display_darkmode.xml", "btnMotionOff", "background", "@drawable/bg_segment_item_left")
-        assertAttribute("tab_display_darkmode.xml", "btnMotionCustom", "background", "@drawable/bg_segment_item_right")
-        assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "alpha", "0.55")
-        assertAttribute("tab_display_darkmode.xml", "infoMotionPresets", "layout_marginEnd", "6dp")
+        assertAttribute("tab_appearance_motion.xml", "btnMotionOff", "background", "@drawable/bg_segment_item_left")
+        assertAttribute("tab_appearance_motion.xml", "btnMotionCustom", "background", "@drawable/bg_segment_item_right")
+        assertAttribute("tab_appearance_motion.xml", "infoMotionPresets", "alpha", "0.55")
+        assertAttribute("tab_appearance_motion.xml", "infoMotionPresets", "layout_marginEnd", "6dp")
         listOf(
             "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient",
             "infoMotionCanvas", "infoMotionMap"
         ).forEach { id ->
-            assertAttribute("tab_display_darkmode.xml", id, "layout_width", "@dimen/settings_info_touch_size")
-            assertAttribute("tab_display_darkmode.xml", id, "layout_height", "@dimen/settings_info_touch_size")
-            assertAttribute("tab_display_darkmode.xml", id, "padding", "13dp")
+            assertAttribute("tab_appearance_motion.xml", id, "layout_width", "@dimen/settings_info_touch_size")
+            assertAttribute("tab_appearance_motion.xml", id, "layout_height", "@dimen/settings_info_touch_size")
+            assertAttribute("tab_appearance_motion.xml", id, "padding", "13dp")
         }
 
         assertRowMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
         assertRowMargin("tab_display_darkmode.xml", "Modo Oscuro", "24dp")
-        assertRowMargin("tab_display_darkmode.xml", "Mantener Pantalla Encendida", "24dp")
-        assertRowMargin("tab_display_darkmode.xml", "Movimiento y Animaciones", "12dp")
-        assertRowMargin("tab_display_darkmode.xml", "Reducir al conducir", "12dp")
+        assertRowMargin("tab_display_screen.xml", "Mantener Pantalla Encendida", "24dp")
+        assertRowMargin("tab_appearance_motion.xml", "Movimiento y Animaciones", "12dp")
+        assertRowMargin("tab_appearance_motion.xml", "Reducir al conducir", "12dp")
         assertRowMargin("tab_display_noche.xml", "Modo Noche", "24dp")
         assertRowMargin("tab_display_unit.xml", "Formato de Hora", "12dp")
         assertRowMargin("tab_display_unit.xml", "Distancia", "12dp")
@@ -263,9 +288,9 @@ class SettingsXmlHierarchyContractTest {
         listOf(
             "tab_display_brightness.xml" to "Modo de Brillo",
             "tab_display_darkmode.xml" to "Modo Oscuro",
-            "tab_display_darkmode.xml" to "Mantener Pantalla Encendida",
-            "tab_display_darkmode.xml" to "Movimiento y Animaciones",
-            "tab_display_darkmode.xml" to "Reducir al conducir",
+            "tab_display_screen.xml" to "Mantener Pantalla Encendida",
+            "tab_appearance_motion.xml" to "Movimiento y Animaciones",
+            "tab_appearance_motion.xml" to "Reducir al conducir",
             "tab_display_led.xml" to "Modo LED",
             "tab_display_noche.xml" to "Modo Noche",
             "tab_display_unit.xml" to "Formato de Hora",
@@ -275,8 +300,9 @@ class SettingsXmlHierarchyContractTest {
 
         val segmentOptions = mapOf(
             "tab_display_brightness.xml" to listOf("btnBrilloManual", "btnBrilloAuto"),
-            "tab_display_darkmode.xml" to listOf(
-                "btnLight", "btnDark", "btnAuto", "btnScreenOff", "btnScreenOn",
+            "tab_display_darkmode.xml" to listOf("btnLight", "btnDark", "btnAuto"),
+            "tab_display_screen.xml" to listOf("btnScreenOff", "btnScreenOn"),
+            "tab_appearance_motion.xml" to listOf(
                 "btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom"
             ),
             "tab_display_led.xml" to listOf("btnLedDynamic", "btnLedStatic"),
@@ -287,10 +313,12 @@ class SettingsXmlHierarchyContractTest {
             ids.forEach { assertAttribute(layout, it, "includeFontPadding", "false") }
         }
         listOf("btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom")
-            .forEach { assertAttribute("tab_display_darkmode.xml", it, "textSize", "14sp") }
+            .forEach { assertAttribute("tab_appearance_motion.xml", it, "textSize", "14sp") }
         listOf(
             "tab_display_brightness.xml",
             "tab_display_darkmode.xml",
+            "tab_display_screen.xml",
+            "tab_appearance_motion.xml",
             "tab_display_led.xml",
             "tab_display_noche.xml",
             "tab_display_unit.xml"
@@ -311,6 +339,8 @@ class SettingsXmlHierarchyContractTest {
         listOf(
             "tab_display_brightness.xml",
             "tab_display_darkmode.xml",
+            "tab_display_screen.xml",
+            "tab_appearance_motion.xml",
             "tab_display_led.xml",
             "tab_display_noche.xml",
             "tab_display_unit.xml"

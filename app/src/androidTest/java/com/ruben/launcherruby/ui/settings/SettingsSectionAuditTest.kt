@@ -28,7 +28,7 @@ import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.databinding.TabDisplayBrightnessBinding
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeBinding
-import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
@@ -44,6 +44,18 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class SettingsSectionAuditTest {
+    @Test fun inlineSwitchLabelsUseTheActiveTheme() = withIsolatedProfiles { activity, profiles ->
+        for (theme in listOf("Light", "Dark")) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val binding = com.ruben.launcherruby.databinding.TabAdvancedLogsBinding.inflate(activity.layoutInflater)
+            val styler = SettingsUiStyler(activity, profiles)
+            styler.applyCommonTabStyle(binding.root)
+            styler.applyLightThemeContrast(binding.root)
+            assertEquals("Inline switch label in $theme", SettingsPalettePolicy.forTheme(theme)?.textPrimary ?: Color.WHITE,
+                binding.switchAutoStartCanLog.currentTextColor)
+        }
+    }
+
     private fun withIsolatedProfiles(test: (MapSettingsTestActivity, ProfilePrefsManager) -> Unit) {
         ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -95,12 +107,12 @@ class SettingsSectionAuditTest {
         val host = SettingsTabHostController(activity, profiles, SettingsUiStyler(activity, profiles))
         val container = FrameLayout(activity)
         val rendered = mutableListOf<Boolean>()
-        fun showEffects() = host.show(container, "effects", R.layout.tab_features_dashboard, init = {
+        fun showEffects() = host.show(container, "effects", R.layout.tab_appearance_dashboard_effects, init = {
             rendered.add(profiles.getBoolean(Prefs.Key.NEON_GLOW_ON, true))
         })
         showEffects()
-        host.show(container, "diagnostics", R.layout.tab_general_health, init = {})
-        val binding = TabGeneralHealthBinding.inflate(activity.layoutInflater)
+        host.show(container, "diagnostics", R.layout.tab_advanced_diagnostics, init = {})
+        val binding = TabAdvancedDiagnosticsBinding.inflate(activity.layoutInflater)
         var invalidations = 0
         val actions = SettingsHealthActionsController(activity, profiles) {
             assertTrue(profiles.getBoolean(Prefs.Key.RADIO_REAL_MODE, false))
@@ -127,7 +139,7 @@ class SettingsSectionAuditTest {
             container, "appearance_theme", R.layout.tab_appearance_theme,
             onShow = { parent ->
                 val nested = TabAppearanceThemeBinding.bind(parent).themeContent
-                host.show(nested, "appearance_theme_choices", R.layout.tab_features_dashboard,
+                host.show(nested, "appearance_theme_choices", R.layout.tab_appearance_theme_choices,
                     onShow = { selectedChildShows++; null }, init = {})
                 null
             },
@@ -242,13 +254,15 @@ class SettingsSectionAuditTest {
         val clipped = linkedSetOf<String>()
         val layouts = listOf(R.layout.section_appearance, R.layout.section_functions, R.layout.section_connections,
             R.layout.section_system, R.layout.section_advanced, R.layout.tab_user_profile,
-            R.layout.tab_features_dashboard, R.layout.tab_features_wallpaper, R.layout.tab_features_music,
+            R.layout.tab_features_dashboard, R.layout.tab_appearance_theme_choices, R.layout.tab_appearance_dashboard_effects,
+            R.layout.tab_features_wallpaper, R.layout.tab_features_music,
             R.layout.tab_functions_music_playback, R.layout.tab_features_general, R.layout.tab_features_automation,
             R.layout.tab_display_unit, R.layout.tab_display_gps, R.layout.tab_display_brightness,
-            R.layout.tab_display_darkmode, R.layout.tab_display_noche, R.layout.tab_display_led,
+            R.layout.tab_display_darkmode, R.layout.tab_display_screen, R.layout.tab_appearance_motion, R.layout.tab_display_noche, R.layout.tab_display_led,
             R.layout.tab_connections_wifi, R.layout.tab_general_radio, R.layout.tab_general_about,
             R.layout.tab_general_update, R.layout.tab_general_exit, R.layout.tab_general_permisos,
-            R.layout.tab_general_health, R.layout.tab_advanced_android_tweaks,
+            R.layout.tab_advanced_status, R.layout.tab_advanced_telemetry, R.layout.tab_advanced_logs,
+            R.layout.tab_advanced_diagnostics, R.layout.tab_advanced_android_tweaks,
             R.layout.tab_appearance_display, R.layout.tab_appearance_theme, R.layout.tab_appearance_effects)
         for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) for (width in listOf(540, 1000)) {
             profiles.putString(Prefs.Key.UI_THEME, theme)
@@ -269,6 +283,9 @@ class SettingsSectionAuditTest {
                 root.layout(0, 0, root.measuredWidth, root.measuredHeight)
                 fun check(view: View) {
                     if (view.visibility != View.VISIBLE) return
+                    if (view is TextView && view.text.isNotBlank() && view.width == 0) {
+                        clipped.add("${activity.resources.getResourceEntryName(layout)} / ${view.text.take(35)} / $theme / $scale / $width: zero width")
+                    }
                     if (view is TextView && view !is EditText && view.text.isNotBlank() && view.height > 0 && view.layout != null && view.ellipsize == null && view.maxLines == Int.MAX_VALUE) {
                         val bottom = view.layout.getLineBottom(view.layout.lineCount - 1)
                         val available = view.height - view.compoundPaddingTop - view.compoundPaddingBottom

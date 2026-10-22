@@ -8,7 +8,12 @@ import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.databinding.TabAdvancedLogsBinding
+import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.combine
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
@@ -47,7 +52,7 @@ class SettingsCanLogController(
 ) {
     private var destinationJob: Job? = null
 
-    fun bind(tabBinding: TabGeneralHealthBinding) {
+    fun bind(tabBinding: TabAdvancedLogsBinding) {
         // Toggle de 3 estados (claude_proposal 2026-06-26): Ninguno → CAN → FPS → Ninguno.
         // El ciclo individual mantiene CAN y FPS EXCLUYENTES: el I/O de disco del CAN en streaming contaminaría la medición
         // de frames. Por eso el paso CAN→FPS PRIMERO para y guarda el CAN en la carpeta elegida y
@@ -88,6 +93,20 @@ class SettingsCanLogController(
                 }
             }
         }
+        val autoStartEnabled = prefs.getBoolean(
+            Prefs.Key.AUTO_START_CAN_LOG,
+            Prefs.Default.AUTO_START_CAN_LOG
+        )
+        tabBinding.switchAutoStartCanLog.isChecked = autoStartEnabled
+        tabBinding.switchAutoStartCanLog.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(Prefs.Key.AUTO_START_CAN_LOG, isChecked).apply()
+        }
+
+        refreshExportDestination(tabBinding)
+        updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
+    }
+
+    fun bindDiagnostics(tabBinding: TabAdvancedDiagnosticsBinding) {
         tabBinding.btnExportDiagnostics.setOnClickListener {
             lifecycleScope.launch {
                 // FIX-EXPORT-PERMISSION: en API 28 sin carpeta SAF, exportLegacy exige
@@ -107,17 +126,18 @@ class SettingsCanLogController(
             AlertUtils.show(context, "Phone card simulada — vuelve a Home para verla")
         }
 
-        val autoStartEnabled = prefs.getBoolean(
-            Prefs.Key.AUTO_START_CAN_LOG,
-            Prefs.Default.AUTO_START_CAN_LOG
-        )
-        tabBinding.switchAutoStartCanLog.isChecked = autoStartEnabled
-        tabBinding.switchAutoStartCanLog.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(Prefs.Key.AUTO_START_CAN_LOG, isChecked).apply()
-        }
+    }
 
-        refreshExportDestination(tabBinding)
-        updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
+    fun observe(tabBinding: TabAdvancedLogsBinding, owner: LifecycleOwner): Job = lifecycleScope.launch {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            combine(
+                CanBusDiagnosticLogger.state,
+                CombinedDiagnosticRecording.state,
+                PerfProbe.exportState,
+                FrameMetricsLogger.exportState,
+                DiagnosticRecordingTransitions.state
+            ) { can, _, _, _, _ -> can }.collect { updateCanLogState(tabBinding, it) }
+        }
     }
 
     /**
@@ -136,7 +156,7 @@ class SettingsCanLogController(
         }
     }
 
-    private fun refreshExportDestination(tabBinding: TabGeneralHealthBinding) {
+    private fun refreshExportDestination(tabBinding: TabAdvancedLogsBinding) {
         destinationJob?.cancel()
         tabBinding.rowCanLogDestination.text = "Destino: comprobando carpeta…"
         val application = context.applicationContext
@@ -147,7 +167,7 @@ class SettingsCanLogController(
     }
 
     fun updateCanLogState(
-        tabBinding: TabGeneralHealthBinding,
+        tabBinding: TabAdvancedLogsBinding,
         state: CanBusDiagnosticLogger.SessionState
     ) {
         val fpsActive = FrameMetricsLogger.isActive

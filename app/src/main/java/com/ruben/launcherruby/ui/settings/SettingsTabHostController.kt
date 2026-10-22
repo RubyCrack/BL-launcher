@@ -6,6 +6,8 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import kotlinx.coroutines.Job
@@ -20,6 +22,7 @@ internal class SettingsTabHostController(
     private val views = mutableMapOf<String, View>()
     private val hosts = mutableMapOf<String, View>()
     private val activeJobOwner = SettingsTabJobOwner()
+    private var styledTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
 
     fun show(
         container: FrameLayout,
@@ -28,6 +31,7 @@ internal class SettingsTabHostController(
         onShow: (View) -> Job? = { null },
         init: (View) -> Unit
     ) {
+        refreshThemeIfChanged()
         val view = views[cacheKey] ?: activity.layoutInflater
             .inflate(layoutRes, container, false)
             .also {
@@ -48,6 +52,14 @@ internal class SettingsTabHostController(
             animateEntry(host)
         }
         styler.applyLightThemeContrast(host)
+        host.setTag(R.id.tag_settings_tab_style_owner, true)
+    }
+
+    fun refreshThemeIfChanged() {
+        val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        if (theme == styledTheme) return
+        hosts.values.forEach(styler::applyLightThemeContrast)
+        styledTheme = theme
     }
 
     fun invalidate(cacheKey: String) {
@@ -73,6 +85,7 @@ internal class SettingsTabHostController(
     }
 
     private fun detach(view: View) {
+        view.setTag(R.id.tag_settings_tab_style_owner, null)
         view.animate().cancel()
         (view.parent as? ViewGroup)?.removeView(view)
     }

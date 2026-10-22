@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.children
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
@@ -80,7 +81,11 @@ internal class SettingsHierarchyStyler(
                     ThemeManager.luminance(it) < DARK_SURFACE_LUMINANCE
                 } ?: preserveSurfaceText
                 for (index in 0 until view.childCount) {
-                    adjustLightThemeContrast(view.getChildAt(index), preserveChildText)
+                    val child = view.getChildAt(index)
+                    // Cached tabs are styled by their host, including when the theme changes.
+                    if (child.getTag(R.id.tag_settings_tab_style_owner) != true) {
+                        adjustLightThemeContrast(child, preserveChildText)
+                    }
                 }
             }
         }

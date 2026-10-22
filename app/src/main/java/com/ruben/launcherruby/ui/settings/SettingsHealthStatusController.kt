@@ -8,25 +8,22 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.text.TextUtils
-import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.databinding.TabAdvancedStatusBinding
+import com.ruben.launcherruby.databinding.TabAdvancedTelemetryBinding
+import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
@@ -43,116 +40,73 @@ import java.util.Locale
 
 class SettingsHealthStatusController internal constructor(
     private val activity: AppCompatActivity,
-    private val prefs: SharedPreferences,
-    private val profilePrefs: ProfilePrefsManager,
-    private val actionsController: SettingsHealthActionsController
+    prefs: SharedPreferences,
+    profilePrefs: ProfilePrefsManager,
+    private val actionsController: SettingsHealthActionsController,
+    private val collectDiagnostics: (LauncherEventBus.HealthState) -> LauncherDiagnostics.Snapshot = { health ->
+        LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
+    }
 ) {
-    enum class AdvancedPage {
-        STATUS,
-        TELEMETRY,
-        LOGS,
-        DIAGNOSTICS
+    suspend fun renderStatus(binding: TabAdvancedStatusBinding, health: LauncherEventBus.HealthState) {
+        val diagnostics = withContext(DispatcherProvider.io) {
+            collectDiagnostics(health)
+        }
+        binding.rowProfileValue.setTextIfChanged(diagnostics.profile)
+        binding.rowAppValue.setTextIfChanged(diagnostics.appSummary)
+        binding.rowStartupValue.setTextIfChanged(SettingsHealthFormatter.startup(PerfProbe.startupHealthSummary(), Locale.getDefault()))
+        binding.rowSystemValue.setTextIfChanged(diagnostics.systemSummary)
+        binding.rowStorageValue.setTextIfChanged(diagnostics.storageSummary)
+        binding.rowPermissionsValue.setTextIfChanged(diagnostics.permissionsSummary)
+        binding.rowAlertsValue.setTextIfChanged(diagnostics.alertSummary)
+        actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)
     }
 
-    suspend fun bind(
-        binding: TabGeneralHealthBinding,
-        health: LauncherEventBus.HealthState,
-        page: AdvancedPage? = null
-    ) {
-        // Logs have their own state flow; CAN/RPM ticks must not scan or repaint Health.
-        if (page == AdvancedPage.LOGS) return
+    fun bindTelemetry(binding: TabAdvancedTelemetryBinding) {
+        actionsController.bindTelemetrySource(binding)
+        actionsController.bindTorque(binding.btnOpenTorque)
+    }
+
+    fun renderTelemetry(binding: TabAdvancedTelemetryBinding) {
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val nativeCan = JancarCanBusClient.state.value.toHealthSnapshot()
+        val icar = JancarCarServiceClient.state.value.toHealthSnapshot()
+        binding.rowMcuValue.setTextIfChanged(SettingsHealthFormatter.mcu(JancarMcuEventMonitor.state.value))
+        binding.rowVehicleSourcesValue.setTextIfChanged(SettingsHealthFormatter.vehicleSources(nativeCan, icar))
+        binding.rowAutoAiCanValue.setTextIfChanged(SettingsHealthFormatter.nativeCan(nativeCan, nowElapsedMs))
+        binding.rowJancarIcarValue.setTextIfChanged(SettingsHealthFormatter.icar(icar, nowElapsedMs))
+    }
+
+    fun bindDiagnostics(binding: TabAdvancedDiagnosticsBinding) {
+        actionsController.bindMap(binding.btnTestMap)
+        actionsController.bindRadioMode(binding)
+    }
+
+    suspend fun renderDiagnostics(binding: TabAdvancedDiagnosticsBinding, health: LauncherEventBus.HealthState) {
         val diagnostics = withContext(DispatcherProvider.io) {
-            LauncherDiagnostics.collect(activity, prefs, profilePrefs, health)
+            collectDiagnostics(health)
         }
         val nowElapsedMs = SystemClock.elapsedRealtime()
-        if (page == null || page == AdvancedPage.STATUS) {
-            binding.rowProfileValue.setTextIfChanged(diagnostics.profile)
-            binding.rowAppValue.setTextIfChanged(diagnostics.appSummary)
-            binding.rowStartupValue.setTextIfChanged(SettingsHealthFormatter.startup(PerfProbe.startupHealthSummary(), Locale.getDefault()))
-            binding.rowSystemValue.setTextIfChanged(diagnostics.systemSummary)
-            binding.rowStorageValue.setTextIfChanged(diagnostics.storageSummary)
-            binding.rowPermissionsValue.setTextIfChanged(diagnostics.permissionsSummary)
-            binding.rowAlertsValue.setTextIfChanged(diagnostics.alertSummary)
-            actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)
-        }
-        if (page == null || page == AdvancedPage.TELEMETRY) {
-            val nativeCan = diagnostics.nativeCan.toHealthSnapshot()
-            val icar = diagnostics.jancarCar.toHealthSnapshot()
-            actionsController.bindTelemetrySource(binding)
-            binding.rowMcuValue.setTextIfChanged(SettingsHealthFormatter.mcu(diagnostics.mcu))
-            binding.rowVehicleSourcesValue.setTextIfChanged(SettingsHealthFormatter.vehicleSources(nativeCan, icar))
-            binding.rowAutoAiCanValue.setTextIfChanged(SettingsHealthFormatter.nativeCan(nativeCan, nowElapsedMs))
-            binding.rowJancarIcarValue.setTextIfChanged(SettingsHealthFormatter.icar(icar, nowElapsedMs))
-            actionsController.bindTorque(binding.btnOpenTorque)
-        }
-        if (page == null || page == AdvancedPage.DIAGNOSTICS) {
-            binding.rowTelemetryValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
-                health.telemetryDetail.takeIf { it != "--" }
-                    ?: SettingsHealthFormatter.telemetryLabel(health.telemetryStatus),
-                health.lastTelemetryAtMs,
-                nowElapsedMs
-            ))
-            binding.rowMapsValue.setTextIfChanged(MapDiagnostics.compactStatus(diagnostics.maps))
-            binding.rowTorqueValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
-                actionsController.torqueState(health),
-                health.lastTelemetryAtMs,
-                nowElapsedMs
-            ))
-            actionsController.bindMap(binding.btnTestMap)
-            binding.rowThermalValue.setTextIfChanged(SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC))
-            binding.rowGpsValue.setTextIfChanged(resolveGpsState(health, nowElapsedMs))
-            binding.rowWeatherValue.setTextIfChanged(resolveWeatherState(System.currentTimeMillis()))
-            binding.rowBluetoothValue.setTextIfChanged(resolveBluetoothState())
-            binding.rowAppsValue.setTextIfChanged(SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName))
-            actionsController.bindRadioMode(binding)
-        }
+        binding.rowTelemetryValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
+            health.telemetryDetail.takeIf { it != "--" }
+                ?: SettingsHealthFormatter.telemetryLabel(health.telemetryStatus),
+            health.lastTelemetryAtMs,
+            nowElapsedMs
+        ))
+        binding.rowMapsValue.setTextIfChanged(MapDiagnostics.compactStatus(diagnostics.maps))
+        binding.rowTorqueValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
+            actionsController.torqueState(health),
+            health.lastTelemetryAtMs,
+            nowElapsedMs
+        ))
+        binding.rowThermalValue.setTextIfChanged(SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC))
+        binding.rowGpsValue.setTextIfChanged(resolveGpsState(health, nowElapsedMs))
+        binding.rowWeatherValue.setTextIfChanged(resolveWeatherState(System.currentTimeMillis()))
+        binding.rowBluetoothValue.setTextIfChanged(resolveBluetoothState())
+        binding.rowAppsValue.setTextIfChanged(SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName))
     }
 
     private fun TextView.setTextIfChanged(value: CharSequence) {
         if (!TextUtils.equals(text, value)) text = value
-    }
-
-    fun showOnlySection(root: View, b: TabGeneralHealthBinding, page: AdvancedPage) {
-        val container = root as? ViewGroup ?: return
-        val statusStart = directChildIndex(container, b.rowProfileValue)
-        val telemetryStart = directChildIndex(container, b.btnOpenTorque)
-        val diagnosticsStart = directChildIndex(container, b.rowWeatherValue)
-        val logsStart = directChildIndex(container, b.advancedLogsContainer)
-        val diagnosticsActionsStart = directChildIndex(container, b.btnExportDiagnostics)
-        val ranges = SettingsHealthSectionPolicy.visibleRanges(
-            page,
-            SettingsHealthSectionAnchors(
-                status = statusStart,
-                telemetry = telemetryStart,
-                diagnostics = diagnosticsStart,
-                logs = logsStart,
-                diagnosticActions = diagnosticsActionsStart,
-                childCount = container.childCount
-            )
-        ) ?: return
-
-        container.children.forEachIndexed { index, child ->
-            val visibility = if (index == 0 || ranges.any {
-                index in it.startInclusive until it.endExclusive
-            }) View.VISIBLE else View.GONE
-            if (child.visibility != visibility) child.visibility = visibility
-        }
-        (container.getChildAt(0) as? TextView)?.let { title ->
-            title.setTextIfChanged(when (page) {
-                AdvancedPage.STATUS -> "Estado del sistema"
-                AdvancedPage.TELEMETRY -> "Telemetría y vehículo"
-                AdvancedPage.LOGS -> "Registros"
-                AdvancedPage.DIAGNOSTICS -> "Diagnóstico"
-            })
-        }
-    }
-
-    private fun directChildIndex(container: ViewGroup, anchor: View): Int {
-        var current = anchor
-        while (current.parent !== container) {
-            current = current.parent as? View ?: return -1
-        }
-        return container.indexOfChild(current)
     }
 
     private fun JancarCanBusClient.NativeCanState.toHealthSnapshot() =
@@ -227,7 +181,7 @@ class SettingsHealthStatusController internal constructor(
     }
 
     private fun renderResources(
-        binding: TabGeneralHealthBinding,
+        binding: TabAdvancedDiagnosticsBinding,
         snapshot: SettingsResourceSnapshot
     ) {
         val text = SettingsResourceFormatter.format(snapshot, Locale.getDefault())
@@ -257,51 +211,33 @@ class SettingsHealthStatusController internal constructor(
     @Suppress("DEPRECATION")
     private fun displayRefreshRate(): Float = activity.windowManager.defaultDisplay.refreshRate
 
-    /**
-     * Refresco en vivo de la pestaña Health mientras está visible: re-bind de salud
-     * (throttle a 1×/s para coalescer ráfagas de telemetría) y estado del log CAN, vía
-     * [onCanLogState]. El bind inicial pertenece al mismo Job cancelable que las actualizaciones.
-     * Devuelve el Job para que el caller lo cancele al salir de la sección.
-     */
+    fun observeStatus(binding: TabAdvancedStatusBinding): Job = activity.lifecycleScope.launch {
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            LauncherDiagnostics.invalidateStaticCache()
+            collectHealth { renderStatus(binding, it) }
+        }
+    }
+
+    fun observeTelemetry(binding: TabAdvancedTelemetryBinding): Job = activity.lifecycleScope.launch {
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            bindTelemetry(binding)
+            collectHealth { renderTelemetry(binding) }
+        }
+    }
+
+    fun observeDiagnostics(binding: TabAdvancedDiagnosticsBinding): Job = activity.lifecycleScope.launch {
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            LauncherDiagnostics.invalidateStaticCache()
+            bindDiagnostics(binding)
+            launch { collectHealth { renderDiagnostics(binding, it) } }
+            launch { resourceSnapshots().collect { renderResources(binding, it) } }
+        }
+    }
+
     @OptIn(FlowPreview::class)
-    fun startLiveUpdates(
-        binding: TabGeneralHealthBinding,
-        monitorResources: Boolean = false,
-        page: AdvancedPage? = null,
-        onCanLogState: (CanBusDiagnosticLogger.SessionState) -> Unit
-    ): Job = activity.lifecycleScope.launch {
-        if (page != AdvancedPage.LOGS) launch {
-            activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                bind(binding, LauncherEventBus.health.value, page)
-                LauncherEventBus.health
-                    .sample(HEALTH_BIND_THROTTLE_MS)
-                    .collect { health -> bind(binding, health, page) }
-            }
-        }
-        if (page == null || page == AdvancedPage.LOGS || page == AdvancedPage.DIAGNOSTICS) {
-            launch {
-                CanBusDiagnosticLogger.state
-                    .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
-                    .collectLatest { state -> onCanLogState(state) }
-            }
-            launch {
-                kotlinx.coroutines.flow.combine(
-                    com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.state,
-                    PerfProbe.exportState,
-                    com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.exportState,
-                    com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.state
-                ) { combined, _, _, _ -> combined }
-                    .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
-                    .collectLatest { onCanLogState(CanBusDiagnosticLogger.state.value) }
-            }
-        }
-        if (monitorResources) {
-            launch {
-                resourceSnapshots()
-                    .flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED)
-                    .collect { snapshot -> renderResources(binding, snapshot) }
-            }
-        }
+    private suspend fun collectHealth(render: suspend (LauncherEventBus.HealthState) -> Unit) {
+        render(LauncherEventBus.health.value)
+        LauncherEventBus.health.sample(HEALTH_BIND_THROTTLE_MS).collect { render(it) }
     }
 
     private companion object {

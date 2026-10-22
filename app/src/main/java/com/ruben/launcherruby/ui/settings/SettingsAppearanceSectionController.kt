@@ -4,7 +4,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.children
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.SectionAppearanceBinding
 import com.ruben.launcherruby.databinding.TabAppearanceDisplayBinding
@@ -12,9 +11,13 @@ import com.ruben.launcherruby.databinding.TabAppearanceEffectsBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeBinding
 import com.ruben.launcherruby.databinding.TabDisplayBrightnessBinding
 import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
+import com.ruben.launcherruby.databinding.TabDisplayScreenBinding
+import com.ruben.launcherruby.databinding.TabAppearanceMotionBinding
 import com.ruben.launcherruby.databinding.TabDisplayLedBinding
 import com.ruben.launcherruby.databinding.TabDisplayNocheBinding
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
+import com.ruben.launcherruby.databinding.TabAppearanceThemeChoicesBinding
+import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 
@@ -29,8 +32,6 @@ internal class SettingsAppearanceSectionController(
     private val updateTab: (TextView, Boolean) -> Unit,
     private val onTabChanged: (String) -> Unit
 ) {
-    private enum class DarkModeContent { THEME, EFFECTS, SCREEN }
-
     private var activeTab = "home"
     private var displaySubtab = "brightness"
     private var themeSubtab = "visual"
@@ -88,45 +89,29 @@ internal class SettingsAppearanceSectionController(
         else -> null
     }
 
-    private fun showDashboard(
-        container: FrameLayout,
-        cacheKey: String = "theme_dash",
-        themeOnly: Boolean = false,
-        effectsOnly: Boolean = false
-    ) {
-        tabHost.show(
-            container = container,
-            cacheKey = cacheKey,
-            layoutRes = R.layout.tab_features_dashboard,
-            onShow = { view ->
-                themeController.refreshDashboardEffectsVisibility(TabFeaturesDashboardBinding.bind(view))
-                null
-            }
-        ) { view ->
-            val tab = TabFeaturesDashboardBinding.bind(view)
-            themeController.bindDashboard(tab)
-            applyDashboardVisibility(tab, themeOnly, effectsOnly)
+    private fun showDashboard(container: FrameLayout) {
+        tabHost.show(container, "theme_dash", R.layout.tab_features_dashboard) { view ->
+            themeController.bindDashboard(TabFeaturesDashboardBinding.bind(view))
         }
     }
 
-    private fun applyDashboardVisibility(
-        tab: TabFeaturesDashboardBinding,
-        themeOnly: Boolean,
-        effectsOnly: Boolean
-    ) {
-        val children = tab.dashboardSettingsContent.children.toList()
-        val themeStart = children.indexOf(tab.txtThemeVisualTitle)
-        val themeEnd = children.indexOf(tab.rowGlobalDynamic)
-        val effectsStart = children.indexOf(tab.txtVisualEffectsTitle)
-        if (themeStart < 0 || themeEnd < themeStart || effectsStart <= themeEnd) return
+    private fun showThemeChoices(container: FrameLayout) {
+        tabHost.show(container, "appearance_theme_choices", R.layout.tab_appearance_theme_choices) { view ->
+            themeController.bindThemeChoices(TabAppearanceThemeChoicesBinding.bind(view))
+        }
+    }
 
-        children.forEachIndexed { index, child ->
-            val isTheme = index in themeStart..themeEnd
-            val isEffects = index >= effectsStart
-            val isOther = index > themeEnd && index < effectsStart
-            child.visibility = if (
-                if (themeOnly) isTheme else if (effectsOnly) isEffects else isOther
-            ) View.VISIBLE else View.GONE
+    private fun showDashboardEffects(container: FrameLayout) {
+        tabHost.show(
+            container = container,
+            cacheKey = "appearance_effects_dashboard",
+            layoutRes = R.layout.tab_appearance_dashboard_effects,
+            onShow = { view ->
+                themeController.refreshDashboardEffectsVisibility(TabAppearanceDashboardEffectsBinding.bind(view))
+                null
+            }
+        ) { view ->
+            themeController.bindDashboardEffects(TabAppearanceDashboardEffectsBinding.bind(view))
         }
     }
 
@@ -163,7 +148,7 @@ internal class SettingsAppearanceSectionController(
                 updateTab(group.tabScreen, page == "screen")
                 when (page) {
                     "night" -> showNight(group.displayContent)
-                    "screen" -> showDarkMode(group.displayContent, "appearance_display_screen", DarkModeContent.SCREEN)
+                    "screen" -> showScreenOn(group.displayContent)
                     else -> showBrightness(group.displayContent)
                 }
                 onTabChanged("display")
@@ -187,9 +172,9 @@ internal class SettingsAppearanceSectionController(
                 updateTab(group.tabVisualTheme, visualTheme)
                 updateTab(group.tabLightDarkMode, !visualTheme)
                 if (visualTheme) {
-                    showDashboard(group.themeContent, "appearance_theme_choices", themeOnly = true)
+                    showThemeChoices(group.themeContent)
                 } else {
-                    showDarkMode(group.themeContent, "appearance_theme_mode", DarkModeContent.THEME)
+                    showDarkMode(group.themeContent)
                 }
                 onTabChanged("theme")
             }
@@ -211,9 +196,9 @@ internal class SettingsAppearanceSectionController(
                 updateTab(group.tabMotion, motion)
                 updateTab(group.tabDashboardEffects, !motion)
                 if (motion) {
-                    showDarkMode(group.effectsContent, "appearance_effects_motion", DarkModeContent.EFFECTS)
+                    showMotion(group.effectsContent)
                 } else {
-                    showDashboard(group.effectsContent, "appearance_effects_dashboard", effectsOnly = true)
+                    showDashboardEffects(group.effectsContent)
                 }
                 onTabChanged("effects")
             }
@@ -227,21 +212,21 @@ internal class SettingsAppearanceSectionController(
         )
     }
 
-    private fun showDarkMode(container: FrameLayout, cacheKey: String, content: DarkModeContent) {
-        tabHost.show(container, cacheKey, R.layout.tab_display_darkmode) { view ->
-            val tab = TabDisplayDarkmodeBinding.bind(view)
-            displayController.bindDarkMode(tab)
-            tab.txtAppearanceSectionTitle.text = when (content) {
-                DarkModeContent.THEME -> "Modo claro y oscuro"
-                DarkModeContent.EFFECTS -> "Efectos y movimiento"
-                DarkModeContent.SCREEN -> "Pantalla encendida"
-            }
-            tab.rowAppearanceMode.visibility = if (content == DarkModeContent.THEME) View.VISIBLE else View.GONE
-            tab.rowKeepScreenOn.visibility = if (content == DarkModeContent.SCREEN) View.VISIBLE else View.GONE
-            val effectsVisibility = if (content == DarkModeContent.EFFECTS) View.VISIBLE else View.GONE
-            tab.rowMotionPresets.visibility = effectsVisibility
-            tab.layoutMotionCustom.visibility = effectsVisibility
-            tab.rowReduceMotionDriving.visibility = effectsVisibility
+    private fun showDarkMode(container: FrameLayout) {
+        tabHost.show(container, "appearance_theme_mode", R.layout.tab_display_darkmode) { view ->
+            displayController.bindDarkMode(TabDisplayDarkmodeBinding.bind(view))
+        }
+    }
+
+    private fun showScreenOn(container: FrameLayout) {
+        tabHost.show(container, "appearance_display_screen", R.layout.tab_display_screen) { view ->
+            displayController.bindScreenOn(TabDisplayScreenBinding.bind(view))
+        }
+    }
+
+    private fun showMotion(container: FrameLayout) {
+        tabHost.show(container, "appearance_effects_motion", R.layout.tab_appearance_motion) { view ->
+            displayController.bindMotion(TabAppearanceMotionBinding.bind(view))
         }
     }
 

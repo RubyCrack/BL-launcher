@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fadeScrollbars="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
+
+        <TextView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:id="@+id/txtAppearanceSectionTitle"
+            android:text="Pantalla encendida" />
+
+        <LinearLayout
+            android:id="@+id/rowKeepScreenOn"
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="24dp">
+            
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Mantener Pantalla Encendida" />
+
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="50dp">
+                <TextView
+                    android:id="@+id/btnScreenOff"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="100dp"
+                    android:text="OFF"
+                    android:alpha="0.5" />
+
+                <TextView
+                    android:id="@+id/btnScreenOn"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="100dp"
+                    android:text="ON" />
+            </LinearLayout>
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>

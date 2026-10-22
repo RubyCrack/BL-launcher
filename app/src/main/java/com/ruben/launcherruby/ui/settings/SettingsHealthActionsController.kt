@@ -8,7 +8,8 @@ import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.databinding.TabAdvancedTelemetryBinding
+import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
@@ -51,7 +52,7 @@ internal class SettingsHealthActionsController(
         }
     }
 
-    fun bindTelemetrySource(binding: TabGeneralHealthBinding) {
+    fun bindTelemetrySource(binding: TabAdvancedTelemetryBinding) {
         val current = telemetrySource()
         binding.rowTelemetrySourceValue.text = current.uppercase()
         val buttons = listOf(
@@ -82,7 +83,7 @@ internal class SettingsHealthActionsController(
         }
     }
 
-    fun bindRadioMode(binding: TabGeneralHealthBinding) {
+    fun bindRadioMode(binding: TabAdvancedDiagnosticsBinding) {
         val active = profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)
         binding.rowRadioModeValue.text = if (active) "ON" else "OFF"
         binding.btnApplyRadioMode.text = if (active) "MODO RADIO ACTIVO" else "APLICAR MODO RADIO"

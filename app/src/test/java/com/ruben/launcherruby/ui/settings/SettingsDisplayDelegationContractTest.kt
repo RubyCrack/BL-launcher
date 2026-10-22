@@ -26,6 +26,8 @@ class SettingsDisplayDelegationContractTest {
     @Test
     fun facadeDelegatesThemeMotionBrightnessAndStoredBrightnessExactlyOnce() {
         assertOnlyDirectCall("bindDarkMode", "themeMotionController.bind(binding)")
+        assertOnlyDirectCall("bindScreenOn", "themeMotionController.bindScreenOn(binding)")
+        assertOnlyDirectCall("bindMotion", "themeMotionController.bindMotion(binding)")
         assertOnlyDirectCall("bindBrightness", "brightnessController.bind(binding)")
         assertOnlyDirectCall("applyStoredBrightness", "brightnessController.applyStoredBrightness()")
     }
@@ -302,8 +304,11 @@ class SettingsDisplayDelegationContractTest {
             "select(profilePrefs.getString(Prefs.Key.MODO_OSCURO, \"dark\"), false)"
         )
         assertContainsOnce(bind, "button.setOnClickListener { select(key, true) }")
-        assertContainsOnce(bind, "configureScreenOnButtons(binding)")
-        assertContainsOnce(bind, "configureMotionButtons(binding)")
+        assertFalse(bind.contains("bindScreenOn("))
+        assertFalse(bind.contains("bindMotion("))
+        assertFalse(bind.contains("configureScreenOnButtons("))
+        assertFalse(bind.contains("configureMotionButtons("))
+        assertEquals(setOf("Prefs.Key.MODO_OSCURO"), preferenceKeys(bind))
         assertEquals(0, KotlinSourceContract.occurrences(
             KotlinSourceContract.directMethodStatements(themeMotionController, "bind"),
             "profilePrefs.put"
@@ -313,7 +318,7 @@ class SettingsDisplayDelegationContractTest {
 
     @Test
     fun keepScreenPreservesDefaultFlagsAndExactClicks() {
-        val setup = KotlinSourceContract.methodBody(themeMotionController, "configureScreenOnButtons")
+        val setup = KotlinSourceContract.methodBody(themeMotionController, "bindScreenOn")
         val select = KotlinSourceContract.lambdaBodyAfter(setup, "fun select")
 
         assertContainsOnce(select, "if (persist) profilePrefs.putBoolean(Prefs.Key.PANTALLA_ON, on)")
@@ -327,11 +332,14 @@ class SettingsDisplayDelegationContractTest {
         assertContainsOnce(setup, "select(profilePrefs.getBoolean(Prefs.Key.PANTALLA_ON, true), false)")
         assertContainsOnce(setup, "buttonOff.setOnClickListener { select(false, true) }")
         assertContainsOnce(setup, "buttonOn.setOnClickListener { select(true, true) }")
+        assertEquals(setOf("Prefs.Key.PANTALLA_ON"), preferenceKeys(setup))
+        assertFalse(setup.contains("bindMotion("))
+        assertFalse(setup.contains("applyMotionSettings()"))
     }
 
     @Test
     fun motionPresetsAndTogglesEachApplyExactlyOnce() {
-        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
+        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "bindMotion")
         val selectMode = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun selectMode")
         val switchToggled = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun onSwitchToggled")
 
@@ -351,6 +359,9 @@ class SettingsDisplayDelegationContractTest {
             "renderSwitches(MotionSettingsManager.config(profilePrefs))",
             "applyMotionSettings()"
         )
+        assertFalse(motionSetup.contains("Prefs.Key.MODO_OSCURO"))
+        assertFalse(motionSetup.contains("Prefs.Key.PANTALLA_ON"))
+        assertFalse(motionSetup.contains("FLAG_KEEP_SCREEN_ON"))
         assertEquals(1, KotlinSourceContract.occurrences(selectMode, "applyMotionSettings()"))
         assertEquals(1, KotlinSourceContract.occurrences(switchToggled, "applyMotionSettings()"))
         assertOrdered(
@@ -364,7 +375,7 @@ class SettingsDisplayDelegationContractTest {
 
     @Test
     fun customMotionSeedsExactlyFiveSwitchesAndSuppressesRenderSideEffects() {
-        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
+        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "bindMotion")
         val render = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun renderSwitches")
         val switchToggled = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun onSwitchToggled")
         val seedBranch = KotlinSourceContract.lambdaBodyAfter(
@@ -401,7 +412,7 @@ class SettingsDisplayDelegationContractTest {
 
     @Test
     fun motionInitialRenderAndReduceDrivingPreserveDefaultsWithoutCallbacks() {
-        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "configureMotionButtons")
+        val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "bindMotion")
         val directSetup = KotlinSourceContract.directStatements(motionSetup)
         val reduceListener = KotlinSourceContract.lambdaBodyAfter(
             motionSetup,

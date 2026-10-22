@@ -4,13 +4,15 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.databinding.SectionAdvancedBinding
 import com.ruben.launcherruby.databinding.SectionSystemBinding
 import com.ruben.launcherruby.databinding.TabAdvancedAndroidTweaksBinding
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
-import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.databinding.TabAdvancedStatusBinding
+import com.ruben.launcherruby.databinding.TabAdvancedTelemetryBinding
+import com.ruben.launcherruby.databinding.TabAdvancedLogsBinding
+import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.ui.settings.tweaks.SettingsAndroidTweaksController
@@ -72,16 +74,12 @@ internal class SettingsSystemSectionController(
             val resolved = key.takeIf { it in tabs } ?: "status"
             onTabChanged(resolved)
             tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
-            if (resolved == "tweaks") {
-                showAndroidTweaks(section.advancedContent)
-            } else {
-                val page = when (resolved) {
-                    "telemetry" -> SettingsHealthStatusController.AdvancedPage.TELEMETRY
-                    "logs" -> SettingsHealthStatusController.AdvancedPage.LOGS
-                    "diagnostics" -> SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
-                    else -> SettingsHealthStatusController.AdvancedPage.STATUS
-                }
-                showAdvancedPage(section.advancedContent, resolved, page)
+            when (resolved) {
+                "tweaks" -> showAndroidTweaks(section.advancedContent)
+                "telemetry" -> showTelemetry(section.advancedContent)
+                "logs" -> showLogs(section.advancedContent)
+                "diagnostics" -> showDiagnostics(section.advancedContent)
+                else -> showStatus(section.advancedContent)
             }
         }
 
@@ -143,34 +141,29 @@ internal class SettingsSystemSectionController(
         )
     }
 
-    private fun showAdvancedPage(
-        container: FrameLayout,
-        key: String,
-        page: SettingsHealthStatusController.AdvancedPage
-    ) {
-        tabHost.show(
-            container,
-            "advanced_$key",
-            R.layout.tab_general_health,
-            onShow = { view ->
-                val binding = TabGeneralHealthBinding.bind(view)
-                LauncherDiagnostics.invalidateStaticCache()
-                if (page == SettingsHealthStatusController.AdvancedPage.LOGS ||
-                    page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
-                ) {
-                    canLogController.bind(binding)
-                }
-                healthController.showOnlySection(view, binding, page)
-                healthController.startLiveUpdates(
-                    binding = binding,
-                    page = page,
-                    monitorResources = page == SettingsHealthStatusController.AdvancedPage.DIAGNOSTICS
-                ) { state ->
-                    canLogController.updateCanLogState(binding, state)
-                    healthController.showOnlySection(view, binding, page)
-                }
-            },
-            init = { }
-        )
+    private fun showStatus(container: FrameLayout) {
+        tabHost.show(container, "advanced_status", R.layout.tab_advanced_status,
+            onShow = { healthController.observeStatus(TabAdvancedStatusBinding.bind(it)) }, init = {})
+    }
+
+    private fun showTelemetry(container: FrameLayout) {
+        tabHost.show(container, "advanced_telemetry", R.layout.tab_advanced_telemetry,
+            onShow = { healthController.observeTelemetry(TabAdvancedTelemetryBinding.bind(it)) },
+            init = {})
+    }
+
+    private fun showLogs(container: FrameLayout) {
+        tabHost.show(container, "advanced_logs", R.layout.tab_advanced_logs,
+            onShow = { canLogController.observe(TabAdvancedLogsBinding.bind(it), activity) },
+            init = { canLogController.bind(TabAdvancedLogsBinding.bind(it)) })
+    }
+
+    private fun showDiagnostics(container: FrameLayout) {
+        tabHost.show(container, "advanced_diagnostics", R.layout.tab_advanced_diagnostics,
+            onShow = { healthController.observeDiagnostics(TabAdvancedDiagnosticsBinding.bind(it)) },
+            init = {
+                val binding = TabAdvancedDiagnosticsBinding.bind(it)
+                canLogController.bindDiagnostics(binding)
+            })
     }
 }

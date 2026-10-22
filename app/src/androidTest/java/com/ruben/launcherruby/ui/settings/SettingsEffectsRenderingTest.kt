@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import org.junit.Assert.*
@@ -42,27 +43,35 @@ class SettingsEffectsRenderingTest {
                         profiles.putBoolean(Prefs.Key.METAL_GLOW_ON, !enabled)
                         profiles.putBoolean(Prefs.Key.THERMAL_GLOW_ON, enabled)
                         val controller = SettingsThemeController(activity, profiles, SettingsUiStyler(activity, profiles), null, {}, { _, _ -> }, picker)
-                        val binding = TabFeaturesDashboardBinding.inflate(activity.layoutInflater)
-                        controller.bindDashboard(binding)
+                        val home = TabFeaturesDashboardBinding.inflate(activity.layoutInflater)
+                        val effects = TabAppearanceDashboardEffectsBinding.inflate(activity.layoutInflater)
+                        controller.bindDashboard(home)
+                        controller.bindDashboardEffects(effects)
                         fun check(dashboard: String) {
-                            assertEquals(if (dashboard == "card") View.VISIBLE else View.GONE, binding.rowNeonGlow.visibility)
-                            assertEquals(if (dashboard == "performance") View.VISIBLE else View.GONE, binding.rowMetalGlow.visibility)
-                            assertEquals(if (dashboard == "performance") View.GONE else View.VISIBLE, binding.rowThermalGlow.visibility)
+                            assertEquals(dashboard, profiles.getString(Prefs.Key.DASHBOARD_TIPO, ""))
+                            assertEquals(if (dashboard == "card") View.VISIBLE else View.GONE, effects.rowNeonGlow.visibility)
+                            assertEquals(if (dashboard == "performance") View.VISIBLE else View.GONE, effects.rowMetalGlow.visibility)
+                            assertEquals(if (dashboard == "performance") View.GONE else View.VISIBLE, effects.rowThermalGlow.visibility)
                             assertEquals(enabled, profiles.getBoolean(Prefs.Key.NEON_GLOW_ON, !enabled))
                             assertEquals(!enabled, profiles.getBoolean(Prefs.Key.METAL_GLOW_ON, enabled))
                             assertEquals(enabled, profiles.getBoolean(Prefs.Key.THERMAL_GLOW_ON, !enabled))
                         }
                         check("classic")
-                        binding.cardCardDashboard.performClick(); check("card")
-                        binding.cardPerformanceDashboard.performClick(); check("performance")
+                        home.cardCardDashboard.performClick()
+                        controller.refreshDashboardEffectsVisibility(effects)
+                        check("card")
+                        home.cardPerformanceDashboard.performClick()
+                        controller.refreshDashboardEffectsVisibility(effects)
+                        check("performance")
                         // Cached Effects may be reopened after another dashboard tab changed the preference.
                         profiles.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
-                        controller.refreshDashboardEffectsVisibility(binding); check("classic")
-                        binding.dashboardEffectToggles.visibility = View.GONE
-                        controller.refreshDashboardEffectsVisibility(binding)
-                        assertEquals(View.GONE, binding.dashboardEffectToggles.visibility)
-                        assertEquals(enabled, binding.switchNeonGlow.isChecked)
-                        assertEquals(!enabled, binding.switchMetalGlow.isChecked)
+                        controller.refreshDashboardEffectsVisibility(effects); check("classic")
+                        effects.dashboardEffectToggles.visibility = View.GONE
+                        controller.refreshDashboardEffectsVisibility(effects)
+                        assertEquals(View.GONE, effects.dashboardEffectToggles.visibility)
+                        assertEquals(enabled, effects.switchNeonGlow.isChecked)
+                        assertEquals(!enabled, effects.switchMetalGlow.isChecked)
+                        assertEquals(enabled, effects.switchThermalGlow.isChecked)
                     }
                     profiles.setActiveProfile("PAPA")
                     assertFalse(profiles.getBoolean(Prefs.Key.NEON_GLOW_ON, true))

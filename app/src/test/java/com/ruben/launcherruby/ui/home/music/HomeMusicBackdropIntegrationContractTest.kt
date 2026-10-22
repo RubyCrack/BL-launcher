@@ -232,7 +232,8 @@ class HomeMusicBackdropIntegrationContractTest {
         val performanceController = File(
             "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomePerformanceDashboardController.kt"
         ).readText()
-        assertTrue(kotlinBlock(initViews, "is Binding.Performance ->").contains("it.bindShell()"))
+        assertTrue(initViews.contains("requireNotNull(activeDashboard).bindShell()"))
+        assertTrue(initViews.contains("perfDashboard?.let"))
         val performanceShell = kotlinBlock(performanceController, "fun bindShell()")
         assertTrue(performanceShell.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdropPerf"))
         assertTrue(performanceShell.contains("views.musicBackdropHost = binding.cruiseMusicStripPerf"))

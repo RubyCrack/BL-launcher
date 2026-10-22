@@ -3,6 +3,7 @@
     <item name="tag_home_surface_style" type="id" />
     <item name="tag_settings_surface_kind" type="id" />
     <item name="tag_settings_press_feedback" type="id" />
+    <item name="tag_settings_tab_style_owner" type="id" />
     <item name="settings_image_request" type="id" />
     <item name="wallpaper_request" type="id" />
 </resources>

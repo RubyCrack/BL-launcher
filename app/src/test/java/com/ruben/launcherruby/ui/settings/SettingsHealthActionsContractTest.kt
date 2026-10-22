@@ -20,9 +20,9 @@ class SettingsHealthActionsContractTest {
         listOf(
             "fun bindTorque(button: TextView)",
             "fun bindMap(button: TextView)",
-            "fun bindTelemetrySource(binding: TabGeneralHealthBinding)",
+            "fun bindTelemetrySource(binding: TabAdvancedTelemetryBinding)",
             "fun bindAlerts(button: TextView, diagnostics: LauncherDiagnostics.Snapshot)",
-            "fun bindRadioMode(binding: TabGeneralHealthBinding)"
+            "fun bindRadioMode(binding: TabAdvancedDiagnosticsBinding)"
         ).forEach { signature -> assertTrue(source.contains(signature)) }
     }
 

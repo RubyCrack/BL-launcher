@@ -523,6 +523,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.btnVolverSettings
         )
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
+        tabHostController.refreshThemeIfChanged()
         // The shared contrast pass may adjust tab content, so restore Spotify's
         // full-color themed resource after styling when its controller is already bound.
         if (settingsSpotifyControllerDelegate.isInitialized()) {

@@ -102,7 +102,7 @@ class SettingsHierarchyStylerContractTest {
     }
 
     @Test
-    fun contrastStylesParentAndDividerBeforeTextOrEveryChild() {
+    fun contrastStylesParentAndDividerBeforeChildrenWithoutTheirOwnStyleOwner() {
         val body = method("adjustLightThemeContrast")
 
         assertOrdered(
@@ -114,7 +114,9 @@ class SettingsHierarchyStylerContractTest {
             "ThemeManager.luminance(it) < DARK_SURFACE_LUMINANCE",
             "?: preserveSurfaceText",
             "for (index in 0 until view.childCount)",
-            "adjustLightThemeContrast(view.getChildAt(index), preserveChildText)"
+            "val child = view.getChildAt(index)",
+            "if (child.getTag(R.id.tag_settings_tab_style_owner) != true)",
+            "adjustLightThemeContrast(child, preserveChildText)"
         )
     }
 

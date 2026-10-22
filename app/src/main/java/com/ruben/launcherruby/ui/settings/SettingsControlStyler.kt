@@ -182,6 +182,7 @@ internal class SettingsControlStyler(
 
     private fun styleSwitch(switch: SwitchCompat) {
         val palette = activePalette()
+        switch.setTextColor(palette?.textPrimary ?: Color.WHITE)
         if (palette != null) {
             val thumbStates = arrayOf(
                 intArrayOf(android.R.attr.state_checked),

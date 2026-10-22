@@ -8,6 +8,8 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
+import com.ruben.launcherruby.databinding.TabDisplayScreenBinding
+import com.ruben.launcherruby.databinding.TabAppearanceMotionBinding
 
 internal class SettingsThemeMotionController(
     private val activity: AppCompatActivity,
@@ -28,12 +30,9 @@ internal class SettingsThemeMotionController(
         }
         select(profilePrefs.getString(Prefs.Key.MODO_OSCURO, "dark"), false)
         buttons.forEach { (key, button) -> button.setOnClickListener { select(key, true) } }
-
-        configureScreenOnButtons(binding)
-        configureMotionButtons(binding)
     }
 
-    private fun configureScreenOnButtons(binding: TabDisplayDarkmodeBinding) {
+    fun bindScreenOn(binding: TabDisplayScreenBinding) {
         val buttonOff = binding.btnScreenOff
         val buttonOn = binding.btnScreenOn
         fun select(on: Boolean, persist: Boolean) {
@@ -48,7 +47,7 @@ internal class SettingsThemeMotionController(
         buttonOn.setOnClickListener { select(true, true) }
     }
 
-    private fun configureMotionButtons(binding: TabDisplayDarkmodeBinding) {
+    fun bindMotion(binding: TabAppearanceMotionBinding) {
         val presetButtons = mapOf(
             MotionSettingsManager.MODE_OFF to binding.btnMotionOff,
             MotionSettingsManager.MODE_LOW to binding.btnMotionLow,
@@ -133,7 +132,7 @@ internal class SettingsThemeMotionController(
         configureMotionInfoButtons(binding)
     }
 
-    private fun configureMotionInfoButtons(binding: TabDisplayDarkmodeBinding) {
+    private fun configureMotionInfoButtons(binding: TabAppearanceMotionBinding) {
         binding.infoMotionPresets.setOnClickListener {
             showInfo(
                 "Niveles de movimiento",

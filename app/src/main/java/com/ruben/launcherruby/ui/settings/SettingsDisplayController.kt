@@ -41,6 +41,14 @@ class SettingsDisplayController(
         themeMotionController.bind(binding)
     }
 
+    fun bindScreenOn(binding: TabDisplayScreenBinding) {
+        themeMotionController.bindScreenOn(binding)
+    }
+
+    fun bindMotion(binding: TabAppearanceMotionBinding) {
+        themeMotionController.bindMotion(binding)
+    }
+
     fun bindBrightness(binding: TabDisplayBrightnessBinding) {
         brightnessController.bind(binding)
     }

@@ -15,7 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.databinding.TabGeneralHealthBinding
+import com.ruben.launcherruby.databinding.TabAdvancedLogsBinding
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.testing.DiagnosticTestActivity
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
@@ -33,7 +33,7 @@ class CombinedDiagnosticRecordingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var activity: DiagnosticTestActivity
     private lateinit var context: Context
-    private lateinit var binding: TabGeneralHealthBinding
+    private lateinit var binding: TabAdvancedLogsBinding
     private lateinit var controller: SettingsCanLogController
     private val prefix = "combined_test_${UUID.randomUUID()}"
     private var homeToken = 0L
@@ -63,7 +63,7 @@ class CombinedDiagnosticRecordingTest {
         context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
             .putString(Prefs.Key.PERFIL_ACTIVO, "RUBEN").commit()
         instrumentation.runOnMainSync {
-            binding = TabGeneralHealthBinding.inflate(LayoutInflater.from(activity))
+            binding = TabAdvancedLogsBinding.inflate(LayoutInflater.from(activity))
             controller = SettingsCanLogController(context, context.getSharedPreferences(Prefs.FILE, 0),
                 ProfilePrefsManager(context), activity.lifecycleScope,
                 requestStopWithPermission = { CombinedDiagnosticRecording.stop() }, chooseFolder = {},
