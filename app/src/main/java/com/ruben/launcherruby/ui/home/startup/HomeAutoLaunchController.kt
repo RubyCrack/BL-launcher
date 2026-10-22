@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.ResultReceiver
 import android.provider.Settings
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
+import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeCountdownController
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
@@ -56,6 +57,7 @@ class HomeAutoLaunchController(
     private var launchJob: kotlinx.coroutines.Job? = null
     private var returnJob: kotlinx.coroutines.Job? = null
     private var selectionTarget: AutoLaunchTarget? = null
+    private var returnPlan: Plan? = null
 
     private data class Plan(val profile: String, val first: String, val second: String, val returnMode: String)
 
@@ -69,6 +71,9 @@ class HomeAutoLaunchController(
             }
             val intent = Intent(appContext, AutoResumeOverlayService::class.java)
                 .putExtra(AutoResumeOverlayService.EXTRA_CALLBACK, receiver)
+                .putExtra(AutoResumeOverlayService.EXTRA_DURATION_MS,
+                    returnPlan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
+                        ?: AutoResumeCountdownController.DURATION_MS)
             runCatching { appContext.startService(intent) != null }.getOrElse { error ->
                 CanBusDiagnosticLogger.log("AUTO_RETURN_OVERLAY_FAILURE operation=start type=${error.javaClass.simpleName}")
                 false
@@ -80,12 +85,14 @@ class HomeAutoLaunchController(
         canReturnHome = { hostAvailable() },
         returnHome = { manual ->
             selectionTarget?.let { target ->
-                returnJob = lifecycleScope.launch { returnToHome(target, "auto_resume_overlay", manual) }
+                val plan = returnPlan
+                returnJob = lifecycleScope.launch { returnToHome(target, "auto_resume_overlay", manual, plan) }
             }
         },
         fallback = {
             selectionTarget?.let { target ->
-                scheduleReturnAfterDelay(AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS, target, "auto_resume_overlay_unavailable")
+                scheduleReturnAfterDelay(returnPlan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
+                    ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS, target, "auto_resume_overlay_unavailable", returnPlan)
             }
         }
     )
@@ -120,7 +127,9 @@ class HomeAutoLaunchController(
             val target = sequence.run(packages) { marcarLanzadoEnEsteArranque(plan.profile) }
             val delayMs = AutoResumeReturnPolicy.delayMs(plan.returnMode)
             if (target != null && delayMs != null && isCurrent(plan)) {
-                scheduleReturnAfterDelay(delayMs, target, "general_auto_launch", plan)
+                selectionTarget = target
+                returnPlan = plan
+                scheduleReturnAfterAutoResume(target.packageName)
             }
         }
     }
@@ -130,6 +139,7 @@ class HomeAutoLaunchController(
         launchJob?.cancel()
         launchJob = null
         selectionTarget = null
+        returnPlan = null
         cancelPendingReturn()
     }
 
@@ -195,7 +205,8 @@ class HomeAutoLaunchController(
         if (runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)) {
             overlayReturnController.start()
         } else {
-            scheduleReturnAfterDelay(AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS, target, "auto_resume_ready")
+            scheduleReturnAfterDelay(returnPlan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
+                ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS, target, "auto_resume_ready", returnPlan)
         }
     }
 

@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
+import com.ruben.launcherruby.R
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -71,11 +72,29 @@ class AutoResumeOverlayServiceTest {
         assertEquals(listOf(AutoResumeOverlayReturnController.Event.UNAVAILABLE.code), events.toList())
     }
 
-    private fun startOverlay() {
+    @Test fun thirtySecondStartupCountdownIsVisibleAndCancelable() = checkStartupCountdown(30_000L)
+    @Test fun oneMinuteStartupCountdownIsVisibleAndCancelable() = checkStartupCountdown(60_000L)
+    @Test fun invalidDurationFallsBackToFiveSeconds() = checkStartupCountdown(-1L, 5L)
+
+    private fun checkStartupCountdown(durationMs: Long, expectedSeconds: Long = durationMs / 1000L) {
+        startOverlay(durationMs)
+        await {
+            instrumentation.uiAutomation.windows.asSequence().mapNotNull { it.root }
+                .flatMap { it.findAccessibilityNodeInfosByViewId("${context.packageName}:id/tvCountdown").asSequence() }
+                .any { it.text?.toString() == context.getString(R.string.auto_resume_seconds, expectedSeconds) }
+        }
+        clickOverlay()
+        await { events.isNotEmpty() }
+        assertEquals(listOf(AutoResumeOverlayReturnController.Event.MANUAL.code), events.toList())
+    }
+
+    private fun startOverlay(durationMs: Long = 5_000L) {
         val callback = object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: android.os.Bundle?) { events += resultCode }
         }
-        context.startService(Intent(context, AutoResumeOverlayService::class.java).putExtra(AutoResumeOverlayService.EXTRA_CALLBACK, callback))
+        context.startService(Intent(context, AutoResumeOverlayService::class.java)
+            .putExtra(AutoResumeOverlayService.EXTRA_CALLBACK, callback)
+            .putExtra(AutoResumeOverlayService.EXTRA_DURATION_MS, durationMs))
     }
     private fun overlayNode(): AccessibilityNodeInfo? = instrumentation.uiAutomation.windows.asSequence()
         .mapNotNull { it.root }.flatMap { it.findAccessibilityNodeInfosByViewId("${context.packageName}:id/contentContainer").asSequence() }

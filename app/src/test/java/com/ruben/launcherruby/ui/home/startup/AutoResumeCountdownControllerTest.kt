@@ -11,6 +11,39 @@ class AutoResumeCountdownControllerTest {
     private val events = mutableListOf<Event>()
     private val controller = AutoResumeCountdownController(renders::add, events::add)
 
+    @Test fun startupDurationsKeepTheirOwnSecondsAndProgress() {
+        for (duration in listOf(30_000L, 60_000L)) {
+            val session = controller.start(duration)
+            assertEquals(duration / 1000L, controller.state.seconds)
+            assertEquals(100, controller.state.progress)
+            controller.tick(session, duration / 2)
+            assertEquals(duration / 2000L, controller.state.seconds)
+            assertEquals(50, controller.state.progress)
+            assertTrue(events.isEmpty())
+        }
+    }
+
+    @Test fun selectionAfterStartupReturnsToFiveSecondsAndRejectsTheOldTimer() {
+        val old = controller.start(60_000L)
+        val selection = controller.start()
+        controller.tick(old, 30_000L)
+        controller.finish(old)
+        assertEquals(5L, controller.state.seconds)
+        assertTrue(events.isEmpty())
+        controller.tick(selection, 2_500L)
+        assertEquals(3L, controller.state.seconds)
+        assertEquals(60, controller.state.progress)
+    }
+
+    @Test fun invalidDurationsCannotReplaceAnActiveCountdown() {
+        controller.start()
+        for (duration in listOf(0L, -1L)) {
+            assertThrows(IllegalArgumentException::class.java) { controller.start(duration) }
+        }
+        assertEquals(Phase.COUNTING, controller.state.phase)
+        assertEquals(5L, controller.state.seconds)
+    }
+
     @Test fun fiveSecondsFinishWithOneReturnEvenWhenDestroyed() {
         val session = controller.start()
         assertEquals(5L, controller.state.seconds)

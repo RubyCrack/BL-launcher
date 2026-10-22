@@ -2,7 +2,7 @@ package com.ruben.launcherruby.ui.home.startup.overlay
 
 import com.ruben.launcherruby.ui.home.startup.AutoResumeOverlayReturnController.Event
 
-/** Main-thread state of the five-second return; independent of windows and Android timers. */
+/** Main-thread return countdown; independent of windows and Android timers. */
 internal class AutoResumeCountdownController(
     private val render: (State) -> Unit,
     private val send: (Event) -> Unit
@@ -12,18 +12,22 @@ internal class AutoResumeCountdownController(
     var state = State()
         private set
     private var generation = 0L
+    private var durationMs = DURATION_MS
 
-    fun start(): Long {
+    fun start(durationMs: Long = DURATION_MS): Long {
+        require(durationMs > 0L)
+        this.durationMs = durationMs
         generation++
-        update(State(Phase.COUNTING))
+        update(State(Phase.COUNTING, seconds = 1L + (durationMs - 1L) / 1000L))
         return generation
     }
 
     fun tick(session: Long, remainingMs: Long) {
         if (session != generation || state.phase != Phase.COUNTING) return
-        val remaining = remainingMs.coerceIn(0L, DURATION_MS)
-        val seconds = (remaining + 999L) / 1000L
-        update(State(Phase.COUNTING, seconds, (seconds * 100L / (DURATION_MS / 1000L)).toInt()))
+        val remaining = remainingMs.coerceIn(0L, durationMs)
+        val seconds = if (remaining == 0L) 0L else 1L + (remaining - 1L) / 1000L
+        val totalSeconds = 1L + (durationMs - 1L) / 1000L
+        update(State(Phase.COUNTING, seconds, (seconds * 100L / totalSeconds).toInt()))
     }
 
     fun finish(session: Long) {

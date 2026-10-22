@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.ComponentName
+import android.app.AppOpsManager
 import android.os.Looper
 import android.os.ResultReceiver
 import androidx.lifecycle.Lifecycle
@@ -18,6 +19,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +31,122 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class HomeAutoLaunchControllerTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun startupShowsTheReturnOverlayAndStayWaitsForTheUsersReturnTap() = withOverlayPermission(true) {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.release.countDown()
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            lateinit var launch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                launch = f.launchJob() as Job
+            }
+            runBlocking { withTimeout(8_000L) { launch.join() } }
+            instrumentation.runOnMainSync {
+                assertEquals("Startup return must show its cancelable overlay", 1, f.overlayStarts)
+                assertEquals(30_000L, f.overlayDurationMs)
+                assertTrue(f.overlayController().isActive)
+                assertNull(f.controllerField("returnJob"))
+            }
+            requireNotNull(f.overlayReceiver).send(AutoResumeOverlayReturnController.Event.MANUAL.code, null)
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                assertTrue(f.overlayController().isManual)
+                assertEquals(1, f.opened)
+                assertNull(f.controllerField("returnJob"))
+            }
+            requireNotNull(f.overlayReceiver).send(AutoResumeOverlayReturnController.Event.RETURN.code, null)
+            instrumentation.waitForIdleSync()
+            assertEquals(2, f.opened)
+        }
+    }
+
+    @Test fun startupModesAndChangedPreferencesKeepTheirReturnPolicy() = withOverlayPermission(true) {
+        for (mode in listOf("1m", "never")) Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.release.countDown()
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, mode)
+            lateinit var launch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                launch = f.launchJob() as Job
+            }
+            runBlocking { withTimeout(8_000L) { launch.join() } }
+            instrumentation.runOnMainSync {
+                assertEquals(1, f.opened)
+                assertEquals(if (mode == "never") 0 else 1, f.overlayStarts)
+                assertNull(f.controllerField("returnJob"))
+                if (mode == "1m") assertEquals(60_000L, f.overlayDurationMs)
+            }
+            if (mode == "1m") {
+                f.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never")
+                requireNotNull(f.overlayReceiver).send(AutoResumeOverlayReturnController.Event.RETURN.code, null)
+                instrumentation.waitForIdleSync()
+                var returning: Job? = null
+                instrumentation.runOnMainSync { returning = f.controllerField("returnJob") as Job? }
+                runBlocking { withTimeout(5_000L) { returning?.join() } }
+                assertEquals("Changed settings must invalidate the overlay's automatic return", 1, f.opened)
+            }
+        }
+    }
+
+    @Test fun startupWithoutOverlayPermissionKeepsItsTimedReturn() = withOverlayPermission(false) {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.release.countDown()
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            lateinit var launch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                launch = f.launchJob() as Job
+            }
+            runBlocking { withTimeout(8_000L) { launch.join() } }
+            instrumentation.runOnMainSync {
+                assertEquals(0, f.overlayStarts)
+                assertTrue((f.controllerField("returnJob") as Job).isActive)
+                assertEquals(1, f.opened)
+            }
+        }
+    }
+
+    @Test fun startupWaitsForSecondAppBeforeShowingItsReturnOverlay() = withOverlayPermission(true) {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.stayedInApp = true
+            f.release.countDown()
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_2, instrumentation.targetContext.packageName)
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            lateinit var launch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                launch = f.launchJob() as Job
+            }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 8_000L
+            while (f.opened == 0 && android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(25L)
+            instrumentation.runOnMainSync {
+                assertEquals(1, f.opened)
+                assertEquals("The first app must not start a premature countdown", 0, f.overlayStarts)
+                assertTrue(launch.isActive)
+            }
+            runBlocking { withTimeout(15_000L) { launch.join() } }
+            instrumentation.runOnMainSync {
+                assertEquals(2, f.opened)
+                assertEquals(1, f.overlayStarts)
+                assertEquals(instrumentation.targetContext.packageName,
+                    (f.controllerField("selectionTarget") as AutoLaunchTarget).packageName)
+                assertEquals(30_000L, f.overlayDurationMs)
+            }
+        }
+    }
 
     @Test fun alreadyPlayingConsumesBootWhileCommitIsPendingAndHomeIsDestroyed() {
         Fixture().use { f ->
@@ -225,6 +343,7 @@ class HomeAutoLaunchControllerTest {
         @Volatile var opened = 0
         var overlayStarts = 0
         var overlayStops = 0
+        var overlayDurationMs = 0L
         var overlayReceiver: ResultReceiver? = null
         var alreadyPlaying = true
         var foreground = true
@@ -233,9 +352,10 @@ class HomeAutoLaunchControllerTest {
         private val prefix = "startup_regression_${UUID.randomUUID()}_"
         val context = object : ContextWrapper(instrumentation.targetContext) {
             override fun getApplicationContext(): Context = this
-            override fun startActivity(intent: Intent) { opened++ }
+            override fun startActivity(intent: Intent) { opened++; foreground = false }
             override fun startService(service: Intent): ComponentName? {
                 overlayStarts++
+                overlayDurationMs = service.getLongExtra(AutoResumeOverlayService.EXTRA_DURATION_MS, -1L)
                 overlayReceiver = service.getParcelableExtra(AutoResumeOverlayService.EXTRA_CALLBACK)
                 return service.component
             }
@@ -317,5 +437,23 @@ class HomeAutoLaunchControllerTest {
             executed.addAll(previous)
             stores.values.forEach { it.edit().clear().commit() }
         }
+    }
+
+    private fun withOverlayPermission(granted: Boolean, block: () -> Unit) {
+        val context = instrumentation.targetContext
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val previous = appOps.checkOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+            android.os.Process.myUid(), context.packageName)
+        fun setMode(mode: String) {
+            instrumentation.uiAutomation.executeShellCommand("appops set ${context.packageName} SYSTEM_ALERT_WINDOW $mode")
+                .use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+        }
+        try { setMode(if (granted) "allow" else "ignore"); block() }
+        finally { setMode(when (previous) {
+            AppOpsManager.MODE_ALLOWED -> "allow"
+            AppOpsManager.MODE_IGNORED -> "ignore"
+            AppOpsManager.MODE_ERRORED -> "deny"
+            else -> "default"
+        }) }
     }
 }

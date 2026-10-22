@@ -59,7 +59,9 @@ class AutoResumeOverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val session = countdown.start()
+        val durationMs = intent?.getLongExtra(EXTRA_DURATION_MS, AutoResumeCountdownController.DURATION_MS)
+            ?.takeIf { it > 0L } ?: AutoResumeCountdownController.DURATION_MS
+        val session = countdown.start(durationMs)
         val shown = runCatching {
             check(Settings.canDrawOverlays(this)) { "overlay permission unavailable" }
             if (overlayView == null) createOverlayView()
@@ -70,7 +72,7 @@ class AutoResumeOverlayService : Service() {
             CanBusDiagnosticLogger.log("AUTO_RETURN_OVERLAY_FAILURE operation=show type=${error.javaClass.simpleName}")
         }.isSuccess
         if (shown) {
-            startCountdown(session)
+            startCountdown(session, durationMs)
         } else {
             countdown.unavailable()
             stopSelf()
@@ -104,9 +106,9 @@ class AutoResumeOverlayService : Service() {
         windowManager.addView(view, layoutParams)
     }
 
-    private fun startCountdown(session: Long) {
+    private fun startCountdown(session: Long, durationMs: Long) {
         countDownTimer = object : CountDownTimer(
-            AutoResumeCountdownController.DURATION_MS, AutoResumeCountdownController.TICK_INTERVAL_MS
+            durationMs, AutoResumeCountdownController.TICK_INTERVAL_MS
         ) {
             override fun onTick(millisUntilFinished: Long) = countdown.tick(session, millisUntilFinished)
             override fun onFinish() {
@@ -133,5 +135,6 @@ class AutoResumeOverlayService : Service() {
 
     internal companion object {
         const val EXTRA_CALLBACK = "com.ruben.launcherruby.AUTO_RESUME_OVERLAY_CALLBACK"
+        const val EXTRA_DURATION_MS = "com.ruben.launcherruby.AUTO_RESUME_OVERLAY_DURATION_MS"
     }
 }
