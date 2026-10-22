@@ -25,21 +25,13 @@ data class NavigationCoordinatorDecision(
 )
 
 class NavigationNotificationCoordinator {
-    private data class Candidate(
-        val key: String,
-        val state: NavigationState.State,
-        val updateOrder: Long
-    )
-
-    private val candidatesByKey = mutableMapOf<String, Candidate>()
-    private var nextUpdateOrder = 0L
+    private val candidatesByKey = linkedMapOf<String, NavigationState.State>()
     private var ownerKey: String? = null
     private var graceDeadlineMs: Long? = null
 
     @Synchronized
     fun onNotificationsInitialized(
-        payloads: List<NavigationNotificationPayload>,
-        nowMs: Long
+        payloads: List<NavigationNotificationPayload>
     ): NavigationCoordinatorDecision {
         clear()
 
@@ -53,14 +45,10 @@ class NavigationNotificationCoordinator {
                 { it.first.key }
             )
         ).forEach { (payload, state) ->
-            candidatesByKey[payload.key] = Candidate(
-                key = payload.key,
-                state = state,
-                updateOrder = ++nextUpdateOrder
-            )
+            remember(payload.key, state)
         }
 
-        return publishMostRecentCandidateOrClear(cancelExpiry = true)
+        return publishMostRecentCandidateOrClear()
     }
 
     @Synchronized
@@ -71,7 +59,7 @@ class NavigationNotificationCoordinator {
         val result = NavigationNotificationRouter.parseResult(payload)
     ) {
         is NavigationParseResult.Success -> publishSuccess(payload.key, result.state)
-        NavigationParseResult.NotNavigation -> removeNotNavigation(payload.key)
+        NavigationParseResult.NotNavigation -> onNotificationRemoved(payload.key)
         is NavigationParseResult.Malformed -> handleMalformed(payload, result, nowMs)
     }
 
@@ -81,7 +69,7 @@ class NavigationNotificationCoordinator {
         if (notificationKey != ownerKey) return ignore()
 
         clearOwner()
-        return publishMostRecentCandidateOrClear(cancelExpiry = true)
+        return publishMostRecentCandidateOrClear()
     }
 
     @Synchronized
@@ -104,7 +92,6 @@ class NavigationNotificationCoordinator {
     @Synchronized
     fun clear() {
         candidatesByKey.clear()
-        nextUpdateOrder = 0L
         clearOwner()
     }
 
@@ -112,25 +99,18 @@ class NavigationNotificationCoordinator {
         notificationKey: String,
         state: NavigationState.State
     ): NavigationCoordinatorDecision {
-        val candidate = Candidate(
-            key = notificationKey,
-            state = state,
-            updateOrder = ++nextUpdateOrder
-        )
-        candidatesByKey[notificationKey] = candidate
-        claim(candidate)
+        remember(notificationKey, state)
+        claim(notificationKey)
         return NavigationCoordinatorDecision(
             update = NavigationNotificationUpdate.Publish(state),
             cancelExpiry = true
         )
     }
 
-    private fun removeNotNavigation(notificationKey: String): NavigationCoordinatorDecision {
+    private fun remember(notificationKey: String, state: NavigationState.State) {
+        // Reinserting an existing key makes its valid update the newest fallback.
         candidatesByKey.remove(notificationKey)
-        if (notificationKey != ownerKey) return ignore()
-
-        clearOwner()
-        return publishMostRecentCandidateOrClear(cancelExpiry = true)
+        candidatesByKey[notificationKey] = state
     }
 
     private fun handleMalformed(
@@ -146,11 +126,11 @@ class NavigationNotificationCoordinator {
         candidatesByKey.remove(payload.key)
         if (payload.key != ownerKey) return ignore(metadata)
 
-        val fallback = candidatesByKey.values.maxByOrNull(Candidate::updateOrder)
+        val fallback = candidatesByKey.entries.lastOrNull()
         if (fallback != null) {
-            claim(fallback)
+            claim(fallback.key)
             return NavigationCoordinatorDecision(
-                update = NavigationNotificationUpdate.Publish(fallback.state),
+                update = NavigationNotificationUpdate.Publish(fallback.value),
                 cancelExpiry = true,
                 malformedMetadata = metadata
             )
@@ -174,23 +154,21 @@ class NavigationNotificationCoordinator {
         )
     }
 
-    private fun publishMostRecentCandidateOrClear(
-        cancelExpiry: Boolean
-    ): NavigationCoordinatorDecision {
-        val selected = candidatesByKey.values.maxByOrNull(Candidate::updateOrder)
+    private fun publishMostRecentCandidateOrClear(): NavigationCoordinatorDecision {
+        val selected = candidatesByKey.entries.lastOrNull()
             ?: return NavigationCoordinatorDecision(
                 update = NavigationNotificationUpdate.Clear,
-                cancelExpiry = cancelExpiry
+                cancelExpiry = true
             )
-        claim(selected)
+        claim(selected.key)
         return NavigationCoordinatorDecision(
-            update = NavigationNotificationUpdate.Publish(selected.state),
-            cancelExpiry = cancelExpiry
+            update = NavigationNotificationUpdate.Publish(selected.value),
+            cancelExpiry = true
         )
     }
 
-    private fun claim(candidate: Candidate) {
-        ownerKey = candidate.key
+    private fun claim(notificationKey: String) {
+        ownerKey = notificationKey
         graceDeadlineMs = null
     }
 

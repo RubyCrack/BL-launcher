@@ -8,6 +8,22 @@ import org.junit.Test
 class NavigationPayloadTextBoundaryTest {
 
     @Test
+    fun truncatesBeforeMaterializingTheSourceCharSequence() {
+        val text = object : CharSequence {
+            override val length = 1_000_000
+            override fun get(index: Int): Char = 'n'
+            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
+                assertEquals(0, startIndex)
+                assertEquals(NAVIGATION_PAYLOAD_FIELD_MAX_CHARS, endIndex)
+                return "n".repeat(endIndex)
+            }
+            override fun toString(): String = error("Full notification text must not be materialized")
+        }
+
+        assertEquals("n".repeat(NAVIGATION_PAYLOAD_FIELD_MAX_CHARS), boundedNavigationPayloadText(text))
+    }
+
+    @Test
     fun preservesNullAndShortStringWithoutReplacement() {
         val short = "Turn right"
 

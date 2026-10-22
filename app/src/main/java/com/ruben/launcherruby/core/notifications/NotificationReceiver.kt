@@ -24,14 +24,8 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 internal const val NAVIGATION_PAYLOAD_FIELD_MAX_CHARS = 512
 
-internal fun boundedNavigationPayloadText(value: CharSequence?): String? {
-    val stringValue = value?.toString() ?: return null
-    return if (stringValue.length <= NAVIGATION_PAYLOAD_FIELD_MAX_CHARS) {
-        stringValue
-    } else {
-        stringValue.substring(0, NAVIGATION_PAYLOAD_FIELD_MAX_CHARS)
-    }
-}
+internal fun boundedNavigationPayloadText(value: CharSequence?): String? =
+    value?.take(NAVIGATION_PAYLOAD_FIELD_MAX_CHARS)?.toString()
 
 class NotificationReceiver : NotificationListenerService() {
 
@@ -76,8 +70,7 @@ class NotificationReceiver : NotificationListenerService() {
             navigationCoordinator.onNotificationsInitialized(
                 active.filter { notification ->
                     NavigationNotificationRouter.isSupportedPackage(notification.packageName)
-                }.map(::toNavigationPayload),
-                SystemClock.elapsedRealtime()
+                }.map(::toNavigationPayload)
             )
         )
         registerScreenOnReceiver()

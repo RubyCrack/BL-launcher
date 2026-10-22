@@ -10,6 +10,28 @@ import org.junit.Test
 class NavigationNotificationCoordinatorTest {
 
     @Test
+    fun updatingAnExistingKeyMakesItTheNewestFallbackForRemovalAndMalformedOwner() {
+        for (malformedOwner in listOf(false, true)) {
+            val coordinator = NavigationNotificationCoordinator()
+            coordinator.onNotificationUpdated(mapsPayload(key = "old-key"), nowMs = 100L)
+            coordinator.onNotificationUpdated(wazePayload(key = "other-key"), nowMs = 200L)
+            coordinator.onNotificationUpdated(mapsPayload(key = "old-key"), nowMs = 300L)
+            coordinator.onNotificationUpdated(mapsPayload(key = "owner"), nowMs = 400L)
+
+            val promoted = if (malformedOwner) {
+                coordinator.onNotificationUpdated(malformedMapsPayload(key = "owner"), nowMs = 500L)
+            } else {
+                coordinator.onNotificationRemoved("owner")
+            }
+
+            assertPublishedManeuver(promoted, NavigationState.Maneuver.TURN_LEFT)
+            assertTrue(promoted.cancelExpiry)
+            assertSame(NavigationNotificationUpdate.Ignore, coordinator.onNotificationRemoved("other-key").update)
+            assertSame(NavigationNotificationUpdate.Clear, coordinator.onNotificationRemoved("old-key").update)
+        }
+    }
+
+    @Test
     fun removingNonOwnerKeepsNavigationUntilOwnerIsRemoved() {
         val coordinator = NavigationNotificationCoordinator()
         coordinator.onNotificationUpdated(mapsPayload(key = "maps"), nowMs = 100L)
@@ -256,9 +278,9 @@ class NavigationNotificationCoordinatorTest {
         val waze = wazePayload(key = "waze", postedAtMillis = 1_000L)
 
         val forward = NavigationNotificationCoordinator()
-            .onNotificationsInitialized(listOf(maps, waze), nowMs = 10_000L)
+            .onNotificationsInitialized(listOf(maps, waze))
         val reversed = NavigationNotificationCoordinator()
-            .onNotificationsInitialized(listOf(waze, maps), nowMs = 10_000L)
+            .onNotificationsInitialized(listOf(waze, maps))
 
         assertPublishedManeuver(forward, NavigationState.Maneuver.TURN_RIGHT)
         assertPublishedManeuver(reversed, NavigationState.Maneuver.TURN_RIGHT)
