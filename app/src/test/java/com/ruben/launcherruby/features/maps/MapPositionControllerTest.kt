@@ -143,14 +143,14 @@ class MapPositionControllerTest {
     }
 
     @Test
-    fun meaningfulTurnBypassesCadenceAndStartsTheNextCameraInterval() {
+    fun movingCameraBudgetHasNoEarlyPublication() {
         for (calm in listOf(false, true)) {
             val controller = controller()
             assertTrue(controller.shouldFollowMovingCamera(1_000L, calm, true))
-            assertFalse(controller.shouldFollowMovingCamera(1_010L, calm, true, 4.9f))
-            assertTrue(controller.shouldFollowMovingCamera(1_020L, calm, true, 5f))
-            assertFalse(controller.shouldFollowMovingCamera(1_030L, calm, true, 0f))
-            assertTrue(controller.shouldFollowMovingCamera(1_520L, calm, true, 0f))
+            for (offsetMs in 10L until controller.publicationIntervalMs(calm) step 10L) {
+                assertFalse(controller.shouldFollowMovingCamera(1_000L + offsetMs, calm, true))
+            }
+            assertTrue(controller.shouldFollowMovingCamera(1_000L + controller.publicationIntervalMs(calm), calm, true))
         }
     }
 

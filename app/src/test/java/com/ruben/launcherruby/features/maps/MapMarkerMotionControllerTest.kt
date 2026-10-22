@@ -59,7 +59,6 @@ class MapMarkerMotionControllerTest {
         h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
         h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
         h.animator.render(1f)
-        h.animator.finish()
         val starts = h.animator.startCount
         val cancels = h.animator.cancelCount
 
@@ -82,7 +81,6 @@ class MapMarkerMotionControllerTest {
 
         assertTrue(repeated.cameraFrameHandledOrPending)
         h.animator.render(1f)
-        h.animator.finish()
         assertEquals(frames + 1, h.cameraFrames.size)
         assertEquals(MOVED_POSITION, h.cameraFrames.last())
         assertEquals(1, h.animator.startCount)
@@ -232,7 +230,6 @@ class MapMarkerMotionControllerTest {
 
         h.controller.pause()
         h.animator.render(0.8f)
-        h.animator.finish()
 
         assertEquals(cancels + 1, h.animator.cancelCount)
         assertEquals(positionWrites, marker.positionWrites)
@@ -255,7 +252,6 @@ class MapMarkerMotionControllerTest {
         assertFalse(h.controller.update(MOVED_POSITION, 180f, MOVING_SPEED_MPS, 950L).cameraFrameHandledOrPending)
         assertFalse(h.controller.update(latest, 270f, MOVING_SPEED_MPS, 950L).cameraFrameHandledOrPending)
         h.animator.render(1f)
-        h.animator.finish()
         assertEquals(writes, marker.positionWrites)
         assertEquals(starts, h.animator.startCount)
         assertEquals(frames, h.cameraFrames.size)
@@ -266,7 +262,6 @@ class MapMarkerMotionControllerTest {
         assertEquals(listOf(latest), h.cameraFrames.drop(frames))
         assertEquals(starts, h.animator.startCount)
         h.animator.render(0.5f)
-        h.animator.finish()
         h.controller.resume()
         assertEquals(latest, marker.position)
         assertEquals(frames + 1, h.cameraFrames.size)
@@ -304,7 +299,6 @@ class MapMarkerMotionControllerTest {
             h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
             if (release) h.controller.release() else h.controller.detachMap()
             h.animator.render(1f)
-            h.animator.finish()
             h.controller.resume()
             h.controller.resume()
             assertEquals(1, h.markers.size)
@@ -371,6 +365,43 @@ class MapMarkerMotionControllerTest {
         assertEquals(writes, h.markers.single().positionWrites)
         h.animator.renderAt(0.8f, 60L)
         assertEquals(writes + 1, h.markers.single().positionWrites)
+    }
+
+    @Test fun retargetStartsFromLastPublishedStateWithoutReadingSdk() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(LatLng(40.002, -3.0), 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.renderAt(0.5f, 1_000L)
+        val marker = h.markers.single()
+        val publishedPosition = marker.position
+        val publishedBearing = marker.rotation
+        val positionReads = marker.positionReads
+        val rotationReads = marker.rotationReads
+
+        h.controller.update(LatLng(40.004, -3.0), 135f, MOVING_SPEED_MPS, 950L)
+
+        assertEquals(positionReads, marker.positionReads)
+        assertEquals(rotationReads, marker.rotationReads)
+        h.animator.renderAt(0.5f, 1_100L)
+        assertEquals((publishedPosition.latitude + 40.004) / 2, marker.position.latitude, 1e-9)
+        assertEquals((publishedBearing + 135f) / 2, marker.rotation, 0.01f)
+    }
+
+    @Test fun interruptedGpsBurstDoesNotReadSdkState() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 100L)
+        val marker = h.markers.single()
+        val positionReads = marker.positionReads
+        val rotationReads = marker.rotationReads
+
+        repeat(1_000) { index ->
+            h.controller.update(LatLng(40.0 + (index + 1) * 0.00001, -3.0),
+                (index % 360).toFloat(), MOVING_SPEED_MPS, 100L)
+            h.animator.renderAt(0.5f, (index + 1) * 100L)
+        }
+
+        assertEquals(positionReads, marker.positionReads)
+        assertEquals(rotationReads, marker.rotationReads)
     }
 
     @Test fun calmModeChangesBudgetDuringAnimationAndFinalFrameBypassesIt() {
@@ -440,8 +471,8 @@ class MapMarkerMotionControllerTest {
             },
             movingSpeedThresholdMps = 1.5f,
             defaultAnimationDurationMs = 950L,
-            animatorFactory = MapMarkerAnimatorFactory { _, onFrame, onEnd, onCancel ->
-                animator.attach(onFrame, onEnd, onCancel)
+            animatorFactory = MapMarkerAnimatorFactory { _, onFrame ->
+                animator.attach(onFrame)
                 animator
             },
             publicationIntervalMs = { if (calm) 200L else 50L },
@@ -456,10 +487,14 @@ class MapMarkerMotionControllerTest {
         var throwOnRemove = false
         var positionWrites = 0
         var rotationWrites = 0
+        var positionReads = 0
+        var rotationReads = 0
         val icons = mutableListOf<BitmapDescriptor>()
         override var position: LatLng = POSITION
+            get() { positionReads++; return field }
             set(value) { field = value; positionWrites++ }
         override var rotation: Float = 0f
+            get() { rotationReads++; return field }
             set(value) { field = value; rotationWrites++ }
         override fun setIcon(icon: BitmapDescriptor) { icons += icon }
         override fun remove() {
@@ -472,19 +507,13 @@ class MapMarkerMotionControllerTest {
     private class FakeMarkerAnimator : MapMarkerAnimator {
         override var duration: Long = 0L
         private var onFrame: (Float) -> Unit = {}
-        private var onEnd: () -> Unit = {}
-        private var onCancel: () -> Unit = {}
         var startCount = 0
         var cancelCount = 0
         var released = false
         var throwOnCancel = false
         var throwOnRelease = false
-        private var running = false
-
-        fun attach(onFrame: (Float) -> Unit, onEnd: () -> Unit, onCancel: () -> Unit) {
+        fun attach(onFrame: (Float) -> Unit) {
             this.onFrame = onFrame
-            this.onEnd = onEnd
-            this.onCancel = onCancel
         }
 
         var nowMs = 0L
@@ -493,18 +522,9 @@ class MapMarkerMotionControllerTest {
             nowMs = timeMs
             onFrame(fraction)
         }
-        fun finish() {
-            running = false
-            onEnd()
-        }
-        override fun start() { startCount++; running = true }
+        override fun start() { startCount++ }
         override fun cancel() {
             cancelCount++
-            if (running) {
-                running = false
-                onCancel()
-                onEnd()
-            }
             if (throwOnCancel) throw IllegalStateException("animator cancel")
         }
         override fun release() {

@@ -364,8 +364,7 @@ internal class MapCameraController(
                 !positionController.shouldFollowMovingCamera(
                     now,
                     camaraCalmadaPorTemperatura,
-                    hasPreviousPosition = ultimaCamaraPosicion != null,
-                    bearingDeltaDegrees = distanciaAngularAbs(bearing, ultimoCamaraBearing)
+                    hasPreviousPosition = ultimaCamaraPosicion != null
                 )
             ) return
             ultimaCamaraPosicion = posicion

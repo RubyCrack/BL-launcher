@@ -200,7 +200,7 @@ class MapCameraPauseTest {
         }
     }
 
-    @Test fun frequentMarkerFramesWaitForCameraBudgetButMeaningfulTurnMovesImmediately() = onMain {
+    @Test fun frequentMarkerFramesAndTurnsWaitForCameraBudget() = onMain {
         controller.setDynamicZoomEnabled(false)
         controller.resume()
         controller.attachMap(map, FALLBACK)
@@ -218,6 +218,9 @@ class MapCameraPauseTest {
         follow.invoke(controller, LATEST, 0f)
         follow.invoke(controller, LATEST, 4.9f)
         assertEquals(before, positions.size)
+        follow.invoke(controller, LATEST, 5f)
+        assertEquals(before, positions.size)
+        policy.recordCameraFollowFrame(SystemClock.elapsedRealtime() - 250L)
         follow.invoke(controller, LATEST, 5f)
         assertEquals(before + 1, positions.size)
         assertEquals(5f, positions.last().bearing, 0f)

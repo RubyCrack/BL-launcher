@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.features.maps
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.location.Location
 import android.os.SystemClock
@@ -39,9 +37,7 @@ internal interface MapMarkerAnimator {
 internal fun interface MapMarkerAnimatorFactory {
     fun create(
         defaultDurationMs: Long,
-        onFrame: (Float) -> Unit,
-        onEnd: () -> Unit,
-        onCancel: () -> Unit
+        onFrame: (Float) -> Unit
     ): MapMarkerAnimator
 }
 
@@ -83,31 +79,21 @@ private class GoogleMapMarkerHandle(
 private object AndroidMapMarkerAnimatorFactory : MapMarkerAnimatorFactory {
     override fun create(
         defaultDurationMs: Long,
-        onFrame: (Float) -> Unit,
-        onEnd: () -> Unit,
-        onCancel: () -> Unit
+        onFrame: (Float) -> Unit
     ): MapMarkerAnimator = AndroidMapMarkerAnimator(
         defaultDurationMs = defaultDurationMs,
-        onFrame = onFrame,
-        onEnd = onEnd,
-        onCancel = onCancel
+        onFrame = onFrame
     )
 }
 
 private class AndroidMapMarkerAnimator(
     defaultDurationMs: Long,
-    onFrame: (Float) -> Unit,
-    onEnd: () -> Unit,
-    onCancel: () -> Unit
+    onFrame: (Float) -> Unit
 ) : MapMarkerAnimator {
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = defaultDurationMs
         interpolator = LinearInterpolator()
         addUpdateListener { valueAnimator -> onFrame(valueAnimator.animatedFraction) }
-        addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) = onEnd()
-            override fun onAnimationCancel(animation: Animator) = onCancel()
-        })
     }
 
     override var duration: Long
@@ -121,7 +107,6 @@ private class AndroidMapMarkerAnimator(
 
     override fun release() {
         animator.removeAllUpdateListeners()
-        animator.removeAllListeners()
         animator.cancel()
     }
 }
@@ -147,7 +132,6 @@ internal class MapMarkerMotionController(
         movementThresholdDegrees = movementThresholdDegrees
     )
     private val reusableFrame = MapMarkerFrame()
-    private val animationEndGate = MapMarkerAnimationEndGate()
     private val distanceBuffer = FloatArray(1)
 
     private var paused = false
@@ -160,14 +144,11 @@ internal class MapMarkerMotionController(
     private var targetBearing = 0f
     private var lastPublicationMs: Long? = null
     private var lastRenderedBearing = -1f
-    private var lastRenderedLatitude = Double.MAX_VALUE
-    private var lastRenderedLongitude = Double.MAX_VALUE
+    private var lastRenderedPosition: LatLng? = null
 
     private val animator = animatorFactory.create(
         defaultAnimationDurationMs,
-        ::renderFrame,
-        ::onAnimationEnd,
-        ::onAnimationCancel
+        ::renderFrame
     )
 
     fun pause() {
@@ -196,8 +177,7 @@ internal class MapMarkerMotionController(
         lastPublicationMs = null
         from = destination
         fromBearing = targetBearing
-        lastRenderedLatitude = destination.latitude
-        lastRenderedLongitude = destination.longitude
+        lastRenderedPosition = destination
         lastRenderedBearing = targetBearing
         if (shouldFollowCamera()) {
             if (existing == null) onInitialPosition(destination, targetBearing)
@@ -233,8 +213,7 @@ internal class MapMarkerMotionController(
             target = destination
             fromBearing = bearing
             targetBearing = bearing
-            lastRenderedLatitude = destination.latitude
-            lastRenderedLongitude = destination.longitude
+            lastRenderedPosition = destination
             lastRenderedBearing = bearing
             return if (onInitialPosition(destination, bearing)) {
                 CAMERA_FRAME_HANDLED_OR_PENDING
@@ -244,9 +223,9 @@ internal class MapMarkerMotionController(
         }
 
         if (target == destination && targetBearing == bearing) {
-            return if (shouldFollowCamera() && from != destination &&
-                (destination.latitude != lastRenderedLatitude || destination.longitude != lastRenderedLongitude)
-            ) CAMERA_FRAME_HANDLED_OR_PENDING else NO_CAMERA_FRAME
+            return if (shouldFollowCamera() && lastRenderedPosition != destination) {
+                CAMERA_FRAME_HANDLED_OR_PENDING
+            } else NO_CAMERA_FRAME
         }
 
         target?.let { previousTarget ->
@@ -264,16 +243,18 @@ internal class MapMarkerMotionController(
             }
         }
 
+        val renderedPosition = checkNotNull(lastRenderedPosition)
         val cameraFramePending = shouldFollowCamera() && frameResolver.willUpdatePosition(
             latitude = destination.latitude,
             longitude = destination.longitude,
-            lastRenderedLatitude = lastRenderedLatitude,
-            lastRenderedLongitude = lastRenderedLongitude
+            lastRenderedLatitude = renderedPosition.latitude,
+            lastRenderedLongitude = renderedPosition.longitude
         )
-        from = from ?: destination
+        animator.cancel()
+        from = renderedPosition
+        fromBearing = lastRenderedBearing
         target = destination
         targetBearing = bearing
-        animator.cancel()
         animator.duration = animationDurationMs
         animator.start()
         work?.record(MapWorkEvent.MARKER_ANIMATION_START)
@@ -313,8 +294,7 @@ internal class MapMarkerMotionController(
         targetBearing = 0f
         lastRenderedBearing = -1f
         lastPublicationMs = null
-        lastRenderedLatitude = Double.MAX_VALUE
-        lastRenderedLongitude = Double.MAX_VALUE
+        lastRenderedPosition = null
     }
 
     private fun renderFrame(fraction: Float) {
@@ -329,6 +309,7 @@ internal class MapMarkerMotionController(
         val currentMarker = marker ?: return
         val start = from ?: return
         val destination = target ?: return
+        val renderedPosition = lastRenderedPosition ?: return
         frameResolver.resolveInto(
             output = reusableFrame,
             fromLatitude = start.latitude,
@@ -339,14 +320,14 @@ internal class MapMarkerMotionController(
             toBearing = targetBearing,
             fraction = fraction,
             lastRenderedBearing = lastRenderedBearing,
-            lastRenderedLatitude = lastRenderedLatitude,
-            lastRenderedLongitude = lastRenderedLongitude
+            lastRenderedLatitude = renderedPosition.latitude,
+            lastRenderedLongitude = renderedPosition.longitude
         )
 
         // Spatial deadbands apply only between frames; the destination must not drift.
         if (finalFrame) {
-            reusableFrame.updatePosition = reusableFrame.latitude != lastRenderedLatitude ||
-                reusableFrame.longitude != lastRenderedLongitude
+            reusableFrame.updatePosition = reusableFrame.latitude != renderedPosition.latitude ||
+                reusableFrame.longitude != renderedPosition.longitude
             reusableFrame.updateBearing = reusableFrame.bearing != lastRenderedBearing
         }
         if (reusableFrame.updateBearing || reusableFrame.updatePosition) lastPublicationMs = nowMs
@@ -359,27 +340,8 @@ internal class MapMarkerMotionController(
             val position = LatLng(reusableFrame.latitude, reusableFrame.longitude)
             currentMarker.position = position
             work?.record(MapWorkEvent.MARKER_POSITION)
-            lastRenderedLatitude = reusableFrame.latitude
-            lastRenderedLongitude = reusableFrame.longitude
+            lastRenderedPosition = position
             if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)
-        }
-    }
-
-    private fun onAnimationEnd() {
-        val shouldCommit = animationEndGate.shouldCommitTargetOnEnd()
-        if (paused) return
-        if (shouldCommit) {
-            target?.let { from = it }
-            fromBearing = targetBearing
-        }
-    }
-
-    private fun onAnimationCancel() {
-        animationEndGate.onAnimationCancelled()
-        if (paused) return
-        marker?.let {
-            from = it.position
-            fromBearing = it.rotation
         }
     }
 
