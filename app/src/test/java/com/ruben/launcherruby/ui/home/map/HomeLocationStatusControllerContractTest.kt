@@ -60,8 +60,8 @@ class HomeLocationStatusControllerContractTest {
         assertTrue(source.contains("updateGnssSignal: (GnssSignalSnapshot) -> Unit"))
         assertTrue(source.contains("GnssSignalSnapshot(nuevaCalidad, usados, cn0Max)"))
         assertTrue(source.contains("updateGnssQuality(nuevaCalidad)"))
-        assertTrue(source.contains("if (snapshot != controller.lastGnssSignal)"))
-        assertTrue(source.contains("updateGnssSignal(GnssSignalSnapshot())"))
+        assertTrue(source.contains("if (snapshot == controller.lastGnssSignal) return"))
+        assertTrue(source.contains("updateGnssSignal(lastGnssSignal)"))
     }
 
     @Test
@@ -72,7 +72,7 @@ class HomeLocationStatusControllerContractTest {
         val expiry = source.substringAfter("private fun onFreshLocationFix(sampledAtMs: Long)")
             .substringBefore("private fun cancelGpsFixExpiry()")
         val stop = source.substringAfter("fun stopGps()")
-            .substringBefore("fun updateStatusIcons()")
+            .substringBefore("private fun publishHomeGpsStatus(")
 
         assertTrue(expiry.contains("onFixExpired()"))
         assertTrue(expiry.contains("publishGpsSpeed(null)"))

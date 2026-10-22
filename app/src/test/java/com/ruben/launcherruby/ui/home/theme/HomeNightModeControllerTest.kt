@@ -24,59 +24,61 @@ class HomeNightModeControllerTest {
     private var endHour = 7
     private var distanceMeters = 0f
     private var locationCopies = 0
-    private val headlightThemes = mutableListOf<Boolean?>()
     private val mapNightStates = mutableListOf<Boolean>()
     private val modeAlphas = mutableListOf<Float>()
 
     @Test
-    fun forcedModesIgnoreHeadlightChanges() {
-        val controller = controller()
-
+    fun forcedModesOverrideScheduleAndSolarResult() {
+        val controller = controller(solarNight = { error("Forced mode must not calculate solar night") })
+        controller.onLocation(Location("known-position"))
+        currentHour = 12
         controller.setMode("on")
-        controller.onLightsChanged(true)
-        controller.onLightsChanged(false)
+        controller.apply()
+        currentHour = 23
         controller.setMode("off")
-        controller.onLightsChanged(true)
+        controller.apply()
 
-        assertTrue(headlightThemes.isEmpty())
+        assertEquals(listOf(true, false), mapNightStates)
     }
 
     @Test
-    fun firstUnknownHeadlightValueKeepsTheCurrentTheme() {
-        val controller = controller()
-        controller.setMode("auto")
+    fun gpsWithoutSolarResultFallsBackToSchedule() {
+        val controller = controller(solarNight = { null })
+        controller.setMode("gps")
+        currentHour = 23
+        controller.onLocation(Location("solar-unavailable"))
+        currentHour = 12
+        controller.applyIfAutomatic()
 
-        controller.onLightsChanged(null)
-
-        assertTrue(headlightThemes.isEmpty())
+        assertEquals(listOf(true, false), mapNightStates)
     }
 
     @Test
-    fun returningToAutomaticModeAppliesTheTransitionIgnoredWhileForced() {
-        val controller = controller()
-        controller.setMode("auto")
-        controller.onLightsChanged(true)
-        controller.setMode("on")
-        controller.onLightsChanged(false)
+    fun automaticAndUnknownModesUseScheduleWithoutCalculatingSolarNight() {
+        for (mode in listOf("auto", "unknown")) {
+            mapNightStates.clear()
+            val controller = controller(solarNight = { error("Schedule must not calculate solar night") })
+            controller.onLocation(Location("known-position"))
+            controller.setMode(mode)
+            currentHour = 23
+            controller.apply()
+            currentHour = 12
+            controller.apply()
 
-        controller.setMode("auto")
-        controller.onLightsChanged(false)
-
-        assertEquals(listOf(true, false), headlightThemes)
+            assertEquals(mode, listOf(true, false), mapNightStates)
+        }
     }
 
     @Test
-    fun automaticModesApplyOnlyHeadlightTransitions() {
-        val controller = controller()
-        controller.setMode("auto")
+    fun clearDiscardsSolarPositionAndReplaysTheScheduledState() {
+        val controller = controller(solarNight = { false })
+        controller.setMode("gps")
+        currentHour = 23
+        controller.onLocation(Location("daylight-position"))
+        controller.clear()
+        controller.apply()
 
-        controller.onLightsChanged(true)
-        controller.onLightsChanged(true)
-        controller.onLightsChanged(false)
-        controller.onLightsChanged(false)
-        controller.onLightsChanged(null)
-
-        assertEquals(listOf(true, false, null), headlightThemes)
+        assertEquals(listOf(false, true), mapNightStates)
     }
 
     @Test
@@ -156,7 +158,6 @@ class HomeNightModeControllerTest {
             currentHour = { 23 },
             nightStartHour = { 21 },
             nightEndHour = { 7 },
-            applyHeadlightTheme = {},
             applyMapNight = { if (mapReady) delivered += it },
             applyModeAlpha = {}
         )
@@ -178,7 +179,6 @@ class HomeNightModeControllerTest {
             currentHour = { hourReads++; 12 },
             nightStartHour = { startReads++; 21 },
             nightEndHour = { endReads++; 7 },
-            applyHeadlightTheme = {},
             applyMapNight = {},
             applyModeAlpha = {},
             solarNight = { true },
@@ -204,7 +204,6 @@ class HomeNightModeControllerTest {
         currentHour = { currentHour },
         nightStartHour = { startHour },
         nightEndHour = { endHour },
-        applyHeadlightTheme = { headlightThemes += it },
         applyMapNight = { mapNightStates += it },
         applyModeAlpha = { modeAlphas += it },
         solarNight = solarNight,

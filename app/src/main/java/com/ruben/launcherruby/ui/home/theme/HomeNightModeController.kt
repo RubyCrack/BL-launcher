@@ -3,11 +3,11 @@ package com.ruben.launcherruby.ui.home.theme
 import android.location.Location
 import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
 
+/** Headlights/DRL are independent of the launcher's selected night mode. */
 class HomeNightModeController(
     private val currentHour: () -> Int,
     private val nightStartHour: () -> Int,
     private val nightEndHour: () -> Int,
-    private val applyHeadlightTheme: (Boolean?) -> Unit,
     private val applyMapNight: (Boolean) -> Unit,
     private val applyModeAlpha: (Float) -> Unit,
     private val solarNight: (Location) -> Boolean? = {
@@ -21,7 +21,6 @@ class HomeNightModeController(
     var mode: String = ""
         private set
 
-    private var lastLights: Boolean? = null
     private var lastNight: Boolean? = null
     private var lastLocation: Location? = null
 
@@ -44,23 +43,14 @@ class HomeNightModeController(
         else -> scheduledNight()
     }
 
-    private fun scheduledNight(): Boolean = HomeNightModePolicy.isNight(
-        mode = "auto",
+    private fun scheduledNight(): Boolean = HomeNightModePolicy.isScheduledNight(
         currentHour = currentHour(),
         startHour = nightStartHour(),
-        endHour = nightEndHour(),
-        solarNight = null
+        endHour = nightEndHour()
     )
 
     fun applyIfAutomatic() {
         if (mode == "auto" || mode == "gps") apply()
-    }
-
-    fun onLightsChanged(lights: Boolean?) {
-        if (mode == "on" || mode == "off") return
-        if (lights == lastLights) return
-        lastLights = lights
-        applyHeadlightTheme(lights)
     }
 
     fun onLocation(location: Location) {
@@ -76,7 +66,6 @@ class HomeNightModeController(
     }
 
     fun clear() {
-        lastLights = null
         lastNight = null
         lastLocation = null
     }

@@ -45,7 +45,7 @@ class HomeTelemetryTerminalStateTest {
                 })
                 coordinator.attach(home, output)
                 val location = HomeLocationStatusController(
-                    context, prefs, owner,
+                    context, prefs,
                     isActivityDestroyed = { field(coordinator, "activity") == null },
                     updateGpsSpeed = {}, updateMapPosition = {}, updateWeatherPosition = {},
                     updateGnssQuality = {}, onFixExpired = {},
@@ -54,6 +54,11 @@ class HomeTelemetryTerminalStateTest {
                             ?.onGpsStatusChanged?.invoke(status)
                     }
                 )
+                val icons = HomeStatusIconsController(
+                    context, prefs, owner,
+                    isActivityDestroyed = { field(coordinator, "activity") == null }, gpsQuality = { location.gnssQuality }
+                )
+                setField(coordinator, "statusIconsController", icons)
                 val failure = IllegalStateException("Injected ticker cancellation failure")
                 var tickerRemovals = 0
                 val fusion = HomeMapFusionController(
@@ -69,7 +74,7 @@ class HomeTelemetryTerminalStateTest {
                 )
                 val observers = listOf(Job(), Job(), Job())
                 try {
-                    location.bindIcons(ImageView(context), ImageView(context))
+                    icons.bindIcons(ImageView(context), ImageView(context))
                     assertEquals(initialObservers + 1, owner.lifecycle.observerCount)
                     setField(location, "lastHomeGpsStatus", HomeGpsStatus.WAITING)
                     setField(coordinator, "locationController", location)
@@ -84,13 +89,14 @@ class HomeTelemetryTerminalStateTest {
                     assertEquals(1, tickerRemovals)
                     observers.forEach { assertTrue(it.isCancelled) }
                     listOf("activity", "output", "telemetryObserver", "mcuObserver", "radarObserver",
-                        "radarRuntimeController", "locationController", "fusionController",
+                        "radarRuntimeController", "locationController", "statusIconsController", "fusionController",
                         "budgetController", "safetyController").forEach {
                         assertNull("Telemetry kept $it", field(coordinator, it))
                     }
-                    listOf("iconGps", "iconBluetooth", "lifecycleOwner", "statusIconJob",
-                        "locationListener", "gnssCallback", "providersChangedReceiver", "gpsFixExpiryRunnable"
+                    listOf("locationListener", "gnssCallback", "providersChangedReceiver", "gpsFixExpiryRunnable"
                     ).forEach { assertNull("Location kept $it", field(location, it)) }
+                    listOf("iconGps", "iconBluetooth", "lifecycleOwner", "statusIconJob", "onStatusIconsSampled")
+                        .forEach { assertNull("Icons kept $it", field(icons, it)) }
                     assertEquals(initialObservers, owner.lifecycle.observerCount)
                     coordinator.detach()
                     assertEquals(1, tickerRemovals)

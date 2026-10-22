@@ -256,7 +256,7 @@ class HomeTelemetryCoordinatorTest {
         }
         val resourceFields = listOf(
             "telemetryObserver", "mcuObserver", "radarObserver", "radarRuntimeController",
-            "locationController", "fusionController", "budgetController", "safetyController"
+            "locationController", "statusIconsController", "fusionController", "budgetController", "safetyController"
         )
     }
 }

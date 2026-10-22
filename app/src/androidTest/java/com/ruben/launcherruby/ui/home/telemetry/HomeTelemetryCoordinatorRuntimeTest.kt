@@ -30,13 +30,19 @@ class HomeTelemetryCoordinatorRuntimeTest {
             val coordinator = HomeTelemetryCoordinator().apply { attach(home) }
             var terminalSpeedUpdates = 0
             val location = HomeLocationStatusController(
-                context, context.getSharedPreferences("telemetry-detach-test", Context.MODE_PRIVATE), owner,
+                context, context.getSharedPreferences("telemetry-detach-test", Context.MODE_PRIVATE),
                 isActivityDestroyed = { field(coordinator, "activity") == null },
                 updateGpsSpeed = { if (field(coordinator, "activity") != null) terminalSpeedUpdates++ },
                 updateMapPosition = {}, updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
             )
+            val icons = HomeStatusIconsController(
+                context, context.getSharedPreferences("telemetry-detach-test", Context.MODE_PRIVATE), owner,
+                isActivityDestroyed = { field(coordinator, "activity") == null }, gpsQuality = { location.gnssQuality }
+            )
+            coordinator.javaClass.getDeclaredField("statusIconsController").apply { isAccessible = true }
+                .set(coordinator, icons)
             try {
-                location.bindIcons(ImageView(context), ImageView(context))
+                icons.bindIcons(ImageView(context), ImageView(context))
                 assertEquals(initialObservers + 1, owner.lifecycle.observerCount)
                 coordinator.javaClass.getDeclaredField("locationController").apply { isAccessible = true }
                     .set(coordinator, location)
@@ -44,8 +50,10 @@ class HomeTelemetryCoordinatorRuntimeTest {
                 coordinator.detach()
                 assertNull(field(coordinator, "activity"))
                 assertNull(field(coordinator, "locationController"))
-                listOf("iconGps", "iconBluetooth", "lifecycleOwner", "statusIconJob",
-                    "locationListener", "gnssCallback", "providersChangedReceiver", "gpsFixExpiryRunnable"
+                assertNull(field(coordinator, "statusIconsController"))
+                listOf("iconGps", "iconBluetooth", "lifecycleOwner", "statusIconJob", "onStatusIconsSampled")
+                    .forEach { assertNull(it, field(icons, it)) }
+                listOf("locationListener", "gnssCallback", "providersChangedReceiver", "gpsFixExpiryRunnable"
                 ).forEach { assertNull(it, field(location, it)) }
                 assertEquals(initialObservers, owner.lifecycle.observerCount)
                 assertEquals("Detach must publish the final GPS speed before dropping Home", 1, terminalSpeedUpdates)

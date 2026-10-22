@@ -6,10 +6,6 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.SystemClock
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.events.LauncherEventBus
@@ -18,7 +14,6 @@ import com.ruben.launcherruby.core.safety.DrivingState
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
@@ -160,9 +155,6 @@ class HomeLocationGpsIntegrityTest {
     ) {
         private val context = instrumentation.targetContext.applicationContext
         private val prefsName = "gps-integrity-${UUID.randomUUID()}"
-        private val owner = object : LifecycleOwner {
-            override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
-        }
         @Suppress("UNCHECKED_CAST")
         private val health = LauncherEventBus.javaClass.getDeclaredField("_health").apply { isAccessible = true }
             .get(LauncherEventBus) as MutableStateFlow<LauncherEventBus.HealthState>
@@ -174,7 +166,7 @@ class HomeLocationGpsIntegrityTest {
         val weather = mutableListOf<Location>()
         val statuses = mutableListOf<HomeGpsStatus>()
         val controller = HomeLocationStatusController(
-            context, context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), owner,
+            context, context.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
             isActivityDestroyed = { false }, updateGpsSpeed = { speeds += it },
             updateMapPosition = { map += it }, updateWeatherPosition = { weather += it },
             updateGnssQuality = {}, onFixExpired = onExpired,
@@ -199,7 +191,6 @@ class HomeLocationGpsIntegrityTest {
 
         fun close() {
             controller.stopGpsForScreenStop()
-            owner.lifecycleScope.cancel()
             health.value = savedHealth
             drivingGps.set(DrivingActionSignals, savedDrivingGps)
             context.deleteSharedPreferences(prefsName)

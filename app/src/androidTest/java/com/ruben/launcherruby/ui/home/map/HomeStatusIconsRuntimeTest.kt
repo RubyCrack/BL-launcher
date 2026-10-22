@@ -8,9 +8,10 @@ import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.ui.home.telemetry.HomeStatusIconsController
+import com.ruben.launcherruby.ui.home.telemetry.HomeStatusIconsState
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -27,21 +28,45 @@ import org.junit.runner.RunWith
 class HomeStatusIconsRuntimeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun gpsIconAndCruiseShareOneProviderRead() = withFixture { f ->
+        instrumentation.uiAutomation.grantRuntimePermission(
+            f.context.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION
+        )
+        onMain {
+            bluetoothSnapshot().value = bluetoothSnapshot().value.copy(a2dpConnected = true)
+            f.controller.bindIcons(f.icon, null) {}
+        }
+        f.joinSample()
+        assertEquals("GPS icon and Cruise must use the same provider sample", 1, f.context.gpsReads.get())
+    }
+
+    @Test fun gpsIconWithoutPermissionDoesNotReadProvider() = withFixture { f ->
+        onMain {
+            f.context.denyLocationPermission = true
+            f.controller.bindIcons(f.icon, null)
+        }
+        f.joinSample()
+        assertEquals(0, f.context.gpsReads.get())
+        assertEquals(Color.parseColor("#555555"), f.icon.imageTintList!!.defaultColor)
+    }
+
     @Test fun cruiseUsesTheSameOffMainOemSampleAndClearsItsRendererOnDetach() = withFixture { f ->
         var sample: HomeStatusIconsState? = null
         onMain {
             bluetoothSnapshot().value = bluetoothSnapshot().value.copy(a2dpConnected = true)
-            f.controller.onStatusIconsSampled = {
+            f.controller.bindIcons(null, null) {
                 assertEquals(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
                 sample = it
             }
-            f.controller.bindIcons(null, null)
         }
         f.joinSample()
         assertEquals(com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState.CONNECTED, sample?.bluetooth)
         assertEquals(0, f.context.bluetoothReads.get())
         assertEquals(1, f.context.gpsReads.get())
-        onMain { f.controller.detach(); assertNull(f.controller.onStatusIconsSampled) }
+        onMain {
+            f.controller.detach()
+            assertNull(f.field("onStatusIconsSampled"))
+        }
     }
 
     @Test fun missingIconsDoNotReadServicesAndBluetoothOnlyDoesNotReadGps() = withFixture { f ->
@@ -99,7 +124,7 @@ class HomeStatusIconsRuntimeTest {
         assertTrue(f.context.started[0].await(3, TimeUnit.SECONDS))
         onMain {
             f.owner.registry.currentState = Lifecycle.State.CREATED
-            f.controller.stopGpsForScreenStop()
+            f.controller.invalidate()
             repeat(10) { f.controller.updateStatusIcons() }
         }
         f.context.release[0].countDown()
@@ -122,10 +147,16 @@ class HomeStatusIconsRuntimeTest {
     }
 
     private class BlockingContext(base: Context) : ContextWrapper(base) {
+        var denyLocationPermission = false
         val bluetoothReads = AtomicInteger()
         val gpsReads = AtomicInteger()
         val started = List(2) { CountDownLatch(1) }
         val release = List(2) { CountDownLatch(1) }
+        override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
+            if (denyLocationPermission && permission == android.Manifest.permission.ACCESS_FINE_LOCATION)
+                android.content.pm.PackageManager.PERMISSION_DENIED
+            else super.checkPermission(permission, pid, uid)
+
         override fun getSystemService(name: String): Any? {
             if (name in listOf(BLUETOOTH_SERVICE, LOCATION_SERVICE, CONNECTIVITY_SERVICE))
                 assertNotEquals(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
@@ -146,16 +177,20 @@ class HomeStatusIconsRuntimeTest {
         val owner = Owner().apply { registry.currentState = Lifecycle.State.RESUMED }
         val context = BlockingContext(instrumentation.targetContext)
         val icon = ImageView(context).apply { imageTintList = ColorStateList.valueOf(Color.MAGENTA) }
-        val controller = HomeLocationStatusController(
+        val controller = HomeStatusIconsController(
             context, context.getSharedPreferences("status-icons-test", Context.MODE_PRIVATE), owner,
-            isActivityDestroyed = { false }, updateGpsSpeed = {}, updateMapPosition = {},
-            updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
+            isActivityDestroyed = { false }, gpsQuality = {
+                assertEquals(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
+                null
+            }
         )
+        fun field(name: String): Any? = controller.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(controller)
+
         fun joinSample() {
             var job: Job? = null
             onMain {
-                job = controller.javaClass.getDeclaredField("statusIconJob").apply { isAccessible = true }
-                    .get(controller) as? Job
+                job = field("statusIconJob") as? Job
             }
             runBlocking { withTimeout(5_000L) { job?.join() } }
             instrumentation.waitForIdleSync()
@@ -170,7 +205,11 @@ class HomeStatusIconsRuntimeTest {
         try { block(fixture) } finally {
             fixture.context.release.forEach { it.countDown() }
             fixture.joinSample()
-            onMain { fixture.owner.registry.currentState = Lifecycle.State.DESTROYED; snapshot.value = saved }
+            onMain {
+                fixture.controller.detach()
+                fixture.owner.registry.currentState = Lifecycle.State.DESTROYED
+                snapshot.value = saved
+            }
         }
     }
 

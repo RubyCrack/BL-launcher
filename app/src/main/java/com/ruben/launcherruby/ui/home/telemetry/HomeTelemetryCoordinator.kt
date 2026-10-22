@@ -56,6 +56,7 @@ internal class HomeTelemetryCoordinator {
     private var radarRuntimeController: RadarRuntimeController? = null
     private val radarRecordDeliveryGate = HomeRadarRecordDeliveryGate()
     private var locationController: HomeLocationStatusController? = null
+    private var statusIconsController: HomeStatusIconsController? = null
     private var fusionController: HomeMapFusionController? = null
     private var budgetController: HomeThermalBudgetController? = null
     private var safetyController: HomeHmiSafetyController? = null
@@ -113,21 +114,33 @@ internal class HomeTelemetryCoordinator {
         mcuObserver = scope.launch { JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
     }
 
-    fun bindIcons(gps: ImageView?, bluetooth: ImageView?, renderStatus: ((com.ruben.launcherruby.ui.home.map.HomeStatusIconsState) -> Unit)? = null) {
-        locationStatusController.onStatusIconsSampled = renderStatus
-        locationStatusController.bindIcons(gps, bluetooth)
-    }
+    fun bindIcons(gps: ImageView?, bluetooth: ImageView?, renderStatus: ((HomeStatusIconsState) -> Unit)? = null) =
+        statusIcons.bindIcons(gps, bluetooth, renderStatus)
     val speedSnapshot: GpsSpeedSnapshot get() = locationStatusController.speedSnapshot
-    fun startSensors() = locationStatusController.startGps()
+    fun startSensors() {
+        statusIconsController?.invalidate()
+        locationStatusController.startGps()
+    }
     fun stopSensors() {
         BestEffortCleanupRunner.run(
+            { statusIconsController?.invalidate() },
             { fusionController?.stop() },
             { locationController?.stopGpsForScreenStop() }
         )?.let { throw it }
     }
-    fun updateStatusIcons() = locationStatusController.updateStatusIcons()
-    fun updateStatusIconsIfNeeded() = locationStatusController.updateStatusIconsIfNeeded()
+    fun updateStatusIcons() = statusIcons.updateStatusIcons()
+    fun updateStatusIconsIfNeeded() = statusIcons.updateStatusIconsIfNeeded()
     fun startFusion() = mapFusionController.start()
+
+    private val statusIcons: HomeStatusIconsController
+        get() = statusIconsController ?: run {
+            val owner = checkNotNull(activity)
+            HomeStatusIconsController(
+                owner.applicationContext, owner.prefs, owner,
+                isActivityDestroyed = { activity?.let { it.isDestroyed || it.isFinishing } ?: true },
+                gpsQuality = { locationController?.gnssQuality }
+            )
+        }.also { statusIconsController = it }
 
     private val mapFusionController: HomeMapFusionController
         get() = fusionController ?: run {
@@ -161,10 +174,10 @@ internal class HomeTelemetryCoordinator {
             HomeLocationStatusController(
                 owner.applicationContext,
                 owner.prefs,
-                owner,
                 isActivityDestroyed = { activity?.let { it.isDestroyed || it.isFinishing } ?: true },
                 updateGpsSpeed = { output?.onGpsSpeedChanged?.invoke(it) },
                 updateMapPosition = { loc ->
+                    statusIconsController?.updateStatusIconsIfNeeded()
                     mapFusionController.onGpsLocation(loc)
                     output?.onGpsLocationChanged?.invoke(loc)
                 },
@@ -172,7 +185,8 @@ internal class HomeTelemetryCoordinator {
                 updateGnssQuality = mapFusionController::onGnssQualityChanged,
                 onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
                 updateGnssSignal = { output?.onGnssSignalChanged?.invoke(it) },
-                updateHomeGpsStatus = { output?.onGpsStatusChanged?.invoke(it) }
+                updateHomeGpsStatus = { output?.onGpsStatusChanged?.invoke(it) },
+                onGpsIndicatorInvalidated = { statusIconsController?.updateStatusIcons() }
             )
         }.also { locationController = it }
 
@@ -279,6 +293,7 @@ internal class HomeTelemetryCoordinator {
                 { releaseRadar() },
                 { unregisterTelemetry() },
                 { fusion?.stop() },
+                { statusIconsController?.detach() },
                 // Publish final GPS status while its existing Home surface is still reachable.
                 { location?.detach() }
             )?.let { throw it }
@@ -289,6 +304,7 @@ internal class HomeTelemetryCoordinator {
             mcuObserver = null
             fusionController = null
             locationController = null
+            statusIconsController = null
             budgetController = null
             safetyController = null
             reverseActive = null

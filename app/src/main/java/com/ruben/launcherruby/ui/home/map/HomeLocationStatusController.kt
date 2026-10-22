@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
@@ -18,14 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.widget.ImageView
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.toColorInt
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.diagnostics.recording.GpsRateSummaryWindow
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -33,25 +25,11 @@ import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssFixQualityResolver
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
-import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
-import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
-import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
-import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
 import java.util.Locale
 import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
 
 internal enum class HomeLocationProvider { GPS, NETWORK }
-
-internal data class HomeStatusIconsState(
-    val gpsColor: Int?,
-    val bluetooth: BluetoothConnectionState,
-    val wifiConnected: Boolean = false,
-    val gpsEnabled: Boolean = false
-)
 
 internal data class HomeLocationProviderTransition(
     val currentProvider: HomeLocationProvider?,
@@ -95,7 +73,6 @@ internal object HomeLocationProviderRegistrationPolicy {
 class HomeLocationStatusController(
     private val context: Context,
     private val prefs: SharedPreferences,
-    lifecycleOwner: LifecycleOwner,
     private val isActivityDestroyed: () -> Boolean,
     private val updateGpsSpeed: (Int?) -> Unit,
     private val updateMapPosition: (Location) -> Unit,
@@ -104,6 +81,7 @@ class HomeLocationStatusController(
     private val onFixExpired: () -> Unit,
     private val updateGnssSignal: (GnssSignalSnapshot) -> Unit = {},
     private val updateHomeGpsStatus: (HomeGpsStatus) -> Unit = {},
+    private val onGpsIndicatorInvalidated: () -> Unit = {},
     private val registerGnss: (LocationManager, GnssStatus.Callback, Handler) -> Boolean =
         { manager, callback, handler ->
             try {
@@ -113,61 +91,29 @@ class HomeLocationStatusController(
             }
         }
 ) {
-    private var lifecycleOwner: LifecycleOwner? = lifecycleOwner
-    private val lifecycleScope = lifecycleOwner.lifecycleScope
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
     private var selectedProvider: HomeLocationProvider? = null
     private var providersChangedReceiver: BroadcastReceiver? = null
     private var providerSessionGeneration = 0L
     private var gpsSessionActive = false
-    private var iconGps: ImageView? = null
-    private var iconBluetooth: ImageView? = null
-    internal var onStatusIconsSampled: ((HomeStatusIconsState) -> Unit)? = null
-    private var lastStatusIconUpdate = 0L
-    private var statusIconGeneration = 0L
-    private var statusIconJob: Job? = null
-    private var statusIconRefreshPending = false
     var speedSnapshot = GpsSpeedSnapshot(0L, -1)
         private set
     private var gnssCallback: SafeGnssStatusCallback? = null
     private var gnssRegistrationAttempts = 0
     private val statusHandler = Handler(Looper.getMainLooper())
     private var gpsFixExpiryRunnable: Runnable? = null
-    // Calidad de fix derivada del callback GNSS (WIN3). Escrita en el hilo del callback,
-    // leída en resolveGpsColor() sobre DispatcherProvider.io → @Volatile.
-    @Volatile private var lastFixQuality: GnssFixQuality? = null
     private var lastGnssSignal = GnssSignalSnapshot()
     private var lastHomeGpsStatus = HomeGpsStatus.INACTIVE
 
-    private val lifecycleObserver = object : DefaultLifecycleObserver {
-        override fun onStop(owner: LifecycleOwner) = invalidateStatusIcons()
-    }
-
-    init {
-        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
-    }
+    internal val gnssQuality: GnssFixQuality? get() = lastGnssSignal.quality
 
     fun detach() {
         try {
             stopGpsForScreenStop()
         } finally {
-            lifecycleOwner?.lifecycle?.removeObserver(lifecycleObserver)
-            lifecycleOwner = null
-            iconGps = null
-            iconBluetooth = null
-            onStatusIconsSampled = null
             locationManager = null
-            statusIconJob?.cancel()
-            statusIconJob = null
         }
-    }
-
-    fun bindIcons(iconGps: ImageView?, iconBluetooth: ImageView?) {
-        invalidateStatusIcons()
-        this.iconGps = iconGps
-        this.iconBluetooth = iconBluetooth
-        updateStatusIcons()
     }
 
     @SuppressLint("MissingPermission")
@@ -320,7 +266,7 @@ class HomeLocationStatusController(
                     providersChangedReceiver !== this ||
                     intent?.action != LocationManager.PROVIDERS_CHANGED_ACTION
                 ) return
-                if (refreshLocationProvider()) updateStatusIcons()
+                if (refreshLocationProvider()) onGpsIndicatorInvalidated()
             }
         }
         providersChangedReceiver = receiver
@@ -344,7 +290,7 @@ class HomeLocationStatusController(
 
     private fun onLocationProviderAvailabilityChanged(listener: SafeLocationListener) {
         if (!listener.active || locationListener !== listener || !gpsSessionActive) return
-        if (refreshLocationProvider()) updateStatusIcons()
+        if (refreshLocationProvider()) onGpsIndicatorInvalidated()
     }
 
     /**
@@ -378,7 +324,6 @@ class HomeLocationStatusController(
     }
 
     private fun cleanupGpsResources() {
-        invalidateStatusIcons()
         gpsSessionActive = false
         gnssRegistrationAttempts = 0
         providerSessionGeneration++
@@ -411,11 +356,10 @@ class HomeLocationStatusController(
             // Ignorado — ROM china puede lanzar aquí.
         }
         gnssCallback = null
-        lastFixQuality = null
         publishGpsSpeed(null)
         updateGnssQuality(null)
         lastGnssSignal = GnssSignalSnapshot()
-        updateGnssSignal(GnssSignalSnapshot())
+        updateGnssSignal(lastGnssSignal)
         onFixExpired()
     }
 
@@ -425,88 +369,6 @@ class HomeLocationStatusController(
         updateHomeGpsStatus(status)
     }
 
-    fun updateStatusIcons() {
-        if (!canUpdateStatusIcons()) return
-        statusIconGeneration++
-        statusIconRefreshPending = true
-        if (statusIconJob?.isActive == true) return
-        statusIconJob = lifecycleScope.launch {
-            try {
-                while (statusIconRefreshPending && canUpdateStatusIcons()) {
-                    statusIconRefreshPending = false
-                    val generation = statusIconGeneration
-                    val needsGps = iconGps != null
-                    val needsCruise = onStatusIconsSampled != null
-                    val needsBluetooth = iconBluetooth != null || needsCruise
-                    val state = withContext(DispatcherProvider.io) {
-                        val gpsColor = if (needsGps) resolveGpsColor() else null
-                        val bluetooth = if (needsBluetooth) BluetoothConnectionResolver.sample(context)
-                            else BluetoothConnectionState.UNKNOWN
-                        val wifi = needsCruise && runCatching {
-                            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                            @Suppress("DEPRECATION")
-                            manager?.activeNetworkInfo?.let { it.isConnected && it.type == android.net.ConnectivityManager.TYPE_WIFI } == true
-                        }.getOrDefault(false)
-                        val gps = needsCruise && runCatching {
-                            (context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)
-                                ?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
-                        }.getOrDefault(false)
-                        HomeStatusIconsState(gpsColor, bluetooth, wifi, gps)
-                    }
-                    if (generation == statusIconGeneration && canUpdateStatusIcons()) {
-                        state.gpsColor?.let { iconGps?.imageTintList = ColorStateList.valueOf(it) }
-                        iconBluetooth?.imageTintList = ColorStateList.valueOf(
-                            if (state.bluetooth == BluetoothConnectionState.CONNECTED) BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR)
-                        onStatusIconsSampled?.invoke(state)
-                    }
-                }
-            } finally {
-                statusIconJob = null
-            }
-        }
-    }
-
-    private fun canUpdateStatusIcons(): Boolean = !isActivityDestroyed() &&
-        lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
-        (iconGps != null || iconBluetooth != null || onStatusIconsSampled != null)
-
-    private fun invalidateStatusIcons() {
-        statusIconGeneration++
-        statusIconRefreshPending = false
-        lastStatusIconUpdate = 0L
-        // Let blocking Binder calls finish before admitting another sample.
-    }
-
-    fun updateStatusIconsIfNeeded() {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastStatusIconUpdate < STATUS_ICONS_REFRESH_MS) return
-        lastStatusIconUpdate = now
-        updateStatusIcons()
-    }
-
-    private fun resolveGpsColor(): Int {
-        val gpsEnabledByUser = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        val providerEnabled = runCatching {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
-                (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).isProviderEnabled(LocationManager.GPS_PROVIDER)
-        }.getOrDefault(false)
-
-        val lastFixAtMs = LauncherEventBus.health.value.lastGpsFixAtMs
-        return when (GpsIndicatorPolicy.resolve(
-            enabledByUser = gpsEnabledByUser,
-            providerEnabled = providerEnabled,
-            lastFixAtMs = lastFixAtMs,
-            nowMs = SystemClock.elapsedRealtime(),
-            recentWindowMs = GPS_FIX_RECENT_MS,
-            quality = lastFixQuality
-        )) {
-            GpsIndicatorState.DISABLED -> STATUS_DISABLED_COLOR
-            GpsIndicatorState.WAITING -> GPS_WAITING_FIX_COLOR
-            GpsIndicatorState.WEAK -> GPS_WEAK_COLOR
-            GpsIndicatorState.LOCKED -> GPS_RECENT_FIX_COLOR
-        }
-    }
-
     private fun publishGpsSpeed(speedKmh: Int?, sampledAtMs: Long = 0L) {
         speedSnapshot = GpsSpeedSnapshot(sampledAtMs, speedKmh ?: -1)
         updateGpsSpeed(speedKmh)
@@ -514,7 +376,6 @@ class HomeLocationStatusController(
 
     private fun onFreshLocationFix(sampledAtMs: Long) {
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
-        updateStatusIconsIfNeeded()
         cancelGpsFixExpiry()
 
         val runnable = Runnable {
@@ -524,7 +385,7 @@ class HomeLocationStatusController(
             if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
                 publishHomeGpsStatus(HomeGpsStatus.STALE)
             }
-            updateStatusIcons()
+            onGpsIndicatorInvalidated()
         }
         gpsFixExpiryRunnable = runnable
         val remainingMs = (GPS_FIX_RECENT_MS - (SystemClock.elapsedRealtime() - sampledAtMs)).coerceAtLeast(0L)
@@ -665,22 +526,16 @@ class HomeLocationStatusController(
                 val cn0 = status.getCn0DbHz(i)
                 if (cn0 > cn0Max) cn0Max = cn0
             }
-            // Fix P1b: repintar el icono cuando la calidad CAMBIA. Antes solo se asignaba el
-            // campo y el repintado dependía de eventos de telemetría externos (icono desfasado).
-            // Gateado por cambio → no genera trabajo en cada tick (~1 Hz) con la señal estable.
-            // El callback corre en el looper principal (registrado con Handler de Main), así que
-            // updateStatusIcons() es seguro de invocar aquí.
             val nuevaCalidad = GnssFixQualityResolver.resolve(usados, cn0Max)
             val snapshot = GnssSignalSnapshot(nuevaCalidad, usados, cn0Max)
-            if (nuevaCalidad != controller.lastFixQuality) {
-                controller.lastFixQuality = nuevaCalidad
+            if (snapshot == controller.lastGnssSignal) return
+            val qualityChanged = nuevaCalidad != controller.lastGnssSignal.quality
+            controller.lastGnssSignal = snapshot
+            if (qualityChanged) {
                 controller.updateGnssQuality(nuevaCalidad)
-                controller.updateStatusIcons()
+                controller.onGpsIndicatorInvalidated()
             }
-            if (snapshot != controller.lastGnssSignal) {
-                controller.lastGnssSignal = snapshot
-                controller.updateGnssSignal(snapshot)
-            }
+            controller.updateGnssSignal(snapshot)
         }
     }
 
@@ -692,11 +547,5 @@ class HomeLocationStatusController(
         private const val GPS_DISTANCE_MIN_M = 0f
         private const val GPS_DISTANCE_MAX_M = 50f
         private const val GPS_FIX_RECENT_MS = GpsFixAdmissionGate.MAX_FIX_AGE_MS
-        private const val STATUS_ICONS_REFRESH_MS = 3_000L
-        private val STATUS_DISABLED_COLOR = "#555555".toColorInt()
-        private val BLUETOOTH_CONNECTED_COLOR = "#2196F3".toColorInt()
-        private val GPS_RECENT_FIX_COLOR = "#4CAF50".toColorInt()
-        private val GPS_WEAK_COLOR = "#FF9800".toColorInt()
-        private val GPS_WAITING_FIX_COLOR = "#FFC107".toColorInt()
     }
 }

@@ -4,14 +4,9 @@ import android.content.Context
 import android.location.Location
 import android.location.LocationListener
 import android.os.SystemClock
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.ui.home.dashboard.HomeSpeedSourceCoordinator
-import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,14 +17,11 @@ class HomeGpsSpeedRuntimeTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val context = instrumentation.targetContext
-            val owner = object : LifecycleOwner {
-                override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
-            }
             val speeds = HomeSpeedSourceCoordinator()
             var published: Int? = null
             val controller = HomeLocationStatusController(
                 context, context.getSharedPreferences("home-gps-speed-test", Context.MODE_PRIVATE),
-                owner, { false },
+                { false },
                 updateGpsSpeed = { published = it; speeds.onGps(it) },
                 updateMapPosition = {}, updateWeatherPosition = {}, updateGnssQuality = {}, onFixExpired = {}
             )
@@ -59,7 +51,6 @@ class HomeGpsSpeedRuntimeTest {
                 assertNull(published)
             } finally {
                 controller.stopGps()
-                owner.lifecycleScope.cancel()
             }
         }
     }
