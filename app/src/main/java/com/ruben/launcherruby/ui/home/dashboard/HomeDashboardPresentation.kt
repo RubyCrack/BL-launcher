@@ -6,7 +6,10 @@ import com.ruben.launcherruby.ui.home.WeatherUiState
 
 /** UI owned by the selected dashboard; shared services and collectors remain in Home. */
 interface HomeDashboardPresentation {
+    val dashboardType: String
+    val frameSection: String
     val root: View
+    fun bindShell()
     fun renderTelemetry(state: TelemetryUiState, nowMs: Long)
     fun renderWeather(state: WeatherUiState)
     fun onGpsSpeed(speedKmh: Int?)

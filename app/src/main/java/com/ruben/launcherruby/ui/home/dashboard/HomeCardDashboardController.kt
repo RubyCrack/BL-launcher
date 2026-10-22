@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.R
@@ -21,6 +22,8 @@ class HomeCardDashboardController(
     private val onMapVolume: () -> Unit,
     private val onMapCenter: () -> Unit
 ) : HomeDashboardPresentation {
+    override val dashboardType: String get() = "card"
+    override val frameSection: String get() = FrameSectionPolicy.SECTION_DASHBOARD
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
@@ -47,7 +50,7 @@ class HomeCardDashboardController(
     private var weatherState: WeatherUiState? = null
     private var weatherSurfaceAccent: Int? = null
 
-    fun bindShell() {
+    override fun bindShell() {
         views.cardRpm = binding.rpmWidget
         views.cardWeather = binding.weatherWidget
         views.cardMusic = binding.musicWidget

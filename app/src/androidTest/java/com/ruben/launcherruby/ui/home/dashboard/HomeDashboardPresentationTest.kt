@@ -134,6 +134,9 @@ class HomeDashboardPresentationTest {
     }
 
     private class RecordingDashboard(override val root: View) : HomeDashboardPresentation {
+        override val dashboardType = "classic"
+        override val frameSection = "classic"
+        override fun bindShell() {}
         var telemetryCalls = 0
         var weatherCalls = 0
         var lastTelemetry: TelemetryUiState? = null

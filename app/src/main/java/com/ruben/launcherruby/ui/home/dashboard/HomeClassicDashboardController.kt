@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import kotlinx.coroutines.CoroutineScope
 import com.ruben.launcherruby.R
@@ -23,10 +24,12 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 class HomeClassicDashboardController(
     context: Context,
     lifecycleScope: CoroutineScope,
-    private val binding: ActivityHomeBinding,
+    internal val binding: ActivityHomeBinding,
     private val views: HomeViews,
     private val onWeatherRefresh: () -> Unit
 ) : HomeDashboardPresentation {
+    override val dashboardType: String get() = "classic"
+    override val frameSection: String get() = FrameSectionPolicy.SECTION_CLASSIC
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
     private var lastThemeColors: Triple<Int, Int, Int>? = null
@@ -97,7 +100,11 @@ class HomeClassicDashboardController(
         if (binding.classicConsumptionCell.tooltipText != help) binding.classicConsumptionCell.tooltipText = help
     }
 
-    fun bindShell() {
+    override fun bindShell() {
+        views.txtVelocidad = null
+        views.txtTiempoDock = null
+        views.stubMapView = null
+        views.btnModoNoche = null
         views.txtClock = binding.txtClockMap
         views.txtSongName = binding.txtSongName
         views.txtArtistAndAlbum = binding.txtArtistAndAlbum

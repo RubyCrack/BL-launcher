@@ -15,7 +15,6 @@ class HomeDashboardCoordinatorTest {
         coordinator.attach(home)
         assertSame(home, field(coordinator, "activity"))
         assertSame(home.views, field(coordinator, "viewRefs"))
-        assertNull(field(coordinator, "ui"))
         controllerFields().forEach { assertNull(it, field(coordinator, it)) }
         assertThrows(IllegalStateException::class.java) { coordinator.attach(home()) }
         coordinator.detach()
@@ -32,6 +31,7 @@ class HomeDashboardCoordinatorTest {
         var cleanupCalls = 0
         coordinator.attach(home, HomeDashboardCoordinator.Output(onDetach = {
             cleanupCalls++
+            assertTrue(coordinator.destructionPrepared)
             assertSame(home, field(coordinator, "activity"))
             scope.cancel()
         }))
@@ -62,8 +62,20 @@ class HomeDashboardCoordinatorTest {
         assertThrows(IllegalStateException::class.java) { coordinator.attach(home()) }
     }
 
+    @Test fun preparingDestructionDoesNotCreateLazyControllersAndIsIdempotent() {
+        val coordinator = HomeDashboardCoordinator()
+        coordinator.attach(home())
+        coordinator.prepareDestroy()
+        coordinator.prepareDestroy()
+        assertTrue(coordinator.destructionPrepared)
+        assertTrue(coordinator.isAttached)
+        controllerFields().forEach { assertNull(it, field(coordinator, it)) }
+        coordinator.detach()
+        assertDetached(coordinator)
+    }
+
     private fun assertDetached(coordinator: HomeDashboardCoordinator) {
-        (controllerFields() + listOf("activity", "viewRefs", "ui", "cruisePanel", "output", "activeDashboard")).forEach { assertNull(it, field(coordinator, it)) }
+        (controllerFields() + listOf("activity", "viewRefs", "cruisePanel", "output", "activeDashboard")).forEach { assertNull(it, field(coordinator, it)) }
         assertTrue((field(coordinator, "accentViews") as List<*>).isEmpty())
         assertTrue(field(coordinator, "detached") as Boolean)
     }

@@ -62,22 +62,29 @@ class HomeDashboardCoordinatorRuntimeTest {
                     is HomeCardDashboardController -> presentation.bindShell()
                     is HomePerformanceDashboardController -> presentation.bindShell()
                 }
-                val bindingClass = Class.forName("${HomeDashboardCoordinator::class.java.name}\$Binding\$$type")
-                val boxed = bindingClass.declaredConstructors.single().apply { isAccessible = true }.newInstance(binding)
-                setField(coordinator, "ui", boxed)
-                setField(coordinator, "activeDashboard", presentation)
+                var destructions = 0
+                val tracked = object : HomeDashboardPresentation by presentation {
+                    override fun destroy() { destructions++; presentation.destroy() }
+                }
+                assertEquals(type.lowercase(), tracked.dashboardType)
+                assertEquals(if (type == "Card") "dashboard" else type.lowercase(), tracked.frameSection)
+                setField(coordinator, "activeDashboard", tracked)
                 val descendants = descendants(binding.root)
                 descendants.forEach { it.setOnClickListener {}; it.isSelected = true }
                 views.tachoViewCard?.setMotionActive(true)
                 descendants.filterIsInstance<CircularGaugeView>().forEach {
                     it.javaClass.getDeclaredMethod("runCalibration").apply { isAccessible = true }.invoke(it)
                 }
+                coordinator.prepareDestroy()
+                coordinator.prepareDestroy()
+                assertEquals(1, destructions)
+                assertSame(binding.root, coordinator.activeRoot())
                 coordinator.detach()
+                assertEquals(1, destructions)
                 assertNull(field(home.telemetryCoordinator, "activity"))
                 assertNull(field(home.mediaCoordinator, "activity"))
                 home.mediaCoordinator.onMusicStateChanged(com.ruben.launcherruby.features.music.MusicManager.MusicState())
                 assertNull(field(coordinator, "activity"))
-                assertNull(field(coordinator, "ui"))
                 assertNull(field(coordinator, "viewRefs"))
                 assertNull(field(coordinator, "activeDashboard"))
                 descendants.forEach {
@@ -138,6 +145,41 @@ class HomeDashboardCoordinatorRuntimeTest {
                 assertFalse(field(mapOwner, "firstFrameReached") as Boolean)
             }
         }
+    }
+
+    @Test fun failedPreparationAndRuntimeStillReleaseTheTreeAndKeepTheFirstFailure() = instrumentation.runOnMainSync {
+        val home = HomeActivity()
+        val coordinator = home.dashboardCoordinator
+        val tree = android.widget.FrameLayout(instrumentation.targetContext)
+        tree.setOnClickListener {}
+        val failure = IllegalStateException("preparation")
+        val later = IllegalArgumentException("runtime")
+        var destructions = 0
+        val presentation = object : HomeDashboardPresentation {
+            override val root: View get() = tree
+            override val dashboardType = "classic"
+            override val frameSection = "classic"
+            override fun bindShell() {}
+            override fun renderTelemetry(state: com.ruben.launcherruby.ui.home.TelemetryUiState, nowMs: Long) {}
+            override fun renderWeather(state: com.ruben.launcherruby.ui.home.WeatherUiState) {}
+            override fun onGpsSpeed(speedKmh: Int?) {}
+            override fun setSpeedUnit(inKm: Boolean) {}
+            override fun renderSweep(rpm: Int, speed: Int?) {}
+            override fun destroy() { destructions++; throw failure }
+        }
+        coordinator.attach(home, HomeDashboardCoordinator.Output(onDetach = {
+            assertSame(tree, coordinator.activeRoot())
+            throw later
+        }))
+        setField(coordinator, "activeDashboard", presentation)
+        assertSame(failure, assertThrows(IllegalStateException::class.java) { coordinator.detach() })
+        assertTrue(failure.suppressed.contains(later))
+        assertEquals(1, destructions)
+        assertFalse(tree.hasOnClickListeners())
+        assertNull(coordinator.activeDashboard)
+        assertFalse(coordinator.isAttached)
+        coordinator.detach()
+        assertEquals(1, destructions)
     }
 
     private fun descendants(view: View): List<View> = buildList {

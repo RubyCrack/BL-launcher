@@ -20,7 +20,7 @@ class HomeCruiseWeatherRenderingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test fun sharedOemBluetoothStateIsNotOverwrittenByWeatherOrSafetyRendering() = withPanel { binding, panel ->
-        val connected = com.ruben.launcherruby.ui.home.map.HomeStatusIconsState(null,
+        val connected = com.ruben.launcherruby.ui.home.telemetry.HomeStatusIconsState(null,
             com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState.CONNECTED)
         panel.renderStatusIcons(connected)
         assertEquals(android.graphics.Color.WHITE, binding.iconBtCruise.imageTintList!!.defaultColor)

@@ -82,15 +82,15 @@ class HomeLifecycleContractTest {
             homeMethod("protected void onDestroy();"),
             JavapBytecode.invocation("HomePhoneCardController.onDestroy:"),
             JavapBytecode.invocation("HomeThemeMotionController.onDestroy:"),
+            JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
+            JavapBytecode.invocation("HomePerformanceSafetyController.clear:"),
+            JavapBytecode.invocation("HomeNightModeController.clear:"),
             JavapBytecode.invocation("HomeStagedStartupController.onDestroyed:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.releaseRadar:"),
             JavapBytecode.invocation("cancelPendingMapWork:"),
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),
-            JavapBytecode.invocation("HomeNeedleSweepController.cancel:"),
             JavapBytecode.invocation("HomeMusicTextController.clear:"),
             JavapBytecode.invocation("HomeNavigationController.clear:"),
-            JavapBytecode.invocation("HomePerformanceSafetyController.clear:"),
-            JavapBytecode.invocation("HomeNightModeController.clear:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeMediaCoordinator.releasePlaybackUi:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.detach:"),
@@ -235,13 +235,6 @@ class HomeLifecycleContractTest {
             homeMethod("private final void applyStaticProfileState();"),
             JavapBytecode.invocation("HomeNightModeController.setMode:"),
             JavapBytecode.invocation("HomeNightModeController.apply:")
-        )
-        JavapBytecode.assertInOrder(
-            homeMethod(
-                "public final void renderTelemetryState\$app(" +
-                    "com.ruben.launcherruby.ui.home.TelemetryUiState);"
-            ),
-            JavapBytecode.invocation("HomeNightModeController.onLightsChanged:")
         )
         val mapInitialization = homeMethod("private final boolean initializePendingMapIfSafe();")
         JavapBytecode.assertInOrder(mapInitialization, JavapBytecode.invocation("Function0.invoke:"))
@@ -640,13 +633,21 @@ internal object JavapBytecode {
         val name = signature.substringBefore('(').substringAfterLast(' ').substringBefore('$')
         if (name == "onDestroy") {
             val entry = method(HOME_ACTIVITY, signature)
-            assertInOrder(entry, invocation("prepareHomeDestroy:"), invocation("AppCompatActivity.onDestroy:"),
-                invocation("HomeDashboardCoordinator.detach:"))
-            val dashboardDetach = method(HOME_DASHBOARD, "public final void detach();")
-            assertInOrder(dashboardDetach, invocation("Output.getOnDetach:"), invocation("Function0.invoke:"))
+            assertInOrder(entry, invocation("BestEffortCleanupRunner.run:"))
+            val actions = linkedLambdas(HOME_ACTIVITY, entry)
+            assertInOrder(actions.joinToString("\n"), invocation("prepareHomeDestroy:"),
+                invocation("AppCompatActivity.onDestroy:"), invocation("HomeDashboardCoordinator.detach:"))
+            val prepare = method(HOME_ACTIVITY, "private final void prepareHomeDestroy();")
+            val beforeSuper = linkedLambdas(HOME_ACTIVITY, prepare).joinToString("\n") { action ->
+                if (action.contains("HomeDashboardCoordinator.prepareDestroy")) {
+                    cleanupMethod(HOME_DASHBOARD, "public final void prepareDestroy\$app();")
+                } else action
+            }
+            val detach = cleanupMethod(HOME_DASHBOARD, "public final void detach();")
+            assertInOrder(detach, invocation("Output.getOnDetach:"), invocation("Function0.invoke:"))
             val callback = method(HOME_ACTIVITY + "\$attachDashboard\$1", "public final void invoke();")
             assertInOrder(callback, invocation("detachHomeRuntime\$app:"))
-            return method(HOME_ACTIVITY, "private final void prepareHomeDestroy();") + "\n" + entry + "\n" +
+            return beforeSuper + "\n" + actions.joinToString("\n") + "\n" +
                 cleanupMethod(HOME_ACTIVITY, "public final void detachHomeRuntime\$app();")
         }
         if (name in setOf("onStart", "onResume", "onPause", "onStop", "onTrimMemory", "onLowMemory")) {
@@ -664,7 +665,8 @@ internal object JavapBytecode {
     fun methodNamed(className: String, name: String): String {
         val lines = classDisassembly(className).lines()
         val declaration = lines.single { isMethodDeclaration(it) &&
-            it.substringBefore('(').substringAfterLast(' ').substringBefore('$') == name }
+            it.substringBefore('(').substringAfterLast(' ').substringBefore('$') == name &&
+                !it.substringBefore('(').contains("\$lambda") }
         return method(className, declaration.trim())
     }
 

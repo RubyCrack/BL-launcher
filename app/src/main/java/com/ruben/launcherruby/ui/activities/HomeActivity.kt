@@ -54,6 +54,7 @@ import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
+import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
@@ -252,7 +253,11 @@ class HomeActivity : AppCompatActivity() {
             thermalLevel = { telemetryCoordinator.thermalBudget.level },
             radarRecords = telemetryCoordinator::onMapAttached,
             applyMotion = { dashboardCoordinator.themeMotionController.applyMapMotionPreference() })
-        mapPresentationController.scheduleAfterFirstFrame(savedInstanceState)
+        mapPresentationController.scheduleAfterFirstFrame(savedInstanceState?.takeIf {
+            canRestoreDashboardState(it) && HomeMapSurfacePolicy.requiresMap(
+                dashboardCoordinator.dashboardActual, dashboardCoordinator.cardMapEnabledActual
+            )
+        })
         PerfProbe.startupMilestone(StartupMilestone.DASHBOARD_READY)
         PerfProbe.mark("Home.shell.ready")
     }
@@ -575,8 +580,18 @@ class HomeActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!dashboardCoordinator.isAttached) return
+        outState.putString(KEY_SAVED_DASHBOARD_TYPE, dashboardCoordinator.dashboardActual)
         mapManager?.guardarEstado(outState)
     }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        // Shared view IDs do not make different dashboard hierarchies compatible.
+        if (canRestoreDashboardState(savedInstanceState)) super.onRestoreInstanceState(savedInstanceState)
+    }
+
+    private fun canRestoreDashboardState(savedInstanceState: Bundle): Boolean =
+        dashboardCoordinator.isAttached &&
+            savedInstanceState.getString(KEY_SAVED_DASHBOARD_TYPE) == dashboardCoordinator.dashboardActual
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -586,33 +601,21 @@ class HomeActivity : AppCompatActivity() {
 
     private fun prepareHomeDestroy() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return
-        dashboardCoordinator.destructionPrepared = true
-        mediaCoordinator.destroyLibrary()
-        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
-        if (!dashboardCoordinator.isAttached) {
-            PerfProbe.cancelStartupMapTrace()
-            return
-        }
-        dashboardCoordinator.phoneCardController.onDestroy()
-        dashboardCoordinator.phoneCardControllerRef = null
-        dashboardCoordinator.themeMotionController.onDestroy()
-        dashboardCoordinator.themeMotionControllerRef = null
-        startupTasks.stages.onDestroyed()
-        telemetryCoordinator.releaseRadar()
-        mapPresentationController.cancelPendingMapWork()
-        PerfProbe.cancelStartupMapTrace()
-        dashboardCoordinator.needleSweepController.cancel()
-        dashboardCoordinator.needleSweepControllerRef = null
-        mediaCoordinator.musicTextController.clear()
-        navigationController.clear()
-        dashboardCoordinator.performanceSafetyController.clear()
-        dashboardCoordinator.performanceSafetyControllerRef = null
-        profileSwitchController.close()
-        profileSwitchControllerRef = null
-        dashboardCoordinator.nightModeController.clear()
-        dashboardCoordinator.nightModeControllerRef = null
-        dashboardCoordinator.activeDashboard?.destroy()
-        dashboardCoordinator.activeDashboard = null
+        BestEffortCleanupRunner.run(
+            { mediaCoordinator.destroyLibrary() },
+            { DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false) },
+            { dashboardCoordinator.prepareDestroy() },
+            { startupTasks.stages.onDestroyed() },
+            { telemetryCoordinator.releaseRadar() },
+            { mapPresentationController.cancelPendingMapWork() },
+            { PerfProbe.cancelStartupMapTrace() },
+            { mediaCoordinator.musicTextController.clear() },
+            { navigationController.clear() },
+            {
+                profileSwitchController.close()
+                profileSwitchControllerRef = null
+            }
+        )?.let { throw it }
     }
     private var runtimeDetached = false
     internal fun detachHomeRuntime() {
@@ -645,11 +648,17 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace()
-        try { prepareHomeDestroy() } finally {
-            try { super.onDestroy() } finally { dashboardCoordinator.detach() }
-        }
+        BestEffortCleanupRunner.run(
+            { if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace() },
+            { prepareHomeDestroy() },
+            { super.onDestroy() },
+            { dashboardCoordinator.detach() }
+        )?.let { throw it }
     }
 
-    companion object { internal const val REQ_RECORD_AUDIO = 1001; internal const val REQ_CAN_LOG_WRITE_STORAGE = 1002 }
+    companion object {
+        private const val KEY_SAVED_DASHBOARD_TYPE = "home.saved_dashboard_type"
+        internal const val REQ_RECORD_AUDIO = 1001
+        internal const val REQ_CAN_LOG_WRITE_STORAGE = 1002
+    }
 }

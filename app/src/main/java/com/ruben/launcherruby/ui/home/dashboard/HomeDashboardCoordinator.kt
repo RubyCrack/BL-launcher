@@ -105,29 +105,35 @@ internal class HomeDashboardCoordinator {
 
     internal fun inflate() {
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        dashboardActual = tipo
         cardMapEnabledActual = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
-
-        nightModeController.setMode(
-            profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
-        )
-
-        ui = when (tipo) {
-            "card" -> Binding.Card(ActivityHomeCardBinding.inflate(host.layoutInflater).also { host.setContentView(it.root) })
-            "performance" -> Binding.Performance(ActivityHomePerformanceBinding.inflate(host.layoutInflater).also { host.setContentView(it.root) })
-            else -> Binding.Classic(ActivityHomeBinding.inflate(host.layoutInflater).also { host.setContentView(it.root) })
+        nightModeController.setMode(profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE))
+        activeDashboard = when (tipo) {
+            "card" -> HomeCardDashboardController(
+                binding = ActivityHomeCardBinding.inflate(host.layoutInflater), views = views,
+                onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) },
+                onMapZoomIn = { host.mapManager?.zoomIn() },
+                onMapZoomOut = { host.mapManager?.zoomOut() },
+                onMapVolume = {
+                    (host.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(
+                        android.media.AudioManager.STREAM_MUSIC,
+                        android.media.AudioManager.ADJUST_SAME,
+                        android.media.AudioManager.FLAG_SHOW_UI)
+                },
+                onMapCenter = { host.mapManager?.centrarEnMiUbicacion() })
+            "performance" -> HomePerformanceDashboardController(
+                ActivityHomePerformanceBinding.inflate(host.layoutInflater), views, tripComputer,
+                renderCruiseWeather = { cruisePanel?.onWeatherUi(it) },
+                resolveConsumption = { viewModel.carManager.resolvedInstantConsumption(it).reading })
+            else -> HomeClassicDashboardController(host, host.homeScope,
+                ActivityHomeBinding.inflate(host.layoutInflater), views,
+                onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) })
         }
+        host.setContentView(root)
     }
 
     internal val root: View get() = requireNotNull(activeRoot())
     internal val cardDashboardForMap get() = cardDashboard
-
-    internal fun activeRoot(): View? = when (val binding = ui) {
-        is Binding.Classic -> binding.b.root
-        is Binding.Card -> binding.b.root
-        is Binding.Performance -> binding.b.root
-        null -> null
-    }
+    internal fun activeRoot(): View? = activeDashboard?.root
 
     internal fun clearPresentationTree(view: View) {
         view.setOnClickListener(null)
@@ -147,19 +153,8 @@ internal class HomeDashboardCoordinator {
         }
     }
 
-    private sealed class Binding {
-        class Classic(val b: ActivityHomeBinding) : Binding()
-        class Card(val b: ActivityHomeCardBinding) : Binding()
-        class Performance(val b: ActivityHomePerformanceBinding) : Binding()
-    }
-
-    private var ui: Binding? = null
-
-    internal val classicUi     get() = (ui as? Binding.Classic)?.b
-
-    internal val performanceUi get() = (ui as? Binding.Performance)?.b
-
     internal var destructionPrepared = false
+        private set
 
     internal var graphicsQualityAtLastResume: String? = null
 
@@ -184,6 +179,7 @@ internal class HomeDashboardCoordinator {
     internal val classicDashboard get() = activeDashboard as? HomeClassicDashboardController
 
     internal var activeDashboard: HomeDashboardPresentation? = null
+        private set
 
     internal var clockFormatterRef: HomeClockFormatter? = null
 
@@ -230,7 +226,7 @@ internal class HomeDashboardCoordinator {
         get() = performanceSafetyControllerRef ?: run {
             HomePerformanceSafetyController(
                 renderer = AndroidHomePerformanceSafetyRenderer(
-                    performanceBinding = { performanceUi },
+                    performanceBinding = { perfDashboard?.binding },
                     views = views,
                     cardDashboard = { cardDashboard },
                     cruisePanel = { cruisePanel }
@@ -254,7 +250,6 @@ internal class HomeDashboardCoordinator {
                 nightEndHour = {
                     profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7).coerceIn(0, 23)
                 },
-                applyHeadlightTheme = { /* Desacoplado: las luces automáticas/DRL no deben forzar tema Dark */ },
                 applyMapNight = { night -> host.mapManager?.setModoNoche(night) },
                 applyModeAlpha = { alpha -> views.btnModoNoche?.alpha = alpha }
             )
@@ -288,7 +283,7 @@ internal class HomeDashboardCoordinator {
 
         }.also { phoneCardControllerRef = it }
 
-    internal var dashboardActual:   String? = null
+    internal val dashboardActual: String? get() = activeDashboard?.dashboardType
 
     internal var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
 
@@ -361,7 +356,7 @@ internal class HomeDashboardCoordinator {
     }
 
     internal fun applyGraphicsQualityPresentation(allowEntryFeedback: Boolean) {
-        if ((ui == null) || graphicsPresentationInProgress) return
+        if ((activeDashboard == null) || graphicsPresentationInProgress) return
         graphicsPresentationInProgress = true
         try {
             applyGraphicsQualityPresentationNow(allowEntryFeedback)
@@ -371,7 +366,7 @@ internal class HomeDashboardCoordinator {
     }
 
     internal fun applyGraphicsQualityPresentationNow(allowEntryFeedback: Boolean) {
-        if (ui == null) return
+        if (activeDashboard == null) return
         val dynamicMapZoom = profilePrefs.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
         host.mapManager?.setZoomDinamico(dynamicMapZoom)
         val root = activeDashboard?.root ?: return
@@ -465,7 +460,7 @@ internal class HomeDashboardCoordinator {
         if (artworkDominantColor == dominantColor && artworkVibrantColor == vibrantColor) return
         artworkDominantColor = dominantColor
         artworkVibrantColor = vibrantColor
-        if (ui != null) applyGraphicsQualityPresentation(allowEntryFeedback = false)
+        if (activeDashboard != null) applyGraphicsQualityPresentation(allowEntryFeedback = false)
     }
 
     internal fun artworkAccentViews(): List<View> = accentViews.filter { view ->
@@ -474,7 +469,7 @@ internal class HomeDashboardCoordinator {
             view !== views.musicProgress &&
             view !== views.musicProgressBlock &&
             view !== views.musicProgressRing &&
-            (ui !is Binding.Performance ||
+            (perfDashboard == null ||
                 (view !== views.txtVelocidad && view !== views.txtKmh))
     }
 
@@ -507,7 +502,7 @@ internal class HomeDashboardCoordinator {
             showSpeed = prefsCache.velocimetroVisible
         )
         val showSpeed = prefsCache.velocimetroVisible &&
-            !(performanceUi != null && performanceSafetyController.isActive)
+            !(perfDashboard != null && performanceSafetyController.isActive)
         activeDashboard?.setSpeedUnit(prefsCache.velocidadEsKm)
         classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
@@ -520,62 +515,13 @@ internal class HomeDashboardCoordinator {
     }
 
     internal fun initViews() {
-        cruisePanel = null   // solo se construye en el binding Performance (abajo)
-        activeDashboard = when (val u = requireNotNull(ui)) {
-            is Binding.Classic -> {
-                val b = u.b
-                HomeClassicDashboardController(
-                    context = host,
-                    lifecycleScope = host.homeScope,
-                    binding = b,
-                    views = views,
-                    onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) }
-                ).also {
-                    it.bindShell()
-                    views.txtVelocidad = null
-                    views.txtTiempoDock = null
-                    views.stubMapView = null
-                    views.btnModoNoche = null
-                }
-            }
-            is Binding.Card -> {
-                val b = u.b
-                HomeCardDashboardController(
-                    binding = b,
-                    views = views,
-                    onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) },
-                    onMapZoomIn = { host.mapManager?.zoomIn() },
-                    onMapZoomOut = { host.mapManager?.zoomOut() },
-                    onMapVolume = {
-                        (host.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).adjustStreamVolume(
-                            android.media.AudioManager.STREAM_MUSIC,
-                            android.media.AudioManager.ADJUST_SAME,
-                            android.media.AudioManager.FLAG_SHOW_UI
-                        )
-                    },
-                    onMapCenter = { host.mapManager?.centrarEnMiUbicacion() }
-                ).also {
-                    it.bindShell()
-                    it.setMapSurfaceEnabled(cardMapEnabledActual)
-                }
-            }
-            is Binding.Performance -> {
-                val b = u.b
-                HomePerformanceDashboardController(b, views, tripComputer,
-                    renderCruiseWeather = { cruisePanel?.onWeatherUi(it) },
-                    resolveConsumption = { viewModel.carManager.resolvedInstantConsumption(it).reading }).also {
-                    it.bindShell()
-                    it.bindTripReset()
-                    cruisePanel = com.ruben.launcherruby.ui.home.dashboard.HomeCruisePanelController(
-                        b,
-                        musicManager
-                    ).also { panel ->
-                        panel.bind()
-                        panel.setMusicStripVisibilityListener {
-                            output?.onBackdropVisibilityChanged?.invoke()
-                        }
-                    }
-                }
+        requireNotNull(activeDashboard).bindShell()
+        cardDashboard?.setMapSurfaceEnabled(cardMapEnabledActual)
+        perfDashboard?.let { performance ->
+            performance.bindTripReset()
+            cruisePanel = HomeCruisePanelController(performance.binding, musicManager).also { panel ->
+                panel.bind()
+                panel.setMusicStripVisibilityListener { output?.onBackdropVisibilityChanged?.invoke() }
             }
         }
     }
@@ -600,7 +546,7 @@ internal class HomeDashboardCoordinator {
 
     internal fun buildAccentViews(): List<View> = buildList {
         add(views.btnHome)
-        classicUi?.let { b -> add(b.txtClockMap); add(b.imgWeatherIcon) }
+        classicDashboard?.binding?.let { b -> add(b.txtClockMap); add(b.imgWeatherIcon) }
         views.navProgressBar?.let { add(it) }
         views.musicProgress?.let { add(it) }
         views.musicProgressBlock?.let { add(it) }
@@ -673,9 +619,6 @@ internal class HomeDashboardCoordinator {
             actualizarRpmVisual(state)
         }
 
-        nightModeController.onLightsChanged(
-            HomeTelemetryFormatter.telemetryBooleanOrNull(state.lightsMask)
-        )
         actualizarIconosEstadoSiProcede()
         refreshDrivingMotion()
     }
@@ -693,12 +636,7 @@ internal class HomeDashboardCoordinator {
     }
 
     internal fun publishFrameMetricsSection() {
-        if (ui == null) return
-        val homeSection = when (requireNotNull(ui)) {
-            is Binding.Performance -> FrameSectionPolicy.SECTION_PERFORMANCE
-            is Binding.Classic -> FrameSectionPolicy.SECTION_CLASSIC
-            else -> FrameSectionPolicy.SECTION_DASHBOARD
-        }
+        val homeSection = activeDashboard?.frameSection ?: return
         FrameMetricsLogger.setSection(
             FrameSectionPolicy.resolve(
                 phoneCardVisible = views.phoneWidget?.visibility == View.VISIBLE,
@@ -789,40 +727,44 @@ internal class HomeDashboardCoordinator {
         ThemeManager.updatePhysicalButtonsColor(host.applicationContext, f)
     }
 
+    internal fun prepareDestroy() {
+        if (destructionPrepared) return
+        destructionPrepared = true
+        com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+            { phoneCardControllerRef?.onDestroy() },
+            { themeMotionControllerRef?.onDestroy() },
+            { needleSweepControllerRef?.cancel() },
+            { performanceSafetyControllerRef?.clear() },
+            { nightModeControllerRef?.clear() },
+            { activeDashboard?.destroy() },
+            { cruisePanel?.setMusicStripVisibilityListener(null) }
+        )?.let { throw it }
+    }
+
     fun detach() {
         if (detached) return
         detached = true
         try {
-            output?.onDetach?.invoke()
+            com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+                { prepareDestroy() },
+                { output?.onDetach?.invoke() },
+                { activeRoot()?.let(::clearPresentationTree) },
+                { viewRefs?.clearDashboardViews() }
+            )?.let { throw it }
         } finally {
-            try {
-                com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
-                    { needleSweepControllerRef?.cancel() },
-                    { phoneCardControllerRef?.onDestroy() },
-                    { themeMotionControllerRef?.onDestroy() },
-                    { activeDashboard?.destroy() },
-                    { performanceSafetyControllerRef?.clear() },
-                    { nightModeControllerRef?.clear() },
-                    { cruisePanel?.setMusicStripVisibilityListener(null) },
-                    { activeRoot()?.let(::clearPresentationTree) },
-                    { viewRefs?.clearDashboardViews() }
-                )?.let { throw it }
-            } finally {
-                activeDashboard = null
-                cruisePanel = null
-                accentViews = emptyList()
-                ui = null
-                clockFormatterRef = null
-                performanceSafetyControllerRef = null
-                nightModeControllerRef = null
-                phoneCardControllerRef = null
-                needleSweepControllerRef = null
-                themeMotionControllerRef = null
-                shellPresentationControllerRef = null
-                viewRefs = null
-                activity = null
-                output = null
-            }
+            activeDashboard = null
+            cruisePanel = null
+            accentViews = emptyList()
+            clockFormatterRef = null
+            performanceSafetyControllerRef = null
+            nightModeControllerRef = null
+            phoneCardControllerRef = null
+            needleSweepControllerRef = null
+            themeMotionControllerRef = null
+            shellPresentationControllerRef = null
+            viewRefs = null
+            activity = null
+            output = null
         }
     }
 

@@ -15,6 +15,12 @@ class HomeMapSurfacePolicyTest {
         assertFalse(HomeMapSurfacePolicy.requiresMap(null))
     }
 
+    @Test fun unknownStoredTypeKeepsTheClassicFallbackWithoutRecreating() {
+        assertFalse(HomeMapSurfacePolicy.requiresRecreation("classic", "unknown", true, true))
+        assertFalse(HomeMapSurfacePolicy.requiresRecreation("classic", null, true, true))
+        assertTrue(HomeMapSurfacePolicy.requiresRecreation("card", "unknown", true, true))
+    }
+
     @Test fun disabledCardNeverRequiresMapAndDoesNotChangeOtherDashboards() {
         assertFalse(HomeMapSurfacePolicy.requiresMap("card", false))
         for (dashboard in listOf("classic", "performance", "unknown", null)) {

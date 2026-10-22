@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
@@ -16,12 +17,14 @@ import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 
 /** Owns Performance's view binding and presentation; capture and safety stay in their owners. */
 class HomePerformanceDashboardController(
-    private val binding: ActivityHomePerformanceBinding,
+    internal val binding: ActivityHomePerformanceBinding,
     private val views: HomeViews,
     private val tripComputer: TripComputer,
     private val renderCruiseWeather: (WeatherUiState) -> Unit = {},
     private val resolveConsumption: (Long) -> InstantConsumptionReading? = { null }
 ) : HomeDashboardPresentation {
+    override val dashboardType: String get() = "performance"
+    override val frameSection: String get() = FrameSectionPolicy.SECTION_PERFORMANCE
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
@@ -77,7 +80,7 @@ class HomePerformanceDashboardController(
     private var cacheDoorStatus: String? = null
     private var cacheLightsStatus: String? = null
 
-    fun bindShell() {
+    override fun bindShell() {
         views.txtClock = binding.txtWeatherTimeCruise; views.txtVelocidad = binding.txtVelocidadPerf; views.txtTiempoDock = null
         views.txtSongName = null; views.txtArtistAndAlbum = null; views.imgAppActual = null
         views.txtNextTrack = null

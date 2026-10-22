@@ -5,7 +5,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import android.view.View
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
-import com.ruben.launcherruby.ui.home.map.HomeStatusIconsState
+import com.ruben.launcherruby.ui.home.telemetry.HomeStatusIconsState
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.MusicUiState
