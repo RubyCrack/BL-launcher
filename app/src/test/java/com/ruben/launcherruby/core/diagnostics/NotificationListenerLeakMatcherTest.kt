@@ -8,15 +8,14 @@ import shark.ReferencePattern
 
 class NotificationListenerLeakMatcherTest {
     @Test
-    fun api28ClassifiesNotificationListenerWrapperOuterReferenceAsLibraryLeak() {
+    fun api28ClassifiesOnlyTheNativeRootAsLibraryLeak() {
         val matcher = NotificationListenerLeakMatcher.forSdk(28).single()
 
         assertTrue(matcher is LibraryLeakReferenceMatcher)
         matcher as LibraryLeakReferenceMatcher
         assertEquals(
-            ReferencePattern.InstanceFieldPattern(
-                "android.service.notification.NotificationListenerService\$NotificationListenerWrapper",
-                "this\$0"
+            ReferencePattern.NativeGlobalVariablePattern(
+                "android.service.notification.NotificationListenerService\$NotificationListenerWrapper"
             ),
             matcher.pattern
         )

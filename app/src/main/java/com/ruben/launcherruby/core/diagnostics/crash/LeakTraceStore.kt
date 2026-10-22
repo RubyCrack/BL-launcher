@@ -3,6 +3,7 @@ package com.ruben.launcherruby.core.diagnostics.crash
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.Reader
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -58,6 +59,7 @@ object LeakTraceStore {
         maxFiles: Int = REPORT_MAX_FILES,
         maxCharsPerFile: Int = REPORT_MAX_CHARS_PER_FILE
     ): String = buildString {
+        require(maxCharsPerFile >= 0)
         appendLine("[leaks]")
         val traces = dir.listFiles { f -> f.name.startsWith("leak_") }
             ?.sortedByDescending { it.name }
@@ -69,13 +71,25 @@ object LeakTraceStore {
         appendLine("registrados=${traces.size} incluidos=${minOf(traces.size, maxFiles)}")
         traces.take(maxFiles).forEach { file ->
             appendLine("--- ${file.name} ---")
-            val text = runCatching { file.readText() }.getOrDefault("(ilegible)")
-            if (text.length > maxCharsPerFile) {
-                appendLine(text.take(maxCharsPerFile))
-                appendLine("… (truncado: ${text.length - maxCharsPerFile} caracteres omitidos)")
-            } else {
-                appendLine(text)
-            }
+            appendLine(runCatching {
+                file.bufferedReader().use { readTraceText(it, maxCharsPerFile) }
+            }.getOrDefault("(ilegible)"))
+        }
+    }
+
+    internal fun readTraceText(reader: Reader, maxChars: Int): String = buildString {
+        require(maxChars >= 0)
+        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+        var totalChars = 0L
+        while (true) {
+            val count = reader.read(buffer)
+            if (count < 0) break
+            val kept = minOf(count, maxChars - length)
+            if (kept > 0) append(buffer, 0, kept)
+            totalChars += count
+        }
+        if (totalChars > length) {
+            append("\n… (truncado: ${totalChars - length} caracteres omitidos)")
         }
     }
 }

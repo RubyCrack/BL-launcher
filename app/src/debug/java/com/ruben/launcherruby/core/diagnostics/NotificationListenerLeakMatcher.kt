@@ -10,10 +10,7 @@ internal object NotificationListenerLeakMatcher {
         if (sdkInt == Build.VERSION_CODES.P) {
             listOf(
                 LibraryLeakReferenceMatcher(
-                    pattern = ReferencePattern.InstanceFieldPattern(
-                        WRAPPER_CLASS,
-                        OUTER_FIELD
-                    ),
+                    pattern = ReferencePattern.NativeGlobalVariablePattern(WRAPPER_CLASS),
                     description = DESCRIPTION
                 )
             )
@@ -23,7 +20,6 @@ internal object NotificationListenerLeakMatcher {
 
     private const val WRAPPER_CLASS =
         "android.service.notification.NotificationListenerService\$NotificationListenerWrapper"
-    private const val OUTER_FIELD = "this\$0"
     private const val DESCRIPTION =
         "Observed on Android 9 head units: a native Binder root retains NotificationListenerWrapper " +
             "after Service.onDestroy(). This is a local diagnostic classification, not a leak fix."

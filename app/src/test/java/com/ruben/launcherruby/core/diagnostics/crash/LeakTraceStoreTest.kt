@@ -7,6 +7,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.LocalDateTime
+import java.io.Reader
+import java.io.StringReader
 
 class LeakTraceStoreTest {
 
@@ -14,6 +16,33 @@ class LeakTraceStoreTest {
     val tmp = TemporaryFolder()
 
     private fun ts(second: Int): LocalDateTime = LocalDateTime.of(2026, 7, 5, 16, 45, second)
+
+    @Test
+    fun `lee trazas grandes con buffer fijo y cuenta todo el contenido omitido`() {
+        var remaining = 1_000_000
+        val reader = object : Reader() {
+            override fun read(buffer: CharArray, offset: Int, length: Int): Int {
+                assertTrue(length <= DEFAULT_BUFFER_SIZE)
+                if (remaining == 0) return -1
+                val count = minOf(length, remaining)
+                buffer.fill('é', offset, offset + count)
+                remaining -= count
+                return count
+            }
+            override fun close() = Unit
+        }
+        val text = reader.use { LeakTraceStore.readTraceText(it, 100) }
+
+        assertEquals(0, remaining)
+        assertEquals("é".repeat(100) + "\n… (truncado: 999900 caracteres omitidos)", text)
+    }
+
+    @Test
+    fun `limite cero y texto Unicode conservan el conteo UTF16`() {
+        assertEquals("", LeakTraceStore.readTraceText(StringReader(""), 0))
+        assertEquals("\n… (truncado: 1 caracteres omitidos)", LeakTraceStore.readTraceText(StringReader("é"), 0))
+        assertEquals("🙂\n… (truncado: 1 caracteres omitidos)", LeakTraceStore.readTraceText(StringReader("🙂é"), 2))
+    }
 
     @Test
     fun `record escribe el analisis con nombre fechado`() {
