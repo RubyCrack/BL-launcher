@@ -55,15 +55,18 @@ class HomeMusicAppSelectorRuntimeTest {
             lateinit var controller: HomeMusicAppSelectorController
             lateinit var manager: MusicManager
             lateinit var owner: Owner
+            lateinit var request: Job
             scenario.onActivity { activity ->
                 owner = Owner()
                 val prefs = ProfilePrefsManager(activity)
                 manager = MusicManager(activity, prefs)
                 controller = HomeMusicAppSelectorController(activity, owner.lifecycleScope, manager, prefs)
                 controller.showSelector(View(activity))
+                request = owner.lifecycleScope.coroutineContext[Job]!!.children.single()
                 controller.dismiss()
             }
             try {
+                assertTrue("Dismiss must cancel discovery, not only discard its result", request.isCancelled)
                 runBlocking { withTimeout(5_000L) {
                     owner.lifecycleScope.coroutineContext[Job]!!.children.toList().forEach { it.join() }
                 } }
@@ -71,6 +74,28 @@ class HomeMusicAppSelectorRuntimeTest {
                     assertNull(controller.javaClass.getDeclaredField("selectorDialog").apply { isAccessible = true }.get(controller))
                 }
             } finally { scenario.onActivity { controller.dismiss(); manager.liberar(); owner.registry.currentState = Lifecycle.State.DESTROYED } }
+        }
+    }
+
+    @Test fun aNewRequestCancelsThePreviousDiscovery() {
+        ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val owner = Owner()
+                val prefs = ProfilePrefsManager(activity)
+                val manager = MusicManager(activity, prefs)
+                val controller = HomeMusicAppSelectorController(activity, owner.lifecycleScope, manager, prefs)
+                try {
+                    controller.showSelector(View(activity))
+                    val previous = owner.lifecycleScope.coroutineContext[Job]!!.children.single()
+                    controller.showSelector(View(activity))
+                    assertTrue("Repeated taps must cancel obsolete discovery", previous.isCancelled)
+                    assertEquals(1, owner.lifecycleScope.coroutineContext[Job]!!.children.count { it.isActive })
+                } finally {
+                    controller.dismiss()
+                    manager.liberar()
+                    owner.registry.currentState = Lifecycle.State.DESTROYED
+                }
+            }
         }
     }
 

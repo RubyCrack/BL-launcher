@@ -15,6 +15,7 @@ import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -30,15 +31,14 @@ class HomeAppFallbackController(
 
     // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy (WindowLeaked).
     private var activeDialog: AlertDialog? = null
-    // Pulsaciones rápidas lanzaban una coroutine por toque y apilaban selectores (solo se
-    // guardaba el último → WindowLeaked). Este guard ignora toques mientras hay uno en curso/abierto.
-    private var selectorPending = false
+    private var selectionJob: Job? = null
 
     /** Cierra el selector si está abierto. Llamar desde HomeActivity.onDestroy. */
     fun dismissDialogs() {
+        selectionJob?.cancel()
+        selectionJob = null
         activeDialog?.dismiss()
         activeDialog = null
-        selectorPending = false
     }
 
     fun launchOrSelect(
@@ -48,24 +48,17 @@ class HomeAppFallbackController(
         fallbackUrl: String? = null
     ) {
         if (launchTracked(currentPackage)) return
-        if (selectorPending || activeDialog != null) return
+        if (selectionJob?.isActive == true || activeDialog != null) return
 
-        selectorPending = true
-        lifecycleScope.launch {
-            try {
-                val apps = withContext(DispatcherProvider.io) { loadLauncherApps() }
-                if (activity.isDestroyed || activity.isFinishing) return@launch
+        selectionJob = lifecycleScope.launch {
+            val apps = withContext(DispatcherProvider.io) { loadLauncherApps() }
+            if (activity.isDestroyed || activity.isFinishing) return@launch
 
-                showSelector(title, apps) { packageName ->
-                    saveSelection(packageName)
-                    if (!launchTracked(packageName) && fallbackUrl != null) {
-                        activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
-                    }
+            showSelector(title, apps) { packageName ->
+                saveSelection(packageName)
+                if (!launchTracked(packageName) && fallbackUrl != null) {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
                 }
-            } finally {
-                // El diálogo abierto sigue protegido por activeDialog != null; aquí solo se libera
-                // el "en curso" para que un cierre/cancelación permita reintentar.
-                selectorPending = false
             }
         }
     }

@@ -14,6 +14,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -27,7 +28,7 @@ class HomeMusicAppSelectorController(
     private val profilePrefs: ProfilePrefsManager
 ) {
     private var selectorDialog: AlertDialog? = null
-    private var selectorRequestId = 0
+    private var selectionJob: Job? = null
 
     fun openActiveOrSelector(anchor: View) {
         val packageName = musicManager.getPaqueteActivo()
@@ -38,18 +39,18 @@ class HomeMusicAppSelectorController(
 
     @Suppress("UNUSED_PARAMETER")
     fun showSelector(anchor: View) {
-        selectorDialog?.dismiss()
-        val requestId = ++selectorRequestId
-        lifecycleScope.launch {
+        dismiss()
+        selectionJob = lifecycleScope.launch {
             val activePackage = musicManager.getPaqueteActivo()
             val apps = withContext(DispatcherProvider.io) { getMusicApps(activePackage) }
-            if (activity.isFinishing || activity.isDestroyed || requestId != selectorRequestId) return@launch
+            if (activity.isFinishing || activity.isDestroyed) return@launch
             showDialog(apps)
         }
     }
 
     fun dismiss() {
-        selectorRequestId++
+        selectionJob?.cancel()
+        selectionJob = null
         selectorDialog?.dismiss()
         selectorDialog = null
     }
