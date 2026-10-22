@@ -19,6 +19,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.isActive
@@ -36,18 +37,27 @@ class HomeActivityLifecycleRuntimeTest {
     @Test fun performanceSurvivesRealRecreationAndClosesEveryOwner() = exercise("performance", R.id.tachoViewPerformance)
     @Test fun cardCanRecreateAsClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface)
     @Test fun classicCanRecreateAsCard() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer)
+    @Test fun cardCanRecreateAsPerformance() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance)
+    @Test fun classicCanRecreateAsPerformance() = exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance)
+    @Test fun performanceCanRecreateAsCard() = exercise("performance", R.id.tachoViewPerformance, "card", R.id.mapContainer)
+    @Test fun performanceCanRecreateAsClassic() = exercise("performance", R.id.tachoViewPerformance, "classic", R.id.classicMainSurface)
+    @Test fun cardDoesNotPassMapStateToPerformance() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, true)
+    @Test fun cardResumesAsPerformanceAfterSettings() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, resumeAfterSettings = true)
+    @Test fun classicResumesAsPerformanceAfterSettings() = exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance, resumeAfterSettings = true)
     @Test fun cardKeepsCompatibleMapState() = exercise("card", R.id.mapContainer, cardMapEnabled = true)
     @Test fun cardDoesNotPassMapStateToClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, true)
     @Test fun cardDoesNotReceiveClassicState() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, true)
 
     private fun exercise(layout: String, expectedView: Int, nextLayout: String = layout, nextView: Int = expectedView,
-                         cardMapEnabled: Boolean = false) {
+                         cardMapEnabled: Boolean = false, resumeAfterSettings: Boolean = false) {
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val profile = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
         val globalBefore = global.all
         val profileBefore = profile.all
         val mapStates = mutableListOf<Bundle?>()
+        var settings: SettingsActivity? = null
         val callback = ActivityLifecycleCallback { activity, stage ->
+            if (activity is SettingsActivity && stage == Stage.RESUMED) settings = activity
             if (activity is HomeActivity && stage == Stage.CREATED) {
                 mapStates += field(activity.mapPresentationController, "pendingSavedState") as Bundle?
                 // Check SDK input before the first frame without starting the external renderer.
@@ -74,7 +84,7 @@ class HomeActivityLifecycleRuntimeTest {
             val launched = ActivityScenario.launch<HomeActivity>(Intent(context, HomeActivity::class.java)
                 .setAction("com.ruben.launcherruby.test.HOME_LIFECYCLE"))
             scenario = launched
-            if (!cardMapEnabled) awaitEssentials(launched)
+            if (!cardMapEnabled) awaitEssentials(launched, requireSettled = resumeAfterSettings)
             lateinit var original: HomeActivity
             lateinit var retainedMusic: MusicManager
             launched.onActivity { home ->
@@ -83,13 +93,26 @@ class HomeActivityLifecycleRuntimeTest {
                 assertInflatedAndAttached(home, expectedView)
                 assertHierarchyRestorationBoundary(home, layout)
             }
+            if (resumeAfterSettings) {
+                launched.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
+                val deadline = SystemClock.elapsedRealtime() + 10_000L
+                var opened = false
+                while (!opened && SystemClock.elapsedRealtime() < deadline) {
+                    instrumentation.runOnMainSync { opened = settings != null }
+                    if (!opened) SystemClock.sleep(25L)
+                }
+                assertTrue("Settings did not resume over Home", opened)
+            }
             assertTrue(profile.edit().putString(Prefs.Key.DASHBOARD_TIPO, nextLayout).commit())
-            launched.recreate()
+            if (resumeAfterSettings) {
+                instrumentation.runOnMainSync { requireNotNull(settings).finish() }
+                awaitDashboard(launched, nextView)
+            } else launched.recreate()
             instrumentation.runOnMainSync {
                 assertDetached(original)
                 assertTrue("Recreation released the retained MusicManager", musicScope(retainedMusic).isActive)
             }
-            if (!cardMapEnabled) awaitEssentials(launched)
+            if (!cardMapEnabled) awaitEssentials(launched, requireSettled = resumeAfterSettings)
             lateinit var recreated: HomeActivity
             launched.onActivity { home ->
                 recreated = home
@@ -110,12 +133,24 @@ class HomeActivityLifecycleRuntimeTest {
             }
         } finally {
             try {
+                instrumentation.runOnMainSync { settings?.takeUnless { it.isDestroyed }?.finish() }
                 scenario?.close()
             } finally {
                 instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback) }
                 try { restore(profile, profileBefore) } finally { restore(global, globalBefore) }
             }
         }
+    }
+
+    private fun awaitDashboard(scenario: ActivityScenario<HomeActivity>, expectedView: Int) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            var ready = false
+            scenario.onActivity { ready = it.findViewById<View>(expectedView) != null }
+            if (ready) return
+            SystemClock.sleep(25L)
+        }
+        fail("Home did not recreate the selected dashboard on resume")
     }
 
     private fun assertHierarchyRestorationBoundary(home: HomeActivity, layout: String) {
@@ -148,18 +183,18 @@ class HomeActivityLifecycleRuntimeTest {
         }
     }
 
-    private fun awaitEssentials(scenario: ActivityScenario<HomeActivity>) {
+    private fun awaitEssentials(scenario: ActivityScenario<HomeActivity>, requireSettled: Boolean = false) {
         val deadline = SystemClock.elapsedRealtime() + 10_000L
         while (SystemClock.elapsedRealtime() < deadline) {
             var completed = false
             scenario.onActivity { home ->
-                completed = home.startupTasks.stages
-                    ?.hasCompletedEssentials == true
+                val stages = home.startupTasks.stages
+                completed = if (requireSettled) stages.isSettled else stages.hasCompletedEssentials
             }
             if (completed) return
             SystemClock.sleep(25L)
         }
-        fail("Home did not complete its real Essentials stage")
+        fail("Home did not complete startup (requireSettled=$requireSettled)")
     }
 
     private fun assertInflatedAndAttached(home: HomeActivity, expectedView: Int) {
