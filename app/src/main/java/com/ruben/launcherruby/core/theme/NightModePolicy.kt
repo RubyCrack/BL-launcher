@@ -1,6 +1,6 @@
-package com.ruben.launcherruby.ui.home.theme
+package com.ruben.launcherruby.core.theme
 
-object HomeNightModePolicy {
+object NightModePolicy {
 
     fun modeAlpha(mode: String): Float = when (mode) {
         "on" -> 1f

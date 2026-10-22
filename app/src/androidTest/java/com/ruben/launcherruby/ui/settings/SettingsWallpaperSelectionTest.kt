@@ -141,6 +141,46 @@ class SettingsWallpaperSelectionTest {
             assertEquals(0, f.systemWrites.get())
         }
     }
+
+    @Test fun profileSwitchAfterPersistenceCannotApplyTheOldWallpaperOrRefreshTheNewProfile() {
+        Fixture().use { f ->
+            val source = f.image("red.png", Color.RED)
+            onMain { f.controller.processSelectedWallpaper(source, "papa_wallpaper_custom.jpg") }
+            repeat(2) {
+                f.await(drain = false) { f.io.tasks.isNotEmpty() }
+                f.io.tasks.poll()!!.run()
+                instrumentation.waitForIdleSync()
+            }
+            f.await(drain = false) { f.io.tasks.isNotEmpty() }
+            val papa = f.context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
+            assertTrue(File(papa.getString(Prefs.Key.WALLPAPER_PATH, null)!!).isFile)
+            assertTrue(File(papa.getString(Prefs.Key.WALLPAPER_PREPARED_PATH, null)!!).isFile)
+            onMain { f.prefs.setActiveProfile("RUBEN") }
+            f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertEquals(0, f.systemWrites.get())
+            assertEquals(0, f.callbacks.get())
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+        }
+    }
+
+    @Test fun profileSwitchDuringSystemApplicationCannotRefreshTheNewProfile() {
+        Fixture().use { f ->
+            val source = f.image("red.png", Color.RED)
+            onMain {
+                f.controller = SettingsImageController(f.context, f.prefs, f.owner.lifecycleScope, f.io,
+                    { false }, { f.callbacks.incrementAndGet() }, {
+                        f.systemWrites.incrementAndGet()
+                        f.prefs.setActiveProfile("RUBEN")
+                    })
+                f.controller.processSelectedWallpaper(source, "papa_wallpaper_custom.jpg")
+            }
+            f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertEquals(1, f.systemWrites.get())
+            assertEquals(0, f.callbacks.get())
+            assertEquals("RUBEN", f.prefs.activeProfile)
+        }
+    }
     @Test fun invalidReplacementKeepsBothLastGoodPathsAndDoesNotTouchTheSystemWallpaper() {
         Fixture().use { f ->
             onMain { f.controller.processSelectedWallpaper(f.image("good.png", Color.RED), "papa_wallpaper_custom.jpg") }

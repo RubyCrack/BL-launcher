@@ -277,7 +277,7 @@ class SettingsXmlHierarchyContractTest {
         }
 
         assertRowMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
-        assertRowMargin("tab_display_darkmode.xml", "Modo Oscuro", "24dp")
+        assertRowMargin("tab_display_darkmode.xml", "Apariencia", "24dp")
         assertRowMargin("tab_display_screen.xml", "Mantener Pantalla Encendida", "24dp")
         assertRowMargin("tab_appearance_motion.xml", "Movimiento y Animaciones", "12dp")
         assertRowMargin("tab_appearance_motion.xml", "Reducir al conducir", "12dp")
@@ -287,7 +287,7 @@ class SettingsXmlHierarchyContractTest {
         assertRowMargin("tab_display_unit.xml", "Temperatura", "12dp")
         listOf(
             "tab_display_brightness.xml" to "Modo de Brillo",
-            "tab_display_darkmode.xml" to "Modo Oscuro",
+            "tab_display_darkmode.xml" to "Apariencia",
             "tab_display_screen.xml" to "Mantener Pantalla Encendida",
             "tab_appearance_motion.xml" to "Movimiento y Animaciones",
             "tab_appearance_motion.xml" to "Reducir al conducir",

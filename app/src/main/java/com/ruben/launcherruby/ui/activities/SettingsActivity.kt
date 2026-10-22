@@ -36,7 +36,6 @@ import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.settings.SettingsAppSelectorController
 import com.ruben.launcherruby.ui.settings.SettingsAppearanceSectionController
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
@@ -414,8 +413,7 @@ class SettingsActivity : AppCompatActivity() {
         enPrimerPlano = true
         window.ocultarBarrasSistema()
         settingsDisplayController.applyStoredBrightness()
-        ThemeManager.applyTheme(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), binding.animatedBackground)
-        applySettingsVisualTheme()
+        settingsThemeController.applyStoredTheme()
         aplicarModoMovimientoSettings()
 
         if (ultimaSeccion == SettingsSection.FUNCTIONS.key && ultimoTab in setOf("apps", "automation")) {

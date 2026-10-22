@@ -31,7 +31,7 @@
             style="@style/Text.BL.Settings.RowTitle"
             android:layout_width="match_parent"
             android:layout_weight="0"
-            android:text="Calidad gráfica" />
+            android:text="Estilo visual" />
 
         <TextView
             android:id="@+id/txtGraphicsQualityDescription"
@@ -39,22 +39,40 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:layout_marginBottom="12dp"
-            android:text="Estándar conserva el aspecto actual. Realzado añade reflejos suaves, superficies tintadas y bordes iluminados sin desenfoque en tiempo real."
+            android:text="Normal conserva las superficies originales. Estilizado añade reflejos suaves, superficies tintadas y bordes iluminados."
             android:textColor="#CCFFFFFF"
             android:textSize="14sp" />
+
+        <ImageView
+            android:id="@+id/imgDashboardStylePreview"
+            android:layout_width="match_parent"
+            android:layout_height="220dp"
+            android:adjustViewBounds="true"
+            android:maxHeight="280dp"
+            android:scaleType="fitCenter"
+            android:layout_marginBottom="8dp"
+            android:contentDescription="@string/dashboard_style_preview_description" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="@string/dashboard_preview_example_note"
+            android:textColor="#CCFFFFFF"
+            android:textSize="12sp" />
 
         <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
             <TextView
                 android:id="@+id/btnGraphicsQualityStandard"
                 style="@style/Widget.BL.Settings.SegmentOption"
                 android:minHeight="48dp"
-                android:text="Estándar" />
+                android:text="Normal" />
 
             <TextView
                 android:id="@+id/btnGraphicsQualityEnhanced"
                 style="@style/Widget.BL.Settings.SegmentOption"
                 android:minHeight="48dp"
-                android:text="Realzado" />
+                android:text="Estilizado" />
         </LinearLayout>
     </LinearLayout>
 

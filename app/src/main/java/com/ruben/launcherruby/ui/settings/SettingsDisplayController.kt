@@ -37,10 +37,6 @@ class SettingsDisplayController(
     private val nightModeController = SettingsNightModeController(profilePrefs, actualizarEstadoBoton)
     private val ledController = SettingsLedController(activity, profilePrefs, actualizarEstadoBoton)
 
-    fun bindDarkMode(binding: TabDisplayDarkmodeBinding) {
-        themeMotionController.bind(binding)
-    }
-
     fun bindScreenOn(binding: TabDisplayScreenBinding) {
         themeMotionController.bindScreenOn(binding)
     }

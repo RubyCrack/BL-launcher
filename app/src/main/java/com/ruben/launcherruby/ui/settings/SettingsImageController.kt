@@ -79,10 +79,12 @@ class SettingsImageController(
                     if (replaced == null) throw IOException("No se pudo guardar la selección")
                     LauncherBackgrounds.invalidateWallpaperCache()
                     // A profile switch during decoding must not apply the old profile to this screen.
-                    if (request == wallpaperGeneration && profilePrefs.activeProfile == profile) {
-                        applyWallpaper(prepared ?: path!!)
-                        AlertUtils.show(context, "Imagen guardada ✓")
-                        onWallpaperSaved()
+                    if (isCurrentWallpaper(profile, request)) {
+                        applyWallpaper(prepared ?: path!!, profile, request)
+                        if (isCurrentWallpaper(profile, request)) {
+                            AlertUtils.show(context, "Imagen guardada ✓")
+                            onWallpaperSaved()
+                        }
                     }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
@@ -121,12 +123,15 @@ class SettingsImageController(
         }
     }
 
-    private suspend fun applyWallpaper(path: String) {
+    private fun isCurrentWallpaper(profile: String, request: Long): Boolean =
+        request == wallpaperGeneration && profilePrefs.activeProfile == profile && !isActivityDestroyed()
+
+    private suspend fun applyWallpaper(path: String, profile: String, request: Long) {
         withContext(ioDispatcher) {
             val bitmap = decodeSampledBitmap(path) ?: return@withContext
             try {
                 currentCoroutineContext().ensureActive()
-                if (!isActivityDestroyed()) {
+                if (isCurrentWallpaper(profile, request)) {
                     setSystemWallpaper(bitmap)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -165,6 +170,6 @@ class SettingsImageController(
     private companion object {
         private const val BITMAP_MAX_DIM = 1024
         private val wallpaperMutex = Mutex()
-        private var wallpaperGeneration = 0L
+        @Volatile private var wallpaperGeneration = 0L
     }
 }

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.theme
 
+import com.ruben.launcherruby.core.theme.NightModePolicy
 import android.location.Location
 import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
 
@@ -29,7 +30,7 @@ class HomeNightModeController(
     }
 
     fun apply() {
-        applyModeAlpha(HomeNightModePolicy.modeAlpha(mode))
+        applyModeAlpha(NightModePolicy.modeAlpha(mode))
         val night = resolveNight()
         if (night == lastNight) return
         lastNight = night
@@ -43,7 +44,7 @@ class HomeNightModeController(
         else -> scheduledNight()
     }
 
-    private fun scheduledNight(): Boolean = HomeNightModePolicy.isScheduledNight(
+    private fun scheduledNight(): Boolean = NightModePolicy.isScheduledNight(
         currentHour = currentHour(),
         startHour = nightStartHour(),
         endHour = nightEndHour()

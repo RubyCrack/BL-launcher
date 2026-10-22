@@ -26,7 +26,7 @@
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Modo Oscuro" />
+                android:text="Apariencia" />
 
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
@@ -54,6 +54,13 @@
                     android:alpha="0.5" />
             </LinearLayout>
         </LinearLayout>
+
+        <TextView
+            style="@style/Text.BL.Settings.RowTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Auto sigue el horario de inicio y fin configurado en Modo noche. Elegir un tema visual desactiva Auto."
+            android:textSize="14sp" />
 
     </LinearLayout>
 </ScrollView>

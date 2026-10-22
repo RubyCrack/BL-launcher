@@ -96,9 +96,8 @@ internal class SettingsAppearanceSectionController(
     }
 
     private fun showThemeChoices(container: FrameLayout) {
-        tabHost.show(container, "appearance_theme_choices", R.layout.tab_appearance_theme_choices) { view ->
-            themeController.bindThemeChoices(TabAppearanceThemeChoicesBinding.bind(view))
-        }
+        tabHost.show(container, "appearance_theme_choices", R.layout.tab_appearance_theme_choices,
+            onShow = { view -> themeController.bindThemeChoices(TabAppearanceThemeChoicesBinding.bind(view)); null }, init = {})
     }
 
     private fun showDashboardEffects(container: FrameLayout) {
@@ -213,9 +212,8 @@ internal class SettingsAppearanceSectionController(
     }
 
     private fun showDarkMode(container: FrameLayout) {
-        tabHost.show(container, "appearance_theme_mode", R.layout.tab_display_darkmode) { view ->
-            displayController.bindDarkMode(TabDisplayDarkmodeBinding.bind(view))
-        }
+        tabHost.show(container, "appearance_theme_mode", R.layout.tab_display_darkmode,
+            onShow = { view -> themeController.bindDarkMode(TabDisplayDarkmodeBinding.bind(view)); null }, init = {})
     }
 
     private fun showScreenOn(container: FrameLayout) {

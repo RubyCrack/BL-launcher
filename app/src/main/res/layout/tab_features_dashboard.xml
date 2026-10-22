@@ -51,7 +51,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/dashboard_preview_classic"
                     android:contentDescription="@string/dashboard_preview_classic_content_description" />
             </androidx.cardview.widget.CardView>
 
@@ -95,7 +94,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/dashboard_preview_card"
                     android:contentDescription="@string/dashboard_preview_card_content_description" />
             </androidx.cardview.widget.CardView>
 
@@ -140,7 +138,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/dashboard_preview_performance"
                     android:contentDescription="@string/dashboard_preview_performance_content_description" />
             </androidx.cardview.widget.CardView>
 

@@ -90,9 +90,9 @@ internal class SettingsFunctionsSectionController(
     }
 
     private fun showGps(container: FrameLayout) {
-        tabHost.show(container, "disp_gps", R.layout.tab_display_gps) { view ->
-            gpsController.bind(TabDisplayGpsBinding.bind(view))
-        }
+        tabHost.show(container, "disp_gps", R.layout.tab_display_gps,
+            onShow = { view -> gpsController.onShow(TabDisplayGpsBinding.bind(view)) },
+            init = { view -> gpsController.bind(TabDisplayGpsBinding.bind(view)) })
     }
 
     private fun showUnits(container: FrameLayout) {

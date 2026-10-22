@@ -1,8 +1,18 @@
 package com.ruben.launcherruby.ui.settings
 
-import android.graphics.Color
+import android.animation.ValueAnimator
+import android.graphics.drawable.GradientDrawable
+import androidx.core.animation.doOnEnd
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.ActivityResultLauncher
@@ -16,7 +26,7 @@ import com.ruben.launcherruby.databinding.TabAppearanceThemeChoicesBinding
 import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 import com.ruben.launcherruby.core.theme.ThemeManager
-import com.ruben.launcherruby.ui.settings.SettingsUiStyler
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import java.io.File
 
@@ -28,11 +38,36 @@ class SettingsThemeController(
     private val onThemeApplied: () -> Unit,
     private val cargarImagenAsync: (String, ImageView) -> Unit,
     private val pickWallpaper: ActivityResultLauncher<Array<String>>
-) {
+) : DefaultLifecycleObserver {
+    private val previews = SettingsDashboardPreviews(activity, profilePrefs)
+    private var themeFade: ValueAnimator? = null
+
+    init {
+        activity.lifecycle.addObserver(this)
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                refreshAutomaticTheme()
+                while (isActive) {
+                    delay(30_000)
+                    refreshAutomaticTheme()
+                }
+            }
+        }
+    }
+
+    override fun onStop(owner: LifecycleOwner) { themeFade?.end() }
+
+    fun applyStoredTheme() {
+        val previous = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        ThemeManager.syncAutomaticTheme(profilePrefs)
+        renderTheme(previous)
+    }
 
     fun bindDashboard(binding: TabFeaturesDashboardBinding) {
         configurarDashboardCards(binding)
         configurarPerformanceTachoMode(binding)
+        previews.bind(binding.root, mapOf(binding.imgClassicDashboardPreview to "classic",
+            binding.imgCardDashboardPreview to "card", binding.imgPerformanceDashboardPreview to "performance"))
     }
 
     fun bindThemeChoices(binding: TabAppearanceThemeChoicesBinding) {
@@ -57,6 +92,7 @@ class SettingsThemeController(
         }
 
         configurarGraphicsQuality(binding)
+        previews.bind(binding.root, mapOf(binding.imgDashboardStylePreview to null))
         refreshDashboardEffectsVisibility(binding)
     }
 
@@ -83,10 +119,12 @@ class SettingsThemeController(
         standard.setOnClickListener {
             profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, GRAPHICS_STANDARD)
             update(GRAPHICS_STANDARD)
+            previews.refresh()
         }
         enhanced.setOnClickListener {
             profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, GRAPHICS_ENHANCED)
             update(GRAPHICS_ENHANCED)
+            previews.refresh()
         }
     }
 
@@ -136,6 +174,7 @@ class SettingsThemeController(
             val btn = TextView(activity).apply {
                 text = etiqueta
                 tag = tema
+                isSelected = tema == temaActual
                 setTextColor(settingsUiStyler.themeChipTextColor(tema == temaActual))
                 textSize = 14f
                 setPadding(32, 16, 32, 16)
@@ -144,21 +183,83 @@ class SettingsThemeController(
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, 0, 24, 0) }
                 background = settingsUiStyler.createThemeBackground(tema == temaActual)
-                setOnClickListener { aplicarCambioTema(tema, container) }
+                setOnClickListener {
+                    profilePrefs.putString(Prefs.Key.MODO_OSCURO, if (tema == "Light") "light" else "dark")
+                    aplicarCambioTema(tema)
+                    actualizarThemeChips(container)
+                }
             }
             container.addView(btn)
         }
     }
 
-    private fun aplicarCambioTema(tema: String, container: android.widget.LinearLayout) {
-        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        if (tema == temaActual) return
+    private fun actualizarThemeChips(container: android.widget.LinearLayout) {
+        val current = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        container.children.filterIsInstance<TextView>().forEach {
+            val selected = it.tag == current
+            it.isSelected = selected
+            it.setTextColor(settingsUiStyler.themeChipTextColor(selected))
+            it.background = settingsUiStyler.createThemeBackground(selected)
+        }
+    }
 
-        profilePrefs.putString(Prefs.Key.UI_THEME, tema)
-        AlertUtils.show(activity, "Tema $tema aplicado")
-        ThemeManager.applyTheme(tema, animatedBackgroundView)
+    fun bindDarkMode(binding: TabDisplayDarkmodeBinding) {
+        val buttons = mapOf("light" to binding.btnLight, "dark" to binding.btnDark, "auto" to binding.btnAuto)
+        fun render() {
+            val mode = if (profilePrefs.getNullableString(Prefs.Key.MODO_OSCURO) == "auto") "auto"
+                else when (profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)) {
+                    "Light" -> "light"
+                    "Dark" -> "dark"
+                    else -> null
+                }
+            buttons.forEach { (key, button) -> settingsUiStyler.applySegmentOptionState(button, key == mode) }
+        }
+        buttons.forEach { (mode, button) -> button.setOnClickListener {
+            profilePrefs.putString(Prefs.Key.MODO_OSCURO, mode)
+            if (mode == "auto") refreshAutomaticTheme() else aplicarCambioTema(if (mode == "light") "Light" else "Dark")
+            render()
+        } }
+        render()
+    }
+
+    fun refreshAutomaticTheme() {
+        val previous = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        if (ThemeManager.syncAutomaticTheme(profilePrefs)) {
+            renderTheme(previous)
+        }
+    }
+
+    private fun aplicarCambioTema(theme: String) {
+        val previous = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        if (theme == previous) return
+        profilePrefs.putString(Prefs.Key.UI_THEME, theme)
+        renderTheme(previous)
+    }
+
+    private fun renderTheme(previous: String) {
+        themeFade?.end()
+        val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        ThemeManager.applyTheme(theme, animatedBackgroundView)
         onThemeApplied()
-        activity.recreate()
+        activity.findViewById<android.widget.LinearLayout>(R.id.themeContainer)?.let(::actualizarThemeChips)
+        previews.refresh()
+        val view = animatedBackgroundView ?: return
+        if (theme == previous || !themeTransitionsEnabled(profilePrefs) || !view.isAttachedToWindow || view.width == 0) return
+        val colors = ThemeManager.getThemeColors(previous)
+        val palette = SettingsPalettePolicy.forTheme(previous)
+        val overlay = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(palette?.backgroundPrimary ?: colors.primary, palette?.backgroundSecondary ?: colors.secondary))
+        overlay.setBounds(0, 0, view.width, view.height)
+        view.overlay.add(overlay)
+        themeFade = ValueAnimator.ofInt(255, 0).apply {
+            duration = THEME_FADE_DURATION_MS.toLong()
+            addUpdateListener { overlay.alpha = it.animatedValue as Int }
+            doOnEnd {
+                view.overlay.remove(overlay)
+                if (themeFade === it) themeFade = null
+            }
+            start()
+        }
     }
 
     private fun configurarDashboardCards(binding: TabFeaturesDashboardBinding) {
@@ -170,23 +271,13 @@ class SettingsThemeController(
 
         actualizarDots(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
 
-        binding.cardClassicDashboard.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
-            actualizarDots("classic")
-            val currentTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-            ThemeManager.applyTheme(currentTheme, animatedBackgroundView)
-        }
-        binding.cardCardDashboard.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "card")
-            actualizarDots("card")
-            val currentTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-            ThemeManager.applyTheme(currentTheme, animatedBackgroundView)
-        }
-        binding.cardPerformanceDashboard.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, "performance")
-            actualizarDots("performance")
-            val currentTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-            ThemeManager.applyTheme(currentTheme, animatedBackgroundView)
+        mapOf(binding.cardClassicDashboard to "classic", binding.cardCardDashboard to "card",
+            binding.cardPerformanceDashboard to "performance").forEach { (card, dashboard) ->
+            card.setOnClickListener {
+                profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
+                actualizarDots(dashboard)
+                previews.refresh()
+            }
         }
     }
 

@@ -25,7 +25,6 @@ class SettingsDisplayDelegationContractTest {
 
     @Test
     fun facadeDelegatesThemeMotionBrightnessAndStoredBrightnessExactlyOnce() {
-        assertOnlyDirectCall("bindDarkMode", "themeMotionController.bind(binding)")
         assertOnlyDirectCall("bindScreenOn", "themeMotionController.bindScreenOn(binding)")
         assertOnlyDirectCall("bindMotion", "themeMotionController.bindMotion(binding)")
         assertOnlyDirectCall("bindBrightness", "brightnessController.bind(binding)")
@@ -290,31 +289,6 @@ class SettingsDisplayDelegationContractTest {
         )
     }
 
-    @Test
-    fun themeBindPreservesDefaultClicksAndHasNoDirectWritesOrMotionCallbacks() {
-        val bind = KotlinSourceContract.methodBody(themeMotionController, "bind")
-        val rawBind = KotlinSourceContract.rawMethodBody(themeMotionController, "bind")
-        val select = KotlinSourceContract.lambdaBodyAfter(bind, "fun select")
-
-        assertEquals(listOf("light", "dark", "auto", "dark"), KotlinSourceContract.stringLiterals(rawBind))
-        assertContainsOnce(select, "if (persist) profilePrefs.putString(Prefs.Key.MODO_OSCURO, mode)")
-        assertContainsOnce(select, "updateButtonState(button, key == mode)")
-        assertContainsOnce(
-            bind,
-            "select(profilePrefs.getString(Prefs.Key.MODO_OSCURO, \"dark\"), false)"
-        )
-        assertContainsOnce(bind, "button.setOnClickListener { select(key, true) }")
-        assertFalse(bind.contains("bindScreenOn("))
-        assertFalse(bind.contains("bindMotion("))
-        assertFalse(bind.contains("configureScreenOnButtons("))
-        assertFalse(bind.contains("configureMotionButtons("))
-        assertEquals(setOf("Prefs.Key.MODO_OSCURO"), preferenceKeys(bind))
-        assertEquals(0, KotlinSourceContract.occurrences(
-            KotlinSourceContract.directMethodStatements(themeMotionController, "bind"),
-            "profilePrefs.put"
-        ))
-        assertEquals(0, KotlinSourceContract.occurrences(bind, "applyMotionSettings()"))
-    }
 
     @Test
     fun keepScreenPreservesDefaultFlagsAndExactClicks() {
@@ -643,7 +617,6 @@ class SettingsDisplayDelegationContractTest {
 
     private companion object {
         val themeMotionPreferenceKeys = setOf(
-            "Prefs.Key.MODO_OSCURO",
             "Prefs.Key.PANTALLA_ON",
             "Prefs.Key.MOTION_MODE",
             "Prefs.Key.MOTION_CUSTOM_TOUCH",

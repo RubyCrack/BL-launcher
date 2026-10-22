@@ -135,4 +135,6 @@
     <string name="spotify_playlist_old">Datos anteriores · %1$s</string>
     <string name="spotify_playlist_account">Abrir ajustes de Spotify</string>
     <string name="spotify_playlist_no_space">No hay espacio para abrir las playlists</string>
+    <string name="dashboard_style_preview_description">Vista previa del estilo del dashboard</string>
+    <string name="dashboard_preview_example_note">Ejemplo con el tema elegido. Card se muestra sin mapa; música y datos son ilustrativos.</string>
 </resources>

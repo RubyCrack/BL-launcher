@@ -14,6 +14,9 @@ import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import java.util.Calendar
 
 object ThemeManager {
 
@@ -54,6 +57,19 @@ object ThemeManager {
         themes[themeName] ?: checkNotNull(themes[DEFAULT_THEME]) {
             "Tema por defecto no registrado: $DEFAULT_THEME"
         }
+
+    val themeNames: Set<String> get() = themes.keys
+
+    /** Publishes the scheduled result through the same key used by all theme consumers. */
+    fun syncAutomaticTheme(profilePrefs: ProfilePrefsManager, hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Boolean {
+        if (profilePrefs.getNullableString(Prefs.Key.MODO_OSCURO) != "auto") return false
+        val night = NightModePolicy.isScheduledNight(hour,
+            profilePrefs.getInt(Prefs.Key.NOCHE_HORA_INI, 21), profilePrefs.getInt(Prefs.Key.NOCHE_HORA_FIN, 7))
+        val theme = if (night) "Dark" else "Light"
+        if (profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == theme) return false
+        profilePrefs.putString(Prefs.Key.UI_THEME, theme)
+        return true
+    }
 
     /**
      * Aplica el tema visual a las vistas proporcionadas.

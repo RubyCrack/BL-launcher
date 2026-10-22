@@ -67,6 +67,7 @@ class SettingsEntryWorkTest {
                 activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             container.findViewById<View>(R.id.btnLight).performClick()
             assertEquals("light", profiles.getString(Prefs.Key.MODO_OSCURO, ""))
+            assertEquals("The light button must change the rendered theme", "Light", profiles.getString(Prefs.Key.UI_THEME, ""))
             controller.show("display", "screen")
             assertNotNull(container.findViewById<View>(R.id.btnScreenOff))
             assertNull(container.findViewById<View>(R.id.btnLight))
@@ -99,13 +100,35 @@ class SettingsEntryWorkTest {
         assertSame("An unchanged theme must not restyle cached content", lightBackground, control.background)
     }
 
-    @Test fun previewResourcesDecodeAtThumbnailScale() = withSettings { activity, _, _, _ ->
-        val root = activity.layoutInflater.inflate(R.layout.tab_features_dashboard, null)
-        for (id in listOf(R.id.imgClassicDashboardPreview, R.id.imgCardDashboardPreview, R.id.imgPerformanceDashboardPreview)) {
-            val preview = root.findViewById<ImageView>(id)
-            val bitmap = (preview.drawable as BitmapDrawable).bitmap
-            assertEquals((320 * preview.resources.displayMetrics.density).roundToInt(), bitmap.width)
-            assertEquals((180 * preview.resources.displayMetrics.density).roundToInt(), bitmap.height)
+    @Test fun previewAssetsCoverEveryDashboardThemeAndStyle() = withSettings { activity, _, _, _ ->
+        for (theme in com.ruben.launcherruby.core.theme.ThemeManager.themeNames) {
+            for (dashboard in listOf("classic", "card", "performance")) for (style in listOf("standard", "enhanced")) {
+                val selection = DashboardPreviewSelection(theme, dashboard, style)
+                val bitmap = activity.assets.open(selection.assetPath).use { android.graphics.BitmapFactory.decodeStream(it) }
+                assertNotNull(selection.assetPath, bitmap)
+                try { assertEquals(640, bitmap!!.width); assertEquals(360, bitmap.height) }
+                finally { bitmap?.recycle() }
+            }
+        }
+    }
+
+    @Test fun previewStylesAndLightDarkThemesHaveDifferentPixels() = withSettings { activity, _, _, _ ->
+        fun decode(spec: DashboardPreviewSelection) = activity.assets.open(spec.assetPath).use {
+            checkNotNull(android.graphics.BitmapFactory.decodeStream(it))
+        }
+        for (dashboard in listOf("classic", "card", "performance")) {
+            for (theme in com.ruben.launcherruby.core.theme.ThemeManager.themeNames) {
+                val standard = decode(DashboardPreviewSelection(theme, dashboard, "standard"))
+                val enhanced = decode(DashboardPreviewSelection(theme, dashboard, "enhanced"))
+                try { assertFalse("$dashboard/$theme must show its actual styling difference", standard.sameAs(enhanced)) }
+                finally { standard.recycle(); enhanced.recycle() }
+            }
+            for (style in listOf("standard", "enhanced")) {
+                val dark = decode(DashboardPreviewSelection("Dark", dashboard, style))
+                val light = decode(DashboardPreviewSelection("Light", dashboard, style))
+                try { assertFalse("$dashboard/$style must reflect Light and Dark", dark.sameAs(light)) }
+                finally { dark.recycle(); light.recycle() }
+            }
         }
     }
 

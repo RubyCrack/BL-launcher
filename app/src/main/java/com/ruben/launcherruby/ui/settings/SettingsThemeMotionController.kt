@@ -7,7 +7,6 @@ import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
-import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
 import com.ruben.launcherruby.databinding.TabDisplayScreenBinding
 import com.ruben.launcherruby.databinding.TabAppearanceMotionBinding
 
@@ -18,20 +17,6 @@ internal class SettingsThemeMotionController(
     private val applyMotionSettings: () -> Unit,
     private val showInfo: (String, String) -> Unit
 ) {
-    fun bind(binding: TabDisplayDarkmodeBinding) {
-        val buttons = mapOf(
-            "light" to binding.btnLight,
-            "dark" to binding.btnDark,
-            "auto" to binding.btnAuto
-        )
-        fun select(mode: String, persist: Boolean) {
-            if (persist) profilePrefs.putString(Prefs.Key.MODO_OSCURO, mode)
-            buttons.forEach { (key, button) -> updateButtonState(button, key == mode) }
-        }
-        select(profilePrefs.getString(Prefs.Key.MODO_OSCURO, "dark"), false)
-        buttons.forEach { (key, button) -> button.setOnClickListener { select(key, true) } }
-    }
-
     fun bindScreenOn(binding: TabDisplayScreenBinding) {
         val buttonOff = binding.btnScreenOff
         val buttonOn = binding.btnScreenOn
