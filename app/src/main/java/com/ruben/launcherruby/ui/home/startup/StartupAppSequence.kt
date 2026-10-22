@@ -26,7 +26,7 @@ internal class StartupAppSequence(
             if (remaining > 0L) wait(remaining)
             if (!canRun()) return null
             val foregroundAllowed = isHomeForeground() || target?.let { stillInApp(it) } == true
-            if (!foregroundAllowed || !canRun()) return target
+            if (!foregroundAllowed || !canRun()) return null
             nextLaunchAt = nowMs() + AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS
 
             if (isAlreadyPlaying(pkg)) {

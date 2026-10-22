@@ -9,6 +9,61 @@ class MusicStateBuilderTest {
 
     private val builder = MusicStateBuilder(RadioMetadataDetector())
 
+    @Test fun identicalMetadataUsesTheCurrentNativeProfileInBothDirections() {
+        val base = inputs("", "").copy(perfilFallbackEsRadioNativa = false)
+        for (first in listOf(false, true)) {
+            builder.reset()
+            for (native in listOf(first, !first)) {
+                val state = builder.build(base.copy(perfil = MusicAppProfile(esRadio = true, esRadioNativa = native))).state
+                assertEquals(native, state.esRadioNativaSinCaratula)
+            }
+        }
+    }
+
+    @Test fun identicalMetadataUsesTheCurrentNativeFallbackInBothDirections() {
+        val base = inputs("", "").copy(perfil = MusicAppProfile(esRadio = true))
+        for (first in listOf(false, true)) {
+            builder.reset()
+            for (native in listOf(first, !first)) {
+                assertEquals(native, builder.build(base.copy(perfilFallbackEsRadioNativa = native)).state.esRadioNativaSinCaratula)
+            }
+        }
+    }
+
+    @Test fun songInTitleReplacesThePreviousRadioSong() {
+        val base = inputs("", "").copy(perfil = MusicAppProfile(esRadio = true), perfilFallbackEsRadioNativa = false)
+        builder.build(base.copy(artista = "Old artist - Old song", artistRaw = "Old artist - Old song"))
+        val state = builder.build(base.copy(titulo = "New artist - New song", artistRaw = "Radio")).state
+        assertEquals("New song", state.titulo)
+        assertEquals("New artist", state.artista)
+        assertEquals(true, state.esCaratulaParaPalette)
+        assertEquals(false, state.esRadioNativaSinCaratula)
+    }
+
+    @Test fun artistMetadataKeepsPriorityWhenBothFieldsContainASong() {
+        val state = builder.build(inputs("", "").copy(titulo = "Other - Other song",
+            artista = "Artist - Song", artistRaw = "Artist - Song")).state
+        assertEquals("Song", state.titulo)
+        assertEquals("Artist", state.artista)
+    }
+
+    @Test fun aDisplayFallbackWithASeparatorIsNotSongMetadata() {
+        val state = builder.build(inputs("", "").copy(artista = "Radio - Example", artistRaw = null,
+            perfil = MusicAppProfile(esRadio = true, nombreMostrable = "Radio - Example"),
+            perfilFallbackEsRadioNativa = false)).state
+        assertEquals("Radio - Example", state.titulo)
+        assertEquals("", state.artista)
+        assertEquals(false, state.esCaratulaParaPalette)
+    }
+
+    @Test fun aFrequencyRemainsNativeWhenTheProfileIsGeneric() {
+        val base = inputs("", "").copy(titulo = "101.5 MHz", perfilFallbackEsRadioNativa = false)
+        builder.build(base)
+        val state = builder.build(base.copy(perfil = MusicAppProfile(esRadio = true))).state
+        assertEquals(true, state.esRadioNativaSinCaratula)
+        assertEquals("101.5", state.titulo)
+    }
+
     @Test fun nativeRadio_withRds_showsStationThenFrequency() {
         val state = builder.build(
             inputs(stationName = "Rock FM", frequency = "100.3 MHz")

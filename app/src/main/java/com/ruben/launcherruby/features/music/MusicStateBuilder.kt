@@ -16,8 +16,8 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
  * etiquetado radio vs música, "canción real" en RDS y continuidad de carátula de radio.
  *
  * ESTADO: mantiene la continuidad de la emisión de radio entre publicaciones
- * (`ultimoEstadoRadioValido` / `ultimaCaratulaRadioValida`) y la caché de la última evaluación de
- * `esRadioNativaSinCaratula`. Mismo contrato de hilo que antes: el caller invoca [build] confinado
+ * (`ultimoEstadoRadioValido` / `ultimaCaratulaRadioValida`) y la última frecuencia textual.
+ * Mismo contrato de hilo que antes: el caller invoca [build] confinado
  * a Main (FIX-THREAD-CONFINEMENT), por lo que este objeto no añade locks.
  *
  * El [RadioMetadataDetector] se comparte con MusicManager (es puro y su caché de
@@ -29,10 +29,9 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
     private var ultimoEstadoRadioValido: MusicManager.MusicState? = null
     private var ultimaCaratulaRadioValida: Bitmap? = null
 
-    // Caché de la última evaluación de esRadioNativaSinCaratula.
-    private var lastRegexTitle: String? = null
-    private var lastRegexArtist: String? = null
-    private var lastRegexResult: Boolean = false
+    private var lastFrequencyTitle: String? = null
+    private var lastFrequencyArtist: String? = null
+    private var lastFrequency: String? = null
 
     /** Datos resueltos por el caller; el builder no toca Android ni el sistema. */
     data class Inputs(
@@ -76,9 +75,13 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
 
     fun build(inp: Inputs): Result {
         val esRadio = inp.perfil?.esRadio == true
-        val tieneCancionReal = esRadio && inp.artista.contains(" - ")
-        val esRadioNativaSinCaratula =
-            esRadioNativaSinCaratula(inp.titulo, inp.artista, inp.perfil, inp.perfilFallbackEsRadioNativa)
+        val cancion = if (esRadio) {
+            inp.artistRaw?.takeIf { it.contains(" - ") } ?: inp.titulo.takeIf { it.contains(" - ") }
+        } else null
+        val frecuencia = if (esRadio && cancion == null) frecuenciaRadio(inp.titulo, inp.artista) else null
+        val tieneCancionReal = cancion != null
+        val esRadioNativaSinCaratula = esRadio && !tieneCancionReal &&
+            (frecuencia != null || inp.perfil?.esRadioNativa == true || inp.perfilFallbackEsRadioNativa)
 
         if (tieneCancionReal) {
             ultimaCaratulaRadioValida = inp.caratulaProcesada
@@ -90,12 +93,10 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             inp.caratulaProcesada, esRadio, tieneCancionReal, esRadioNativaSinCaratula
         )
 
-        val esGenerica = esCaratulaGenerica(inp.artistRaw, inp.perfil)
-
-        val state = if (inp.perfil != null && inp.perfil.esRadio) {
-            construirEstadoRadio(inp, esGenerica, esRadioNativaSinCaratula)
+        val state = if (esRadio) {
+            construirEstadoRadio(inp, cancion, frecuencia, esRadioNativaSinCaratula)
         } else {
-            construirEstadoMusica(inp, esGenerica)
+            construirEstadoMusica(inp)
         }
         return Result(state, caratula)
     }
@@ -104,9 +105,9 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
     fun reset() {
         ultimoEstadoRadioValido = null
         ultimaCaratulaRadioValida = null
-        lastRegexTitle = null
-        lastRegexArtist = null
-        lastRegexResult = false
+        lastFrequencyTitle = null
+        lastFrequencyArtist = null
+        lastFrequency = null
     }
 
     private fun resolverCaratulaFinal(
@@ -121,41 +122,19 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         else -> caratulaProcesada
     }
 
-    private fun esRadioNativaSinCaratula(
-        titulo: String,
-        artista: String,
-        perfil: MusicAppProfile?,
-        perfilFallbackEsRadioNativa: Boolean
-    ): Boolean {
-        if (perfil?.esRadio != true) return false
-
-        if (titulo == lastRegexTitle && artista == lastRegexArtist) {
-            return lastRegexResult
+    private fun frecuenciaRadio(titulo: String, artista: String): String? {
+        if (titulo != lastFrequencyTitle || artista != lastFrequencyArtist) {
+            lastFrequency = radioDetector.extraerFrecuencia(titulo) ?: radioDetector.extraerFrecuencia(artista)
+            lastFrequencyTitle = titulo
+            lastFrequencyArtist = artista
         }
-
-        val tieneCancionReal = artista.contains(" - ") || titulo.contains(" - ")
-        val result = if (tieneCancionReal) {
-            false
-        } else {
-            val tieneFrecuencia = radioDetector.extraerFrecuencia(titulo) != null ||
-                radioDetector.extraerFrecuencia(artista) != null
-            tieneFrecuencia || perfil.esRadioNativa || perfilFallbackEsRadioNativa
-        }
-
-        lastRegexTitle = titulo
-        lastRegexArtist = artista
-        lastRegexResult = result
-        return result
-    }
-
-    private fun esCaratulaGenerica(artistRaw: String?, perfil: MusicAppProfile?): Boolean {
-        if (perfil?.esRadio != true) return false
-        return !(artistRaw ?: "").contains(" - ")
+        return lastFrequency
     }
 
     private fun construirEstadoRadio(
         inp: Inputs,
-        esGenerica: Boolean,
+        cancion: String?,
+        frecuenciaTextual: String?,
         esRadioNativaSinCaratula: Boolean
     ): MusicManager.MusicState {
         val radioUsesSkip = inp.perfil?.usaSkipParaEmisora == true ||
@@ -163,9 +142,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             inp.perfilFallbackEsRadioNativa
         if (esRadioNativaSinCaratula) {
             val frecuencia = inp.nativeRadioFrequency.ifBlank {
-                radioDetector.extraerFrecuencia(inp.titulo)
-                    ?: radioDetector.extraerFrecuencia(inp.artista)
-                    ?: ""
+                frecuenciaTextual.orEmpty()
             }
             val emisora = inp.nativeRadioStationName.trim()
             val textoPrincipal = emisora.ifBlank {
@@ -188,15 +165,14 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             )
         }
 
-        val tieneCancionReal = inp.artista.contains(" - ")
-        return if (tieneCancionReal) {
+        return if (cancion != null) {
             MusicManager.MusicState(
-                titulo = inp.artista.substringAfter(" - ").trim(),
-                artista = inp.artista.substringBefore(" - ").trim(),
+                titulo = cancion.substringAfter(" - ").trim(),
+                artista = cancion.substringBefore(" - ").trim(),
                 reproduciendo = inp.reproduciendo,
                 paqueteApp = inp.paqueteVisual,
                 appName = inp.appName,
-                esCaratulaParaPalette = !esGenerica,
+                esCaratulaParaPalette = true,
                 esRadio = true,
                 radioUsesSkip = radioUsesSkip,
                 playbackStatus = inp.playbackStatus,
@@ -222,7 +198,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
         }
     }
 
-    private fun construirEstadoMusica(inp: Inputs, esGenerica: Boolean): MusicManager.MusicState =
+    private fun construirEstadoMusica(inp: Inputs): MusicManager.MusicState =
         MusicManager.MusicState(
             titulo = inp.titulo,
             artista = inp.artista,
@@ -234,7 +210,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             posicion = inp.posicion,
             playbackSpeed = inp.playbackSpeed,
             positionUpdatedAtMs = inp.positionUpdatedAtMs,
-            esCaratulaParaPalette = !esGenerica,
+            esCaratulaParaPalette = true,
             shuffleOn = inp.shuffleOn,
             repeatMode = inp.repeatMode,
             soportaShuffle = inp.soportaShuffle,

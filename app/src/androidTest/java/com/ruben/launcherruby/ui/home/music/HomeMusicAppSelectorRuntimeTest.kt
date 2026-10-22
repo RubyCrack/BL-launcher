@@ -27,6 +27,44 @@ class HomeMusicAppSelectorRuntimeTest {
         override val lifecycle: Lifecycle get() = registry
     }
 
+    @Test fun pausingReleasesTheMusicSelectorAndLetsItReopenAfterResume() {
+        ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
+            lateinit var controller: HomeMusicAppSelectorController
+            lateinit var manager: MusicManager
+            lateinit var request: Job
+            try {
+                scenario.onActivity { activity ->
+                    val prefs = ProfilePrefsManager(activity)
+                    manager = MusicManager(activity, prefs)
+                    controller = HomeMusicAppSelectorController(activity, activity.lifecycleScope, manager, prefs)
+                    controller.showSelector(View(activity))
+                    request = selectionJob(controller)
+                }
+                runBlocking { withTimeout(5_000L) { request.join() } }
+                lateinit var original: androidx.appcompat.app.AlertDialog
+                scenario.onActivity { original = requireNotNull(dialog(controller)) }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.onActivity {
+                    assertFalse("A paused Home must release its music selector", original.isShowing)
+                    assertNull(dialog(controller))
+                }
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    controller.showSelector(View(activity))
+                    request = selectionJob(controller)
+                }
+                runBlocking { withTimeout(5_000L) { request.join() } }
+                scenario.onActivity { assertTrue(requireNotNull(dialog(controller)).isShowing) }
+            } finally { scenario.onActivity { controller.dismiss(); manager.liberar() } }
+        }
+    }
+
+    private fun selectionJob(controller: HomeMusicAppSelectorController): Job =
+        controller.javaClass.getDeclaredField("selectionJob").apply { isAccessible = true }.get(controller) as Job
+
+    private fun dialog(controller: HomeMusicAppSelectorController): androidx.appcompat.app.AlertDialog? =
+        controller.javaClass.getDeclaredField("selectorDialog").apply { isAccessible = true }.get(controller) as androidx.appcompat.app.AlertDialog?
+
     @Test fun eachDiscoveryReadsCurrentInventory() {
         ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
             lateinit var controller: HomeMusicAppSelectorController

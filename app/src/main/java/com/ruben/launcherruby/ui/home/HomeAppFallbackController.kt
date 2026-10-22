@@ -3,6 +3,8 @@ package com.ruben.launcherruby.ui.home
 import android.content.Intent
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
@@ -32,6 +34,12 @@ class HomeAppFallbackController(
     // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy (WindowLeaked).
     private var activeDialog: AlertDialog? = null
     private var selectionJob: Job? = null
+
+    init {
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) = dismissDialogs()
+        })
+    }
 
     /** Cierra el selector si está abierto. Llamar desde HomeActivity.onDestroy. */
     fun dismissDialogs() {

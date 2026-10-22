@@ -1,9 +1,11 @@
 package com.ruben.launcherruby.ui.home.music
 
-import android.app.Activity
 import android.content.Intent
 import android.view.View
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
@@ -22,13 +24,19 @@ import java.util.Locale
 // FIX BUG 4: profilePrefs recibido por constructor en lugar de crear una instancia propia.
 // La instancia única vive en HomeActivity y se comparte con todos los controllers.
 class HomeMusicAppSelectorController(
-    private val activity: Activity,
+    private val activity: AppCompatActivity,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val musicManager: MusicManager,
     private val profilePrefs: ProfilePrefsManager
 ) {
     private var selectorDialog: AlertDialog? = null
     private var selectionJob: Job? = null
+
+    init {
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) = dismiss()
+        })
+    }
 
     fun openActiveOrSelector(anchor: View) {
         val packageName = musicManager.getPaqueteActivo()

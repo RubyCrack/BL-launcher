@@ -55,7 +55,7 @@ class HomeVinylController(
         motionAllowed: () -> Boolean = { true }
     ) : this(
         AndroidHomeVinylPort(lifecycleScope, cardProvider, artworkProvider), { prefsCache.vinylEffect }, stateProvider,
-        timestampProvider, { !isActivityDestroyed() }, motionAllowed
+        timestampProvider, { !isActivityDestroyed() }, { prefsCache.motion.ambient && motionAllowed() }
     )
 
     private var resumed = false

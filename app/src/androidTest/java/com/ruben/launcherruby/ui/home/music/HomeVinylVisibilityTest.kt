@@ -14,6 +14,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
+import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.testing.MotionTestActivity
 import kotlinx.coroutines.cancel
 import org.junit.After
@@ -72,6 +76,37 @@ class HomeVinylVisibilityTest {
             assertSpinStopped()
             assertRotationStaysStill()
             instrumentation.runOnMainSync { parent.visibility = View.VISIBLE }
+            assertRotationAdvances()
+        }
+    }
+
+    @Test fun globalMotionOffAndLowStopVinylAndMediumRestartsWithoutMusicEvent() {
+        lateinit var cache: HomePrefsCache
+        instrumentation.runOnMainSync {
+            controller.onDestroy()
+            cache = HomePrefsCache(ProfilePrefsManager(activity), activity.getSharedPreferences(Prefs.FILE, 0))
+            cache.javaClass.getDeclaredField("vinylEffect").apply { isAccessible = true }.setBoolean(cache, true)
+            controller = HomeVinylController(
+                lifecycleScope = scope, prefsCache = cache, cardProvider = { card }, artworkProvider = { artwork },
+                stateProvider = { MusicManager.MusicState(reproduciendo = true) },
+                timestampProvider = { SystemClock.elapsedRealtime() }, isActivityDestroyed = { false }
+            )
+            controller.onResume()
+        }
+        for (mode in listOf(MotionSettingsManager.MODE_OFF, MotionSettingsManager.MODE_LOW)) {
+            instrumentation.runOnMainSync {
+                cache.javaClass.getDeclaredField("motion").apply { isAccessible = true }
+                    .set(cache, MotionSettingsManager.presetConfig(mode))
+                controller.onMotionPolicyChanged()
+                assertSpinStopped()
+                assertTrue("The saved vinyl style must remain enabled", cache.vinylEffect)
+            }
+            assertRotationStaysStill()
+            instrumentation.runOnMainSync {
+                cache.javaClass.getDeclaredField("motion").apply { isAccessible = true }
+                    .set(cache, MotionSettingsManager.presetConfig(MotionSettingsManager.MODE_MEDIUM))
+                controller.onMotionPolicyChanged()
+            }
             assertRotationAdvances()
         }
     }

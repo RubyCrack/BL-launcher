@@ -84,9 +84,9 @@ class StartupAppSequenceTest {
         assertEquals(listOf("music" to 0L), f.opened)
     }
 
-    @Test fun interveningExternalAppPreventsSecondOpening() = runBlocking {
+    @Test fun interveningExternalAppPreventsSecondOpeningAndReturn() = runBlocking {
         val f = Fixture().apply { staysInApp = false }
-        f.run("music", "maps")
+        assertNull(f.run("music", "maps"))
         assertEquals(listOf("music" to 0L), f.opened)
     }
 

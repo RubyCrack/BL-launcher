@@ -57,7 +57,10 @@ internal class SpotifyPlaylistAdapter(
         holder.ui.root.isSelected=current
         holder.ui.root.contentDescription=if(current) context.getString(R.string.spotify_playlist_current_accessibility,name) else name
         holder.ui.root.isEnabled=enabled && item!=null; holder.ui.root.alpha=if(item!=null) 1f else .45f
-        holder.ui.root.setOnClickListener { if(enabled && item!=null) select(item.id) }
+        holder.ui.root.setOnClickListener {
+            val current = items.getOrNull(holder.adapterPosition)
+            if(enabled && current!=null) select(current.id)
+        }
         holder.ui.spotifyAlbumArt.imageTintList=ColorStateList.valueOf(foreground)
         holder.ui.spotifyAlbumArt.setImageResource(R.drawable.ic_music_note)
         item?.imageUrl?.let { url ->
@@ -113,7 +116,10 @@ internal class SpotifyTrackAdapter(private val foreground: Int, private val back
         holder.surface.setColor(if(current) ColorUtils.blendARGB(background,foreground,.08f) else android.graphics.Color.TRANSPARENT)
         holder.ui.root.isEnabled=enabled && item?.playable==true
         holder.ui.root.alpha=if(item?.playable==true) 1f else .45f
-        holder.ui.root.setOnClickListener { if(enabled && item?.playable==true) select(position) }
+        holder.ui.root.setOnClickListener {
+            val currentPosition = holder.adapterPosition
+            if(enabled && items.getOrNull(currentPosition)?.playable==true) select(currentPosition)
+        }
     }
     override fun onViewRecycled(holder: Holder) { holder.ui.root.setOnClickListener(null); super.onViewRecycled(holder) }
     fun update(rows: List<com.ruben.launcherruby.features.spotify.data.SpotifyTrackItem?>, current: String?, canPlay: Boolean) {
