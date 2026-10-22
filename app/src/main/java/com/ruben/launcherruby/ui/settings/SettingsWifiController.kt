@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.wifi.WifiManager
+import android.net.wifi.ScanResult
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -26,51 +27,39 @@ class SettingsWifiController(
     private var wifiScanReceiver: BroadcastReceiver? = null
     private var wifiAdapter: WifiAdapter? = null
     private val updateGate = SettingsWifiUpdateGate()
-    private var sessionGeneration: Long? = null
+    private data class WifiSnapshot(val enabled: Boolean, val networks: List<ScanResult>, val connectedSsid: String)
 
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
+        pauseSection()
         ensureThread()
-        sessionGeneration = updateGate.activate()
+        val generation = updateGate.activate()
 
         val wifiManager = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val recyclerView = binding.listaRedes
         val emptyView = binding.txtSinRedes
         recyclerView.layoutManager = LinearLayoutManager(activity)
 
-        fun updateWifiButtons(enabled: Boolean) {
-            updateButtonState(binding.btnWifiOn, enabled)
-            updateButtonState(binding.btnWifiOff, !enabled)
+        fun updateWifiButtons(enabled: Boolean?) {
+            updateButtonState(binding.btnWifiOn, enabled == true)
+            updateButtonState(binding.btnWifiOff, enabled == false)
         }
 
-        fun refreshPowerState() {
-            val enabled = wifiManager.isWifiEnabled
-            updateWifiButtons(enabled)
-            if (!enabled) showEmptyState(emptyList(), recyclerView, emptyView)
+        fun refresh(scan: Boolean = false, power: Boolean? = null) {
+            if (!updateGate.isActive(generation)) return
+            updateNetworks(wifiManager, recyclerView, emptyView, generation, ::updateWifiButtons, scan, power)
         }
-        fun changePowerState(enabled: Boolean) {
-            val accepted = runCatching { wifiManager.setWifiEnabled(enabled) }.getOrDefault(false)
-            // setWifiEnabled is asynchronous and may be rejected; never present the request as success.
-            refreshPowerState()
-            if (!accepted) com.ruben.launcherruby.ui.common.AlertUtils.show(activity, "No se pudo cambiar el estado del Wi-Fi")
-        }
-        refreshPowerState()
-        binding.btnWifiOn.setOnClickListener { changePowerState(true) }
-        binding.btnWifiOff.setOnClickListener { changePowerState(false) }
+        updateWifiButtons(null)
+        binding.btnWifiOn.setOnClickListener { refresh(scan = true, power = true) }
+        binding.btnWifiOff.setOnClickListener { refresh(power = false) }
 
-        unregisterReceiver()
         wifiScanReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (activity.isDestroyed || activity.isFinishing) return
                 if (intent?.action == WifiManager.WIFI_STATE_CHANGED_ACTION) {
-                    sessionGeneration = updateGate.activate()
-                    refreshPowerState()
-                    if (wifiManager.isWifiEnabled) {
-                        updateNetworks(wifiManager, recyclerView, emptyView)
-                        wifiManager.startScan()
-                    }
+                    refresh(scan = true)
                 } else if (intent?.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false) == true) {
-                    updateNetworks(wifiManager, recyclerView, emptyView)
+                    refresh()
                 }
             }
         }
@@ -81,15 +70,11 @@ class SettingsWifiController(
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        if (wifiManager.isWifiEnabled) {
-            updateNetworks(wifiManager, recyclerView, emptyView)
-            wifiManager.startScan()
-        }
+        refresh(scan = true)
     }
 
     fun pauseSection() {
         updateGate.clear()
-        sessionGeneration = null
         uiHandler.removeCallbacksAndMessages(null)
         unregisterReceiver()
         wifiHandler?.removeCallbacksAndMessages(null)
@@ -121,24 +106,42 @@ class SettingsWifiController(
     }
 
     @Suppress("DEPRECATION")
-    private fun updateNetworks(wifiManager: WifiManager, recyclerView: RecyclerView, emptyView: View) {
+    private fun updateNetworks(
+        wifiManager: WifiManager,
+        recyclerView: RecyclerView,
+        emptyView: View,
+        generation: Long,
+        updateWifiButtons: (Boolean?) -> Unit,
+        scan: Boolean,
+        power: Boolean?
+    ) {
         val worker = wifiHandler ?: return
         if (wifiThread?.isAlive != true) return
-        val generation = sessionGeneration ?: return
-        worker.post {
-            val networks = getScanResults(wifiManager)
-            val connectedSsid = getConnectedSsid(wifiManager)
+        worker.post sample@{
+            if (!updateGate.isActive(generation)) return@sample
+            val accepted = power?.let {
+                runCatching { wifiManager.setWifiEnabled(it) }.getOrDefault(false)
+            } ?: true
+            val snapshot = runCatching {
+                val enabled = wifiManager.isWifiEnabled
+                WifiSnapshot(enabled,
+                    if (enabled) getScanResults(wifiManager) else emptyList(),
+                    if (enabled) getConnectedSsid(wifiManager) else "")
+            }.getOrNull()
+            if (scan && snapshot?.enabled == true && updateGate.isActive(generation)) {
+                runCatching { wifiManager.startScan() }
+            }
 
-            uiHandler.post {
-                if (!updateGate.isActive(generation)) return@post
-                if (activity.isDestroyed) return@post
-                if (!recyclerView.isAttachedToWindow) return@post
-                if (!wifiManager.isWifiEnabled) {
-                    showEmptyState(emptyList(), recyclerView, emptyView)
-                    return@post
+            uiHandler.post publish@{
+                if (!updateGate.isActive(generation)) return@publish
+                if (activity.isDestroyed || activity.isFinishing) return@publish
+                if (!recyclerView.isAttachedToWindow) return@publish
+                updateWifiButtons(snapshot?.enabled)
+                if (!accepted) {
+                    com.ruben.launcherruby.ui.common.AlertUtils.show(activity, "No se pudo cambiar el estado del Wi-Fi")
                 }
-                if (showEmptyState(networks, recyclerView, emptyView)) return@post
-                updateAdapter(networks, connectedSsid, recyclerView, emptyView)
+                if (showEmptyState(snapshot?.networks.orEmpty(), recyclerView, emptyView)) return@publish
+                updateAdapter(requireNotNull(snapshot).networks, snapshot.connectedSsid, recyclerView, emptyView)
             }
         }
     }
