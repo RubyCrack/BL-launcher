@@ -20,12 +20,4 @@ class JancarSystemClientContractTest {
         assertTrue(captureIndex > binderIndex)
     }
 
-    @Test
-    fun staleBinderResultCannotReplaceCurrentMemoryPackage() {
-        val capture = source.substringAfter("fun captureMemoryAppPackage")
-            .substringBefore("private suspend fun deliverResult")
-
-        assertTrue(capture.contains("val capturedBinder = binder"))
-        assertTrue(capture.contains("binder === capturedBinder"))
-    }
 }

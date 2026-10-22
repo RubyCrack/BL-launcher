@@ -43,8 +43,10 @@ object JancarSystemClient {
     private var bound = false
     @Volatile
     private var binder: IBinder? = null
+    private val bindingLock = Any()
+    private var connectionGeneration = 0L
     @Volatile private var initialReadCompleted = false
-    internal val isStartupReady: Boolean get() = binder != null && initialReadCompleted
+    internal val isStartupReady: Boolean get() = synchronized(bindingLock) { binder != null && initialReadCompleted }
     private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
         appContext?.let { context ->
@@ -64,30 +66,38 @@ object JancarSystemClient {
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
-            initialReadCompleted = false
-            deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
-            binder = service
-            val recipient = IBinder.DeathRecipient {
-                if (binder !== service) return@DeathRecipient
-                CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
-                binder = null
-                reconnect.schedule()
+            synchronized(bindingLock) {
+                clearConnection()
+                binder = service
+                val generation = connectionGeneration
+                val recipient = IBinder.DeathRecipient {
+                    synchronized(bindingLock) {
+                        if (connectionGeneration != generation || binder !== service) return@DeathRecipient
+                        CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
+                        clearConnection()
+                        reconnect.schedule()
+                    }
+                }
+                deathRecipient = recipient
+                reconnect.connected()
+                runCatching { service.linkToDeath(recipient, 0) }
+                captureMemoryAppPackage {
+                    synchronized(bindingLock) {
+                        if (connectionGeneration == generation && binder === service) initialReadCompleted = true
+                    }
+                }
             }
-            deathRecipient = recipient
-            reconnect.connected()
-            runCatching { service.linkToDeath(recipient, 0) }
-            captureMemoryAppPackage { if (binder === service) initialReadCompleted = true }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_DISCONNECTED component=$name")
-            binder = null
+            clearConnection()
             reconnect.schedule()
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_BINDING_DIED component=$name")
-            binder = null
+            clearConnection()
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
             reconnect.schedule()
@@ -95,8 +105,7 @@ object JancarSystemClient {
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_NULL_BINDING component=$name")
-            binder = null
-            initialReadCompleted = false
+            clearConnection()
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
             reconnect.schedule()
@@ -141,14 +150,32 @@ object JancarSystemClient {
 
     /** Lee getMemoryAppPackageName y lo publica en [memoryAppPackage]. */
     fun captureMemoryAppPackage(onResult: (String?) -> Unit = {}) {
+        val (capturedBinder, generation) = synchronized(bindingLock) { binder to connectionGeneration }
         scope.launch {
-            val capturedBinder = binder
             val pkg = readMemoryAppPackage(capturedBinder)
-            val currentPackage = pkg.takeIf { binder === capturedBinder }
-            if (currentPackage != null) _memoryAppPackage.value = currentPackage
+            val currentPackage = synchronized(bindingLock) {
+                if (binder === capturedBinder && connectionGeneration == generation) {
+                    _memoryAppPackage.value = pkg
+                    pkg
+                } else null
+            }
             CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${currentPackage ?: "--"}")
-            deliverResult { onResult(currentPackage) }
+            deliverResult {
+                val result = synchronized(bindingLock) {
+                    currentPackage.takeIf { binder === capturedBinder && connectionGeneration == generation }
+                }
+                onResult(result)
+            }
         }
+    }
+
+    private fun clearConnection(): Unit = synchronized(bindingLock) {
+        connectionGeneration++
+        deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
+        binder = null
+        deathRecipient = null
+        initialReadCompleted = false
+        _memoryAppPackage.value = null
     }
 
     private suspend fun deliverResult(callback: () -> Unit) {

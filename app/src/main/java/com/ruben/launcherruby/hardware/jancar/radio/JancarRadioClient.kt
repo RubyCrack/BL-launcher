@@ -98,7 +98,11 @@ object JancarRadioClient {
 
     @Volatile private var bound = false
     @Volatile private var binder: IBinder? = null
-    internal val isStartupReady: Boolean get() = binder != null && _snapshot.value.lastSampleAtMs > 0L
+    private val bindingLock = Any()
+    private var connectionGeneration = 0L
+    internal val isStartupReady: Boolean get() = synchronized(bindingLock) {
+        binder != null && _snapshot.value.lastSampleAtMs > 0L
+    }
     private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
         appContext?.let { context ->
@@ -147,35 +151,34 @@ object JancarRadioClient {
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_CONNECTED component=$name")
-            deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
-            binder = service
-            val recipient = IBinder.DeathRecipient {
-                if (binder !== service) return@DeathRecipient
-                CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
-                binder = null
-            resetTransientState()
-            publish(RadioSnapshot(lastEvent = "binder_died"))
-                reconnect.schedule()
+            synchronized(bindingLock) {
+                clearConnection("service_connected")
+                binder = service
+                val generation = connectionGeneration
+                val recipient = IBinder.DeathRecipient {
+                    synchronized(bindingLock) {
+                        if (connectionGeneration != generation || binder !== service) return@DeathRecipient
+                        CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
+                        clearConnection("binder_died")
+                        reconnect.schedule()
+                    }
+                }
+                deathRecipient = recipient
+                reconnect.connected()
+                runCatching { service.linkToDeath(recipient, 0) }
+                startPolling()
             }
-            deathRecipient = recipient
-            reconnect.connected()
-            runCatching { service.linkToDeath(recipient, 0) }
-            startPolling()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_DISCONNECTED component=$name")
-            binder = null
-            resetTransientState()
-            publish(RadioSnapshot(lastEvent = "service_disconnected"))
+            clearConnection("service_disconnected")
             reconnect.schedule()
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_BINDING_DIED component=$name")
-            binder = null
-            resetTransientState()
-            publish(RadioSnapshot(lastEvent = "binding_died"))
+            clearConnection("binding_died")
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
             reconnect.schedule()
@@ -183,9 +186,7 @@ object JancarRadioClient {
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_NULL_BINDING component=$name")
-            binder = null
-            resetTransientState()
-            publish(RadioSnapshot(lastEvent = "null_binding"))
+            clearConnection("null_binding")
             appContext?.let { context -> runCatching { context.unbindService(this) } }
             bound = false
             reconnect.schedule()
@@ -211,19 +212,23 @@ object JancarRadioClient {
     }
 
     /** Starts bounded UI feedback for either the Binder seek or its service fallback. */
-    fun beginSeekFeedback() {
+    fun beginSeekFeedback(): Unit = synchronized(bindingLock) {
+        val generation = connectionGeneration
         val nowMs = android.os.SystemClock.elapsedRealtime()
         seekTracker.start(_snapshot.value.freqRaw, nowMs)
         publish(_snapshot.value.copy(seeking = true, lastEvent = "seek_requested"))
         seekFeedbackJob?.cancel()
         seekFeedbackJob = scope.launch {
             delay(SEEK_TIMEOUT_MS)
-            val stillSeeking = seekTracker.update(
-                _snapshot.value.freqRaw,
-                android.os.SystemClock.elapsedRealtime()
-            )
-            if (!stillSeeking && _snapshot.value.seeking) {
-                publish(_snapshot.value.copy(seeking = false, lastEvent = "seek_timeout"))
+            synchronized(bindingLock) {
+                if (connectionGeneration != generation) return@launch
+                val stillSeeking = seekTracker.update(
+                    _snapshot.value.freqRaw,
+                    android.os.SystemClock.elapsedRealtime()
+                )
+                if (!stillSeeking && _snapshot.value.seeking) {
+                    publish(_snapshot.value.copy(seeking = false, lastEvent = "seek_timeout"))
+                }
             }
         }
     }
@@ -295,7 +300,9 @@ object JancarRadioClient {
     }
 
     private fun readRadio() {
-        val currentBinder = binder ?: return
+        val (currentBinder, generation) = synchronized(bindingLock) {
+            (binder ?: return) to connectionGeneration
+        }
         val freq = readInt(currentBinder, TRANSACTION_GET_FREQ)
         val band = readInt(currentBinder, TRANSACTION_GET_BAND)
         val stereo = readBoolean(currentBinder, TRANSACTION_IS_STEREO)
@@ -306,36 +313,47 @@ object JancarRadioClient {
             ""
         }
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        if (binder !== currentBinder) return
-        val station = metadataStabilizer.resolve(freq, stationRead)
-        val seeking = seekTracker.update(freq, nowMs)
+        synchronized(bindingLock) {
+            if (binder !== currentBinder || connectionGeneration != generation) return
+            val station = metadataStabilizer.resolve(freq, stationRead)
+            val seeking = seekTracker.update(freq, nowMs)
 
-        val next = RadioSnapshot(
-            freqRaw = freq,
-            band = band,
-            stationName = station,
-            stereo = stereo,
-            seeking = seeking,
-            lastSampleAtMs = nowMs,
-            lastEvent = "poll"
-        )
-        val changed = next.freqRaw != _snapshot.value.freqRaw ||
-            next.band != _snapshot.value.band ||
-            next.stationName != _snapshot.value.stationName ||
-            next.stereo != _snapshot.value.stereo ||
-            next.seeking != _snapshot.value.seeking
-        publish(next)
-        if (changed && CanBusDiagnosticLogger.state.value.active) {
-            CanBusDiagnosticLogger.log(
-                "IRADIO_SAMPLE freq=${freq.takeIf { it != UNKNOWN_INT } ?: "--"} " +
-                    "band=${band.takeIf { it != UNKNOWN_INT } ?: "--"} " +
-                    "station=${station.ifBlank { "--" }} stereo=${stereo ?: "--"}"
+            val next = RadioSnapshot(
+                freqRaw = freq,
+                band = band,
+                stationName = station,
+                stereo = stereo,
+                seeking = seeking,
+                lastSampleAtMs = nowMs,
+                lastEvent = "poll"
             )
+            val changed = next.freqRaw != _snapshot.value.freqRaw ||
+                next.band != _snapshot.value.band ||
+                next.stationName != _snapshot.value.stationName ||
+                next.stereo != _snapshot.value.stereo ||
+                next.seeking != _snapshot.value.seeking
+            publish(next)
+            if (changed && CanBusDiagnosticLogger.state.value.active) {
+                CanBusDiagnosticLogger.log(
+                    "IRADIO_SAMPLE freq=${freq.takeIf { it != UNKNOWN_INT } ?: "--"} " +
+                        "band=${band.takeIf { it != UNKNOWN_INT } ?: "--"} " +
+                        "station=${station.ifBlank { "--" }} stereo=${stereo ?: "--"}"
+                )
+            }
         }
     }
 
     private fun publish(snapshot: RadioSnapshot) {
         _snapshot.value = snapshot
+    }
+
+    private fun clearConnection(event: String): Unit = synchronized(bindingLock) {
+        connectionGeneration++
+        deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
+        binder = null
+        deathRecipient = null
+        resetTransientState()
+        publish(RadioSnapshot(lastEvent = event))
     }
 
     private fun resetTransientState() {
