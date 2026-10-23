@@ -11,6 +11,13 @@ import org.junit.Test
 class SettingsOperationalNoticeResolverTest {
     private val resolver = SettingsOperationalNoticeResolver()
 
+    @Test fun pendingEnvironmentDoesNotHideFatalRuntimeEvidenceOrInventANetworkIssue() {
+        val pending = mapState().copy(environment = null)
+        assertTrue(resolver.resolve(input(map = pending)).isEmpty())
+        val notices = resolver.resolve(input(map = pending.copy(lastError = "SDK failure", lastErrorFatal = true)))
+        assertEquals(listOf(SettingsOperationalNotice.Id.MAP_CONFIGURATION), notices.map { it.id })
+    }
+
     @Test
     fun networkWithoutConfigurationFailureCreatesOneMapNetWarning() {
         val notices = resolver.resolve(input(map = mapState(internetLikelyOk = false)))
@@ -120,10 +127,12 @@ class SettingsOperationalNoticeResolverTest {
         lastError: String? = null,
         lastErrorFatal: Boolean = false
     ) = MapDiagnostics.State(
-        apiKeyPresent = apiKeyPresent,
-        playServicesOk = playServicesOk,
-        playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
-        internetLikelyOk = internetLikelyOk,
+        environment = MapDiagnostics.Environment(
+            apiKeyPresent = apiKeyPresent,
+            playServicesOk = playServicesOk,
+            playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
+            internetLikelyOk = internetLikelyOk
+        ),
         lastMapReadyAgeMs = lastMapReadyAgeMs,
         lastError = lastError,
         lastErrorFatal = lastErrorFatal

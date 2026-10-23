@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.map
 
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +14,7 @@ import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.MapManager
@@ -23,6 +25,10 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapFallbackPolicy
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class HomeGpsStatus {
     INACTIVE,
@@ -81,7 +87,9 @@ internal object HomeMapStatusPolicy {
     }
 }
 
-class HomeMapPresentationController {
+class HomeMapPresentationController(
+    private val readEnvironment: (Context) -> MapDiagnostics.Environment = MapDiagnostics::readEnvironment
+) {
     private var activity: HomeActivity? = null
     private var root: View? = null
     private var dashboardType: String? = null
@@ -92,6 +100,8 @@ class HomeMapPresentationController {
     private var initializationPending = false
     private var mapInflated = false
     private var pendingSavedState: Bundle? = null
+    private var environment: MapDiagnostics.Environment? = null
+    private var environmentJob: Job? = null
     private var mapPreDraw: OneShotPreDrawListener? = null
     private var backgroundPreDraw: OneShotPreDrawListener? = null
     private var inflateCardMap: (() -> Boolean)? = null
@@ -270,7 +280,7 @@ class HomeMapPresentationController {
         )
         // Own the instance before SDK lifecycle calls can fail.
         manager = createdManager
-        startMapInitialization(MapDiagnostics.inspect(host))
+        startMapInitialization(MapDiagnostics.snapshot(environment))
         createdManager.setCamaraCalmada(thermalLevel?.invoke() != ThermalLevel.NORMAL)
         createdManager.inicializar(savedState)
         createdManager.updateRadarRecords(radarRecords?.invoke().orEmpty())
@@ -292,11 +302,30 @@ class HomeMapPresentationController {
     }
 
     fun refreshFallback() {
-        if (isBound) activity?.let { render(MapDiagnostics.inspect(it)) }
+        val host = activity ?: return
+        if (!isBound || detached || mapWorkCancelled) return
+        render(MapDiagnostics.snapshot(environment))
+        if (environmentJob?.isActive == true) return
+        val appContext = host.applicationContext
+        environmentJob = host.homeScope.launch(DispatcherProvider.mainImmediate) {
+            val sampled = try {
+                withContext(DispatcherProvider.io) { readEnvironment(appContext) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("HomeMap", "No se pudo muestrear el entorno del mapa", error)
+                return@launch
+            }
+            if (detached || mapWorkCancelled || activity !== host || !isBound) return@launch
+            environment = sampled
+            render(MapDiagnostics.snapshot(environment))
+        }
     }
 
     fun cancelPendingMapWork() {
         mapWorkCancelled = true
+        environmentJob?.cancel()
+        environmentJob = null
         initializationPending = false
         pendingSavedState = null
         val mapListener = mapPreDraw.also { mapPreDraw = null }
@@ -453,6 +482,9 @@ class HomeMapPresentationController {
     }
 
     fun clear() {
+        environmentJob?.cancel()
+        environmentJob = null
+        environment = null
         try {
             finishMapInitialization()
         } finally {

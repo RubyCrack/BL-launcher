@@ -7,6 +7,13 @@ import org.junit.Test
 
 class HomeStartupMapWarningPolicyTest {
 
+    @Test fun pendingEnvironmentOnlyWarnsForActualStartupFailure() {
+        val pending = state().copy(environment = null)
+        assertNull(HomeStartupMapWarningPolicy.resolve(pending))
+        assertEquals("Maps ERR", HomeStartupMapWarningPolicy.resolve(
+            pending.copy(lastError = "SDK failure", lastErrorFatal = true)))
+    }
+
     @Test
     fun networkObservationAloneDoesNotCreateStartupMapWarning() {
         assertNull(HomeStartupMapWarningPolicy.resolve(state(internetLikelyOk = false)))
@@ -52,10 +59,12 @@ class HomeStartupMapWarningPolicyTest {
         lastError: String? = null,
         lastErrorFatal: Boolean = false
     ) = MapDiagnostics.State(
-        apiKeyPresent = apiKeyPresent,
-        playServicesOk = playServicesOk,
-        playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
-        internetLikelyOk = internetLikelyOk,
+        environment = MapDiagnostics.Environment(
+            apiKeyPresent = apiKeyPresent,
+            playServicesOk = playServicesOk,
+            playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
+            internetLikelyOk = internetLikelyOk
+        ),
         lastMapReadyAgeMs = lastMapReadyAgeMs,
         lastError = lastError,
         lastErrorFatal = lastErrorFatal

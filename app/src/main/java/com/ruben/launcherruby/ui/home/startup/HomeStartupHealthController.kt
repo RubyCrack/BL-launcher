@@ -13,6 +13,8 @@ import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import com.ruben.launcherruby.features.music.MusicManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.ruben.launcherruby.core.events.DispatcherProvider
 
 class HomeStartupHealthController(
     private val activity: AppCompatActivity,
@@ -32,14 +34,18 @@ class HomeStartupHealthController(
             delay(STARTUP_HEALTH_DELAY_MS)
             if (activity.isDestroyed || activity.isFinishing) return@launch
 
-            val issues = buildList {
-                if (!musicManager.tienePermisoNotificaciones()) add("notificaciones off")
-                if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                    add("GPS sin permiso")
+            val appContext = activity.applicationContext
+            val issues = withContext(DispatcherProvider.io) {
+                buildList {
+                    if (!musicManager.tienePermisoNotificaciones()) add("notificaciones off")
+                    if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        add("GPS sin permiso")
+                    }
+                    HomeStartupMapWarningPolicy.resolve(MapDiagnostics.inspect(appContext))?.let(::add)
+                    addTelemetryIssue(carManager.state.value)
                 }
-                HomeStartupMapWarningPolicy.resolve(MapDiagnostics.inspect(activity))?.let(::add)
-                addTelemetryIssue(carManager.state.value)
             }
+            if (activity.isDestroyed || activity.isFinishing) return@launch
 
             if (issues.isNotEmpty()) {
                 healthToastShown = true
@@ -72,8 +78,8 @@ internal object HomeStartupMapWarningPolicy {
         if (MapFallbackPolicy.resolve(state).mode != MapFallbackPolicy.Mode.FATAL) return null
 
         val fatalIssues = buildList {
-            if (!state.apiKeyPresent) add("KEY")
-            if (!state.playServicesOk) add("PLAY")
+            if (state.isApiKeyMissing) add("KEY")
+            if (state.isPlayServicesUnavailable) add("PLAY")
             if (state.lastErrorFatal || (state.lastError != null && state.lastMapReadyAgeMs == null)) {
                 add("ERR")
             }

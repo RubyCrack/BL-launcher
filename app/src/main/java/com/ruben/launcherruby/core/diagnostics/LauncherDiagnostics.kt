@@ -268,10 +268,10 @@ object LauncherDiagnostics {
         appendLine("rawLog=${snapshot.mcuRawLog.ifBlank { "--" }.replace("\n", " | ")}")
         appendLine()
         appendLine("[maps]")
-        appendLine("apiKeyPresent=${snapshot.maps.apiKeyPresent}")
-        appendLine("playServicesOk=${snapshot.maps.playServicesOk}")
+        appendLine("apiKeyPresent=${snapshot.maps.environment?.apiKeyPresent}")
+        appendLine("playServicesOk=${snapshot.maps.environment?.playServicesOk}")
         appendLine("playServicesStatus=${snapshot.maps.playServicesStatus}")
-        appendLine("internetLikelyOk=${snapshot.maps.internetLikelyOk}")
+        appendLine("internetLikelyOk=${snapshot.maps.environment?.internetLikelyOk}")
         appendLine("lastMapReadyAgeMs=${snapshot.maps.lastMapReadyAgeMs ?: "--"}")
         appendLine("lastError=${snapshot.maps.lastError ?: "--"}")
         appendLine("lastErrorFatal=${snapshot.maps.lastErrorFatal}")
@@ -505,9 +505,9 @@ object LauncherDiagnostics {
         notificationListenerEnabled: Boolean,
         health: LauncherEventBus.HealthState
     ): List<String> = buildList {
-        if (!maps.apiKeyPresent) add("Maps sin API key")
-        if (!maps.playServicesOk) add("Play Services: ${maps.playServicesStatus}")
-        if (!maps.internetLikelyOk) add("Sin red")
+        if (maps.isApiKeyMissing) add("Maps sin API key")
+        if (maps.isPlayServicesUnavailable) add("Play Services: ${maps.playServicesStatus}")
+        if (maps.isNetworkReportedUnavailable) add("Sin red")
         maps.lastError?.let { add("Maps error: $it") }
         permissions.filterNot { it.second }.forEach { (label, _) -> add("Permiso pendiente: $label") }
         if (!notificationListenerEnabled) add("Notification Listener OFF")

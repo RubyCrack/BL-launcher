@@ -4,16 +4,21 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import androidx.annotation.WorkerThread
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 
 object MapDiagnostics {
 
-    data class State(
+    data class Environment(
         val apiKeyPresent: Boolean,
         val playServicesOk: Boolean,
         val playServicesStatus: String,
-        val internetLikelyOk: Boolean,
+        val internetLikelyOk: Boolean
+    )
+
+    data class State(
+        val environment: Environment?,
         /** Age since the GoogleMap SDK finished configuration, not tile rendering. */
         val lastMapReadyAgeMs: Long?,
         val lastError: String?,
@@ -21,8 +26,13 @@ object MapDiagnostics {
         /** Age since the SDK's OnMapLoaded callback last confirmed a rendered map. */
         val lastMapLoadedAgeMs: Long? = null
     ) {
+        val isEnvironmentPending: Boolean get() = environment == null
+        val isApiKeyMissing: Boolean get() = environment?.apiKeyPresent == false
+        val isPlayServicesUnavailable: Boolean get() = environment?.playServicesOk == false
+        val isNetworkReportedUnavailable: Boolean get() = environment?.internetLikelyOk == false
+        val playServicesStatus: String get() = environment?.playServicesStatus ?: "UNKNOWN"
         val usable: Boolean
-            get() = apiKeyPresent && playServicesOk && internetLikelyOk
+            get() = environment?.let { it.apiKeyPresent && it.playServicesOk && it.internetLikelyOk } == true
     }
 
     private data class RuntimeEvidence(
@@ -77,16 +87,26 @@ object MapDiagnostics {
         }
     }
 
-    fun inspect(context: Context): State {
+    @WorkerThread
+    fun inspect(context: Context): State = snapshot(readEnvironment(context))
+
+    @WorkerThread
+    fun readEnvironment(context: Context): Environment {
         val appContext = context.applicationContext
         val playStatusCode = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext)
-        val evidence = synchronized(evidenceLock) { runtimeEvidence }
-        val mapReadyAt = evidence.lastMapReadyAtMs
-        return State(
+        return Environment(
             apiKeyPresent = hasApiKey(appContext),
             playServicesOk = playStatusCode == ConnectionResult.SUCCESS,
             playServicesStatus = playStatusLabel(playStatusCode),
-            internetLikelyOk = hasNetwork(appContext),
+            internetLikelyOk = hasNetwork(appContext)
+        )
+    }
+
+    fun snapshot(environment: Environment?): State {
+        val evidence = synchronized(evidenceLock) { runtimeEvidence }
+        val mapReadyAt = evidence.lastMapReadyAtMs
+        return State(
+            environment = environment,
             lastMapReadyAgeMs = mapReadyAt.takeIf { it > 0L }?.let {
                 (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)
             },
@@ -98,14 +118,13 @@ object MapDiagnostics {
         )
     }
 
-    fun compactStatus(context: Context): String = compactStatus(inspect(context))
-
     fun compactStatus(state: State): String {
         val issues = buildList {
-            if (!state.apiKeyPresent) add("KEY")
-            if (!state.playServicesOk) add("PLAY")
-            if (!state.internetLikelyOk) add("RED")
+            if (state.isApiKeyMissing) add("KEY")
+            if (state.isPlayServicesUnavailable) add("PLAY")
+            if (state.isNetworkReportedUnavailable) add("RED")
             state.lastError?.let { add("ERR") }
+            if (state.isEnvironmentPending) add("UNKNOWN")
         }
         return if (issues.isEmpty()) "OK" else issues.joinToString(", ")
     }

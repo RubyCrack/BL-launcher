@@ -93,10 +93,12 @@ class HomeMapStatusPolicyTest {
         lastMapReadyAgeMs: Long? = 1_000L,
         lastMapLoadedAgeMs: Long? = 500L,
     ) = MapDiagnostics.State(
-        apiKeyPresent = apiKeyPresent,
-        playServicesOk = playServicesOk,
-        playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
-        internetLikelyOk = internetLikelyOk,
+        environment = MapDiagnostics.Environment(
+            apiKeyPresent = apiKeyPresent,
+            playServicesOk = playServicesOk,
+            playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
+            internetLikelyOk = internetLikelyOk
+        ),
         lastMapReadyAgeMs = lastMapReadyAgeMs,
         lastError = null,
         lastErrorFatal = false,

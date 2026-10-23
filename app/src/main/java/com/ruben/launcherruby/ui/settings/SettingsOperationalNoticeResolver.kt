@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 
 internal class SettingsOperationalNoticeResolver {
     fun resolve(input: SettingsOperationalNoticeInput): List<SettingsOperationalNotice> = buildList {
@@ -15,11 +16,10 @@ internal class SettingsOperationalNoticeResolver {
     }.filterNot { notice -> notice.dismissible && notice.id in input.dismissedIds }
 
     private fun MutableList<SettingsOperationalNotice>.addMapNotice(input: SettingsOperationalNoticeInput) {
-        val map = input.map
-        when {
-            !map.apiKeyPresent || !map.playServicesOk || map.lastErrorFatal ||
-                (map.lastError != null && map.lastMapReadyAgeMs == null) -> add(mapConfigurationNotice())
-            !map.internetLikelyOk -> add(mapNetworkNotice())
+        when (MapFallbackPolicy.resolve(input.map).mode) {
+            MapFallbackPolicy.Mode.FATAL -> add(mapConfigurationNotice())
+            MapFallbackPolicy.Mode.NETWORK_WARNING -> add(mapNetworkNotice())
+            MapFallbackPolicy.Mode.HIDDEN -> Unit
         }
     }
 

@@ -4,6 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MapFallbackPolicyTest {
+    @Test fun unknownEnvironmentIsNeitherUsableNorAConfigurationFailure() {
+        val unknown = state().copy(environment = null)
+        org.junit.Assert.assertFalse(unknown.usable)
+        assertEquals(MapFallbackPolicy.Mode.HIDDEN, MapFallbackPolicy.resolve(unknown).mode)
+        assertEquals("UNKNOWN", MapDiagnostics.compactStatus(unknown))
+    }
+
+    @Test fun fatalEvidenceRemainsVisibleBeforeEnvironmentIsSampled() {
+        val unknown = state(lastError = "SDK failure", lastErrorFatal = true)
+            .copy(environment = null)
+        assertEquals(MapFallbackPolicy.FatalReason.STARTUP_FAILURE,
+            MapFallbackPolicy.resolve(unknown).fatalReason)
+    }
+
 
     @Test fun mapaListoConRed_ocultaAvisos() {
         assertEquals(MapFallbackPolicy.Mode.HIDDEN, MapFallbackPolicy.resolve(state()).mode)
@@ -79,10 +93,12 @@ class MapFallbackPolicyTest {
         lastError: String? = null,
         lastErrorFatal: Boolean = false
     ) = MapDiagnostics.State(
-        apiKeyPresent = apiKeyPresent,
-        playServicesOk = playServicesOk,
-        playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
-        internetLikelyOk = internetLikelyOk,
+        environment = MapDiagnostics.Environment(
+            apiKeyPresent = apiKeyPresent,
+            playServicesOk = playServicesOk,
+            playServicesStatus = if (playServicesOk) "OK" else "SERVICE_MISSING",
+            internetLikelyOk = internetLikelyOk
+        ),
         lastMapReadyAgeMs = lastMapReadyAgeMs,
         lastError = lastError,
         lastErrorFatal = lastErrorFatal

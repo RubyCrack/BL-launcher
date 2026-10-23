@@ -16,13 +16,13 @@ internal object MapFallbackPolicy {
     )
 
     fun resolve(state: MapDiagnostics.State): Presentation = when {
-        !state.apiKeyPresent -> Presentation(Mode.FATAL, FatalReason.MISSING_CONFIGURATION)
-        !state.playServicesOk -> Presentation(Mode.FATAL, FatalReason.PLAY_SERVICES)
+        state.isApiKeyMissing -> Presentation(Mode.FATAL, FatalReason.MISSING_CONFIGURATION)
+        state.isPlayServicesUnavailable -> Presentation(Mode.FATAL, FatalReason.PLAY_SERVICES)
         state.lastErrorFatal ->
             Presentation(Mode.FATAL, FatalReason.STARTUP_FAILURE)
         state.lastError != null && state.lastMapReadyAgeMs == null ->
             Presentation(Mode.FATAL, FatalReason.STARTUP_FAILURE)
-        !state.internetLikelyOk -> Presentation(Mode.NETWORK_WARNING)
+        state.isNetworkReportedUnavailable -> Presentation(Mode.NETWORK_WARNING)
         else -> Presentation(Mode.HIDDEN)
     }
 }
