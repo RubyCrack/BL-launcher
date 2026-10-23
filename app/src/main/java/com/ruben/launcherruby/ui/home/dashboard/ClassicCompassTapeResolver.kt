@@ -1,5 +1,9 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
 /**
  * Pure JVM mathematical resolver for the semicircular heading/compass tape.
  * Maps 360° global headings to visible screen angles along the 180° upper speedometer arc.
@@ -7,6 +11,20 @@ package com.ruben.launcherruby.ui.home.dashboard
 object ClassicCompassTapeResolver {
     const val FOV_HALF_DEGREES = 90f
     const val TOP_ZENITH_DEGREES = 270f
+
+    fun normalize(bearing: Float?): Float? =
+        bearing?.takeIf { it.isFinite() }?.let { ((it % 360f) + 360f) % 360f }
+
+    fun interpolate(from: Float, to: Float, fraction: Float): Float =
+        ((from + deltaDegrees(to, from) * fraction) % 360f + 360f) % 360f
+
+    inline fun project(delta: Float, action: (cosA: Float, sinA: Float, alpha: Float) -> Unit) {
+        if (!delta.isFinite() || abs(delta) > FOV_HALF_DEGREES) return
+        val normalized = abs(delta) / FOV_HALF_DEGREES
+        val alpha = (1f - normalized * normalized).coerceIn(0f, 1f)
+        val angle = Math.toRadians((TOP_ZENITH_DEGREES + delta).toDouble())
+        action(cos(angle).toFloat(), sin(angle).toFloat(), alpha)
+    }
 
     data class CompassMarker(
         val headingDegrees: Float,
@@ -35,6 +53,4 @@ object ClassicCompassTapeResolver {
         if (delta < -180f) delta += 360f
         return delta
     }
-
-
 }
