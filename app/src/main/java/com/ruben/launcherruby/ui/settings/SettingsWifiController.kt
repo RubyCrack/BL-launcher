@@ -16,6 +16,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.ui.adapters.WifiAdapter
 import com.ruben.launcherruby.databinding.TabConnectionsWifiBinding
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 
 class SettingsWifiController(
     private val activity: AppCompatActivity,
@@ -79,6 +81,10 @@ class SettingsWifiController(
         unregisterReceiver()
         wifiHandler?.removeCallbacksAndMessages(null)
         wifiAdapter = null
+    }
+
+    fun refreshTheme() {
+        wifiAdapter?.refreshTheme(ProfilePrefsManager(activity).getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
     }
 
     fun destroy() {
@@ -180,6 +186,7 @@ class SettingsWifiController(
             wifiAdapter = WifiAdapter(networks.toMutableList(), connectedSsid) {
                 activity.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
             }
+            refreshTheme()
             recyclerView.adapter = wifiAdapter
         } else {
             adapter.actualizar(networks, connectedSsid)

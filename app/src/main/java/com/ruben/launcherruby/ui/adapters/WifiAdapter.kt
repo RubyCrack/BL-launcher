@@ -12,8 +12,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.core.prefs.Prefs
-import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.ui.settings.SettingsPalette
 import com.ruben.launcherruby.ui.settings.SettingsPalettePolicy
 
 /** Displays nearby access points; DiffUtil owns their SSID/BSSID identity. */
@@ -47,27 +46,26 @@ internal class WifiAdapter(
 
     override fun getItemCount(): Int = redes.size
 
-    // FIX-PERFORMANCE: Cache the palette to avoid disk I/O in onBindViewHolder.
-    // Theme changes trigger activity.recreate(), so this cache remains valid for the adapter's lifecycle.
-    private var cachedPalette: com.ruben.launcherruby.ui.settings.SettingsPalette? = null
-    private var isPaletteCached = false
+    private var palette: SettingsPalette? = null
+
+    fun refreshTheme(theme: String) {
+        val updated = SettingsPalettePolicy.forTheme(theme)
+        if (palette == updated) return
+        palette = updated
+        notifyItemRangeChanged(0, itemCount)
+    }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val red = redes[position]
         holder.n.text = red.SSID
         holder.e.visibility = if (red.SSID == ssidConectado) View.VISIBLE else View.GONE
 
-        if (!isPaletteCached) {
-            val theme = ProfilePrefsManager(holder.itemView.context).getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-            cachedPalette = SettingsPalettePolicy.forTheme(theme)
-            isPaletteCached = true
-        }
-        val palette = cachedPalette
+        val palette = palette
 
         if (palette != null) {
             holder.n.setTextColor(palette.textPrimary)
             holder.i.imageTintList = ColorStateList.valueOf(palette.textSecondary)
-            holder.e.setTextColor(0xFF176B35.toInt())
+            holder.e.setTextColor(palette.textPrimary)
         } else {
             holder.n.setTextColor(Color.WHITE)
             holder.i.imageTintList = ColorStateList.valueOf(0xAAFFFFFF.toInt())

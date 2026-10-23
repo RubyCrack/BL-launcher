@@ -522,6 +522,9 @@ class SettingsActivity : AppCompatActivity() {
         )
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
         tabHostController.refreshThemeIfChanged()
+        if (settingsWifiControllerDelegate.isInitialized()) {
+            settingsWifiController.refreshTheme()
+        }
         // The shared contrast pass may adjust tab content, so restore Spotify's
         // full-color themed resource after styling when its controller is already bound.
         if (settingsSpotifyControllerDelegate.isInitialized()) {
