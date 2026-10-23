@@ -156,10 +156,15 @@ class ClassicLayoutPresentationTest {
                                 bounds(b.root, b.controlsLayout).top >= metadataBottom)
                             if (style == "line" || style == "block") {
                                 val progress = if (style == "line") b.musicProgress else b.musicProgressBlock
-                                assertTrue("$style/$font progress overlaps metadata",
-                                    bounds(b.root, progress).top >= metadataBottom)
+                                val progressBounds = bounds(b.root, progress)
+                                for (metadata in listOf(b.cardAlbum, b.txtSongName, b.txtArtistAndAlbum, b.classicNextTrackSlot)) {
+                                    if (metadata.visibility != View.VISIBLE) continue
+                                    assertFalse("$w×$h/$style/$font progress overlaps ${metadata.id}",
+                                        Rect.intersects(progressBounds, bounds(b.root, metadata)))
+                                }
                             }
-                            if (radio) assertTrue(b.radioWaveView.height >= 16)
+                            if (radio) assertTrue("$w×$h/$font wave ${bounds(b.root, b.radioWaveView)}, album ${bounds(b.root, b.cardAlbum)}, controls ${bounds(b.root, b.controlsLayout)}",
+                                b.radioWaveView.height >= 16)
                         }
                     }
                 } finally { f.binding.btnSelectorMusica.setPlaying(false); f.cleanup() }

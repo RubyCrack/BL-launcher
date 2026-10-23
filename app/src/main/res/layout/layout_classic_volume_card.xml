@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/classicVolumeCard"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:cardBackgroundColor="@color/classic_card"
+    app:cardCornerRadius="@dimen/classic_card_radius"
+    app:cardElevation="0dp">
+
+    <View
+        android:id="@+id/classicVolumeGlassOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_dashboard_glass_overlay"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp">
+
+        <TextView
+            android:id="@+id/txtMediaVolume"
+            android:layout_width="108dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="12dp"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text="Volumen multimedia"
+            android:textColor="@color/classic_text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnVolumeDown"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/bg_classic_dock_button"
+            android:contentDescription="Bajar volumen"
+            android:padding="12dp"
+            android:src="@android:drawable/ic_lock_silent_mode"
+            app:tint="@color/classic_text_primary" />
+
+        <SeekBar
+            android:id="@+id/classicVolumeSeek"
+            android:layout_width="0dp"
+            android:layout_height="64dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="Volumen multimedia"
+            android:max="15"
+            android:progress="8"
+            android:progressDrawable="@drawable/bg_classic_volume_track"
+            android:thumbTint="@color/classic_accent" />
+
+        <ImageButton
+            android:id="@+id/btnVolumeUp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/bg_classic_dock_button"
+            android:contentDescription="Subir volumen"
+            android:padding="12dp"
+            android:src="@android:drawable/ic_lock_silent_mode_off"
+            app:tint="@color/classic_text_primary" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

@@ -102,7 +102,8 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val showArtist=artist.text.isNotBlank() && metadataSpace>=title.lineHeight+dp(3)+artist.lineHeight
         show(artist,showArtist)
         show(nextSlot,next.visibility==VISIBLE && metadataSpace>=title.lineHeight+(if(showArtist) dp(3)+artist.lineHeight else 0)+dp(2)+next.lineHeight)
-        val size=minOf(dp(if(roomy) 124 else 112),(topSpace-if(wave.visibility==VISIBLE) dp(24) else 0).coerceAtLeast(1))
+        // Keep 16dp of visible wave after its two 6dp margins.
+        val size=minOf(dp(if(roomy) 124 else 112),(topSpace-if(wave.visibility==VISIBLE) dp(28) else 0).coerceAtLeast(1))
         if(album.layoutParams.width!=size || album.layoutParams.height!=size) {
             album.layoutParams=album.layoutParams.apply { width=size; height=size }; changed=true
         }

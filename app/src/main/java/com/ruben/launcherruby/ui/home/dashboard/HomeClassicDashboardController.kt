@@ -59,9 +59,9 @@ class HomeClassicDashboardController(
     private val navigator = ClassicSettingsNavigator.from(context)
     private val volumeController = HomeMediaVolumeController(
         context = context,
-        seekBar = binding.classicVolumeSeek,
-        decrease = binding.btnVolumeDown,
-        increase = binding.btnVolumeUp
+        seekBar = binding.classicVolumeCard.classicVolumeSeek,
+        decrease = binding.classicVolumeCard.btnVolumeDown,
+        increase = binding.classicVolumeCard.btnVolumeUp
     )
     private val connectivityController = HomeClassicConnectivityController(
         context = context,
@@ -239,13 +239,13 @@ class HomeClassicDashboardController(
 
         val tint = ColorStateList.valueOf(accent)
         binding.classicSpeedometer.setAccentColor(style.accentColor)
-        binding.classicVolumeSeek.progressTintList = tint
-        binding.classicVolumeSeek.thumbTintList = tint
+        binding.classicVolumeCard.classicVolumeSeek.progressTintList = tint
+        binding.classicVolumeCard.classicVolumeSeek.thumbTintList = tint
         val musicTint = ColorStateList.valueOf(MusicPanelContrastPolicy.safeForeground(accent))
         binding.btnSelectorMusica.imageTintList = musicTint
         binding.btnPlayPause.imageTintList = musicTint
-        binding.btnVolumeDown.imageTintList = tint
-        binding.btnVolumeUp.imageTintList = tint
+        binding.classicVolumeCard.btnVolumeDown.imageTintList = tint
+        binding.classicVolumeCard.btnVolumeUp.imageTintList = tint
         binding.txtWeatherCity.setTextColor(accent)
         binding.txtPhoneStatus.setTextColor(accent)
         lastThemeColors = colors

@@ -489,94 +489,17 @@
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <com.google.android.material.card.MaterialCardView
+        <include
             android:id="@+id/classicVolumeCard"
+            layout="@layout/layout_classic_volume_card"
             android:layout_width="0dp"
             android:layout_height="0dp"
-            android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
-            app:cardBackgroundColor="@color/classic_card"
-            app:cardCornerRadius="@dimen/classic_card_radius"
-            app:cardElevation="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
             app:layout_constraintBottom_toTopOf="@id/classicVolumeBottom"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="@id/classicTopBottom">
-
-            <View
-                android:id="@+id/classicVolumeGlassOverlay"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@drawable/bg_dashboard_glass_overlay"
-                android:importantForAccessibility="no"
-                android:visibility="gone" />
-
-            <androidx.constraintlayout.widget.ConstraintLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
-
-                <TextView
-                    android:id="@+id/txtMediaVolume"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:includeFontPadding="false"
-                    android:text="Volumen multimedia"
-                    android:textColor="@color/classic_text_primary"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-                <ImageButton
-                    android:id="@+id/btnVolumeDown"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="2dp"
-                    android:background="@drawable/bg_classic_dock_button"
-                    android:contentDescription="Bajar volumen"
-                    android:padding="12dp"
-                    android:src="@android:drawable/ic_lock_silent_mode"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/txtMediaVolume"
-                    app:tint="@color/classic_text_primary" />
-
-                <SeekBar
-                    android:id="@+id/classicVolumeSeek"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="8dp"
-                    android:contentDescription="Volumen multimedia"
-                    android:max="15"
-                    android:progress="8"
-                    android:progressDrawable="@drawable/bg_classic_volume_track"
-                    android:thumbTint="@color/classic_accent"
-                    app:layout_constraintBottom_toBottomOf="@id/btnVolumeDown"
-                    app:layout_constraintEnd_toStartOf="@id/btnVolumeUp"
-                    app:layout_constraintStart_toEndOf="@id/btnVolumeDown"
-                    app:layout_constraintTop_toTopOf="@id/btnVolumeDown" />
-
-                <ImageButton
-                    android:id="@+id/btnVolumeUp"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="2dp"
-                    android:background="@drawable/bg_classic_dock_button"
-                    android:contentDescription="Subir volumen"
-                    android:padding="12dp"
-                    android:src="@android:drawable/ic_lock_silent_mode_off"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/txtMediaVolume"
-                    app:tint="@color/classic_text_primary" />
-            </androidx.constraintlayout.widget.ConstraintLayout>
-        </com.google.android.material.card.MaterialCardView>
+            app:layout_constraintTop_toTopOf="@id/classicTopBottom" />
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/classicConnectivityCard"

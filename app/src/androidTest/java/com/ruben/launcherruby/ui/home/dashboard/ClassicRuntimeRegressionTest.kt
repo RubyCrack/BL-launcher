@@ -97,7 +97,7 @@ class ClassicRuntimeRegressionTest {
         instrumentation.runOnMainSync {
             fixture = Fixture()
             val b = fixture.binding
-            volume = HomeMediaVolumeController(b.root.context, b.classicVolumeSeek, b.btnVolumeDown, b.btnVolumeUp)
+            volume = HomeMediaVolumeController(b.root.context, b.classicVolumeCard.classicVolumeSeek, b.classicVolumeCard.btnVolumeDown, b.classicVolumeCard.btnVolumeUp)
         }
         fun drainVolume() {
             val completed = CountDownLatch(1)
@@ -112,7 +112,7 @@ class ClassicRuntimeRegressionTest {
             var actual = 0
             var edited = 0
             instrumentation.runOnMainSync {
-                val seek = fixture.binding.classicVolumeSeek
+                val seek = fixture.binding.classicVolumeCard.classicVolumeSeek
                 actual = seek.progress
                 assertTrue(seek.max > 0)
                 edited = (actual + 1) % (seek.max + 1)
@@ -121,12 +121,12 @@ class ClassicRuntimeRegressionTest {
             }
             drainVolume()
             instrumentation.runOnMainSync {
-                assertEquals(edited, fixture.binding.classicVolumeSeek.progress)
+                assertEquals(edited, fixture.binding.classicVolumeCard.classicVolumeSeek.progress)
                 volume.stop()
                 volume.start()
             }
             drainVolume()
-            instrumentation.runOnMainSync { assertEquals(actual, fixture.binding.classicVolumeSeek.progress) }
+            instrumentation.runOnMainSync { assertEquals(actual, fixture.binding.classicVolumeCard.classicVolumeSeek.progress) }
         } finally {
             instrumentation.runOnMainSync { volume.release(); fixture.close() }
         }

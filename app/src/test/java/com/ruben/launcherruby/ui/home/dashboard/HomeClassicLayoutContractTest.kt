@@ -1,12 +1,15 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 class HomeClassicLayoutContractTest {
-    private val layout = File("src/main/res/layout/activity_home.xml").readText()
+    private val layout = File("src/main/res/layout/activity_home.xml").readText() +
+        File("src/main/res/layout/layout_classic_volume_card.xml").readText()
     private val dock = File("src/main/res/layout/layout_classic_vertical_dock.xml")
 
     @Test
@@ -45,39 +48,25 @@ class HomeClassicLayoutContractTest {
 
     @Test
     fun verticalDockUsesApprovedOrderAndTouchTargets() {
-        assertTrue("Classic dock include is missing", dock.isFile)
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(dock)
+        val elements = document.getElementsByTagName("*")
+        fun element(id: String): org.w3c.dom.Element = (0 until elements.length)
+            .map { elements.item(it) as org.w3c.dom.Element }
+            .single { it.getAttribute("android:id") == "@+id/$id" }
+        val scroll = element("classicDockSecondaryScroll")
+        assertEquals("ScrollView", scroll.tagName)
+        for (id in listOf("btnNav", "btnSettings", "btnApps")) {
+            assertSame("$id must stay fixed outside scrolling", document.documentElement, element(id).parentNode)
+        }
+        val secondary = element("classicDockPrimaryActions")
+        assertSame(scroll, secondary.parentNode)
+        val actions = (0 until secondary.childNodes.length).mapNotNull { secondary.childNodes.item(it) as? org.w3c.dom.Element }
+            .map { it.getAttribute("android:id").substringAfter('/') }
+        assertEquals(listOf("btnMusic", "btnPhone", "btnWeb", "btnHome", "btnProfile"), actions)
         val dockLayout = dock.readText()
-        val orderedIds = listOf(
-            "btnNav",
-            "btnMusic",
-            "btnPhone",
-            "btnWeb",
-            "btnSettings",
-            "btnHome",
-            "btnProfile",
-            "btnApps",
-        )
-        val positions = orderedIds.map { id ->
-            dockLayout.indexOf("@+id/$id").also { index ->
-                assertTrue("Missing dock button $id", index >= 0)
-            }
-        }
-        assertTrue("Dock order changed", positions.zipWithNext().all { (left, right) -> left < right })
-        orderedIds.forEach { id ->
-            assertDimensionAtLeast(dockLayout, id, "layout_width", 48)
-            assertDimensionAtLeast(dockLayout, id, "layout_height", 48)
-        }
-
-        val primaryActions = elementBlock(dockLayout, "classicDockPrimaryActions")
-        assertTrue(primaryActions.contains("android:gravity=\"center\""))
-        assertTrue(primaryActions.contains("android:layout_weight=\"1\""))
-        assertFalse(primaryActions.contains("@+id/btnApps"))
-        assertTrue(openingTag(dockLayout, "btnSettings").contains("@drawable/ic_classic_settings"))
-        listOf("btnMusic", "btnPhone", "btnWeb", "btnSettings", "btnHome", "btnProfile").forEach { id ->
-            assertTrue(
-                "$id must keep 16dp from the previous dock action",
-                openingTag(dockLayout, id).contains("android:layout_marginTop=\"16dp\"")
-            )
+        (actions + listOf("btnNav", "btnSettings", "btnApps")).forEach { id ->
+            assertDimensionAtLeast(dockLayout, id, "layout_width", 64)
+            assertDimensionAtLeast(dockLayout, id, "layout_height", 64)
         }
     }
 
@@ -154,11 +143,15 @@ class HomeClassicLayoutContractTest {
 
     @Test
     fun frequentMusicAndVolumeControlsRemainTouchable() {
-        listOf("btnPrev", "btnPlayPause", "btnNext", "btnVolumeDown", "btnVolumeUp").forEach { id ->
+        listOf("btnPrev", "btnPlayPause", "btnNext").forEach { id ->
             assertDimensionAtLeast(layout, id, "layout_width", 48)
             assertDimensionAtLeast(layout, id, "layout_height", 48)
         }
-        assertDimensionAtLeast(layout, "classicVolumeSeek", "layout_height", 48)
+        listOf("btnVolumeDown", "btnVolumeUp").forEach { id ->
+            assertDimensionAtLeast(layout, id, "layout_width", 64)
+            assertDimensionAtLeast(layout, id, "layout_height", 64)
+        }
+        assertDimensionAtLeast(layout, "classicVolumeSeek", "layout_height", 64)
     }
 
     @Test
@@ -219,12 +212,4 @@ class HomeClassicLayoutContractTest {
         return layout.substring(start, end + 1)
     }
 
-    private fun elementBlock(layout: String, id: String): String {
-        val opening = openingTag(layout, id)
-        val start = layout.indexOf(opening)
-        val tagName = opening.substringAfter('<').takeWhile { !it.isWhitespace() && it != '>' }
-        val end = layout.indexOf("</$tagName>", start)
-        require(end >= 0) { "Missing closing tag for $id" }
-        return layout.substring(start, end + tagName.length + 3)
-    }
 }
