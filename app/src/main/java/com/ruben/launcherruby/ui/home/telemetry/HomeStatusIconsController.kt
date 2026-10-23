@@ -47,7 +47,7 @@ internal class HomeStatusIconsController(
     private var iconBluetooth: ImageView? = null
     private var onStatusIconsSampled: ((HomeStatusIconsState) -> Unit)? = null
     private var lastStatusIconUpdate = 0L
-    private var statusIconGeneration = 0L
+    @Volatile private var statusIconGeneration = 0L
     private var statusIconJob: Job? = null
     private var statusIconRefreshPending = false
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -92,15 +92,19 @@ internal class HomeStatusIconsController(
                     val needsBluetooth = iconBluetooth != null || needsCruise
                     val quality = gpsQuality()
                     val state = withContext(DispatcherProvider.io) {
+                        if (generation != statusIconGeneration) return@withContext null
                         val permitted = needsGps && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                             PackageManager.PERMISSION_GRANTED
+                        if (generation != statusIconGeneration) return@withContext null
                         val providerEnabled = (needsCruise || permitted) && runCatching {
                             (context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)
                                 ?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
                         }.getOrDefault(false)
                         val gpsColor = if (needsGps) resolveGpsColor(providerEnabled && permitted, quality) else null
+                        if (generation != statusIconGeneration) return@withContext null
                         val bluetooth = if (needsBluetooth) BluetoothConnectionResolver.sample(context)
                             else BluetoothConnectionState.UNKNOWN
+                        if (generation != statusIconGeneration) return@withContext null
                         val wifi = needsCruise && runCatching {
                             val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
                             @Suppress("DEPRECATION")
@@ -108,7 +112,7 @@ internal class HomeStatusIconsController(
                         }.getOrDefault(false)
                         HomeStatusIconsState(gpsColor, bluetooth, wifi, needsCruise && providerEnabled)
                     }
-                    if (generation == statusIconGeneration && canUpdateStatusIcons()) {
+                    if (state != null && generation == statusIconGeneration && canUpdateStatusIcons()) {
                         state.gpsColor?.let { iconGps?.imageTintList = ColorStateList.valueOf(it) }
                         iconBluetooth?.imageTintList = ColorStateList.valueOf(
                             if (state.bluetooth == BluetoothConnectionState.CONNECTED) BLUETOOTH_CONNECTED_COLOR else STATUS_DISABLED_COLOR)

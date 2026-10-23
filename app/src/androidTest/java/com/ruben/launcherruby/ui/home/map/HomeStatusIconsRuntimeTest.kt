@@ -141,6 +141,61 @@ class HomeStatusIconsRuntimeTest {
         assertNotEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
     }
 
+    @Test fun stoppingDuringPermissionReadSkipsAllServices() = withFixture { f ->
+        f.context.blockPermission = true
+        f.context.release.forEach { it.countDown() }
+        onMain { f.controller.bindIcons(f.icon, null) {} }
+        assertTrue(f.context.permissionStarted.await(3, TimeUnit.SECONDS))
+        onMain { f.owner.registry.currentState = Lifecycle.State.CREATED }
+        f.context.permissionRelease.countDown()
+        f.joinSample()
+        assertEquals(0, f.context.gpsReads.get())
+        assertEquals(0, f.context.bluetoothReads.get())
+        assertEquals(0, f.context.wifiReads.get())
+        assertEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+    }
+
+    @Test fun stoppingDuringGpsReadSkipsRemainingServicesAndPublication() = withFixture { f ->
+        var rendered = 0
+        f.context.blockGps = true
+        f.context.release.forEach { it.countDown() }
+        onMain { f.controller.bindIcons(null, null) { rendered++ } }
+        assertTrue(f.context.gpsStarted.await(3, TimeUnit.SECONDS))
+        onMain { f.owner.registry.currentState = Lifecycle.State.CREATED }
+        f.context.gpsRelease.countDown()
+        f.joinSample()
+        assertEquals(0, f.context.bluetoothReads.get())
+        assertEquals(0, f.context.wifiReads.get())
+        assertEquals(0, rendered)
+    }
+
+    @Test fun stoppingDuringBluetoothReadSkipsWifiAndPublication() = withFixture { f ->
+        var rendered = 0
+        onMain { f.controller.bindIcons(null, null) { rendered++ } }
+        assertTrue(f.context.started[0].await(3, TimeUnit.SECONDS))
+        onMain { f.owner.registry.currentState = Lifecycle.State.CREATED }
+        f.context.release[0].countDown()
+        f.joinSample()
+        assertEquals(0, f.context.wifiReads.get())
+        assertEquals(0, rendered)
+    }
+
+    @Test fun rebindDuringGpsReadSkipsRetiredServicesAndStillSamplesTheNewBinding() = withFixture { f ->
+        f.context.blockGps = true
+        f.context.release.forEach { it.countDown() }
+        var retiredRenders = 0
+        onMain { f.controller.bindIcons(null, null) { retiredRenders++ } }
+        assertTrue(f.context.gpsStarted.await(3, TimeUnit.SECONDS))
+        onMain { f.controller.bindIcons(null, f.icon) }
+        f.context.gpsRelease.countDown()
+        f.joinSample()
+        assertEquals(1, f.context.gpsReads.get())
+        assertEquals("Only the new Bluetooth binding should query Android", 1, f.context.bluetoothReads.get())
+        assertEquals(0, f.context.wifiReads.get())
+        assertEquals(0, retiredRenders)
+        assertNotEquals(Color.MAGENTA, f.icon.imageTintList!!.defaultColor)
+    }
+
     private class Owner : LifecycleOwner {
         val registry = LifecycleRegistry(this)
         override val lifecycle: Lifecycle get() = registry
@@ -150,12 +205,24 @@ class HomeStatusIconsRuntimeTest {
         var denyLocationPermission = false
         val bluetoothReads = AtomicInteger()
         val gpsReads = AtomicInteger()
+        val wifiReads = AtomicInteger()
+        @Volatile var blockGps = false
+        @Volatile var blockPermission = false
+        val permissionStarted = CountDownLatch(1)
+        val permissionRelease = CountDownLatch(1)
+        val gpsStarted = CountDownLatch(1)
+        val gpsRelease = CountDownLatch(1)
         val started = List(2) { CountDownLatch(1) }
         val release = List(2) { CountDownLatch(1) }
-        override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
-            if (denyLocationPermission && permission == android.Manifest.permission.ACCESS_FINE_LOCATION)
+        override fun checkPermission(permission: String, pid: Int, uid: Int): Int {
+            if (blockPermission && permission == android.Manifest.permission.ACCESS_FINE_LOCATION) {
+                permissionStarted.countDown()
+                check(permissionRelease.await(5, TimeUnit.SECONDS))
+            }
+            return if (denyLocationPermission && permission == android.Manifest.permission.ACCESS_FINE_LOCATION)
                 android.content.pm.PackageManager.PERMISSION_DENIED
             else super.checkPermission(permission, pid, uid)
+        }
 
         override fun getSystemService(name: String): Any? {
             if (name in listOf(BLUETOOTH_SERVICE, LOCATION_SERVICE, CONNECTIVITY_SERVICE))
@@ -168,7 +235,14 @@ class HomeStatusIconsRuntimeTest {
                 }
                 return null
             }
-            if (name == LOCATION_SERVICE) gpsReads.incrementAndGet()
+            if (name == LOCATION_SERVICE) {
+                gpsReads.incrementAndGet()
+                if (blockGps) {
+                    gpsStarted.countDown()
+                    check(gpsRelease.await(5, TimeUnit.SECONDS))
+                }
+            }
+            if (name == CONNECTIVITY_SERVICE) wifiReads.incrementAndGet()
             return super.getSystemService(name)
         }
     }
@@ -203,6 +277,8 @@ class HomeStatusIconsRuntimeTest {
         lateinit var fixture: Fixture
         onMain { snapshot.value = saved.copy(a2dpConnected = false); fixture = Fixture() }
         try { block(fixture) } finally {
+            fixture.context.permissionRelease.countDown()
+            fixture.context.gpsRelease.countDown()
             fixture.context.release.forEach { it.countDown() }
             fixture.joinSample()
             onMain {
