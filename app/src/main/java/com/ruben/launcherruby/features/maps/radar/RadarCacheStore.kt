@@ -47,17 +47,13 @@ internal class RadarCacheStore(
     private val recoveryFile = File(directory, RECOVERY_FILE_NAME)
     private val recoveryStagingFile = File(directory, "$RECOVERY_FILE_NAME.tmp")
 
-    private var loaded = false
-    private var zones: List<RadarCacheZone> = emptyList()
-
-    @Synchronized
     override fun findNearest(
         latitude: Double,
         longitude: Double,
         nowWallMs: Long
-    ): RadarCacheHit? {
-        if (!isValidCoordinate(latitude, longitude)) return null
-        ensureLoaded()
+    ): RadarCacheHit? = synchronized(storageLock) {
+        if (!isValidCoordinate(latitude, longitude)) return@synchronized null
+        val zones = loadRecoverable()
 
         var nearestIndex = -1
         var nearestDistanceM = Double.POSITIVE_INFINITY
@@ -74,32 +70,31 @@ internal class RadarCacheStore(
                 nearestDistanceM = distanceM
             }
         }
-        if (nearestIndex < 0 || nearestDistanceM > ELIGIBILITY_DISTANCE_M) return null
+        if (nearestIndex < 0 || nearestDistanceM > ELIGIBILITY_DISTANCE_M) return@synchronized null
 
         val zone = zones[nearestIndex]
         if (nearestIndex > 0) {
-            zones = buildList(zones.size) {
+            val promoted = buildList(zones.size) {
                 add(zone)
                 for (index in zones.indices) {
                     if (index != nearestIndex) add(zones[index])
                 }
             }
-            persist(zones)
+            persist(promoted)
         }
-        return RadarCacheHit(
+        RadarCacheHit(
             zone = zone,
             distanceMeters = nearestDistanceM,
             age = resolveAge(zone.fetchedAtWallMs, nowWallMs)
         )
     }
 
-    @Synchronized
-    override fun put(zone: RadarCacheZone): Boolean {
-        if (!isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude)) return false
+    override fun put(zone: RadarCacheZone): Boolean = synchronized(storageLock) {
+        if (!isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude)) return@synchronized false
         val boundedZone = zone.copy(records = zone.records.take(MAX_RECORDS_PER_ZONE))
-        if (boundedZone.records.any { !isValidRecord(it) }) return false
+        if (boundedZone.records.any { !isValidRecord(it) }) return@synchronized false
 
-        ensureLoaded()
+        val zones = loadRecoverable()
         val retained = zones.filterNot { existing ->
             radarDistanceMeters(
                 zone.anchorLatitude,
@@ -109,15 +104,7 @@ internal class RadarCacheStore(
             ) <= ANCHOR_IDENTITY_DISTANCE_M
         }
         val updated = (listOf(boundedZone) + retained).take(MAX_ZONES)
-        if (!persist(updated)) return false
-        zones = updated
-        return true
-    }
-
-    private fun ensureLoaded() {
-        if (loaded) return
-        zones = loadRecoverable()
-        loaded = true
+        persist(updated)
     }
 
     private fun loadRecoverable(): List<RadarCacheZone> {
@@ -255,6 +242,8 @@ internal class RadarCacheStore(
     }
 
     companion object {
+        // Home instances share the primary, staging and recovery files.
+        private val storageLock = Any()
         const val CACHE_FILE_NAME = "radar_cache.json"
         const val TEMPORARY_FILE_NAME = "$CACHE_FILE_NAME.tmp"
         const val RECOVERY_FILE_NAME = "$CACHE_FILE_NAME.recovery"

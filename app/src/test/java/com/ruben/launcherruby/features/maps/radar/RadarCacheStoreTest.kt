@@ -2,6 +2,9 @@ package com.ruben.launcherruby.features.maps.radar
 
 import com.ruben.launcherruby.core.time.ClockSanity
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,6 +27,69 @@ class RadarCacheStoreTest {
     fun setUp() {
         directory = temporaryFolder.newFolder()
         store = RadarCacheStore(directory)
+    }
+
+    @Test
+    fun interleavedStoresKeepZonesWrittenByAnotherInstance() {
+        assertTrue(store.put(zone(latitude = 0.0, id = 1L)))
+        val other = RadarCacheStore(directory)
+        assertNotNull(other.findNearest(0.0, 0.0, NOW_MS))
+        assertTrue(store.put(zone(latitude = 0.2, id = 2L)))
+        assertTrue(other.put(zone(latitude = 0.4, id = 3L)))
+
+        val reader = RadarCacheStore(directory)
+        for ((latitude, id) in listOf(0.0 to 1L, 0.2 to 2L, 0.4 to 3L)) {
+            assertEquals(id, requireNotNull(reader.findNearest(latitude, 0.0, NOW_MS)).zone.records.single().id)
+        }
+    }
+
+    @Test
+    fun mruPromotionCannotOverwriteZonesWrittenByAnotherInstance() {
+        assertTrue(store.put(zone(latitude = 0.0, id = 1L)))
+        assertTrue(store.put(zone(latitude = 0.2, id = 2L)))
+        val other = RadarCacheStore(directory)
+        assertNotNull(other.findNearest(0.2, 0.0, NOW_MS))
+        assertTrue(store.put(zone(latitude = 0.4, id = 3L)))
+        assertNotNull(other.findNearest(0.0, 0.0, NOW_MS))
+
+        val reader = RadarCacheStore(directory)
+        assertEquals(3L, requireNotNull(reader.findNearest(0.4, 0.0, NOW_MS)).zone.records.single().id)
+    }
+
+    @Test
+    fun parallelStoresSerializeStagingAndKeepAllFourZones() {
+        val executor = Executors.newFixedThreadPool(4)
+        try {
+            repeat(3) { round ->
+                val folder = temporaryFolder.newFolder("parallel-$round")
+                val writers = (0..3).map { index ->
+                    RadarCacheStore(if (index % 2 == 0) folder else File(folder, ".")).also {
+                        assertNull(it.findNearest(0.0, 0.0, NOW_MS))
+                    }
+                }
+                val ready = CountDownLatch(4)
+                val start = CountDownLatch(1)
+                val futures = writers.mapIndexed { index, writer ->
+                    executor.submit<Boolean> {
+                        ready.countDown()
+                        check(start.await(5, TimeUnit.SECONDS))
+                        writer.put(zone(latitude = index * 0.2, id = index + 1L))
+                    }
+                }
+                try { assertTrue(ready.await(5, TimeUnit.SECONDS)) } finally { start.countDown() }
+                futures.forEach { assertTrue(it.get(5, TimeUnit.SECONDS)) }
+                val reader = RadarCacheStore(folder)
+                for (index in 0..3) {
+                    assertEquals(index + 1L,
+                        requireNotNull(reader.findNearest(index * 0.2, 0.0, NOW_MS)).zone.records.single().id)
+                }
+                assertFalse(File(folder, RadarCacheStore.TEMPORARY_FILE_NAME).exists())
+                assertFalse(File(folder, RadarCacheStore.RECOVERY_FILE_NAME).exists())
+            }
+        } finally {
+            executor.shutdownNow()
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+        }
     }
 
     @Test
