@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.profile
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.view.View
 import android.widget.ImageView
 import android.widget.Toast
@@ -13,6 +14,7 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,6 +28,7 @@ internal class HomeProfileSwitchController(
     private val scope: CoroutineScope
 ) {
     private var switchInProgress = false
+    private var avatarJob: Job? = null
     private val drivingActionGuard = DrivingActionGuard(activity)
 
     fun bind(button: ImageView, tapTarget: View = button) {
@@ -36,6 +39,8 @@ internal class HomeProfileSwitchController(
     }
 
     fun renderAvatar(button: ImageView) {
+        avatarJob?.cancel()
+        avatarJob = null
         val currentProfile = profilePrefs.activeProfile
         val papaPhoto = profilePrefs.getNullableString(Prefs.Key.FOTO_PAPA)
         val rubenPhoto = profilePrefs.getNullableString(Prefs.Key.FOTO_RUBEN)
@@ -47,17 +52,25 @@ internal class HomeProfileSwitchController(
         }
 
         val targetPx = ImageDecode.anchoObjetivo(button, fallbackDp = 56)
-        scope.launch(DispatcherProvider.main) {
-            val bitmap = withContext(DispatcherProvider.io) {
-                ImageDecode.decodeForDisplay(photoPath, targetPx)
-            }
-            if (bitmap != null && !activity.isFinishing && !activity.isDestroyed) {
-                button.setPadding(0, 0, 0, 0)
-                button.scaleType = ImageView.ScaleType.CENTER_CROP
-                button.imageTintList = null
-                button.setImageBitmap(bitmap)
-            } else {
-                setFallbackIcon(button)
+        avatarJob = scope.launch(DispatcherProvider.main) {
+            var decoded: Bitmap? = null
+            try {
+                withContext(DispatcherProvider.io) {
+                    decoded = ImageDecode.decodeForDisplay(photoPath, targetPx)
+                }
+                if (activity.isFinishing || activity.isDestroyed) return@launch
+                val bitmap = decoded
+                if (bitmap != null) {
+                    button.setPadding(0, 0, 0, 0)
+                    button.scaleType = ImageView.ScaleType.CENTER_CROP
+                    button.imageTintList = null
+                    button.setImageBitmap(bitmap)
+                    decoded = null
+                } else {
+                    setFallbackIcon(button)
+                }
+            } finally {
+                decoded?.recycle()
             }
         }
     }
@@ -75,7 +88,11 @@ internal class HomeProfileSwitchController(
         }
     }
 
-    fun close() = drivingActionGuard.close()
+    fun close() {
+        avatarJob?.cancel()
+        avatarJob = null
+        drivingActionGuard.close()
+    }
 
     private fun switchProfile() {
         if (switchInProgress) return
