@@ -12,6 +12,8 @@ import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -61,8 +63,17 @@ class AlbumArtSnapshotStore(context: Context) {
     }
     private val diskStore = AlbumArtSnapshotDiskStore(directory, bitmapCodec)
 
-    suspend fun read(key: AlbumArtSnapshotKey): Bitmap? = withContext(DispatcherProvider.io) {
-        snapshotMutex.withLock { readBlocking(key) }
+    suspend fun read(key: AlbumArtSnapshotKey): Bitmap? {
+        var decoded: Bitmap? = null
+        try {
+            withContext(DispatcherProvider.io) {
+                snapshotMutex.withLock { decoded = readBlocking(key) }
+            }
+            currentCoroutineContext().ensureActive()
+            return decoded.also { decoded = null }
+        } finally {
+            decoded?.let { if (!it.isRecycled) it.recycle() }
+        }
     }
 
     suspend fun write(key: AlbumArtSnapshotKey, bitmap: Bitmap): Boolean =
