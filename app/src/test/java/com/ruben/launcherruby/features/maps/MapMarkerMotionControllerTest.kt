@@ -17,6 +17,54 @@ import org.junit.Test
 
 class MapMarkerMotionControllerTest {
     @Test
+    fun returningToRenderedPoseCancelsTheOldRouteWithoutStartingAnEmptyAnimation() {
+        for (speed in listOf(MOVING_SPEED_MPS, 0f)) {
+            val h = MotionHarness()
+            h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+            h.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+            val starts = h.animator.startCount
+            val cancels = h.animator.cancelCount
+
+            val update = h.controller.update(POSITION, 0f, speed, 950L)
+
+            assertEquals(starts, h.animator.startCount)
+            assertEquals(cancels + 1, h.animator.cancelCount)
+            assertFalse(update.cameraFrameHandledOrPending)
+            assertEquals(POSITION, h.markers.single().position)
+        }
+    }
+
+    @Test
+    fun returningToAnIntermediateRenderedPoseAlsoAvoidsAnEmptyAnimation() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(0.5f)
+        val visible = h.markers.single().position
+        val starts = h.animator.startCount
+
+        val update = h.controller.update(visible, 0f, MOVING_SPEED_MPS, 950L)
+
+        assertEquals(starts, h.animator.startCount)
+        assertFalse(update.cameraFrameHandledOrPending)
+    }
+
+    @Test
+    fun returningToRenderedPositionWithAnotherBearingStillAnimatesTheRotation() {
+        val h = MotionHarness()
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        val starts = h.animator.startCount
+
+        h.controller.update(POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(1f)
+
+        assertEquals(starts + 1, h.animator.startCount)
+        assertEquals(POSITION, h.markers.single().position)
+        assertEquals(90f, h.markers.single().rotation, 0f)
+    }
+
+    @Test
     fun firstMarkerUsesInitialBearingWithoutWaitingForAnotherFix() {
         val registry = MapWorkRegistry()
         val h = MotionHarness(registry.register())

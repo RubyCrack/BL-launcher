@@ -228,6 +228,14 @@ internal class MapMarkerMotionController(
             } else NO_CAMERA_FRAME
         }
 
+        val renderedPosition = checkNotNull(lastRenderedPosition)
+        if (destination == renderedPosition && bearing == lastRenderedBearing) {
+            animator.cancel()
+            target = destination
+            targetBearing = bearing
+            return NO_CAMERA_FRAME
+        }
+
         target?.let { previousTarget ->
             if (speedMps < movingSpeedThresholdMps) {
                 Location.distanceBetween(
@@ -243,7 +251,6 @@ internal class MapMarkerMotionController(
             }
         }
 
-        val renderedPosition = checkNotNull(lastRenderedPosition)
         val cameraFramePending = shouldFollowCamera() && frameResolver.willUpdatePosition(
             latitude = destination.latitude,
             longitude = destination.longitude,
