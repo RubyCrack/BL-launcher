@@ -700,7 +700,12 @@ internal class HomeDashboardCoordinator {
     internal fun onGpsLocationChanged(location: android.location.Location) {
         if (activity == null || detached || destructionPrepared) return
         output?.onDrivingStateChanged?.invoke()
-        if (location.hasBearing()) classicDashboard?.renderBearing(location.bearing)
+        classicDashboard?.renderBearing(location.bearing.takeIf { location.hasBearing() })
+    }
+
+    internal fun onGpsStatusChanged(status: com.ruben.launcherruby.ui.home.map.HomeGpsStatus) {
+        if (activity == null || detached || destructionPrepared) return
+        classicDashboard?.onGpsStatus(status)
     }
 
     internal fun onGnssSignalChanged(signal: com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot) {

@@ -30,14 +30,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class HomeGpsStatus {
-    INACTIVE,
-    DISABLED,
-    WAITING,
-    FRESH,
-    STALE,
-}
-
 internal enum class HomeMapStatusMessage {
     NONE,
     FATAL_CONFIGURATION,

@@ -11,8 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.events.LauncherEventBus
-import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
+import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
 import kotlinx.coroutines.Job
@@ -26,7 +26,8 @@ class HomeClassicConnectivityController(
     private val lifecycleScope: CoroutineScope,
     private val bluetoothViews: RowViews,
     private val wifiViews: RowViews,
-    private val gpsViews: RowViews
+    private val gpsViews: RowViews,
+    private val sampleConnections: (() -> Pair<ClassicConnectionRow, ClassicConnectionRow>)? = null
 ) {
     data class RowViews(
         val icon: ImageView,
@@ -38,9 +39,12 @@ class HomeClassicConnectivityController(
     private val samplingGate = ClassicConnectivitySamplingGate(::launchFullRefresh)
     private var lastRenderedState: ClassicConnectivityState? = null
     private var periodicJob: Job? = null
+    private var gpsStatus = HomeGpsStatus.INACTIVE
+    private var gnssSignal = GnssSignalSnapshot()
 
     fun start() {
         if (!samplingGate.start()) return
+        renderGpsRow()
         periodicJob = lifecycleScope.launch {
             while (isActive) {
                 delay(CLASSIC_CONNECTIVITY_REFRESH_INTERVAL_MS)
@@ -50,16 +54,25 @@ class HomeClassicConnectivityController(
     }
 
     fun onGnssSignal(snapshot: GnssSignalSnapshot) {
-        samplingGate.onGnssSignal(snapshot)
+        gnssSignal = snapshot
+        renderGpsRow()
+    }
+
+    fun onGpsStatus(status: HomeGpsStatus) {
+        gpsStatus = status
+        renderGpsRow()
     }
 
     private fun launchFullRefresh(request: ClassicConnectivitySampleRequest) {
         lifecycleScope.launch {
             try {
-                val state = withContext(DispatcherProvider.io) {
-                    sampleState(request.gnssSignal)
+                val (bluetooth, wifi) = withContext(DispatcherProvider.io) {
+                    sampleConnections?.invoke() ?: (sampleBluetoothRow() to sampleWifiRow())
                 }
-                if (samplingGate.accepts(request)) render(state)
+                if (samplingGate.accepts(request)) {
+                    // Freshness can change while Binder is blocked; GPS is projected at publication.
+                    render(ClassicConnectivityState(bluetooth, wifi, currentGpsRow()))
+                }
             } finally {
                 samplingGate.complete(request)
             }
@@ -72,14 +85,6 @@ class HomeClassicConnectivityController(
         periodicJob = null
         // A synchronous Binder read must finish before another sample can start.
     }
-
-    @SuppressLint("MissingPermission")
-    private fun sampleState(gnssSignal: GnssSignalSnapshot): ClassicConnectivityState =
-        ClassicConnectivityState(
-            bluetooth = sampleBluetoothRow(),
-            wifi = sampleWifiRow(),
-            gps = sampleGpsRow(gnssSignal)
-        )
 
     private fun sampleBluetoothRow(): ClassicConnectionRow = ClassicConnectivityRowPolicy.bluetooth(
         BluetoothConnectionResolver.sample(appContext),
@@ -116,26 +121,16 @@ class HomeClassicConnectivityController(
             )
         }
 
-    private fun sampleGpsRow(gnssSignal: GnssSignalSnapshot): ClassicConnectionRow =
-        ClassicConnectivityRowPolicy.sampleOrNeutral(GPS_TITLE) {
-            val accuracyM = LauncherEventBus.health.value.lastGpsAccuracyM
-                ?.takeIf { it.isFinite() && it >= 0f }
-            val label = ClassicConnectivityState.gpsLabel(gnssSignal.quality, accuracyM)
-            val details = buildList {
-                add(label)
-                if (gnssSignal.quality.hasFix && gnssSignal.satellitesUsedInFix > 0) {
-                    add("${gnssSignal.satellitesUsedInFix} sat")
-                }
-                if (gnssSignal.quality.hasFix && accuracyM != null) {
-                    add("${accuracyM.toInt()} m")
-                }
-            }
-            ClassicConnectionRow(
-                title = GPS_TITLE,
-                detail = details.joinToString(DETAIL_SEPARATOR),
-                level = gpsLevel(gnssSignal.quality, accuracyM)
-            )
-        }
+    private fun currentGpsRow(): ClassicConnectionRow = ClassicConnectivityState.gpsRow(
+        gpsStatus, gnssSignal, LauncherEventBus.health.value.lastGpsAccuracyM
+    )
+
+    private fun renderGpsRow() {
+        val row = currentGpsRow()
+        if (lastRenderedState?.gps == row) return
+        renderRow(gpsViews, row, R.drawable.ic_location)
+        lastRenderedState = lastRenderedState?.copy(gps = row)
+    }
 
     private fun render(state: ClassicConnectivityState) {
         val changedRows = ClassicConnectivityRenderPolicy.changedRows(lastRenderedState, state)
@@ -179,29 +174,15 @@ class HomeClassicConnectivityController(
         ClassicSignalLevel.EXCELLENT -> "Excelente"
     }
 
-    private fun gpsLevel(quality: GnssFixQuality?, accuracyM: Float?): ClassicSignalLevel = when (quality) {
-        null, GnssFixQuality.SEARCHING -> ClassicSignalLevel.NONE
-        GnssFixQuality.WEAK -> ClassicSignalLevel.WEAK
-        GnssFixQuality.LOCKED -> if (accuracyM != null && accuracyM <= 10f) {
-            ClassicSignalLevel.EXCELLENT
-        } else {
-            ClassicSignalLevel.GOOD
-        }
-    }
-
     private fun String?.toDisplaySsid(): String? = this
         ?.trim()
         ?.removeSurrounding("\"")
         ?.takeIf { it.isNotBlank() && !it.equals(WifiManager.UNKNOWN_SSID, ignoreCase = true) }
 
-    private val GnssFixQuality?.hasFix: Boolean
-        get() = this == GnssFixQuality.WEAK || this == GnssFixQuality.LOCKED
-
     private companion object {
         const val MIN_VALID_RSSI = -126
         const val MAX_VALID_RSSI = 0
         const val WIFI_TITLE = "Wi-Fi"
-        const val GPS_TITLE = "GPS"
         const val OFF_DETAIL = "Apagado"
         const val AVAILABLE_DETAIL = "Disponible"
         const val DETAIL_SEPARATOR = " | "

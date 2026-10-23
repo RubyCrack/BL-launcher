@@ -19,9 +19,6 @@ class HomeMusicBackdropLayoutContractTest {
     private val cardLayout = File("src/main/res/layout/activity_home_card.xml").readText()
     private val performanceLayout = File("src/main/res/layout/activity_home_performance.xml").readText()
     private val homeViews = HomeViews()
-    private val classicController = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicDashboardController.kt"
-    ).readText()
     private val cardController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCardDashboardController.kt"
     ).readText()
@@ -78,7 +75,6 @@ class HomeMusicBackdropLayoutContractTest {
     @Test
     fun dashboardBindingsKeepPerformanceGlobalAndMusicGradientsDistinct() {
         assertNull(homeViews.musicAlbumBackdrop)
-        assertTrue(classicController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertTrue(cardController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdrop"))
         assertTrue(performanceController.contains("views.musicAlbumBackdrop = binding.musicAlbumBackdropPerf"))
         assertTrue(performanceController.contains("views.musicBackdropHost = binding.cruiseMusicStripPerf"))

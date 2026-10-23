@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
-import com.ruben.launcherruby.features.maps.location.GnssFixQuality
-import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,29 +44,7 @@ class HomeClassicConnectivityControllerTest {
     }
 
     @Test
-    fun gnssUpdateWaitsForCadenceWithoutRequestingFullSample() {
-        val requests = mutableListOf<ClassicConnectivitySampleRequest>()
-        val gate = ClassicConnectivitySamplingGate(requests::add)
-        val snapshot = GnssSignalSnapshot(
-            quality = GnssFixQuality.LOCKED,
-            satellitesUsedInFix = 7,
-            maxCn0DbHz = 31f
-        )
-
-        gate.start()
-        gate.complete(requests.single())
-        assertTrue(gate.onGnssSignal(snapshot))
-        assertEquals(1, requests.size)
-        assertFalse(gate.onGnssSignal(snapshot))
-        assertEquals(1, requests.size)
-
-        gate.onCadence()
-        assertEquals(2, requests.size)
-        assertEquals(snapshot, requests.last().gnssSignal)
-    }
-
-    @Test
-    fun slowSampleCoalescesRefreshesAndUsesLatestGnssWithoutOverlap() {
+    fun slowSampleCoalescesRefreshesWithoutOverlap() {
         val requests = mutableListOf<ClassicConnectivitySampleRequest>()
         val gate = ClassicConnectivitySamplingGate(requests::add)
         gate.start()
@@ -76,12 +52,9 @@ class HomeClassicConnectivityControllerTest {
         repeat(20) {
             gate.onCadence()
         }
-        val latest = GnssSignalSnapshot(quality = GnssFixQuality.LOCKED, satellitesUsedInFix = 8)
-        gate.onGnssSignal(latest)
         assertEquals(1, requests.size)
         gate.complete(running)
         assertEquals(2, requests.size)
-        assertEquals(latest, requests.last().gnssSignal)
         gate.stop()
         gate.complete(requests.last())
         assertEquals(2, requests.size)

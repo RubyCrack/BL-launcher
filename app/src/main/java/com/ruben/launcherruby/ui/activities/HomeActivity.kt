@@ -221,7 +221,10 @@ class HomeActivity : AppCompatActivity() {
             onGpsSpeedChanged = dashboardCoordinator::onGpsSpeedChanged,
             onGpsLocationChanged = dashboardCoordinator::onGpsLocationChanged,
             onGnssSignalChanged = dashboardCoordinator::onGnssSignalChanged,
-            onGpsStatusChanged = { mapPresentationController.updateGpsStatus(it) },
+            onGpsStatusChanged = {
+                mapPresentationController.updateGpsStatus(it)
+                dashboardCoordinator.onGpsStatusChanged(it)
+            },
             onRadarRecordsUpdated = { mapManager?.updateRadarRecords(it) },
             onRadarLocation = { mapManager?.animateNearbyRadar(it) },
             onReverseChanged = dashboardCoordinator::aplicarEstadoMarchaAtras))

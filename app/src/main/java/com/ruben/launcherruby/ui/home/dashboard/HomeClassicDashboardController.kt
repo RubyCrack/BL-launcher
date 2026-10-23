@@ -20,6 +20,7 @@ import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionValidation
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
+import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
 
 class HomeClassicDashboardController(
     context: Context,
@@ -196,6 +197,11 @@ class HomeClassicDashboardController(
         binding.classicSpeedometer.setBearing(bearingDeg)
     }
 
+    fun onGpsStatus(status: HomeGpsStatus) {
+        connectivityController.onGpsStatus(status)
+        if (status != HomeGpsStatus.FRESH) renderBearing(null)
+    }
+
     fun setThermalLevel(level: ThermalLevel) {
         binding.classicSpeedometer.setThermalLevel(level)
     }
@@ -254,12 +260,14 @@ class HomeClassicDashboardController(
     override fun resume() = start()
 
     override fun pause() {
+        onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
         volumeController.stop()
         connectivityController.stop()
     }
 
     override fun destroy() {
+        onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
         binding.classicWeatherCard.setOnClickListener(null)
         binding.rowBluetooth.setOnClickListener(null)
