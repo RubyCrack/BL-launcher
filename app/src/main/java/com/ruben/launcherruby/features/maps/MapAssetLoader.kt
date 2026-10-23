@@ -4,13 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
-import android.os.HandlerThread
+import android.os.Process
 import android.os.Looper
 import android.util.Log
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.ruben.launcherruby.R
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class MapAssetLoader(
@@ -29,26 +30,20 @@ internal class MapAssetLoader(
     private var cachedOptions: MapStyleOptions? = null
     private var cachedBitmap: Bitmap? = null
     private var cachedIcon: BitmapDescriptor? = null
+    private val pendingCarIconLoads = mutableListOf<(Bitmap, BitmapDescriptor) -> Unit>()
 
-    private var ioThread: HandlerThread? = null
-    private var ioHandler: Handler? = null
-    private val uiHandler = Handler(Looper.getMainLooper())
-
-    @androidx.annotation.MainThread
-    private fun ensureIoHandler(): Handler? {
-        if (released.get()) return null
-        ioHandler?.let { return it }
-
-        val thread = HandlerThread("MapAssetLoader-IO", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply {
-            start()
-        }
-        ioThread = thread
-        return Handler(thread.looper).also { ioHandler = it }
+    private val ioExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            task.run()
+        }, "MapAssetLoader-IO")
     }
+    private val uiHandler = Handler(Looper.getMainLooper())
 
     @androidx.annotation.MainThread
     fun loadStyle(resId: Int, context: Context, onLoaded: (MapStyleOptions) -> Unit) {
         if (released.get()) return
+        val gen = gate.beginStyleRequest()
 
         // 1. Verificamos si ya está cargado y tenemos caché
         if (!gate.shouldLoadStyle(resId)) {
@@ -58,11 +53,8 @@ internal class MapAssetLoader(
             }
         }
 
-        val gen = gate.beginStyleRequest()
-        val handler = ensureIoHandler() ?: return
-
-        handler.post {
-            if (released.get() || !gate.acceptsStyle(gen)) return@post
+        ioExecutor.execute {
+            if (released.get() || !gate.acceptsStyle(gen)) return@execute
             
             try {
                 val options = MapStyleOptions.loadRawResourceStyle(context, resId)
@@ -92,11 +84,12 @@ internal class MapAssetLoader(
             return
         }
 
-        val gen = gate.generation
-        val handler = ensureIoHandler() ?: return
+        pendingCarIconLoads += onLoaded
+        if (pendingCarIconLoads.size > 1) return
 
-        handler.post {
-            if (released.get() || !gate.accepts(gen)) return@post
+        val gen = gate.generation
+        ioExecutor.execute {
+            if (released.get() || !gate.accepts(gen)) return@execute
 
             var ownedBitmap: Bitmap? = null
             val (scaled, desc) = try {
@@ -115,6 +108,8 @@ internal class MapAssetLoader(
             }
 
             uiHandler.post {
+                val callbacks = pendingCarIconLoads.toList()
+                pendingCarIconLoads.clear()
                 if (released.get() || !gate.accepts(gen) || desc == null || scaled == null) {
                     scaled?.recycle()
                     return@post
@@ -122,7 +117,10 @@ internal class MapAssetLoader(
                 
                 cachedBitmap = scaled
                 cachedIcon = desc
-                onLoaded(scaled, desc)
+                for (callback in callbacks) {
+                    if (released.get()) break
+                    callback(scaled, desc)
+                }
             }
         }
     }
@@ -132,10 +130,9 @@ internal class MapAssetLoader(
         if (released.getAndSet(true)) return
 
         gate.close()
+        pendingCarIconLoads.clear()
         
-        ioThread?.quitSafely()
-        ioThread = null
-        ioHandler = null
+        ioExecutor.shutdown()
         // Pending deliveries must run their stale guard to recycle decoded, unpublished bitmaps.
 
         cachedBitmap?.recycle()
