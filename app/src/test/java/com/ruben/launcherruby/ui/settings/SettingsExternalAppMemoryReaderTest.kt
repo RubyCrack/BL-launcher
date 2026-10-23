@@ -2,12 +2,13 @@ package com.ruben.launcherruby.ui.settings
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class SettingsExternalAppMemoryReaderTest {
 
     @Test
-    fun readsOneBoundedBatchAndReturnsPartialTopThree() {
+    fun readsOneBoundedBatchAndReturnsPartialTopThree() = runBlocking {
         val backend = FakeBackend(
             processes = (1..30).map { SettingsVisibleProcess(it, "app.$it", listOf("app.$it")) },
             pssKb = (1..24).map { it * 1_000L }
@@ -22,7 +23,7 @@ class SettingsExternalAppMemoryReaderTest {
     }
 
     @Test
-    fun ignoresTrailingProcessesWhenPssResponseIsShorter() {
+    fun ignoresTrailingProcessesWhenPssResponseIsShorter() = runBlocking {
         val backend = FakeBackend(
             processes = (1..4).map { SettingsVisibleProcess(it, "app.$it", listOf("app.$it")) },
             pssKb = listOf(20L, 50L)
@@ -36,7 +37,7 @@ class SettingsExternalAppMemoryReaderTest {
     }
 
     @Test
-    fun excludesOwnAndInvalidProcessesBeforeBoundedPssRead() {
+    fun excludesOwnAndInvalidProcessesBeforeBoundedPssRead() = runBlocking {
         val backend = FakeBackend(
             launcherPackageName = "launcher.app",
             processes = listOf(
@@ -55,7 +56,7 @@ class SettingsExternalAppMemoryReaderTest {
     }
 
     @Test
-    fun loadsLabelsOnlyForRankedPackages() {
+    fun loadsLabelsOnlyForRankedPackages() = runBlocking {
         val backend = FakeBackend(
             processes = (1..4).map { SettingsVisibleProcess(it, "app.$it", listOf("app.$it")) },
             pssKb = listOf(10L, 20L, 30L, 40L),
@@ -69,7 +70,7 @@ class SettingsExternalAppMemoryReaderTest {
     }
 
     @Test
-    fun returnsNoVisibleProcessesForEmptyDiscoveryOrZeroSamples() {
+    fun returnsNoVisibleProcessesForEmptyDiscoveryOrZeroSamples() = runBlocking {
         val emptySnapshot = SettingsExternalAppMemoryReader(FakeBackend(processes = emptyList())).read()
         val zeroSnapshot = SettingsExternalAppMemoryReader(
             FakeBackend(
@@ -85,7 +86,7 @@ class SettingsExternalAppMemoryReaderTest {
     }
 
     @Test
-    fun returnsUnavailableWhenDiscoveryOrPssReadIsUnavailable() {
+    fun returnsUnavailableWhenDiscoveryOrPssReadIsUnavailable() = runBlocking {
         val unavailableDiscovery = SettingsExternalAppMemoryReader(FakeBackend(processes = null)).read()
         val unavailablePss = SettingsExternalAppMemoryReader(
             FakeBackend(

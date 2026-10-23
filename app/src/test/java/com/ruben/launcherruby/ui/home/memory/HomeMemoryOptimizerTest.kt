@@ -216,6 +216,67 @@ class HomeMemoryOptimizerTest {
         assertEquals(emptyList<String>(), backend.requestedPackages)
     }
 
+    @Test fun cancellationDuringApplicationLookupStopsDiscoveryImmediately() = runBlocking {
+        for (lookupFails in listOf(false, true)) {
+            val packages = listOf("com.example.first", "com.example.second", "com.example.third")
+            val source = FakeMemoryOptimizationBackend(
+                processReads = mutableListOf(listOf(ProcessSnapshot(packages, 400))),
+                applications = packages.associateWith(::application),
+                lastUsed = packages.associateWith { 1_000L }
+            )
+            val calls = mutableListOf<String>()
+            lateinit var job: Deferred<HomeMemoryOptimizationResult>
+            val backend = object : HomeMemoryOptimizationBackend by source {
+                override fun application(packageName: String): ApplicationSnapshot? {
+                    calls += "application:$packageName"
+                    job.cancel()
+                    if (lookupFails) error("Lookup failed after owner destruction")
+                    return source.application(packageName)
+                }
+                override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? {
+                    calls += "usage"
+                    return source.lastUsedByPackage(startEpochMs, endEpochMs)
+                }
+            }
+            job = async(start = CoroutineStart.LAZY) { HomeMemoryOptimizer(backend).optimize(emptySet()) }
+            job.start()
+            try { job.await(); fail("cancelled optimizer returned") } catch (_: CancellationException) { }
+            assertEquals(listOf("application:com.example.first"), calls)
+            assertEquals(emptyList<String>(), source.requestedPackages)
+        }
+    }
+
+    @Test fun cancelledUsageQueriesDoNotStartFurtherSafetyQueries() = runBlocking {
+        for (cancelAtQuery in 1..2) {
+            val source = staleLimitedBackend("com.example.first")
+            var usageReads = 0
+            var notificationAccessReads = 0
+            var notificationReads = 0
+            lateinit var job: Deferred<HomeMemoryOptimizationResult>
+            val backend = object : HomeMemoryOptimizationBackend by source {
+                override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? =
+                    source.lastUsedByPackage(startEpochMs, endEpochMs).also {
+                        if (++usageReads == cancelAtQuery) job.cancel()
+                    }
+                override fun hasNotificationAccess(): Boolean {
+                    notificationAccessReads++
+                    return source.hasNotificationAccess()
+                }
+                override fun activeNotificationPackages(): Set<String> {
+                    notificationReads++
+                    return source.activeNotificationPackages()
+                }
+            }
+            job = async(start = CoroutineStart.LAZY) { HomeMemoryOptimizer(backend).optimize(emptySet()) }
+            job.start()
+            try { job.await(); fail("cancelled optimizer returned") } catch (_: CancellationException) { }
+            assertEquals(cancelAtQuery, usageReads)
+            assertEquals(1, notificationAccessReads)
+            assertEquals(cancelAtQuery - 1, notificationReads)
+            assertEquals(emptyList<String>(), source.requestedPackages)
+        }
+    }
+
     @Test fun revokedUsageAccessDuringQueryStopsBeforeCleanup() = runBlocking {
         val backend = staleLimitedBackend("com.example.first")
         backend.afterUsageRead = { backend.hasUsageAccess = false }

@@ -19,7 +19,6 @@ import com.ruben.launcherruby.databinding.TabAdvancedTelemetryBinding
 import com.ruben.launcherruby.databinding.TabAdvancedDiagnosticsBinding
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -201,9 +200,7 @@ class SettingsHealthStatusController internal constructor(
         val monitorSession = PerfProbe.startSettingsResourceMonitoring(displayRefreshRate())
         try {
             while (currentCoroutineContext().isActive) {
-                val snapshot = withContext(Dispatchers.Default) {
-                    resourceSampler.sample(PerfProbe.settingsResourceFrameStats())
-                }
+                val snapshot = resourceSampler.sample(PerfProbe.settingsResourceFrameStats())
                 emit(snapshot)
                 delay(RESOURCE_SAMPLE_PERIOD_MS)
             }

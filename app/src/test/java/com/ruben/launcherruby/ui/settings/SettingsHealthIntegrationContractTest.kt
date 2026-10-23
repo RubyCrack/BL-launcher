@@ -55,7 +55,6 @@ class SettingsHealthIntegrationContractTest {
     @Test fun onlyDiagnosticsOwnsResourceMonitoringAndAlwaysStopsIt() {
         assertTrue(body(health, "observeDiagnostics").contains("resourceSnapshots()"))
         val sample = body(health, "resourceSnapshots")
-        assertTrue(sample.contains("withContext(Dispatchers.Default)"))
         assertTrue(sample.contains("finally"))
         assertTrue(sample.contains("PerfProbe.stopSettingsResourceMonitoring(monitorSession)"))
         val render = body(health, "renderResources")

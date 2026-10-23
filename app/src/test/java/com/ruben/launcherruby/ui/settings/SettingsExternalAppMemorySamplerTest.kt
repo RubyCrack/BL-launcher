@@ -1,12 +1,13 @@
 package com.ruben.launcherruby.ui.settings
 
 import org.junit.Assert.assertEquals
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class SettingsExternalAppMemorySamplerTest {
 
     @Test
-    fun refreshesAtSixSecondsAndReusesTheCacheBetweenReads() {
+    fun refreshesAtSixSecondsAndReusesTheCacheBetweenReads() = runBlocking {
         val backend = QueueExternalBackend("one", "two")
         val reader = SettingsExternalAppMemoryReader(backend)
         val sampler = SettingsExternalAppMemorySampler(reader)
@@ -18,7 +19,7 @@ class SettingsExternalAppMemorySamplerTest {
     }
 
     @Test
-    fun elapsedTimeRollbackForcesARefresh() {
+    fun elapsedTimeRollbackForcesARefresh() = runBlocking {
         val backend = QueueExternalBackend("one", "two")
         val reader = SettingsExternalAppMemoryReader(backend)
         val sampler = SettingsExternalAppMemorySampler(reader)
@@ -29,7 +30,7 @@ class SettingsExternalAppMemorySamplerTest {
     }
 
     @Test
-    fun unavailableSnapshotIsCachedForTheRefreshInterval() {
+    fun unavailableSnapshotIsCachedForTheRefreshInterval() = runBlocking {
         val backend = UnavailableBackend()
         val reader = SettingsExternalAppMemoryReader(backend)
         val sampler = SettingsExternalAppMemorySampler(reader)

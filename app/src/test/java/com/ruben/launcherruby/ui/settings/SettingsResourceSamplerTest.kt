@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import com.ruben.launcherruby.core.diagnostics.performance.SectionStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class SettingsResourceSamplerTest {
@@ -21,7 +22,7 @@ class SettingsResourceSamplerTest {
     }
 
     @Test
-    fun secondSampleAddsCpuPercentageWithoutLosingMemoryOrFrames() {
+    fun secondSampleAddsCpuPercentageWithoutLosingMemoryOrFrames() = runBlocking {
         val frameStats = frameStats()
         val reader = QueueResourceReader(
             RawSettingsResourceSample(
@@ -54,7 +55,7 @@ class SettingsResourceSamplerTest {
     }
 
     @Test
-    fun unavailableCpuAndNegativeMemoryOnlyClearAffectedFields() {
+    fun unavailableCpuAndNegativeMemoryOnlyClearAffectedFields() = runBlocking {
         val sampler = SettingsResourceSampler(
             QueueResourceReader(
                 RawSettingsResourceSample(
@@ -78,7 +79,7 @@ class SettingsResourceSamplerTest {
     }
 
     @Test
-    fun externalAppSnapshotIsComposedWithoutChangingResourceSampling() {
+    fun externalAppSnapshotIsComposedWithoutChangingResourceSampling() = runBlocking {
         val frameStats = frameStats()
         val externalBackend = ExternalMemoryBackend()
         val sampler = SettingsResourceSampler(
@@ -122,7 +123,7 @@ class SettingsResourceSamplerTest {
     ) : SettingsResourceReader {
         private val queue = samples.toMutableList()
 
-        override fun read(): RawSettingsResourceSample = queue.removeAt(0)
+        override suspend fun read(): RawSettingsResourceSample = queue.removeAt(0)
     }
 
     private class ExternalMemoryBackend : SettingsExternalAppMemoryBackend {

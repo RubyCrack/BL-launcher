@@ -23,8 +23,8 @@ internal class SettingsExternalAppMemoryReader(
     private val backend: SettingsExternalAppMemoryBackend
 ) {
 
-    fun read(): SettingsExternalAppMemorySnapshot {
-        val visibleProcesses = backend.visibleProcesses()
+    suspend fun read(): SettingsExternalAppMemorySnapshot {
+        val visibleProcesses = readSettingsResource { backend.visibleProcesses() }.getOrThrow()
             ?: return unavailable()
         val processes = visibleProcesses
             .asSequence()
@@ -37,7 +37,7 @@ internal class SettingsExternalAppMemoryReader(
             .toList()
         if (processes.isEmpty()) return noVisibleProcesses()
 
-        val pssKb = backend.readPssKb(processes.map { it.pid })
+        val pssKb = readSettingsResource { backend.readPssKb(processes.map { it.pid }) }.getOrThrow()
             ?: return unavailable()
         val rankedApps = SettingsExternalAppMemoryRanker.rank(
             samples = processes.zip(pssKb).map { (process, pss) ->
@@ -51,7 +51,7 @@ internal class SettingsExternalAppMemoryReader(
         return SettingsExternalAppMemorySnapshot(
             status = SettingsExternalAppMemoryStatus.PARTIAL,
             apps = rankedApps.map { app ->
-                app.copy(label = backend.loadLabel(app.packageName) ?: app.packageName)
+                app.copy(label = readSettingsResource { backend.loadLabel(app.packageName) }.getOrThrow() ?: app.packageName)
             }
         )
     }

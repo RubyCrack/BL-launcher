@@ -130,7 +130,7 @@ internal class HomeMemoryOptimizer(
     suspend fun optimize(protectedPackages: Set<String>): HomeMemoryOptimizationResult =
         optimize({ protectedPackages }, HomeMemoryInactivityPolicy.DEFAULT_ID)
 
-    private fun prepareDiscovery(inactivityOptionId: String): DiscoveryState {
+    private suspend fun prepareDiscovery(inactivityOptionId: String): DiscoveryState {
         if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
         }
@@ -181,7 +181,7 @@ internal class HomeMemoryOptimizer(
         ))
     }
 
-    private fun loadApplications(
+    private suspend fun loadApplications(
         mode: MemoryDiscoveryMode,
         processes: List<ProcessSnapshot>
     ): Map<String, ApplicationSnapshot>? = when (mode) {
@@ -256,7 +256,7 @@ internal class HomeMemoryOptimizer(
         data class Error(val status: HomeMemoryOptimizationStatus) : EligibilityResult
     }
 
-    private fun checkCandidateEligibility(
+    private suspend fun checkCandidateEligibility(
         packageName: String,
         context: MemoryEvaluationContext,
         protectedPackages: () -> Set<String>
@@ -307,7 +307,7 @@ internal class HomeMemoryOptimizer(
         return if (reason == null) EligibilityResult.ELIGIBLE else EligibilityResult.INELIGIBLE
     }
 
-    private fun usageSafetyFailure(): HomeMemoryOptimizationStatus? {
+    private suspend fun usageSafetyFailure(): HomeMemoryOptimizationStatus? {
         if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) return HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED
         val now = memoryOperation(backend::nowEpochMs).getOrNull()
         return if (now == null || ClockSanity.isImplausible(now)) HomeMemoryOptimizationStatus.UNSUPPORTED else null
@@ -358,7 +358,7 @@ internal class HomeMemoryOptimizer(
             process.packageNames.any { it.isNotBlank() && it.trim() != backend.launcherPackageName }
         }
 
-    private fun readAvailableMemory(): Long =
+    private suspend fun readAvailableMemory(): Long =
         memoryOperation(backend::availableMemoryBytes).getOrDefault(0L)
 
     private fun ageBucket(ageMs: Long?, thresholdMs: Long): String = when {
@@ -392,8 +392,8 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         }
 
     @Suppress("DEPRECATION")
-    override fun application(packageName: String): ApplicationSnapshot? =
-        memoryOperation { packageManager.getApplicationInfo(packageName, 0).toSnapshot() }.getOrNull()
+    override fun application(packageName: String): ApplicationSnapshot =
+        packageManager.getApplicationInfo(packageName, 0).toSnapshot()
 
     @Suppress("DEPRECATION")
     override fun installedApplications(): List<ApplicationSnapshot> =
@@ -462,5 +462,9 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
     }
 }
 
-private inline fun <T> memoryOperation(block: () -> T): Result<T> =
-    runCatching(block).onFailure { if (it is CancellationException) throw it }
+private suspend inline fun <T> memoryOperation(block: () -> T): Result<T> {
+    currentCoroutineContext().ensureActive()
+    val result = runCatching(block).onFailure { if (it is CancellationException) throw it }
+    currentCoroutineContext().ensureActive()
+    return result
+}

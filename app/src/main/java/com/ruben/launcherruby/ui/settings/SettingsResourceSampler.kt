@@ -7,6 +7,11 @@ import android.os.SystemClock
 import com.ruben.launcherruby.core.diagnostics.performance.ProcessCpuUsagePolicy
 import com.ruben.launcherruby.core.diagnostics.performance.SectionStats
 import java.io.File
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal data class RawSettingsResourceSample(
     val totalRamBytes: Long?,
@@ -19,7 +24,7 @@ internal data class RawSettingsResourceSample(
 )
 
 internal fun interface SettingsResourceReader {
-    fun read(): RawSettingsResourceSample
+    suspend fun read(): RawSettingsResourceSample
 }
 
 internal class SettingsResourceSampler(
@@ -36,12 +41,12 @@ internal class SettingsResourceSampler(
         )
     )
 
-    fun sample(frameStats: SectionStats?): SettingsResourceSnapshot {
-        val raw = reader.read()
+    suspend fun sample(frameStats: SectionStats?): SettingsResourceSnapshot = withContext(DispatcherProvider.io) {
+        val raw = readSettingsResource { reader.read() }.getOrThrow()
         val cpuPercent = raw.processCpuMs?.let { cpuMs ->
             cpuPolicy.sample(raw.elapsedMs, cpuMs)
         }
-        return SettingsResourceSnapshot(
+        SettingsResourceSnapshot(
             totalRamBytes = raw.totalRamBytes?.takeIf { it >= 0L },
             availableRamBytes = raw.availableRamBytes?.takeIf { it >= 0L },
             launcherPssKb = raw.launcherPssKb?.takeIf { it >= 0L },
@@ -77,23 +82,23 @@ internal class SettingsResourceSampler(
 private class AndroidSettingsResourceReader(context: Context) : SettingsResourceReader {
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
 
-    override fun read(): RawSettingsResourceSample {
-        val systemMemory = runCatching {
-            val manager = activityManager ?: return@runCatching null
+    override suspend fun read(): RawSettingsResourceSample {
+        val systemMemory = readSettingsResource {
+            val manager = activityManager ?: return@readSettingsResource null
             val info = ActivityManager.MemoryInfo()
             manager.getMemoryInfo(info)
             info.totalMem to info.availMem
         }.getOrNull()
-        val pssKb = runCatching {
+        val pssKb = readSettingsResource {
             val info = Debug.MemoryInfo()
             Debug.getMemoryInfo(info)
             info.totalPss.toLong()
         }.getOrNull()
         val runtime = Runtime.getRuntime()
-        val heap = runCatching {
+        val heap = readSettingsResource {
             (runtime.totalMemory() - runtime.freeMemory()) to runtime.maxMemory()
         }.getOrNull()
-        val processCpuMs = runCatching {
+        val processCpuMs = readSettingsResource {
             SettingsResourceSampler.parseProcessCpuMs(File("/proc/self/stat").readText())
         }.getOrNull()
 
@@ -107,4 +112,12 @@ private class AndroidSettingsResourceReader(context: Context) : SettingsResource
             processCpuMs = processCpuMs
         )
     }
+}
+
+internal suspend inline fun <T> readSettingsResource(block: () -> T): Result<T> {
+    val context = currentCoroutineContext()
+    context.ensureActive()
+    val result = runCatching(block).onFailure { if (it is CancellationException) throw it }
+    context.ensureActive()
+    return result
 }

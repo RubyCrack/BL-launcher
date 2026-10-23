@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 internal data class SettingsProcessMemorySample(
     val processName: String,
     val packageNames: List<String>,
@@ -35,7 +38,8 @@ internal class SettingsExternalAppMemorySampler(
     private var cachedSnapshot: SettingsExternalAppMemorySnapshot? = null
     private var lastReadElapsedMs: Long? = null
 
-    fun sample(nowElapsedMs: Long): SettingsExternalAppMemorySnapshot {
+    suspend fun sample(nowElapsedMs: Long): SettingsExternalAppMemorySnapshot {
+        currentCoroutineContext().ensureActive()
         val previousReadElapsedMs = lastReadElapsedMs
         if (
             cachedSnapshot == null ||
