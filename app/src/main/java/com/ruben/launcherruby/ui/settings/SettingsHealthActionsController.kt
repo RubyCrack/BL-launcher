@@ -14,12 +14,29 @@ import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.ui.common.AlertUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class SettingsHealthActionsController(
     private val activity: AppCompatActivity,
     private val profilePrefs: ProfilePrefsManager,
     private val onRadioModeApplied: () -> Unit = {}
 ) {
+    private var mapActionJob: Job? = null
+    init {
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) {
+                mapActionJob?.cancel()
+                mapActionJob = null
+            }
+        })
+    }
     private val operationalNoticesControllerDelegate = lazy {
         SettingsOperationalNoticesController(activity, profilePrefs)
     }
@@ -39,14 +56,22 @@ internal class SettingsHealthActionsController(
 
     fun bindMap(button: TextView) {
         button.setOnClickListener {
-            val state = MapDiagnostics.inspect(activity)
-            AlertUtils.show(activity, "Maps: ${MapDiagnostics.compactStatus(activity)}")
-            val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.google.android.apps.maps")
-            }
-            val target = if (intent.resolveActivity(activity.packageManager) != null) intent else Intent(Intent.ACTION_VIEW, uri)
-            if (state.usable || target.resolveActivity(activity.packageManager) != null) {
+            if (mapActionJob?.isActive == true) return@setOnClickListener
+            val appContext = activity.applicationContext
+            mapActionJob = activity.lifecycleScope.launch {
+                val (state, resolvedTarget) = withContext(DispatcherProvider.io) {
+                    val state = MapDiagnostics.inspect(appContext)
+                    val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
+                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        setPackage("com.google.android.apps.maps")
+                    }
+                    val target = if (intent.resolveActivity(appContext.packageManager) != null) intent else Intent(Intent.ACTION_VIEW, uri)
+                    state to target.takeIf { state.usable || it.resolveActivity(appContext.packageManager) != null }
+                }
+                if (activity.isFinishing || activity.isDestroyed ||
+                    !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                AlertUtils.show(activity, "Maps: ${MapDiagnostics.compactStatus(state)}")
+                val target = resolvedTarget ?: return@launch
                 runCatching { activity.startActivity(target) }
             }
         }
@@ -78,6 +103,8 @@ internal class SettingsHealthActionsController(
         operationalNoticesController.bind(button, diagnostics)
 
     fun dismissDialogs() {
+        mapActionJob?.cancel()
+        mapActionJob = null
         if (operationalNoticesControllerDelegate.isInitialized()) {
             operationalNoticesControllerDelegate.value.dismissDialogs()
         }
