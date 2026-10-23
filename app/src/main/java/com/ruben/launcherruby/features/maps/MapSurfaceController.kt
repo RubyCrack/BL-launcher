@@ -35,7 +35,10 @@ internal class MapSurfaceController(
 
     private var mapView: MapView? = mapView
     private var attachedMap: GoogleMap? = null
+    private var appliedStyleResId: Int? = null
     private var released = false
+    private var started = false
+    private var resumed = false
     private var nightModeEnabled = true
     private var stylePreference = "auto"
 
@@ -55,19 +58,27 @@ internal class MapSurfaceController(
     }
 
     fun start() {
+        if (released || started) return
         mapView?.onStart()
+        started = true
     }
 
     fun resume() {
+        if (released || resumed) return
         mapView?.onResume()
+        resumed = true
     }
 
     fun pause() {
+        if (released || !resumed) return
         mapView?.onPause()
+        resumed = false
     }
 
     fun stop() {
+        if (released || !started) return
         mapView?.onStop()
+        started = false
     }
 
     fun onLowMemory() {
@@ -81,7 +92,7 @@ internal class MapSurfaceController(
     fun setNightMode(enabled: Boolean) {
         if (nightModeEnabled == enabled) return
         nightModeEnabled = enabled
-        if (stylePreference == "auto") applyMapStyle()
+        applyMapStyle()
     }
 
     fun setStylePreference(mode: String) {
@@ -91,7 +102,7 @@ internal class MapSurfaceController(
     }
 
     fun notifyLauncherThemeChanged() {
-        if (stylePreference == "theme") applyMapStyle()
+        applyMapStyle()
     }
 
     override fun onMapReady(map: GoogleMap) {
@@ -151,7 +162,10 @@ internal class MapSurfaceController(
             startupPhaseEmitter.emit(StartupMapPhase.MAP_READY_CONFIGURED)
         } catch (error: Throwable) {
             val ownsAttachment = attachedMap === map
-            if (ownsAttachment) attachedMap = null
+            if (ownsAttachment) {
+                attachedMap = null
+                appliedStyleResId = null
+            }
             BestEffortCleanupRunner.run(
                 { clearMapListeners(map) },
                 { if (mapPublished && ownsAttachment) onMapDetached(map) }
@@ -165,6 +179,7 @@ internal class MapSurfaceController(
     fun detachCurrentMap() {
         val map = attachedMap ?: return
         attachedMap = null
+        appliedStyleResId = null
         BestEffortCleanupRunner.run(
             { clearMapListeners(map) },
             { onMapDetached(map) }
@@ -197,9 +212,10 @@ internal class MapSurfaceController(
     private fun applyMapStyle() {
         val map = attachedMap ?: return
         val resId = resolveStyleResId()
+        if (appliedStyleResId == resId) return
         assetLoader.loadStyle(resId, context) { options ->
             if (!released && attachedMap === map && resolveStyleResId() == resId) {
-                applyStyleOptions(map, options)
+                applyStyleOptions(map, options, resId)
             }
         }
     }
@@ -235,9 +251,10 @@ internal class MapSurfaceController(
         }
     }
 
-    private fun applyStyleOptions(map: GoogleMap, options: MapStyleOptions) {
+    private fun applyStyleOptions(map: GoogleMap, options: MapStyleOptions, resId: Int) {
+        appliedStyleResId = null
         try {
-            map.setMapStyle(options)
+            if (map.setMapStyle(options)) appliedStyleResId = resId
         } catch (error: Exception) {
             MapDiagnostics.markError(
                 "Map apply style: ${error.message ?: error.javaClass.simpleName}"
