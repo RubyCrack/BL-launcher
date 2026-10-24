@@ -63,7 +63,8 @@ class CarTelemetryCoalescingTest {
         private val update = CarTelemetryManager::class.java.getDeclaredMethod("updateState", Function1::class.java)
             .apply { isAccessible = true }
         init {
-            for ((name, value) in mapOf("stateLock" to Any(), "_state" to state, "scope" to scope, "EMIT_FRAME_MS" to 10L)) {
+            for ((name, value) in mapOf("stateLock" to Any(), "_state" to state, "scope" to scope, "EMIT_FRAME_MS" to 10L,
+                "cachedTelemetrySource" to CarTelemetryManager.SOURCE_AUTOAI, "elapsedRealtime" to { 10_000L })) {
                 CarTelemetryManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
             }
         }

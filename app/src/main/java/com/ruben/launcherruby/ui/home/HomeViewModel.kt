@@ -46,7 +46,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             var lastHealthAtMs = 0L
             var lastStatus: LauncherEventBus.TelemetryStatus? = null
             carManager.state.collect { state ->
-                val speedKmh = carManager.resolvedSpeedSnapshot(state)?.speedKmh
+                val speedKmh = state.speedKmh
                 val ui = HomeTelemetryUiMapper.map(state, speedKmh, _telemetryUiState.value)
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (ui.status != lastStatus || now - lastHealthAtMs >= 1_000L) {
@@ -54,9 +54,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         HomeTelemetryFormatter.resolveDetail(state, ui.status, carManager.lastObdEventMs))
                     lastStatus = ui.status
                     lastHealthAtMs = now
-                }
-                carManager.resolvedTripSpeedSnapshot(now)?.let {
-                    com.ruben.launcherruby.core.safety.DrivingActionSignals.updateVehicle(it.speedKmh, it.sampledAtMs)
                 }
                 _telemetryUiState.value = ui
             }

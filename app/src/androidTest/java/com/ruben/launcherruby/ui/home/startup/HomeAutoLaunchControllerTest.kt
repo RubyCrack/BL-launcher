@@ -17,10 +17,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
+import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +34,57 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class HomeAutoLaunchControllerTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun sleepRetiresCountdownWhileHomeIsStoppedAndWakeRearmsThroughReadiness() {
+        Fixture().use { f ->
+            lateinit var oldLaunch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                oldLaunch = f.launchJob() as Job
+                f.pause()
+                f.startupReady = false
+                f.power.value = McuState(accActive = false, powerAwake = false, powerRevision = 1)
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                assertTrue(oldLaunch.isCancelled)
+                assertNull(f.launchJob())
+                f.controller.schedulePostStartup()
+                assertNull(f.launchJob())
+                f.startupReady = true
+                f.power.value = McuState(powerRevision = 1)
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                assertTrue((f.launchJob() as Job).isActive)
+                assertNotSame(oldLaunch, f.launchJob())
+                val observer = f.controllerField("powerObserver") as Job
+                f.controller.destroy()
+                assertTrue(observer.isCancelled)
+            }
+        }
+    }
+
+    @Test fun conflatedOffOnRetiresTheCountdownBeforeItCanLaunch() {
+        Fixture().use { f ->
+            lateinit var oldLaunch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                oldLaunch = f.launchJob() as Job
+                f.startupReady = false
+                f.power.value = McuState(accActive = false, powerAwake = false, powerRevision = 1)
+                f.power.value = McuState(powerRevision = 1)
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                assertTrue(oldLaunch.isCancelled)
+                assertNull(f.launchJob())
+                assertEquals(0, f.opened)
+            }
+        }
+    }
 
     @Test fun modalAttentionCancelsCountdownAndDismissalRearmsTheFullDelay() {
         Fixture().use { f ->
@@ -189,6 +242,8 @@ class HomeAutoLaunchControllerTest {
                 assertEquals(1, f.opened)
                 assertEquals("The first app must not start a premature countdown", 0, f.overlayStarts)
                 assertTrue(launch.isActive)
+                f.pause()
+                assertEquals(Lifecycle.State.CREATED, f.lifecycleState())
             }
             runBlocking { withTimeout(15_000L) { launch.join() } }
             instrumentation.runOnMainSync {
@@ -402,6 +457,7 @@ class HomeAutoLaunchControllerTest {
         var foreground = true
         var startupReady = true
         var stayedInApp: Boolean? = null
+        val power = MutableStateFlow(McuState())
         private val stores = ConcurrentHashMap<String, SharedPreferences>()
         private val prefix = "startup_regression_${UUID.randomUUID()}_"
         val context = object : ContextWrapper(instrumentation.targetContext) {
@@ -454,7 +510,8 @@ class HomeAutoLaunchControllerTest {
         val job = scope.coroutineContext[Job]!!
         val controller: HomeAutoLaunchController = HomeAutoLaunchController(context, prefs, scope,
             isActivityUnavailable = { false }, isPackagePlaybackActive = { true }, isAlreadyPlaying = { alreadyPlaying },
-            isLauncherForeground = { foreground }, stayedInApp = { _, _ -> stayedInApp }, isStartupUiReady = { startupReady })
+            isLauncherForeground = { foreground }, stayedInApp = { _, _ -> stayedInApp },
+            isStartupUiReady = { startupReady }, powerState = power)
         @Suppress("UNCHECKED_CAST")
         private val executed = HomeAutoLaunchController::class.java.getDeclaredField("autoLaunchExecutedProfiles")
             .apply { isAccessible = true }.get(null) as MutableSet<String>
@@ -485,6 +542,12 @@ class HomeAutoLaunchControllerTest {
         fun resume() {
             owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
             owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+
+        fun pause() {
+            foreground = false
+            owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         }
 
         override fun close() {

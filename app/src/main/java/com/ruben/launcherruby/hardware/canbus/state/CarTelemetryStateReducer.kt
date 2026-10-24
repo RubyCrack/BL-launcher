@@ -197,5 +197,5 @@ internal object CarTelemetryStateReducer {
     }
 
     private const val TRIP_SPEED_MAX_AGE_MS = 5_000L
-    private const val SPEED_MAX_AGE_MS = 1_500L
+    internal const val SPEED_MAX_AGE_MS = 1_500L
 }

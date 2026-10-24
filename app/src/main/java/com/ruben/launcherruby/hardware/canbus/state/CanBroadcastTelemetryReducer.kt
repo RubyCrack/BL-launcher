@@ -9,14 +9,23 @@ internal interface CanTelemetryExtras {
 
 internal object CanBroadcastTelemetryReducer {
     fun hasSpeedSample(extras: CanTelemetryExtras): Boolean =
-        extras.firstInt(SPEED_KEYS)?.let { it >= 0 } == true
+        speedSample(extras) != null
 
     fun hasRpmSample(extras: CanTelemetryExtras): Boolean =
-        extras.firstInt(RPM_KEYS)?.let { it >= 0 } == true
+        rpmSample(extras) != null
 
-    fun reduceCarInfo(state: CarState, extras: CanTelemetryExtras): CarState = state.copy(
-        canSpeed = extras.firstInt(SPEED_KEYS) ?: state.canSpeed,
-        canRpm = extras.firstInt(RPM_KEYS) ?: state.canRpm,
+    fun speedSample(extras: CanTelemetryExtras): Int? = extras.firstDriveSample(SPEED_KEYS)
+
+    fun rpmSample(extras: CanTelemetryExtras): Int? = extras.firstDriveSample(RPM_KEYS)
+
+    fun reduceCarInfo(
+        state: CarState,
+        extras: CanTelemetryExtras,
+        speed: Int? = speedSample(extras),
+        rpm: Int? = rpmSample(extras)
+    ): CarState = state.copy(
+        canSpeed = speed ?: state.canSpeed,
+        canRpm = rpm ?: state.canRpm,
         lucesEncendidas = extras.firstBoolean(HEADLIGHT_KEYS).toTelemetryInt(state.lucesEncendidas),
         lucesLargasActivas = extras.firstBoolean(HIGH_BEAM_KEYS)
             .toTelemetryInt(state.lucesLargasActivas),
@@ -52,8 +61,20 @@ internal object CanBroadcastTelemetryReducer {
         return null
     }
 
-    private fun CanTelemetryExtras.firstInt(keys: Array<String>): Int? =
-        firstFloat(keys)?.toInt()
+    private fun CanTelemetryExtras.firstDriveSample(keys: Array<String>): Int? {
+        for (key in keys) {
+            if (!contains(key)) continue
+            val parsed = when (val raw = value(key)) {
+                is Number -> raw.toDouble()
+                is String -> raw.trim().replace(',', '.').toDoubleOrNull()
+                else -> null
+            }
+            return parsed?.takeIf {
+                it.isFinite() && it >= 0.0 && it <= Int.MAX_VALUE.toDouble()
+            }?.toInt()
+        }
+        return null
+    }
 
     private fun CanTelemetryExtras.firstBoolean(keys: Array<String>): Boolean? {
         for (key in keys) {

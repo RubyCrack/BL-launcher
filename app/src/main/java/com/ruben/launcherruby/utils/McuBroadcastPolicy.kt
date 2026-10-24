@@ -3,6 +3,14 @@ package com.ruben.launcherruby.utils
 /** Reglas puras para broadcasts OEM recibidos por el monitor MCU exportado. */
 object McuBroadcastPolicy {
 
+    fun applyPowerSignal(state: McuState, awake: Boolean): McuState {
+        if (state.powerAwake == awake) return state
+        return state.copy(
+            powerAwake = awake,
+            powerRevision = state.powerRevision + if (awake) 0 else 1
+        )
+    }
+
     const val MAX_EXTRA_ENTRIES = 8
     const val MAX_EXTRA_VALUE_CHARS = 96
 

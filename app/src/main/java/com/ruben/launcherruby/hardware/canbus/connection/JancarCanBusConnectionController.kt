@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 internal class JancarCanBusConnectionController(
     private val scope: CoroutineScope,
     private val resolveCanBusBinder: (IBinder) -> IBinder?,
-    private val onBinderReady: (IBinder) -> Unit,
+    private val onBinderReady: (IBinder, Long) -> Unit,
     private val onConnectionChanged: (Boolean, String) -> Unit,
     private val onDiagnostic: (String) -> Unit
 ) {
@@ -28,6 +28,7 @@ internal class JancarCanBusConnectionController(
     private var appContext: Context? = null
     private var binder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
+    private var binderGeneration = 0L
 
     private val restartReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -41,25 +42,27 @@ internal class JancarCanBusConnectionController(
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             onDiagnostic("SERVICE_CONNECTED component=$name")
             reconnectGate.cancel()
-            val setupGeneration = generation.next()
+            val setupGeneration = synchronized(binderLock) { generation.next() }
             scope.launch {
                 runCatching {
                     val resolved = resolveCanBusBinder(service)
                         ?: error("getCanService returned null")
                     if (!generation.isCurrent(setupGeneration)) return@runCatching
                     if (!installBinder(resolved, setupGeneration)) return@runCatching
-                    onBinderReady(resolved)
-                    if (generation.isCurrent(setupGeneration)) {
+                    onBinderReady(resolved, setupGeneration)
+                    runIfCurrent(setupGeneration) {
                         onConnectionChanged(true, "service_connected")
                     }
                 }.onFailure { error ->
                     onDiagnostic(
                         "SERVICE_SETUP_ERROR ${error.javaClass.simpleName}:${error.message}"
                     )
-                    if (generation.isCurrent(setupGeneration)) {
-                        invalidateBinder()
-                        onConnectionChanged(false, "service_setup_error")
-                        scheduleReconnect("setup_error")
+                    synchronized(binderLock) {
+                        if (generation.isCurrent(setupGeneration)) {
+                            invalidateBinder()
+                            onConnectionChanged(false, "service_setup_error")
+                            scheduleReconnect("setup_error")
+                        }
                     }
                 }
             }
@@ -67,23 +70,17 @@ internal class JancarCanBusConnectionController(
 
         override fun onServiceDisconnected(name: ComponentName) {
             onDiagnostic("SERVICE_DISCONNECTED component=$name")
-            invalidateBinder()
-            onConnectionChanged(false, "service_disconnected")
-            scheduleReconnect("service_disconnected")
+            disconnect("service_disconnected")
         }
 
         override fun onBindingDied(name: ComponentName) {
             onDiagnostic("BINDING_DIED component=$name")
-            invalidateBinder()
-            onConnectionChanged(false, "binding_died")
-            scheduleReconnect("binding_died")
+            disconnect("binding_died")
         }
 
         override fun onNullBinding(name: ComponentName) {
             onDiagnostic("NULL_BINDING component=$name")
-            invalidateBinder()
-            onConnectionChanged(false, "null_binding")
-            scheduleReconnect("null_binding")
+            disconnect("null_binding")
         }
     }
 
@@ -95,6 +92,16 @@ internal class JancarCanBusConnectionController(
     }
 
     fun activeBinder(): IBinder? = synchronized(binderLock) { binder }
+
+    fun activeConnection(): Pair<IBinder, Long>? = synchronized(binderLock) {
+        binder?.takeIf { generation.isCurrent(binderGeneration) }?.let { it to binderGeneration }
+    }
+
+    fun runIfCurrent(candidate: Long, action: () -> Unit): Boolean = synchronized(binderLock) {
+        if (binder == null || !generation.isCurrent(candidate)) return@synchronized false
+        action()
+        true
+    }
 
     private fun registerRestartReceiver(context: Context) {
         if (!gate.claimReceiverRegistration()) return
@@ -134,41 +141,56 @@ internal class JancarCanBusConnectionController(
         val context = appContext ?: return
         reconnectGate.cancel()
         if (gate.clearBinding()) runCatching { context.unbindService(connection) }
-        invalidateBinder()
-        onConnectionChanged(false, "service_restart_rebind")
+        synchronized(binderLock) {
+            invalidateBinder()
+            onConnectionChanged(false, "service_restart_rebind")
+        }
         bind(context)
     }
 
-    private fun installBinder(next: IBinder, currentGeneration: Long): Boolean =
-        synchronized(binderLock) {
-            if (!generation.isCurrent(currentGeneration)) return@synchronized false
-            unlinkCurrentDeathRecipient()
-            val recipient = IBinder.DeathRecipient {
-                if (!generation.consumeIfCurrent(currentGeneration)) return@DeathRecipient
-                val cleared = synchronized(binderLock) {
-                    if (binder !== next) return@synchronized false
-                    binder = null
-                    deathRecipient = null
-                    true
-                }
-                if (cleared) {
-                    onDiagnostic("BINDER_DIED")
-                    onConnectionChanged(false, "binder_died")
-                    scheduleReconnect("binder_died")
-                }
-            }
-            binder = next
-            deathRecipient = recipient
-            try {
-                next.linkToDeath(recipient, 0)
-                true
-            } catch (error: Exception) {
-                generation.invalidate()
+    private fun disconnect(reason: String) = synchronized(binderLock) {
+        invalidateBinder()
+        onConnectionChanged(false, reason)
+        scheduleReconnect(reason)
+    }
+
+    private fun installBinder(next: IBinder, currentGeneration: Long): Boolean {
+        val recipient = IBinder.DeathRecipient {
+            synchronized(binderLock) {
+                if (binder !== next || !generation.consumeIfCurrent(currentGeneration)) return@DeathRecipient
                 binder = null
                 deathRecipient = null
-                throw error
+                onDiagnostic("BINDER_DIED")
+                onConnectionChanged(false, "binder_died")
+                scheduleReconnect("binder_died")
             }
         }
+        synchronized(binderLock) {
+            if (!generation.isCurrent(currentGeneration)) return false
+            unlinkCurrentDeathRecipient()
+            binder = next
+            binderGeneration = currentGeneration
+            deathRecipient = recipient
+        }
+        try {
+            next.linkToDeath(recipient, 0)
+        } catch (error: Exception) {
+            synchronized(binderLock) {
+                // Keep this generation current so setup failure owns recovery.
+                if (generation.isCurrent(currentGeneration)) {
+                    binder = null
+                    deathRecipient = null
+                }
+            }
+            throw error
+        }
+        return synchronized(binderLock) {
+            if (generation.isCurrent(currentGeneration) && binder === next) true else {
+                runCatching { next.unlinkToDeath(recipient, 0) }
+                false
+            }
+        }
+    }
 
     private fun scheduleReconnect(reason: String) {
         val reconnectGeneration = reconnectGate.request() ?: return

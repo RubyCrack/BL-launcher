@@ -8,6 +8,27 @@ import org.junit.Test
 
 class JancarMcuEventMonitorTest {
 
+    @Test fun sleepRetiresThePowerSessionOnceAndWakePreservesItsRevision() {
+        val awake = McuState()
+        val sleeping = McuBroadcastPolicy.applyPowerSignal(awake, false)
+        assertFalse(sleeping.powerAwake)
+        assertEquals(1L, sleeping.powerRevision)
+        assertEquals(sleeping, McuBroadcastPolicy.applyPowerSignal(sleeping, false))
+        val resumed = McuBroadcastPolicy.applyPowerSignal(sleeping, true)
+        assertTrue(resumed.powerAwake)
+        assertEquals(1L, resumed.powerRevision)
+        assertEquals(resumed, McuBroadcastPolicy.applyPowerSignal(resumed, true))
+        assertEquals(2L, McuBroadcastPolicy.applyPowerSignal(resumed, false).powerRevision)
+    }
+
+    @Test fun powerSessionDoesNotRewriteRawAccOrReverseTelemetry() {
+        val original = McuState(accActive = true, reverseActive = true, brakeActive = true)
+        val sleeping = McuBroadcastPolicy.applyPowerSignal(original, false)
+        assertTrue(sleeping.accActive)
+        assertTrue(sleeping.reverseActive)
+        assertTrue(sleeping.brakeActive)
+    }
+
     @Test fun quickBootDiagnosticName_soloClasificaEventosAutochipsConocidos() {
         assertEquals(
             "QUICKBOOT_POWER_OFF",

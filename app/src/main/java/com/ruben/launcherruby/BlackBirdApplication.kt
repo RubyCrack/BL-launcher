@@ -95,7 +95,9 @@ class BlackBirdApplication : Application() {
         // listos incluso antes de que Home llegue a dibujarse.
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
-        JancarMcuEventMonitor.start(this)
+        JancarMcuEventMonitor.start(this) { awake ->
+            if (awake) retryDeferredClientsAfterOutage()
+        }
         PerfProbe.mark("App.criticalClients.ready")
 
         // Catálogo y fuentes multimedia no cambian el primer frame del launcher. Se inician
@@ -122,7 +124,7 @@ class BlackBirdApplication : Application() {
     }
 
     fun retryDeferredClientsAfterOutage() {
-        if (!deferredClientsRequested) return
+        if (!deferredClientsRequested || !JancarMcuEventMonitor.state.value.powerAwake) return
         JancarMediaSourceClient.retryIfExhausted()
         JancarRadioClient.retryIfExhausted()
         JancarBluetoothClient.retryIfExhausted()

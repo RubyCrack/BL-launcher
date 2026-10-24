@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.hardware.canbus.client
 
 import android.os.Binder
+import android.os.IBinder
+import org.junit.Assume.assumeTrue
 import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +42,9 @@ class CanBinderValidationTest {
 
     @Test fun callbacksDistinguishNullMalformedAndDecodedDashboard() {
         val client = JancarCanBusClient
-        val listener = field(client, "listener") as Binder
+        val (controller, token) = nativeSession(Binder())
+        val listener = client.javaClass.getDeclaredMethod("createListener", Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(client, token) as Binder
         @Suppress("UNCHECKED_CAST")
         val state = field(client, "_state") as MutableStateFlow<JancarCanBusClient.NativeCanState>
         val original = state.value
@@ -67,21 +71,27 @@ class CanBinderValidationTest {
             assertEquals(1, next.decoded - old.decoded)
             assertEquals(1, next.nulls - old.nulls)
             assertEquals(1, next.invalid - old.invalid)
-        } finally { state.value = original }
+        } finally {
+            controller.javaClass.getDeclaredMethod("invalidateBinder").apply { isAccessible = true }.invoke(controller)
+            state.value = original
+        }
     }
 
     @Test fun rejectedListenerRegistrationIsReportedAsFailure() {
         val client = JancarCanBusClient
-        val register = client.javaClass.getDeclaredMethod("registerListener", android.os.IBinder::class.java)
+        val register = client.javaClass.getDeclaredMethod("registerListener", IBinder::class.java, Long::class.javaPrimitiveType)
             .apply { isAccessible = true }
         val rejected = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int) = false
         }
+        val (controller, token) = nativeSession(rejected)
         try {
-            register.invoke(client, rejected)
+            register.invoke(client, rejected, token)
             fail("A rejected registration must fail service setup")
         } catch (error: InvocationTargetException) {
             assertTrue(error.cause is IllegalStateException)
+        } finally {
+            controller.javaClass.getDeclaredMethod("invalidateBinder").apply { isAccessible = true }.invoke(controller)
         }
     }
 
@@ -109,6 +119,19 @@ class CanBinderValidationTest {
             push.invoke(client, 1, -20f)
             assertEquals(valid, state.value)
         } finally { state.value = original }
+    }
+
+    private fun nativeSession(binder: IBinder): Pair<Any, Long> {
+        val controller = field(JancarCanBusClient, "connectionController")
+        assumeTrue("Never replace an active or pending OEM binding", controller.javaClass.getDeclaredMethod("activeBinder").invoke(controller) == null &&
+            controller.javaClass.getDeclaredField("gate").apply { isAccessible = true }.get(controller).let { gate ->
+                gate.javaClass.getDeclaredField("bindingClaimed").apply { isAccessible = true }.get(gate) == false
+            })
+        val generation = field(controller, "generation")
+        val token = generation.javaClass.getDeclaredMethod("next").invoke(generation) as Long
+        assertEquals(true, controller.javaClass.getDeclaredMethod("installBinder", IBinder::class.java, Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(controller, binder, token))
+        return controller to token
     }
 
     private fun dashboard(): Parcel = Parcel.obtain().apply {

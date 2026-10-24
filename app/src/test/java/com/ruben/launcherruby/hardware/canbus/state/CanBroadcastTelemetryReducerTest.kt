@@ -54,6 +54,50 @@ class CanBroadcastTelemetryReducerTest {
     }
 
     @Test
+    fun rejectedDriveSamplesPreserveValuesAndDoNotRefreshSampleClocks() {
+        val old = CarState(canSpeed = 40, canRpm = 1_500)
+        val rejected = listOf(
+            -1, -0.5f, -0.5, -Double.MIN_VALUE,
+            Float.NaN, Double.NaN,
+            Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+            Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+            Int.MAX_VALUE.toLong() + 1, Int.MAX_VALUE.toFloat(),
+            Float.MAX_VALUE, Double.MAX_VALUE, "2147483647.5"
+        )
+
+        for (value in rejected) {
+            val extras = FakeExtras("speed" to value, "rpm" to value)
+            val reduced = CanBroadcastTelemetryReducer.reduceCarInfo(old, extras)
+
+            assertEquals("speed=$value", old.canSpeed, reduced.canSpeed)
+            assertEquals("rpm=$value", old.canRpm, reduced.canRpm)
+            assertFalse("speed clock=$value", CanBroadcastTelemetryReducer.hasSpeedSample(extras))
+            assertFalse("rpm clock=$value", CanBroadcastTelemetryReducer.hasRpmSample(extras))
+        }
+    }
+
+    @Test
+    fun acceptedDriveSamplesIncludeZeroFractionsAndIntMaximum() {
+        val accepted = listOf(
+            0 to 0, 0f to 0, 0.0 to 0, "0" to 0,
+            82.9f to 82, "82,9" to 82, 2_150L to 2_150,
+            Int.MAX_VALUE to Int.MAX_VALUE,
+            Int.MAX_VALUE.toLong() to Int.MAX_VALUE,
+            "2147483647" to Int.MAX_VALUE
+        )
+
+        for ((value, expected) in accepted) {
+            val extras = FakeExtras("speed" to value, "rpm" to value)
+            val reduced = CanBroadcastTelemetryReducer.reduceCarInfo(CarState(), extras)
+
+            assertEquals("speed=$value", expected, reduced.canSpeed)
+            assertEquals("rpm=$value", expected, reduced.canRpm)
+            assertTrue("speed clock=$value", CanBroadcastTelemetryReducer.hasSpeedSample(extras))
+            assertTrue("rpm clock=$value", CanBroadcastTelemetryReducer.hasRpmSample(extras))
+        }
+    }
+
+    @Test
     fun invalidValuesPreservePreviousTelemetry() {
         val old = CarState(
             canRpm = 1_500,

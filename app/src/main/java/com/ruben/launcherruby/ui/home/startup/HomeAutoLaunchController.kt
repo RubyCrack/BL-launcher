@@ -19,11 +19,15 @@ import com.ruben.launcherruby.core.startup.AutoLaunchBootGuard
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.features.music.policy.AutoResumeReturnPolicy
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 
 class HomeAutoLaunchController(
     private val appContext: Context,
@@ -48,8 +52,10 @@ class HomeAutoLaunchController(
     private val stayedInApp: (String, Long) -> Boolean? = { pkg, since ->
         AutoLaunchForegroundCheck.stayedInPackage(appContext, pkg, since)
     },
-    private val isStartupUiReady: () -> Boolean = { true }
+    private val isStartupUiReady: () -> Boolean = { true },
+    private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state
 ) {
+    private var observedPowerState = powerState.value
     private val bootIdActual: String? by lazy(LazyThreadSafetyMode.NONE) {
         BootSessionPolicy.leerBootIdActual()
     }
@@ -99,6 +105,10 @@ class HomeAutoLaunchController(
         }
     )
 
+    private val powerObserver = lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        powerState.collect(::onPowerStateChanged)
+    }
+
     fun onStartupFocusChanged(hasFocus: Boolean) {
         if (destroyed) return
         if (hasFocus) {
@@ -111,8 +121,17 @@ class HomeAutoLaunchController(
         }
     }
 
+    private fun onPowerStateChanged(state: McuState) {
+        if (destroyed) return
+        val previous = observedPowerState
+        observedPowerState = state
+        val changedSession = state.powerRevision != previous.powerRevision
+        if (!state.powerAwake || changedSession) onHomeResumed()
+        if (state.powerAwake && (!previous.powerAwake || changedSession)) schedulePostStartup()
+    }
+
     fun schedulePostStartup() {
-        if (destroyed || !isStartupUiReady()) return
+        if (!hostAvailable() || !isStartupUiReady()) return
         val activeProfile = profilePrefs.activeProfile
         if (activeProfile in autoLaunchExecutedProfiles || yaLanzadoEnEsteArranque()) return
         if (launchJob?.isActive == true || !autoLaunchEnabled()) return
@@ -173,7 +192,12 @@ class HomeAutoLaunchController(
         overlayReturnController.cancel()
     }
 
-    private fun hostAvailable(): Boolean = !destroyed && !isActivityUnavailable() && !isUserBusyInSettings()
+    private fun hostAvailable(): Boolean {
+        val current = powerState.value
+        // A conflated OFF/ON must retire old jobs before another delayed action can run.
+        return !destroyed && current.powerAwake && current.powerRevision == observedPowerState.powerRevision &&
+            !isActivityUnavailable() && !isUserBusyInSettings()
+    }
 
     private fun autoLaunchEnabled(): Boolean =
         profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)
@@ -210,6 +234,7 @@ class HomeAutoLaunchController(
 
     fun destroy() {
         destroyed = true
+        powerObserver.cancel()
         onHomeResumed()
         autoReturnHandler.removeCallbacksAndMessages(null)
     }
@@ -231,7 +256,7 @@ class HomeAutoLaunchController(
         packageName.takeIf { it.isNotBlank() && JancarAppCatalog.isLaunchable(appContext, it) }
 
     private fun scheduleReturnAfterDelay(delayMs: Long, target: AutoLaunchTarget, reason: String, plan: Plan? = null) {
-        if (overlayReturnController.isManual) return
+        if (!hostAvailable() || overlayReturnController.isManual) return
         cancelPendingReturn()
         returnJob = lifecycleScope.launch {
             CanBusDiagnosticLogger.log("AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs")

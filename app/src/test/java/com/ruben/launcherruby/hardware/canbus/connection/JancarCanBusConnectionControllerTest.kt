@@ -11,7 +11,7 @@ class JancarCanBusConnectionControllerTest {
         val controller = JancarCanBusConnectionController(
             scope = CoroutineScope(Dispatchers.Unconfined),
             resolveCanBusBinder = { null },
-            onBinderReady = {},
+            onBinderReady = { _, _ -> },
             onConnectionChanged = { _, _ -> },
             onDiagnostic = {}
         )

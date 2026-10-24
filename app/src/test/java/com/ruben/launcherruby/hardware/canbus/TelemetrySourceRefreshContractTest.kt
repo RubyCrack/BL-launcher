@@ -24,10 +24,10 @@ class TelemetrySourceRefreshContractTest {
 
         assertTrue(
             registrar.indexOf("refreshTelemetrySource()") <
-                registrar.indexOf("reconcileTelemetryFreshness(android.os.SystemClock.elapsedRealtime())")
+                registrar.indexOf("reconcileTelemetryFreshness(elapsedRealtime())")
         )
         assertTrue(
-            registrar.indexOf("reconcileTelemetryFreshness(android.os.SystemClock.elapsedRealtime())") <
+            registrar.indexOf("reconcileTelemetryFreshness(elapsedRealtime())") <
                 registrar.indexOf("connectionController.start()")
         )
     }

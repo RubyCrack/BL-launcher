@@ -9,7 +9,7 @@ import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 data class McuState(
     val reverseActive: Boolean = false,
@@ -18,7 +18,10 @@ data class McuState(
     val zlinkPowerOn: Boolean = false,
     val lastKeyEventType: Int = -1,
     val lastKeyEventCode: Int = -1,
-    val lastQuickBootAction: String = ""
+    val lastQuickBootAction: String = "",
+    val powerAwake: Boolean = accActive,
+    // Retire delayed work even when StateFlow conflates a complete OFF/ON cycle.
+    val powerRevision: Long = 0L
 )
 
 object JancarMcuEventMonitor {
@@ -28,6 +31,7 @@ object JancarMcuEventMonitor {
     val state: StateFlow<McuState> = _state.asStateFlow()
 
     private var initialized = false
+    private var onPowerChanged: (Boolean) -> Unit = {}
 
     private val logLines = java.util.ArrayDeque<String>()
     
@@ -67,16 +71,16 @@ object JancarMcuEventMonitor {
                 if (logLines.size > 20) logLines.removeFirst()
             }
 
-            // Flush del log CAN en la transición ACC ON→OFF. Va aquí (monitor de proceso,
-            // registrado con applicationContext) y NO en HomeActivity, cuyo collector usa
-            // repeatOnLifecycle(STARTED): con Spotify delante o Home parado no se ejecutaría,
-            // justo cuando ACC OFF precede al corte de corriente. flushNow() es no-op sin sesión.
-            val wasAccActive = _state.value.accActive
-            _state.update { current ->
+            val previous = _state.value
+            val current = _state.updateAndGet { current ->
                 handleStateUpdate(current, action, intent)
             }
-            if (action == ACTION_ACC && wasAccActive && !_state.value.accActive) {
-                com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.flushNow()
+            // Process-owned: Home may be stopped behind another app during ACC/QuickBoot.
+            if (previous.powerAwake != current.powerAwake) {
+                if (!current.powerAwake) {
+                    com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.flushNow()
+                }
+                onPowerChanged(current.powerAwake)
             }
         }
     }
@@ -101,12 +105,22 @@ object JancarMcuEventMonitor {
         return when (action) {
             ACTION_BACKCAR_STARTED -> current.copy(reverseActive = true)
             ACTION_BACKCAR_FINISH -> current.copy(reverseActive = false)
-            ACTION_ACC -> current.copy(accActive = getAccState(intent))
+            ACTION_ACC -> {
+                val awake = getAccState(intent)
+                McuBroadcastPolicy.applyPowerSignal(current.copy(accActive = awake), awake)
+            }
             ACTION_BRAKE -> current.copy(brakeActive = getBrakeState(intent))
             ACTION_KEY_EVENT -> handleKeyEvent(current, intent)
             ACTION_ZLINK_POWER_ON -> current.copy(zlinkPowerOn = true)
             ACTION_ZLINK_POWER_OFF -> current.copy(zlinkPowerOn = false)
-            else -> quickBootDiagnosticName(action)?.let { current.copy(lastQuickBootAction = it) } ?: current
+            else -> quickBootDiagnosticName(action)?.let {
+                val diagnostic = current.copy(lastQuickBootAction = it)
+                when (action) {
+                    ACTION_QB_POWER_OFF -> McuBroadcastPolicy.applyPowerSignal(diagnostic, false)
+                    ACTION_QB_POWER_ON -> McuBroadcastPolicy.applyPowerSignal(diagnostic, true)
+                    else -> diagnostic
+                }
+            } ?: current
         }
     }
 
@@ -167,9 +181,10 @@ object JancarMcuEventMonitor {
         logDiagnostic("MCU_KEY type=$type code=$code name=${keyName(code)}")
     }
 
-    fun start(context: Context) {
+    fun start(context: Context, onPowerChanged: (Boolean) -> Unit = {}) {
         synchronized(this) {
             if (initialized) return
+            this.onPowerChanged = onPowerChanged
             val filter = IntentFilter().apply {
                 addAction(ACTION_BACKCAR_STARTED)
                 addAction(ACTION_BACKCAR_FINISH)

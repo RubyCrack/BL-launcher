@@ -152,7 +152,7 @@ object JancarCanBusClient {
     private var hvacSetpointCalibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
     private var appContext: Context? = null
 
-    private val listener = object : Binder() {
+    private fun createListener(generation: Long) = object : Binder() {
         init {
             attachInterface(null, CAN_LISTENER_DESCRIPTOR)
         }
@@ -164,34 +164,37 @@ object JancarCanBusClient {
             }
 
             return runCatching {
-                data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
-                when (code) {
-                    CALLBACK_HVAC -> logParcelable("HVAC", data, ::readHvac)
-                    CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
-                    CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
-                    CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
-                    CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
-                    CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data) {
-                        readDashboard(it, isCallback = true)
+                var handled = true
+                connectionController.runIfCurrent(generation) {
+                    data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
+                    when (code) {
+                        CALLBACK_HVAC -> logParcelable("HVAC", data, ::readHvac)
+                        CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
+                        CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
+                        CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
+                        CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
+                        CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data) {
+                            readDashboard(it, isCallback = true)
+                        }
+                        CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
+                        CALLBACK_DTC -> logUnsupportedCallback("DTC", data)
+                        CALLBACK_BACK_VIEW -> logUnsupportedCallback("BACK_VIEW", data)
+                        CALLBACK_RIGHT_VIEW -> logUnsupportedCallback("RIGHT_VIEW", data)
+                        CALLBACK_PANORAMIC -> logUnsupportedCallback("PANORAMIC", data)
+                        CALLBACK_PARKING_ASSIST -> logUnsupportedCallback("PARKING_ASSIST", data)
+                        CALLBACK_AUDIO -> logUnsupportedCallback("AUDIO", data)
+                        CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
+                        CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
+                        CALLBACK_ALARM -> {
+                            val counter = countCallback("ALARM")
+                            if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data, counter)
+                        }
+                        CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
+                        else -> handled = super.onTransact(code, data, reply, flags)
                     }
-                    CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
-                    CALLBACK_DTC -> logUnsupportedCallback("DTC", data)
-                    CALLBACK_BACK_VIEW -> logUnsupportedCallback("BACK_VIEW", data)
-                    CALLBACK_RIGHT_VIEW -> logUnsupportedCallback("RIGHT_VIEW", data)
-                    CALLBACK_PANORAMIC -> logUnsupportedCallback("PANORAMIC", data)
-                    CALLBACK_PARKING_ASSIST -> logUnsupportedCallback("PARKING_ASSIST", data)
-                    CALLBACK_AUDIO -> logUnsupportedCallback("AUDIO", data)
-                    CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
-                    CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
-                    CALLBACK_ALARM -> {
-                        val counter = countCallback("ALARM")
-                        if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data, counter)
-                    }
-                    CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
-                    else -> return@runCatching super.onTransact(code, data, reply, flags)
                 }
                 reply?.writeNoException()
-                true
+                handled
             }.getOrElse { error ->
                 CanBusDiagnosticLogger.log("CALLBACK_ERROR code=$code error=${error.javaClass.simpleName}:${error.message}")
                 reply?.writeNoException()
@@ -203,18 +206,22 @@ object JancarCanBusClient {
     private val connectionController = JancarCanBusConnectionController(
         scope = scope,
         resolveCanBusBinder = ::getCanService,
-        onBinderReady = { binder ->
-            val config = JancarCanBoxConfigReader.read(requireNotNull(appContext))
-            hvacSetpointCalibration = PsaHvacSetpointCalibration.from(config)
-            val unit = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy.unitFor(config)
-            _state.update { it.copy(fuelUnit = unit) }
-            CanBusDiagnosticLogger.log("FUEL_CONTRACT ${fuelContractLog(unit)}")
-            registerListener(binder)
-            readInitialState(binder)
-        },
+        onBinderReady = ::onBinderReady,
         onConnectionChanged = ::publishConnection,
         onDiagnostic = CanBusDiagnosticLogger::log
     )
+
+    private fun onBinderReady(binder: IBinder, generation: Long) {
+        val config = JancarCanBoxConfigReader.read(requireNotNull(appContext))
+        val unit = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy.unitFor(config)
+        connectionController.runIfCurrent(generation) {
+            hvacSetpointCalibration = PsaHvacSetpointCalibration.from(config)
+            _state.update { it.copy(fuelUnit = unit) }
+        }
+        CanBusDiagnosticLogger.log("FUEL_CONTRACT ${fuelContractLog(unit)}")
+        registerListener(binder, generation)
+        readInitialState(binder, generation)
+    }
 
     fun start(context: Context) {
         val applicationContext = context.applicationContext
@@ -224,13 +231,13 @@ object JancarCanBusClient {
 
     fun captureSnapshot() {
         scope.launch {
-            val binder = connectionController.activeBinder()
-            if (binder == null) {
+            val connection = connectionController.activeConnection()
+            if (connection == null) {
                 CanBusDiagnosticLogger.log("SNAPSHOT_SKIPPED reason=not_connected")
                 return@launch
             }
             CanBusDiagnosticLogger.log("SNAPSHOT_REQUEST")
-            readInitialState(binder)
+            readInitialState(connection.first, connection.second)
         }
     }
 
@@ -247,8 +254,8 @@ object JancarCanBusClient {
 
     fun requestPassiveRecovery(reason: String, attempt: Int) {
         scope.launch {
-            val currentBinder = connectionController.activeBinder()
-            if (currentBinder == null) {
+            val connection = connectionController.activeConnection()
+            if (connection == null) {
                 CanBusDiagnosticLogger.log(
                     "CAN_HEALTH_RECOVERY_SKIPPED attempt=$attempt reason=$reason state=not_connected"
                 )
@@ -258,8 +265,8 @@ object JancarCanBusClient {
                 "CAN_HEALTH_RECOVERY attempt=$attempt reason=$reason action=reregister_and_snapshot"
             )
             runCatching {
-                registerListener(currentBinder)
-                readInitialState(currentBinder)
+                registerListener(connection.first, connection.second)
+                readInitialState(connection.first, connection.second)
             }.onFailure { error ->
                 CanBusDiagnosticLogger.log(
                     "CAN_HEALTH_RECOVERY_ERROR attempt=$attempt " +
@@ -288,7 +295,9 @@ object JancarCanBusClient {
         }
     }
 
-    private fun registerListener(binder: IBinder) {
+    private fun registerListener(binder: IBinder, generation: Long) {
+        if (!connectionController.runIfCurrent(generation) {}) return
+        val listener = createListener(generation)
         val reply = transact(binder, CAN_BUS_DESCRIPTOR, TRANSACTION_REGISTER_LISTENER) { data ->
             data.writeStrongBinder(listener)
         }
@@ -296,23 +305,25 @@ object JancarCanBusClient {
         CanBusDiagnosticLogger.log("LISTENER_REGISTERED")
     }
 
-    private fun readInitialState(binder: IBinder) {
-        readGetter(binder, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)
-        readGetter(binder, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
-        readGetter(binder, "STEER", TRANSACTION_GET_STEER, ::readSteer)
-        readGetter(binder, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
-        readGetter(binder, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
+    private fun readInitialState(binder: IBinder, generation: Long) {
+        readGetter(binder, generation, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)
+        readGetter(binder, generation, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
+        readGetter(binder, generation, "STEER", TRANSACTION_GET_STEER, ::readSteer)
+        readGetter(binder, generation, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
+        readGetter(binder, generation, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
             readDashboard(it, isCallback = false)
         }
     }
 
     private fun readGetter(
         binder: IBinder,
+        generation: Long,
         name: String,
         code: Int,
         reader: (Parcel) -> Unit
     ) {
         runCatching {
+            if (!connectionController.runIfCurrent(generation) {}) return@runCatching
             val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: run {
                 CanBusDiagnosticLogger.log("INITIAL_${name}_UNSUPPORTED")
                 return@runCatching
@@ -320,7 +331,7 @@ object JancarCanBusClient {
             try {
                 val present = reply.readRequiredInt()
                 if (present != 0) {
-                    reader(reply)
+                    connectionController.runIfCurrent(generation) { reader(reply) }
                 } else {
                     if (CanBusDiagnosticLogger.isAcceptingEvents) {
                         CanBusDiagnosticLogger.log("INITIAL_$name null")
