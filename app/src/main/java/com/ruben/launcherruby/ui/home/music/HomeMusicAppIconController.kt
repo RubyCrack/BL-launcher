@@ -128,7 +128,7 @@ private class AndroidHomeMusicAppIconPort(
 
     override fun load(packageName: String, onLoaded: (Boolean) -> Unit) {
         job = scope.launch {
-            val loaded = withContext(DispatcherProvider.io) {
+            val loaded = withContext(DispatcherProvider.telemetry) {
                 AppIconCache.load(context, packageName) != null
             }
             onLoaded(loaded)

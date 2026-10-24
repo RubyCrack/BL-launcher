@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
  * (com/jancar/btservice/bluetooth/IBluetooth.java + IBluetoothCallback.java).
  */
 object JancarBluetoothClient {
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
 
     data class BtSnapshot(
         val callStatus: Int = UNKNOWN_INT,

@@ -16,7 +16,7 @@ internal class HomeMemoryOptimizerController(
     private val inactivityOption: () -> String = { HomeMemoryInactivityPolicy.DEFAULT_ID },
     private val beforeOptimize: () -> Unit = {},
     private val feedback: (String) -> Unit,
-    private val dispatcher: CoroutineDispatcher = DispatcherProvider.io
+    private val dispatcher: CoroutineDispatcher = DispatcherProvider.telemetry
 ) {
     private val running = AtomicBoolean(false)
 

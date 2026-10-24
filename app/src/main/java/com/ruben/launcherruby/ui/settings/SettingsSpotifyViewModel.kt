@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -46,7 +47,7 @@ internal class SettingsSpotifyViewModel(
         mutableState.value = SpotifyConnectionState.Authorizing
         operation = viewModelScope.launch {
             runSafely(request) {
-                val (session, authorization) = withContext(Dispatchers.IO) {
+                val (session, authorization) = withContext(DispatcherProvider.computation) {
                     val pending = sessionFactory()
                     pending to pending.prepare(profileId, generation)
                 }

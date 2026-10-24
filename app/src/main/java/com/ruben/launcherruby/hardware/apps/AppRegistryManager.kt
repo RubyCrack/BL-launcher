@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 object AppRegistryManager {
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private val registry = AppRegistryCache()
     val state: StateFlow<List<AppInfo>?> = registry.state
 
@@ -63,7 +63,7 @@ object AppRegistryManager {
         ensureReceiverRegistered(appContext)
 
         return registry.load {
-            withContext(DispatcherProvider.io) { scanInstalledApps(appContext) }
+            withContext(DispatcherProvider.telemetry) { scanInstalledApps(appContext) }
         }
     }
 

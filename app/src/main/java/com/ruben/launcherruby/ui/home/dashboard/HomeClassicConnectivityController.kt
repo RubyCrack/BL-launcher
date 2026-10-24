@@ -66,7 +66,7 @@ class HomeClassicConnectivityController(
     private fun launchFullRefresh(request: ClassicConnectivitySampleRequest) {
         lifecycleScope.launch {
             try {
-                val (bluetooth, wifi) = withContext(DispatcherProvider.io) {
+                val (bluetooth, wifi) = withContext(DispatcherProvider.telemetry) {
                     sampleConnections?.invoke() ?: (sampleBluetoothRow() to sampleWifiRow())
                 }
                 if (samplingGate.accepts(request)) {

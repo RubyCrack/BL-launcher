@@ -47,7 +47,7 @@ class SettingsHealthStatusController internal constructor(
     }
 ) {
     suspend fun renderStatus(binding: TabAdvancedStatusBinding, health: LauncherEventBus.HealthState) {
-        val diagnostics = withContext(DispatcherProvider.io) {
+        val diagnostics = withContext(DispatcherProvider.telemetry) {
             collectDiagnostics(health)
         }
         binding.rowProfileValue.setTextIfChanged(diagnostics.profile)
@@ -81,7 +81,7 @@ class SettingsHealthStatusController internal constructor(
     }
 
     suspend fun renderDiagnostics(binding: TabAdvancedDiagnosticsBinding, health: LauncherEventBus.HealthState) {
-        val (diagnostics, gps, bluetooth) = withContext(DispatcherProvider.io) {
+        val (diagnostics, gps, bluetooth) = withContext(DispatcherProvider.telemetry) {
             Triple(
                 collectDiagnostics(health),
                 resolveGpsState(health, SystemClock.elapsedRealtime()),

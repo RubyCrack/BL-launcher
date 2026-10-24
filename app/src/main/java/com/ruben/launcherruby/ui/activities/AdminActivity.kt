@@ -164,7 +164,7 @@ class AdminActivity : AppCompatActivity() {
      * Optimización v4.7: Corre en hilo de fondo para no bloquear el inicio.
      */
     private suspend fun escanearLaunchersHome() {
-        val tempLista = withContext(DispatcherProvider.io) {
+        val tempLista = withContext(DispatcherProvider.telemetry) {
             val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
             val launchers = packageManager
                 .queryIntentActivities(intentHome, PackageManager.MATCH_DEFAULT_ONLY)
@@ -242,7 +242,7 @@ class AdminActivity : AppCompatActivity() {
         }
         binding.btnGuardar.isEnabled = false
         lifecycleScope.launch {
-            val saved = withContext(DispatcherProvider.io) {
+            val saved = withContext(DispatcherProvider.storage) {
                 try {
                     prefs.replaceStringsSync(values) != null
                 } catch (error: CancellationException) {

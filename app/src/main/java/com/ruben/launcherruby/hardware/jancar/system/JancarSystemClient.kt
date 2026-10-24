@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
  */
 object JancarSystemClient {
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
 
     /** Paquete que el OEM resume al arrancar (getMemoryAppPackageName). null = sin leer aún. */
     private val _memoryAppPackage = MutableStateFlow<String?>(null)

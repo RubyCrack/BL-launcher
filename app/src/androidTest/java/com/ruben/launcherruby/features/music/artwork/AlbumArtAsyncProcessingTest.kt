@@ -12,11 +12,79 @@ import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class AlbumArtAsyncProcessingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun tenTrackChangesSerializeConversionAndOnlyDeliverLatest() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val delivered = CountDownLatch(1)
+        val overlap = CountDownLatch(1)
+        val active = AtomicInteger()
+        val conversions = AtomicInteger()
+        val callbacks = AtomicInteger()
+        val outputs = ConcurrentLinkedQueue<Bitmap>()
+        val failures = ConcurrentLinkedQueue<Throwable>()
+        val inputs = List(10) { bitmap(if (it == 9) Color.BLUE else Color.RED) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, error -> failures.add(error); delivered.countDown() })
+        val processor = AlbumArtProcessor(onReady = {
+            callbacks.incrementAndGet()
+            delivered.countDown()
+        }, processBitmap = { input ->
+            if (active.incrementAndGet() > 1) overlap.countDown()
+            try {
+                if (conversions.incrementAndGet() == 1) {
+                    started.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                }
+                input.copy(Bitmap.Config.RGB_565, false)!!.also { outputs.add(it) }
+            } finally { active.decrementAndGet() }
+        })
+        try {
+            onMain { processor.artwork(inputs.first(), scope) }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            onMain { inputs.drop(1).forEach { processor.artwork(it, scope) } }
+            assertFalse("Obsolete native conversion still running", overlap.await(100, TimeUnit.MILLISECONDS))
+            release.countDown()
+            assertTrue(delivered.await(5, TimeUnit.SECONDS))
+            runBlocking { scope.coroutineContext[Job]!!.children.toList().joinAll() }
+            assertTrue(failures.toString(), failures.isEmpty())
+            assertEquals(2, conversions.get())
+            assertEquals(1, callbacks.get())
+            assertTrue(outputs.first().isRecycled)
+            onMain {
+                val latest = processor.artwork(inputs.last(), scope)!!
+                assertSame(outputs.last(), latest)
+                assertEquals(Color.BLUE, latest.getPixel(0, 0))
+            }
+            assertTrue(inputs.none { it.isRecycled })
+        } finally {
+            release.countDown()
+            onMain { processor.reset() }
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            outputs.forEach { if (!it.isRecycled) it.recycle() }
+            inputs.forEach { it.recycle() }
+        }
+    }
+
+    @Test fun tenQueuedRequestsSkipAllNineObsoleteConversions() = withFixture {
+        val replacements = List(9) { bitmap(Color.BLUE) }
+        try {
+            onMain {
+                processor.artwork(raw, scope)
+                replacements.forEach { processor.artwork(it, scope) }
+            }
+            flush()
+            assertEquals(1, outputs.size)
+            assertEquals(1, callbacks)
+            onMain { assertSame(outputs.single(), processor.artwork(replacements.last(), scope)) }
+        } finally { replacements.forEach { it.recycle() } }
+    }
 
     @Test fun conversionDoesNotBlockMainAndDeliveryReturnsToMain() {
         val started = CountDownLatch(1)

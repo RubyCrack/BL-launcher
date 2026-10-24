@@ -91,7 +91,8 @@ class AdminProfileManagementContractTest {
             "Prefs.Key.PERFIL_POR_DEFECTO",
             "Prefs.Key.PKG_PAPA",
             "Prefs.Key.PKG_RUBEN",
-            "DispatcherProvider.io",
+            "DispatcherProvider.telemetry",
+            "DispatcherProvider.storage",
             "Intent.ACTION_MAIN",
             "Intent.CATEGORY_HOME",
             "Intent.createChooser"

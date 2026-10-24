@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 object BlurUtils {
     private val copyImmutableOutput: (Bitmap) -> Bitmap? = { it.copy(Bitmap.Config.ARGB_8888, false) }
     internal val operationDispatcher = BlurOperationDispatcher(
-        dispatcher = DispatcherProvider.default
+        dispatcher = DispatcherProvider.artwork
     )
 
     internal fun createMusicBackdrop(

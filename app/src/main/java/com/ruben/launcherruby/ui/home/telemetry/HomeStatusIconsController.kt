@@ -91,7 +91,7 @@ internal class HomeStatusIconsController(
                     val needsCruise = onStatusIconsSampled != null
                     val needsBluetooth = iconBluetooth != null || needsCruise
                     val quality = gpsQuality()
-                    val state = withContext(DispatcherProvider.io) {
+                    val state = withContext(DispatcherProvider.telemetry) {
                         if (generation != statusIconGeneration) return@withContext null
                         val permitted = needsGps && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                             PackageManager.PERMISSION_GRANTED

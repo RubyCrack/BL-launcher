@@ -547,7 +547,7 @@ class HomeLocationStatusController(
     }
 
     private companion object {
-        private val gpsIoScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+        private val gpsIoScope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
         // Suelo bajado de 2000→1000 ms (1 Hz). Si se mantuviera en 2000, coerceIn volvería a
         // clampar el nuevo default de 1000 ms a 2000.
         private const val GPS_INTERVAL_MIN_MS = 1_000L

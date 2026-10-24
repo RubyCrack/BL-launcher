@@ -41,7 +41,7 @@ internal class SettingsResourceSampler(
         )
     )
 
-    suspend fun sample(frameStats: SectionStats?): SettingsResourceSnapshot = withContext(DispatcherProvider.io) {
+    suspend fun sample(frameStats: SectionStats?): SettingsResourceSnapshot = withContext(DispatcherProvider.telemetry) {
         val raw = readSettingsResource { reader.read() }.getOrThrow()
         val cpuPercent = raw.processCpuMs?.let { cpuMs ->
             cpuPolicy.sample(raw.elapsedMs, cpuMs)

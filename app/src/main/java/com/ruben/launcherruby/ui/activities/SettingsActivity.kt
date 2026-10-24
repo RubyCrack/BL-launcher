@@ -80,7 +80,7 @@ class SettingsActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences(Prefs.FILE, MODE_PRIVATE) }
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
     private val drivingActionGuard by lazy { DrivingActionGuard(this) }
-    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
+    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.storage
 
     private val permissionCoordinator = SettingsPermissionCoordinator()
     private val settingsCanLogController by lazy {
@@ -114,7 +114,7 @@ class SettingsActivity : AppCompatActivity() {
         SettingsPermissionsController(this, profilePrefs)
     }
     private val settingsAppSelectorControllerDelegate = lazy {
-        SettingsAppSelectorController(this, profilePrefs, lifecycleScope, ioDispatcher)
+        SettingsAppSelectorController(this, profilePrefs, lifecycleScope, DispatcherProvider.telemetry)
     }
     private val settingsAppSelectorController by settingsAppSelectorControllerDelegate
     private val settingsMusicControllerDelegate = lazy {

@@ -200,7 +200,7 @@ class SettingsGpsController(
         val previousLongitude = etLon.text.toString()
 
         try {
-            val loc = withContext(DispatcherProvider.io) {
+            val loc = withContext(DispatcherProvider.telemetry) {
                 val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
                 @Suppress("MissingPermission")
                 val gps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)

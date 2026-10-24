@@ -64,7 +64,7 @@ object JancarCarServiceClient {
         val lastEvent: String = "idle"
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private val _state = MutableStateFlow(CarServiceState())
     val state: StateFlow<CarServiceState> = _state.asStateFlow()
 

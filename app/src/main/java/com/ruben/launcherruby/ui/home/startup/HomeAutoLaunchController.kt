@@ -113,7 +113,7 @@ class HomeAutoLaunchController(
                 canRun = { hostAvailable() && isCurrent(plan) },
                 isHomeForeground = isLauncherForeground,
                 stillInApp = { target ->
-                    withContext(DispatcherProvider.io) { stayedInApp(target.packageName, target.openedAtMs) == true }
+                    withContext(DispatcherProvider.telemetry) { stayedInApp(target.packageName, target.openedAtMs) == true }
                 },
                 isAlreadyPlaying = isAlreadyPlaying,
                 tryResumeInBackground = tryResumeInBackground,
@@ -180,7 +180,7 @@ class HomeAutoLaunchController(
         val bootId = bootIdActual ?: return
         // Enter the protected write before Home can cancel its lifecycle scope.
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            withContext(NonCancellable + DispatcherProvider.io) {
+            withContext(NonCancellable + DispatcherProvider.storage) {
                 val persisted = runCatching {
                     profilePrefs.putStringSync(Prefs.Key.AUTO_LAUNCH_BOOT_ID, bootId, activeProfile)
                 }.getOrDefault(false)
@@ -226,7 +226,7 @@ class HomeAutoLaunchController(
     private suspend fun returnToHome(target: AutoLaunchTarget, reason: String, manual: Boolean = false, plan: Plan? = null) {
         if (!hostAvailable() || isLauncherForeground()) return
         if (!manual) {
-            val unchanged = withContext(DispatcherProvider.io) {
+            val unchanged = withContext(DispatcherProvider.telemetry) {
                 stayedInApp(target.packageName, target.openedAtMs)
             }
             if (!hostAvailable() || isLauncherForeground() || unchanged == false || (plan != null && !isCurrent(plan))) {

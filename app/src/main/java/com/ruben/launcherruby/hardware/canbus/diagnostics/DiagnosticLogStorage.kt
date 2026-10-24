@@ -53,7 +53,7 @@ internal object DiagnosticLogStorage {
         }
     }
 
-    suspend fun requiresLegacyWritePermission(context: Context): Boolean = withContext(DispatcherProvider.io) {
+    suspend fun requiresLegacyWritePermission(context: Context): Boolean = withContext(DispatcherProvider.storage) {
         Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
                 PackageManager.PERMISSION_GRANTED &&
@@ -155,6 +155,8 @@ internal object DiagnosticLogStorage {
     }
 
     @WorkerThread
+    // Dedicated logger/export executors also enter here; a dispatcher cannot serialize those callers.
+    @Synchronized
     fun export(
         context: Context,
         source: File,

@@ -55,7 +55,7 @@ internal class HomeProfileSwitchController(
         avatarJob = scope.launch(DispatcherProvider.main) {
             var decoded: Bitmap? = null
             try {
-                withContext(DispatcherProvider.io) {
+                withContext(DispatcherProvider.artwork) {
                     decoded = ImageDecode.decodeForDisplay(photoPath, targetPx)
                 }
                 if (activity.isFinishing || activity.isDestroyed) return@launch
@@ -114,7 +114,7 @@ internal class HomeProfileSwitchController(
                     defaultRubenName
                 )
 
-                val saved = withContext(DispatcherProvider.io) {
+                val saved = withContext(DispatcherProvider.storage) {
                     profilePrefs.setActiveProfileAndSession(nextProfile, BootSessionPolicy.leerBootIdActual())
                 }
                 if (activity.isFinishing || activity.isDestroyed) return@launch

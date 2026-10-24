@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.spotify.auth
 
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -19,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal class AndroidSpotifyCredentialStore(
     context: Context,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dispatcher: CoroutineDispatcher = DispatcherProvider.storage,
     private val namespace: String = "account"
 ) : SpotifyCredentialStore {
     private val directory = File(context.applicationContext.noBackupFilesDir, "spotify/$namespace")

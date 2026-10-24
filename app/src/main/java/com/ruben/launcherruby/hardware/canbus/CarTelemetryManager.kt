@@ -137,7 +137,7 @@ class CarTelemetryManager(
     val state: StateFlow<CarState> = _state.asStateFlow()
     // FIX-C3: profilePrefs ahora es parámetro del constructor (ver firma de clase).
 
-    private var scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
+    private var scope = CoroutineScope(DispatcherProvider.computation + SupervisorJob())
     private var receptorRegistrado = false
     private val receiverLock = Any()
     private val stateLock = Any()
@@ -435,7 +435,7 @@ class CarTelemetryManager(
     fun registrar() {
         synchronized(receiverLock) {
             if (receptorRegistrado) return
-            if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
+            if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.computation + SupervisorJob())
             refreshTelemetrySource()
             reconcileTelemetryFreshness(android.os.SystemClock.elapsedRealtime())
             try {

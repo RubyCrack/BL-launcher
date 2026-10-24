@@ -1,12 +1,39 @@
 package com.ruben.launcherruby.features.spotify.auth
 
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.net.Socket
 import java.net.URI
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class SpotifyLoopbackCallbackServerTest {
+    @Test fun pendingConsentAndSlowDownloadLeaveARequestWorkerAvailable() = runBlocking {
+        val downloadStarted = CountDownLatch(1)
+        val releaseDownload = CountDownLatch(1)
+        val requestStarted = CountDownLatch(1)
+        val ready = CompletableDeferred<Unit>()
+        val server = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = 0)
+        val download = launch(DispatcherProvider.network) {
+            downloadStarted.countDown()
+            check(releaseDownload.await(10, TimeUnit.SECONDS))
+        }
+        val consent = async { server.awaitCallback { ready.complete(Unit) } }
+        try {
+            assertTrue(downloadStarted.await(2, TimeUnit.SECONDS))
+            withTimeout(2000) { ready.await() }
+            launch(DispatcherProvider.network) { requestStarted.countDown() }
+            assertTrue("Pending consent occupied the remaining request worker",
+                requestStarted.await(2, TimeUnit.SECONDS))
+        } finally {
+            releaseDownload.countDown()
+            consent.cancelAndJoin()
+            download.cancelAndJoin()
+        }
+    }
+
     @Test fun cancellationClosesListeningSocket() = runBlocking {
         val ready = CompletableDeferred<Int>()
         val server = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = 0)

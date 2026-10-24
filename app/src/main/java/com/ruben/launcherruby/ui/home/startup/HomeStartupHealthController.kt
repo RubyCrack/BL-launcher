@@ -35,7 +35,7 @@ class HomeStartupHealthController(
             if (activity.isDestroyed || activity.isFinishing) return@launch
 
             val appContext = activity.applicationContext
-            val issues = withContext(DispatcherProvider.io) {
+            val issues = withContext(DispatcherProvider.telemetry) {
                 buildList {
                     if (!musicManager.tienePermisoNotificaciones()) add("notificaciones off")
                     if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {

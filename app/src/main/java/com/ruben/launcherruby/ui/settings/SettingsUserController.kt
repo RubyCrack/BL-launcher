@@ -104,7 +104,7 @@ class SettingsUserController(
         drivingActionGuard.runWhenStationary("cambiar de perfil") {
             if (!isResumed() || switchJob?.isCompleted == false) return@runWhenStationary
             switchJob = scope.launch(DispatcherProvider.main) {
-                val saved = withContext(DispatcherProvider.io) {
+                val saved = withContext(DispatcherProvider.storage) {
                     profilePrefs.setActiveProfileAndSession(profileId,
                         if (profileId != null) BootSessionPolicy.leerBootIdActual() else null)
                 }

@@ -59,7 +59,7 @@ class HomeAppFallbackController(
         if (selectionJob?.isActive == true || activeDialog != null) return
 
         selectionJob = lifecycleScope.launch {
-            val apps = withContext(DispatcherProvider.io) { loadLauncherApps() }
+            val apps = withContext(DispatcherProvider.telemetry) { loadLauncherApps() }
             if (activity.isDestroyed || activity.isFinishing) return@launch
 
             showSelector(title, apps) { packageName ->

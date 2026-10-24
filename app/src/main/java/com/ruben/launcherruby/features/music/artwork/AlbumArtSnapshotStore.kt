@@ -66,7 +66,7 @@ class AlbumArtSnapshotStore(context: Context) {
     suspend fun read(key: AlbumArtSnapshotKey): Bitmap? {
         var decoded: Bitmap? = null
         try {
-            withContext(DispatcherProvider.io) {
+            withContext(DispatcherProvider.artwork) {
                 snapshotMutex.withLock { decoded = readBlocking(key) }
             }
             currentCoroutineContext().ensureActive()
@@ -77,7 +77,7 @@ class AlbumArtSnapshotStore(context: Context) {
     }
 
     suspend fun write(key: AlbumArtSnapshotKey, bitmap: Bitmap): Boolean =
-        withContext(DispatcherProvider.io) { snapshotMutex.withLock { writeBlocking(key, bitmap) } }
+        withContext(DispatcherProvider.artwork) { snapshotMutex.withLock { writeBlocking(key, bitmap) } }
 
     private fun readBlocking(key: AlbumArtSnapshotKey): Bitmap? = diskStore.read(key)
 

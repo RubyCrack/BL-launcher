@@ -100,7 +100,7 @@ object JancarMediaSourceClient {
         val popup: Boolean
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private val _source = MutableStateFlow(SOURCE_NONE)
     val source: StateFlow<Int> = _source.asStateFlow()
     private val _snapshot = MutableStateFlow(MediaSourceSnapshot())

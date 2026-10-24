@@ -18,7 +18,7 @@ class SettingsHealthIntegrationContractTest {
             .forEach { assertFalse(it, render.contains(it)) }
         for (name in listOf("renderStatus", "renderDiagnostics")) {
             val renderFull = body(health, name)
-            assertTrue(renderFull.contains("withContext(DispatcherProvider.io)"))
+            assertTrue(renderFull.contains("withContext(DispatcherProvider.telemetry)"))
             assertEquals(1, Regex("collectDiagnostics\\(health\\)").findAll(renderFull).count())
         }
     }

@@ -161,7 +161,7 @@ class SettingsCanLogController(
         tabBinding.rowCanLogDestination.text = "Destino: comprobando carpeta…"
         val application = context.applicationContext
         destinationJob = lifecycleScope.launch {
-            val label = withContext(DispatcherProvider.io) { DiagnosticLogStorage.exportDestinationLabel(application) }
+            val label = withContext(DispatcherProvider.storage) { DiagnosticLogStorage.exportDestinationLabel(application) }
             tabBinding.rowCanLogDestination.text = "Destino: $label"
         }
     }
@@ -201,8 +201,8 @@ class SettingsCanLogController(
         lifecycleScope.launch {
             AlertUtils.show(context, "Preparando diagnóstico…")
             val status = runCatching {
-                val content = withContext(DispatcherProvider.io) { buildDiagnosticSnapshot() }
-                withContext(DispatcherProvider.io) {
+                val content = withContext(DispatcherProvider.storage) { buildDiagnosticSnapshot() }
+                withContext(DispatcherProvider.storage) {
                     // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
                     val report = content + LeakTraceStore.buildReportSection(context)
                     CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
@@ -223,14 +223,14 @@ class SettingsCanLogController(
                 when (captureOemLogcatFor(
                     OEM_LOGCAT_CAPTURE_MS,
                     start = {
-                        file = withContext(DispatcherProvider.io) { createOemLogcatFile() }
+                        file = withContext(DispatcherProvider.storage) { createOemLogcatFile() }
                         AlertUtils.show(context, "Capturando logcat OEM…")
                         startOemLogcat(file.absolutePath)
                     },
                     stop = { stopOemLogcat() },
                     afterStop = { stopped ->
                         delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                        exportStatus = withContext(DispatcherProvider.io) { exportOemLogcat(file, stopped) }
+                        exportStatus = withContext(DispatcherProvider.storage) { exportOemLogcat(file, stopped) }
                     }
                 )) {
                     OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"

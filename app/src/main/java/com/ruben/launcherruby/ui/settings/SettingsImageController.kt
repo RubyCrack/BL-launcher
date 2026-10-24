@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.ImageView
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.storage.FileUtils
@@ -36,7 +37,8 @@ class SettingsImageController(
     private val onWallpaperSaved: () -> Unit,
     private val setSystemWallpaper: (Bitmap) -> Unit = {
         WallpaperManager.getInstance(context.applicationContext).setBitmap(it)
-    }
+    },
+    private val artworkDispatcher: CoroutineDispatcher = DispatcherProvider.artwork
 ) {
 
     fun profileImageName(baseName: String): String =
@@ -61,7 +63,7 @@ class SettingsImageController(
                     if (request != wallpaperGeneration) return@withLock
                     path = FileUtils.guardarImagenLocal(context.applicationContext, uri, uniqueName)
                         ?: throw IOException("No se pudo copiar la imagen")
-                    withContext(ioDispatcher) {
+                    withContext(artworkDispatcher) {
                         val validation = ImageDecode.decodeForDisplay(path!!, 128)
                             ?: throw IOException("Imagen no válida")
                         validation.recycle()
@@ -147,7 +149,7 @@ class SettingsImageController(
     private suspend fun decodeSampledBitmap(path: String): Bitmap? {
         var decoded: Bitmap? = null
         try {
-            withContext(ioDispatcher) {
+            withContext(artworkDispatcher) {
                 decoded = runCatching {
                     val options = BitmapFactory.Options().apply {
                         inJustDecodeBounds = true

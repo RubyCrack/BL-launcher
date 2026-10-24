@@ -196,7 +196,7 @@ class MusicManager(
     val nextTrack: StateFlow<NextTrack?> = _nextTrack.asStateFlow()
     private val nextTrackPublicationCache = MusicNextTrackPublicationCache()
 
-    private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+    private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.computation)
 
     private val updateCoalescer = MusicUpdateCoalescer()
 
@@ -388,7 +388,7 @@ class MusicManager(
 
     fun iniciar() {
         if (sessionConnectionController.isStarted && publicationJob?.isActive == true) return
-        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+        if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.computation)
         val startObservers = publicationJob?.isActive != true
         val generation = if (startObservers) lifecycleGeneration.incrementAndGet() else lifecycleGeneration.get()
 

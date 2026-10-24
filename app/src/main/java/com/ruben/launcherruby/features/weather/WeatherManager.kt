@@ -27,7 +27,7 @@ class WeatherManager internal constructor(
     constructor(
         context: Context,
         profilePrefs: ProfilePrefsManager,
-        ioDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+        ioDispatcher: CoroutineDispatcher = DispatcherProvider.network,
         mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
     ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, WeatherApiClient(), null)
 

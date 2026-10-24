@@ -50,7 +50,7 @@ class HomeMusicAppSelectorController(
         dismiss()
         selectionJob = lifecycleScope.launch {
             val activePackage = musicManager.getPaqueteActivo()
-            val apps = withContext(DispatcherProvider.io) { getMusicApps(activePackage) }
+            val apps = withContext(DispatcherProvider.telemetry) { getMusicApps(activePackage) }
             if (activity.isFinishing || activity.isDestroyed) return@launch
             showDialog(apps)
         }

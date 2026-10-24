@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
 /** Main-owned cache; raw OEM ARGB pixels are decoded only on a worker. */
 internal class OemAlbumArtProcessor(
     private val onReady: () -> Unit,
-    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.artwork,
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.main,
     private val decodeArtwork: (Int, Int, ByteArray) -> Bitmap? = ::decode
 ) {
@@ -34,7 +34,9 @@ internal class OemAlbumArtProcessor(
         job = scope.launch(workerDispatcher) {
             var decoded: Bitmap? = null
             try {
+                ensureActive()
                 decoded = decodeArtwork(w, h, bytes)
+                ensureActive()
                 withContext(deliveryDispatcher) {
                     if (token === request) {
                         bitmap = decoded

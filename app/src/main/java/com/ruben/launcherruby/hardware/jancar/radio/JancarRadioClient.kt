@@ -90,7 +90,7 @@ object JancarRadioClient {
         private fun Int.orDash(): String = if (this == UNKNOWN_INT) "--" else toString()
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private val _snapshot = MutableStateFlow(RadioSnapshot())
     val snapshot: StateFlow<RadioSnapshot> = _snapshot.asStateFlow()
     private val metadataStabilizer = RadioMetadataStabilizer(UNKNOWN_INT)
@@ -235,7 +235,7 @@ object JancarRadioClient {
 
     /** Recupera la fuente FM que la Activity OEM apaga al destruirse. */
     suspend fun reopenForContinuity(packageName: String, frequency: Int): Boolean =
-        withContext(DispatcherProvider.io) {
+        withContext(DispatcherProvider.telemetry) {
             val currentBinder = binder ?: return@withContext false
             if (packageName.isBlank()) return@withContext false
             val opened = transactUnit(currentBinder, TRANSACTION_OPEN) { data ->

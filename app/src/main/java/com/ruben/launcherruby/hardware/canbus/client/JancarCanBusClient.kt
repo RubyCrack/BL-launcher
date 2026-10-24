@@ -135,7 +135,7 @@ object JancarCanBusClient {
 
     // Scope process-scoped, diseñado para vivir con la aplicación y manejar reconexiones.
     // Solo lanza coroutines de corta duración (captureSnapshot), por lo que no hay riesgo de leak.
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private val _state = MutableStateFlow(NativeCanState())
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
     private val callbackCounts = ConcurrentHashMap<String, CanCallbackCounter>()

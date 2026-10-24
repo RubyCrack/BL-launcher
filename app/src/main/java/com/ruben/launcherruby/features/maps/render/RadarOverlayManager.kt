@@ -97,7 +97,7 @@ class RadarOverlayManager(private val context: Context) {
     }
 
     private val handler  = Handler(Looper.getMainLooper())
-    private val scope    = CoroutineScope(SupervisorJob() + DispatcherProvider.default)
+    private val scope    = CoroutineScope(SupervisorJob() + DispatcherProvider.computation)
 
     private val liberado = AtomicBoolean(false)
 
@@ -427,7 +427,7 @@ class RadarOverlayManager(private val context: Context) {
         iconLoading = true
         scope.launch {
             withContext(NonCancellable) {
-                val decoded = withContext(DispatcherProvider.io) { decodeRadarIcon() }
+                val decoded = withContext(DispatcherProvider.artwork) { decodeRadarIcon() }
                 withContext(DispatcherProvider.mainImmediate) {
                     iconLoading = false
                     if (liberado.get()) {

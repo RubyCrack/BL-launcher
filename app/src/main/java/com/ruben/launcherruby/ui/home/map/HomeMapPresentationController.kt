@@ -301,7 +301,7 @@ class HomeMapPresentationController(
         val appContext = host.applicationContext
         environmentJob = host.homeScope.launch(DispatcherProvider.mainImmediate) {
             val sampled = try {
-                withContext(DispatcherProvider.io) { readEnvironment(appContext) }
+                withContext(DispatcherProvider.telemetry) { readEnvironment(appContext) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

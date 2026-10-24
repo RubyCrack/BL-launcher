@@ -74,7 +74,7 @@ internal class AppSelectionAdapter(
         }
 
         val appContext = holder.itemView.context.applicationContext
-        holder.loadJob = adapterScope.launch(DispatcherProvider.io) {
+        holder.loadJob = adapterScope.launch(DispatcherProvider.telemetry) {
             val icon: Drawable? = try {
                 AppIconCache.load(appContext, pkg)
             } catch (e: Exception) {

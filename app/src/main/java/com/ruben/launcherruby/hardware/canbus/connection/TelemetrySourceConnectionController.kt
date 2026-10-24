@@ -102,7 +102,7 @@ internal class TelemetrySourceConnectionController(
     }
 
     private fun startJobs(generation: Long) {
-        val connectionScope = CoroutineScope(DispatcherProvider.default + SupervisorJob())
+        val connectionScope = CoroutineScope(DispatcherProvider.computation + SupervisorJob())
         scope = connectionScope
         connectionScope.launch {
             JancarCanBusClient.state.collectLatest { state ->

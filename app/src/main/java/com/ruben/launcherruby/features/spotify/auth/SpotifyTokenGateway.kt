@@ -1,8 +1,8 @@
 package com.ruben.launcherruby.features.spotify.auth
 
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.spotify.data.SpotifyHttpClient
 import com.ruben.launcherruby.features.spotify.data.SpotifyHttpResponse
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.Request
@@ -18,17 +18,17 @@ internal class SpotifyTokenGateway(
     private val http: SpotifyHttpClient = SpotifyHttpClient(),
     private val nowEpochMs: () -> Long = System::currentTimeMillis
 ) : SpotifyAccountGateway {
-    override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials = withContext(Dispatchers.IO) {
+    override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials = withContext(DispatcherProvider.network) {
         val form = FormBody.Builder().add("client_id", SpotifyConfig.CLIENT_ID).add("grant_type", "authorization_code")
             .add("redirect_uri", SpotifyConfig.REDIRECT).add("code", callback.code).add("code_verifier", callback.verifier).build()
         parseCredentials(tokenRequest(form), nowEpochMs(), null)
     }
-    override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = withContext(Dispatchers.IO) {
+    override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = withContext(DispatcherProvider.network) {
         val form = FormBody.Builder().add("client_id", SpotifyConfig.CLIENT_ID).add("grant_type", "refresh_token")
             .add("refresh_token", previous.refreshToken).build()
         parseCredentials(tokenRequest(form), nowEpochMs(), previous)
     }
-    override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = withContext(Dispatchers.IO) {
+    override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = withContext(DispatcherProvider.network) {
         val response = http.execute(Request.Builder().url("https://api.spotify.com/v1/me/player")
             .header("Authorization", "Bearer $accessToken").header("Accept", "application/json").build())
         if (response.status == 204) SpotifyPlaybackProbe(null, null, false, false)

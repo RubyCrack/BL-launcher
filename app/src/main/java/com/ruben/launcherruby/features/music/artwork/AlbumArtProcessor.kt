@@ -7,10 +7,10 @@ import android.graphics.RectF
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.*
 
-/** Main owns requests/cache; pixel conversion runs on IO. Published images belong to consumers. */
+/** Main owns requests/cache; pixel conversions share one CPU worker. Consumers own published images. */
 class AlbumArtProcessor(
     private val onReady: () -> Unit = {},
-    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.artwork,
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.main,
     private val processBitmap: (Bitmap) -> Bitmap? = ::convert
 ) {
@@ -36,11 +36,13 @@ class AlbumArtProcessor(
         job = scope.launch(workerDispatcher, start = CoroutineStart.LAZY) {
             var output: Bitmap? = null
             try {
+                ensureActive()
                 output = try {
                     processBitmap(src)
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: RuntimeException) { null
                 } catch (_: OutOfMemoryError) { null }
+                ensureActive()
                 if (output != null) withContext(deliveryDispatcher) {
                     if (token === request && !src.isRecycled && src.generationId == generation &&
                         src.width == width && src.height == height

@@ -20,7 +20,7 @@ object FileUtils {
         context: Context,
         uri: Uri,
         fileName: String
-    ): String? = withContext(DispatcherProvider.io) {
+    ): String? = withContext(DispatcherProvider.storage) {
         val finalFile = File(context.filesDir, fileName)
         val tmpFile = try {
             File.createTempFile("image-", ".tmp", context.filesDir)

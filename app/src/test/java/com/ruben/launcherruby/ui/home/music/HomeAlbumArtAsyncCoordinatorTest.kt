@@ -163,7 +163,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(delivered.isEmpty())
     }
 
-    @Test fun radioIconLoadUsesIoDispatcher() = runBlocking {
+    @Test fun radioIconLoadLeavesLifecycleDispatcher() = runBlocking {
         val lifecycleDispatcher = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "album-art-lifecycle")
         }.asCoroutineDispatcher()

@@ -51,7 +51,7 @@ class BlackBirdApplication : Application() {
             onCompleted = {
                 PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENT_REQUESTS_SUBMITTED)
                 PerfProbe.mark("App.deferredClients.requests_submitted")
-                CoroutineScope(SupervisorJob() + DispatcherProvider.default).launch {
+                CoroutineScope(SupervisorJob() + DispatcherProvider.computation).launch {
                     val missing = awaitDeferredClients(isReady = { step ->
                         when (step) {
                             DeferredClientStep.APP_REGISTRY -> AppRegistryManager.state.value != null

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.core.updater
 
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,7 +10,6 @@ import android.system.Os
 import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,7 +85,7 @@ internal object OtaUpdater {
         return true
     }
 
-    suspend fun restoreVerifiedApk(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun restoreVerifiedApk(context: Context) = withContext(DispatcherProvider.storage) {
         cacheMutex.withLock {
             if (state.value.phase != OtaState.Phase.IDLE) return@withLock
             val channel = selectedChannel
@@ -132,7 +132,7 @@ internal object OtaUpdater {
         }
     }
 
-    suspend fun check(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun check(context: Context) = withContext(DispatcherProvider.network) {
         val start = synchronized(channelLock) {
             if (checkInFlight || downloadRequested || state.value.phase == OtaState.Phase.DOWNLOADING) null
             else {
@@ -252,7 +252,7 @@ internal object OtaUpdater {
     }
 
     suspend fun download(context: Context, sha256: String, onProgress: (Int) -> Unit) =
-        withContext(Dispatchers.IO) {
+        withContext(DispatcherProvider.network) {
             val release = synchronized(channelLock) {
                 val release = state.value.release ?: error("Release no disponible")
                 require(downloadRequested && release.sha256 == sha256) { "Release desactualizada" }
@@ -367,7 +367,7 @@ internal object OtaUpdater {
         mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
     }
 
-    suspend fun verifiedApk(context: Context): File? = withContext(Dispatchers.IO) {
+    suspend fun verifiedApk(context: Context): File? = withContext(DispatcherProvider.storage) {
         val current = state.value
         if (current.phase != OtaState.Phase.READY) return@withContext null
         val release = current.release ?: return@withContext null

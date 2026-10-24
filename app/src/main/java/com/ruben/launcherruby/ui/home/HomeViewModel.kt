@@ -42,7 +42,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun observarCarManager() {
-        viewModelScope.launch(DispatcherProvider.default) {
+        viewModelScope.launch(DispatcherProvider.computation) {
             var lastHealthAtMs = 0L
             var lastStatus: LauncherEventBus.TelemetryStatus? = null
             carManager.state.collect { state ->
@@ -64,7 +64,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun observarWeatherManager() {
-        viewModelScope.launch(DispatcherProvider.default) {
+        viewModelScope.launch(DispatcherProvider.computation) {
             weatherManager.state.collect { state ->
                 _weatherUiState.value = HomeWeatherUiMapper.map(state)
             }

@@ -187,7 +187,7 @@ class SettingsGeneralController(
 
     private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
         activity.lifecycleScope.launch {
-            val total = withContext(DispatcherProvider.io) { AppErrorLog.count(activity) }
+            val total = withContext(DispatcherProvider.storage) { AppErrorLog.count(activity) }
             binding.rowAppErrorsValue.text = if (total == 0) "Sin errores" else total.toString()
         }
     }
@@ -196,7 +196,7 @@ class SettingsGeneralController(
         cancelErrorRequests()
         val generation = requestGeneration
         errorReadJob = activity.lifecycleScope.launch {
-            val entradas = withContext(DispatcherProvider.io) { AppErrorLog.list(activity) }
+            val entradas = withContext(DispatcherProvider.storage) { AppErrorLog.list(activity) }
             if (!isCurrentErrorRequest(generation)) return@launch
             if (entradas.isEmpty()) {
                 AlertUtils.show(activity, "No hay registros de error")
@@ -218,7 +218,7 @@ class SettingsGeneralController(
         cancelErrorRequests()
         val generation = requestGeneration
         errorReadJob = activity.lifecycleScope.launch {
-            val contenido = withContext(DispatcherProvider.io) { AppErrorLog.read(entry) }
+            val contenido = withContext(DispatcherProvider.storage) { AppErrorLog.read(entry) }
             if (!isCurrentErrorRequest(generation)) return@launch
             showTrackedDialog(
                 AlertDialog.Builder(activity)
@@ -248,7 +248,7 @@ class SettingsGeneralController(
 
     private fun exportarErrores() {
         activity.lifecycleScope.launch {
-            val estado = withContext(DispatcherProvider.io) {
+            val estado = withContext(DispatcherProvider.storage) {
                 CanBusDiagnosticLogger.exportDiagnosticSnapshot(activity, AppErrorLog.buildExport(activity))
             }
             AlertUtils.show(activity, estado)
@@ -257,7 +257,7 @@ class SettingsGeneralController(
 
     private fun borrarErrores(binding: TabGeneralAboutBinding) {
         activity.lifecycleScope.launch {
-            val borrados = withContext(DispatcherProvider.io) { AppErrorLog.clear(activity) }
+            val borrados = withContext(DispatcherProvider.storage) { AppErrorLog.clear(activity) }
             AlertUtils.show(activity, "Registros borrados: $borrados")
             refrescarContadorErrores(binding)
         }

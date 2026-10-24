@@ -20,7 +20,7 @@ internal class AndroidMusicPackageTaskRunner(
 ) : MusicPackageTaskRunner {
     override fun background(task: () -> Unit) {
         val scope = scopeProvider()
-        if (scope.isActive) scope.launch(DispatcherProvider.io) { task() }
+        if (scope.isActive) scope.launch(DispatcherProvider.telemetry) { task() }
     }
 
     override fun foreground(task: () -> Unit) {

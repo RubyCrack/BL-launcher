@@ -9,6 +9,7 @@ import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotStore
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,7 +22,8 @@ internal class HomeAlbumArtAsyncCoordinator(
     private val cachedRadioIcon: (String) -> Drawable?,
     private val loadRadioIconValue: suspend (String) -> Drawable?,
     private val requests: HomeAlbumArtAsyncRequestState = HomeAlbumArtAsyncRequestState(),
-    private val snapshotWrites: HomeAlbumArtSnapshotWriteState = HomeAlbumArtSnapshotWriteState()
+    private val snapshotWrites: HomeAlbumArtSnapshotWriteState = HomeAlbumArtSnapshotWriteState(),
+    private val radioIconDispatcher: CoroutineDispatcher = DispatcherProvider.telemetry
 ) {
     private data class RadioDelivery(
         val ticket: HomeAlbumArtAsyncRequestState.Ticket,
@@ -102,7 +104,7 @@ internal class HomeAlbumArtAsyncCoordinator(
             try {
                 val icon = runSafely(null) { cachedRadioIcon(request.packageName) }
                     ?: runSafely(null) {
-                        withContext(DispatcherProvider.io) {
+                        withContext(radioIconDispatcher) {
                             loadRadioIconValue(request.packageName)
                         }
                     }

@@ -19,7 +19,7 @@ internal class RadarRuntimeController(
     private val repository: RadarQuerySource,
     private val canonicalizer: RadarCanonicalizer,
     private val relevancePolicy: RadarRelevancePolicy,
-    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.network,
     private val postToMain: ((() -> Unit) -> Unit),
     private val wallClockMs: () -> Long,
     private val elapsedClockMs: () -> Long,

@@ -21,7 +21,7 @@ internal class SettingsResetController(
     fun reset() {
         if (!isResumed() || resetJob?.isCompleted == false) return
         resetJob = owner.lifecycleScope.launch(DispatcherProvider.main) {
-            val saved = withContext(DispatcherProvider.io) {
+            val saved = withContext(DispatcherProvider.storage) {
                 profilePrefs.clearAllSettings()
             }
             owner.lifecycle.withResumed {

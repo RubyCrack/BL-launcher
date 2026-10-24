@@ -1,7 +1,7 @@
 package com.ruben.launcherruby.features.spotify.data
 
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.spotify.auth.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,7 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHttpClient()) : SpotifyLibraryGateway {
-    override suspend fun playlists(accessToken: String, offset: Int): SpotifyPlaylistPage = withContext(Dispatchers.IO) {
+    override suspend fun playlists(accessToken: String, offset: Int): SpotifyPlaylistPage = withContext(DispatcherProvider.network) {
         require(offset in 0..100_000 && offset % 20 == 0)
         parse {
             val json = JSONObject(body(request(accessToken, "/me/playlists?limit=20&offset=$offset")))
@@ -35,7 +35,7 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             SpotifyPlaylistPage(offset, total, slots, offset + slots.size < total)
         }
     }
-    override suspend fun playback(accessToken: String): SpotifyPlaybackContext = withContext(Dispatchers.IO) {
+    override suspend fun playback(accessToken: String): SpotifyPlaybackContext = withContext(DispatcherProvider.network) {
         val response = request(accessToken, "/me/player")
         if (response.status == 204) SpotifyPlaybackContext(false, false, null) else parse {
             val json = JSONObject(body(response)); val device = json.optJSONObject("device")
@@ -48,20 +48,20 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
                 track?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) })
         }
     }
-    override suspend fun playlistName(accessToken: String, playlistId: String): String = withContext(Dispatchers.IO) {
+    override suspend fun playlistName(accessToken: String, playlistId: String): String = withContext(DispatcherProvider.network) {
         id(playlistId)
         parse {
             val json = JSONObject(body(request(accessToken, "/playlists/$playlistId?fields=id,name")))
             require(json.getString("id") == playlistId); name(json.getString("name"))
         }
     }
-    override suspend fun play(accessToken: String, playlistId: String) = withContext(Dispatchers.IO) {
+    override suspend fun play(accessToken: String, playlistId: String) = withContext(DispatcherProvider.network) {
         id(playlistId)
         val payload = JSONObject().put("context_uri", "spotify:playlist:$playlistId").toString()
         val response = http.execute(builder(accessToken, "/me/player/play").put(payload.toRequestBody("application/json".toMediaType())).build())
         if (response.status != 204) throw failure(response, playing = true)
     }
-    override suspend fun queue(accessToken: String): SpotifyQueue = withContext(Dispatchers.IO) {
+    override suspend fun queue(accessToken: String): SpotifyQueue = withContext(DispatcherProvider.network) {
         parse {
             val json=JSONObject(body(request(accessToken,"/me/player/queue")))
             require(json.has("currently_playing"))
@@ -70,11 +70,11 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
                 (0 until items.length()).map { if(items.isNull(it)) null else queueItem(items.getJSONObject(it)) })
         }
     }
-    override suspend fun skipNext(accessToken: String) = withContext(Dispatchers.IO) {
+    override suspend fun skipNext(accessToken: String) = withContext(DispatcherProvider.network) {
         val response=http.execute(builder(accessToken,"/me/player/next").post("".toRequestBody(null)).build())
         if(response.status!=204) throw failure(response,playing=true)
     }
-    override suspend fun tracks(accessToken: String, playlistId: String, offset: Int): SpotifyTrackPage = withContext(Dispatchers.IO) {
+    override suspend fun tracks(accessToken: String, playlistId: String, offset: Int): SpotifyTrackPage = withContext(DispatcherProvider.network) {
         id(playlistId); require(offset in 0..100_000 && offset%20==0)
         parse {
             val fields="offset,total,next,items(is_local,item(id,type,name,artists(name),duration_ms,is_playable))"
@@ -94,7 +94,7 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             SpotifyTrackPage(offset,total,rows,offset+rows.size<total)
         }
     }
-    override suspend fun playTrack(accessToken: String, playlistId: String, position: Int) = withContext(Dispatchers.IO) {
+    override suspend fun playTrack(accessToken: String, playlistId: String, position: Int) = withContext(DispatcherProvider.network) {
         id(playlistId); require(position in 0..100_000)
         val payload=JSONObject().put("context_uri","spotify:playlist:$playlistId")
             .put("offset",JSONObject().put("position",position)).toString()

@@ -54,7 +54,7 @@ object JancarExternCanClient {
         val lastSampleAtMs: Long = 0L
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private val _state = MutableStateFlow(ExternCanState())
     val state: StateFlow<ExternCanState> = _state.asStateFlow()
 

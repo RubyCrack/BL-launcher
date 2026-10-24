@@ -39,7 +39,7 @@ internal class MainProfileLaunchController(
     }
     private val recoveryExecutor = MainProfileLaunchRecoveryExecutor(
         persistInternalPackage = { preferenceKey ->
-            withContext(DispatcherProvider.io) {
+            withContext(DispatcherProvider.storage) {
                 if (prefs.replaceStringsSync(mapOf(preferenceKey to activity.packageName)) == null) {
                     throw IOException("Cannot save launcher package")
                 }
@@ -64,7 +64,7 @@ internal class MainProfileLaunchController(
         launchJob = activity.lifecycleScope.launch(DispatcherProvider.main) {
             try {
                 val preferenceKey = MainProfileLaunchPolicy.packagePreferenceKey(profile)
-                val configuredPackage = withContext(DispatcherProvider.io) {
+                val configuredPackage = withContext(DispatcherProvider.storage) {
                     val saved = if (activateSession) {
                         profilePrefs.setActiveProfileAndSession(profile, BootSessionPolicy.leerBootIdActual())
                     } else profilePrefs.setActiveProfile(profile)

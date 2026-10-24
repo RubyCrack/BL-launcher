@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 internal class MainProfilePhotoController(
     private val scope: CoroutineScope,
-    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.artwork,
     private val decode: (String, Int) -> Bitmap? = ImageDecode::decodeForDisplay
 ) {
     private data class CacheEntry(

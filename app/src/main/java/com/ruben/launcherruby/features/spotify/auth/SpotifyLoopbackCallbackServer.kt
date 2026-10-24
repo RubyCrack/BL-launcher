@@ -14,7 +14,8 @@ internal class SpotifyLoopbackCallbackServer(
     private val session: SpotifyAuthSession,
     private val port: Int = 8888,
     private val timeoutMs: Long = 300_000,
-    private val clientTimeoutMs: Int = 2000
+    private val clientTimeoutMs: Int = 2000,
+    private val callbackDispatcher: CoroutineDispatcher = CALLBACK_DISPATCHER
 ) {
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var client: Socket? = null
@@ -26,7 +27,7 @@ internal class SpotifyLoopbackCallbackServer(
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { close() }
-                CoroutineScope(continuation.context).launch(Dispatchers.IO) {
+                CoroutineScope(continuation.context).launch(callbackDispatcher) {
                     try {
                         if (!continuation.isActive) return@launch
                         val server = ServerSocket(port, 2, InetAddress.getByName("127.0.0.1"))
@@ -98,5 +99,11 @@ internal class SpotifyLoopbackCallbackServer(
         runCatching { client?.close() }
         runCatching { listener?.close() }
         session.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private companion object {
+        // accept() can wait for minutes; keep the shared request workers available.
+        val CALLBACK_DISPATCHER: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     }
 }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
  */
 internal class HomeAlbumArtVisualEffectsController(
     private val scope: CoroutineScope,
-    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.default,
+    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.artwork,
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.mainImmediate,
     private val state: HomeAlbumArtVisualEffectsState = HomeAlbumArtVisualEffectsState()
 ) {

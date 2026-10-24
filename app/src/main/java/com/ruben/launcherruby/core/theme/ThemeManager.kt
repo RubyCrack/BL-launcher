@@ -39,7 +39,7 @@ object ThemeManager {
 
     // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
     // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
-    private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
 
     private val themes = mapOf(
         "Light"          to ThemeColors(0xFFE0E5EC.toInt(), 0xFFFFFFFF.toInt(), 0xFF2962FF.toInt()),

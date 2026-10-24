@@ -125,7 +125,7 @@ object LauncherBackgrounds {
             var loaded: LoadedWallpaper? = null
             var published = false
             try {
-                withContext(DispatcherProvider.io) { loaded = loadWallpaper(configured, cached) }
+                withContext(DispatcherProvider.artwork) { loaded = loadWallpaper(configured, cached) }
                 if (!wallpaperRequests.isCurrent(img, generation) || !alive() ||
                     requestedCacheGeneration != cacheGeneration || sources(profilePrefs) != configured) return@launch
                 val result = checkNotNull(loaded)

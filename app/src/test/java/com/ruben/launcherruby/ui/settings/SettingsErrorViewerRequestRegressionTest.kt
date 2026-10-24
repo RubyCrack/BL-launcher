@@ -243,10 +243,10 @@ class SettingsErrorViewerRequestRegressionTest {
         val entry = AppErrorLog.list(activity).single()
         val harness = Harness(activity, controller, lifecycle, io, main, entry, errors)
 
-        // DispatcherProvider.io is initialized before replacement so the original value can be
+        // DispatcherProvider.storage is initialized before replacement so the original value can be
         // restored even though the production field is a Kotlin val.
-        val originalIo = DispatcherProvider.io
-        val ioField = DispatcherProvider::class.java.getDeclaredField("io")
+        val originalIo = DispatcherProvider.storage
+        val ioField = DispatcherProvider::class.java.getDeclaredField("storage")
         val ioBase = unsafe.staticFieldBase(ioField)
         val ioOffset = unsafe.staticFieldOffset(ioField)
         unsafe.putObjectVolatile(ioBase, ioOffset, io)

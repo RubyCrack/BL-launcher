@@ -9,7 +9,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** A stalled kernel read occupies one process worker, never a queue of Activity callbacks. */
 internal class ThermalSensorReader(private val sample: () -> ThermalZonePolicy.Reading?) {
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.io)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private var pending: Deferred<ThermalZonePolicy.Reading?>? = null
 
     suspend fun read(timeoutMs: Long = 2_000L): ThermalZonePolicy.Reading? {

@@ -83,7 +83,7 @@ internal class SettingsDashboardPreviews(
                     val decoded = ArrayList<Bitmap>(requested.size)
                     var published = false
                     try {
-                        withContext(DispatcherProvider.io) {
+                        withContext(DispatcherProvider.artwork) {
                             for ((view, spec) in requested) {
                                 ensureActive()
                                 val options = BitmapFactory.Options().apply {

@@ -47,7 +47,7 @@ internal class ProfilePhotoSelectionController(
             var persistenceAttempted = false
             try {
                 val path = copyImage(uri, destination.name) ?: throw IOException("No se pudo copiar la imagen")
-                val valid = withContext(DispatcherProvider.io) {
+                val valid = withContext(DispatcherProvider.artwork) {
                     ImageDecode.decodeForDisplay(path, 128)?.let { it.recycle(); true } ?: false
                 }
                 if (!valid) throw IOException("Imagen no válida")
@@ -55,7 +55,7 @@ internal class ProfilePhotoSelectionController(
                 publicationLocks[slot.ordinal].withLock {
                     currentCoroutineContext().ensureActive()
                     if (request != generations[slot.ordinal]) return@withLock
-                    withContext(DispatcherProvider.io) {
+                    withContext(DispatcherProvider.storage) {
                         persistenceAttempted = true
                         replaced = prefs.replaceStringsSync(mapOf(key to path))
                     }
@@ -68,7 +68,7 @@ internal class ProfilePhotoSelectionController(
                 android.util.Log.w("ProfilePhotoSelection", "No se pudo guardar la imagen", error)
                 onFailure()
             } finally {
-                withContext(DispatcherProvider.io + NonCancellable) {
+                withContext(DispatcherProvider.storage + NonCancellable) {
                     val obsolete = replaced?.get(key)?.let(::File)
                         ?: destination.takeIf { !persistenceAttempted }
                     obsolete?.takeUnless { it == destination && replaced != null }

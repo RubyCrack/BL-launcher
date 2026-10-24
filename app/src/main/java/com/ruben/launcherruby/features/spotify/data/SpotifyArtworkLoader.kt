@@ -12,7 +12,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -48,7 +48,7 @@ internal class SpotifyArtworkLoader(context: Context, private val callFactory: C
             .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
     }
 
-    suspend fun load(profileId: String, generation: Long, url: String, sizePx: Int): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(profileId: String, generation: Long, url: String, sizePx: Int): Bitmap? = withContext(DispatcherProvider.network) {
         if ((profileId != "PAPA" && profileId != "RUBEN") || sizePx <= 0) return@withContext null
         val address = allowedUrl(url) ?: return@withContext null
         val key = synchronized(lock) {
@@ -63,16 +63,19 @@ internal class SpotifyArtworkLoader(context: Context, private val callFactory: C
                     memory.get(key)?.let { return@withPermit it }
                 }
                 val shouldPurge = synchronized(lock) { purgeDisk.also { purgeDisk = false } }
-                if (shouldPurge && callFactory == null) disk.evictAll()
+                if (shouldPurge && callFactory == null) withContext(DispatcherProvider.storage) { disk.evictAll() }
                 val bytes = download(key, address) ?: return@withPermit null
                 var decoded: Bitmap? = null
                 try {
-                    decoded = decode(bytes, key.size) ?: return@withPermit null
+                    withContext(DispatcherProvider.artwork) {
+                        decoded = decode(bytes, key.size)
+                    }
+                    val image = decoded ?: return@withPermit null
                     currentCoroutineContext().ensureActive()
                     synchronized(lock) {
                         if (!current(key)) return@withPermit null
-                        memory.put(key, decoded)
-                        decoded.also { decoded = null }
+                        memory.put(key, image)
+                        image.also { decoded = null }
                     }
                 } finally { decoded?.recycle() }
             }

@@ -59,7 +59,7 @@ internal class SettingsHealthActionsController(
             if (mapActionJob?.isActive == true) return@setOnClickListener
             val appContext = activity.applicationContext
             mapActionJob = activity.lifecycleScope.launch {
-                val (state, resolvedTarget) = withContext(DispatcherProvider.io) {
+                val (state, resolvedTarget) = withContext(DispatcherProvider.telemetry) {
                     val state = MapDiagnostics.inspect(appContext)
                     val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
                     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
