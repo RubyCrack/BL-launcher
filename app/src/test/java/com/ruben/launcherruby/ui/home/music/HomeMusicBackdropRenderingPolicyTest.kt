@@ -38,33 +38,21 @@ class HomeMusicBackdropRenderingPolicyTest {
         assertEquals(0.96875f, tall.bottom, 0.0001f)
     }
 
-    @Test
-    fun uniformScrimProtectsEveryProfileWithoutBrightBands() {
-        val classic = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CLASSIC, 500, 180)
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.35f, 0.25f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.516f, 0.25f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.10f, 0.612f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(classic, 0.516f, 0.612f))
+    @Test(expected = IllegalArgumentException::class)
+    fun zeroViewportCannotAllocateAnOutput() { HomeMusicBackdropRenderingPolicy.outputSize(0, 480) }
 
-        val card = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 348, 340)
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 50f / 340f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 70f / 340f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 102f / 340f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(card, 0.50f, 137f / 340f))
+    @Test(expected = IllegalArgumentException::class)
+    fun negativeViewportCannotAllocateAnOutput() { HomeMusicBackdropRenderingPolicy.outputSize(800, -1) }
 
-        val tallerCard = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 348, 421)
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(tallerCard, 0.50f, 137f / 421f))
-        assertTrue("viewport resize changes the render key geometry", card != tallerCard)
+    @Test(expected = IllegalArgumentException::class)
+    fun emptyArtworkCannotProduceACrop() { HomeMusicBackdropRenderingPolicy.centerCrop(0, 480, 320, 180) }
 
-        val performance = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.PERFORMANCE, 420, 132)
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(performance, 0.10f, 0.50f))
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(performance, 138f / 420f, 0.50f))
+    @Test fun extremeAspectRatiosKeepAtLeastOnePixelWithinBudget() {
+        assertEquals(HomeMusicBackdropOutputSize(1, 384), HomeMusicBackdropRenderingPolicy.outputSize(1, Int.MAX_VALUE))
+        assertEquals(HomeMusicBackdropOutputSize(384, 1), HomeMusicBackdropRenderingPolicy.outputSize(Int.MAX_VALUE, 1))
     }
 
-    @Test
-    fun tightCardUsesTheSameUniformProtection() {
-        val tightCard = HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 200, 100)
-        assertEquals(179, HomeMusicBackdropRenderingPolicy.scrimAlphaAt(tightCard, 0.5f, 0.5f))
+    @Test fun matchingAspectRatioPreservesWholeSource() {
+        assertEquals(HomeMusicBackdropCrop(0f, 0f, 1f, 1f), HomeMusicBackdropRenderingPolicy.centerCrop(1600, 900, 320, 180))
     }
-
 }

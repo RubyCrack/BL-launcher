@@ -6,6 +6,8 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.util.Log
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropGeometry
@@ -64,14 +66,9 @@ object BlurUtils {
                 colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.92f) })
             }
             canvas.drawBitmap(original, sourceRect, bounds, artworkPaint)
-            val pixels = IntArray(size.width * size.height)
-            renderingBitmap.getPixels(pixels, 0, size.width, 0, 0, size.width, size.height)
-            val scale = size.width.toFloat() / geometry.viewportWidth
-            val radius = (geometry.blurRadiusPx * scale).roundToInt().coerceIn(1, 12)
-            MusicBackdropSoftBlur.apply(pixels, size.width, size.height, radius)
-            renderingBitmap.setPixels(pixels, 0, size.width, 0, 0, size.width, size.height)
-            // One uniform scrim: even white artwork remains readable, without rectangular bands.
+            // Bound every channel to 76, including white artwork under moving metadata/controls.
             canvas.drawColor(SCRIM_COLOR)
+            drawScrim(canvas, size.width.toFloat(), size.height.toFloat())
 
             copyOutput(renderingBitmap)
         } catch (error: OutOfMemoryError) {
@@ -85,7 +82,20 @@ object BlurUtils {
         }
     }
 
+    private fun drawScrim(canvas: Canvas, width: Float, height: Float) {
+        val edge = HomeMusicBackdropRenderingPolicy.EDGE_FADE_FRACTION
+        val positions = floatArrayOf(0f, edge, 1f - edge, 1f)
+        val colors = intArrayOf(BACKDROP_BASE_COLOR, BACKDROP_BASE_COLOR and 0x00FFFFFF,
+            BACKDROP_BASE_COLOR and 0x00FFFFFF, BACKDROP_BASE_COLOR)
+        val paint = Paint().apply {
+            shader = LinearGradient(0f, 0f, width, 0f, colors, positions, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, width, height, paint)
+        paint.shader = LinearGradient(0f, 0f, 0f, height, colors, positions, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, width, height, paint)
+    }
+
     private const val TAG = "BlurUtils"
     private const val BACKDROP_BASE_COLOR = 0xFF0D0D0D.toInt()
-    private const val SCRIM_COLOR = 0xB3000000.toInt()
+    private const val SCRIM_COLOR = HomeMusicBackdropRenderingPolicy.MIN_SCRIM_ALPHA shl 24
 }

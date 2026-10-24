@@ -18,17 +18,17 @@ internal data class HomeMusicBackdropCrop(
     val bottom: Float
 )
 
-/** Only bitmap-affecting inputs belong in the cache key; metadata movement needs no new blur. */
+/** Only bitmap-affecting inputs belong in the cache key. */
 internal data class HomeMusicBackdropGeometry(
     val profile: HomeMusicBackdropProfile,
     val viewportWidth: Int,
-    val viewportHeight: Int,
-    val blurRadiusPx: Int = 8
+    val viewportHeight: Int
 )
 
 internal object HomeMusicBackdropRenderingPolicy {
     const val MAX_EDGE_PX = 384
-    const val SINGLE_SCRIM_ALPHA = 0xB3
+    const val MIN_SCRIM_ALPHA = 0xB3
+    const val EDGE_FADE_FRACTION = 0.16f
 
     fun outputSize(viewWidth: Int, viewHeight: Int): HomeMusicBackdropOutputSize {
         require(viewWidth > 0 && viewHeight > 0)
@@ -52,7 +52,4 @@ internal object HomeMusicBackdropRenderingPolicy {
         }
     }
 
-    /** Uniform protection avoids visible seams even with nearly white artwork. */
-    @Suppress("UNUSED_PARAMETER")
-    fun scrimAlphaAt(geometry: HomeMusicBackdropGeometry, x: Float, y: Float): Int = SINGLE_SCRIM_ALPHA
 }

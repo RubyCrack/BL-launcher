@@ -63,7 +63,7 @@ class HomeMusicBackdropController(
 
         val geometryChanged = backdropState.clearIfGeometryChanged(geometry)
         if (geometryChanged) {
-            // A resized viewport needs a new crop and blur radius.
+            // A resized viewport needs a new crop and perimeter fades.
             cancelBackdropWork()
             showFallback()
         }

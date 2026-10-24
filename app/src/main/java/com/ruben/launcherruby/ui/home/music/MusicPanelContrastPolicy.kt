@@ -4,7 +4,7 @@ package com.ruben.launcherruby.ui.home.music
 internal object MusicPanelContrastPolicy {
     const val WORST_MUSIC_SURFACE = 0xFF4C4C4C.toInt()
     const val INACTIVE_FOREGROUND = 0xFFE0E0E4.toInt()
-    const val PROGRESS_TRACK = 0xFF85858D.toInt()
+    const val PROGRESS_TRACK = 0xFFBDBDC4.toInt()
     private const val MIN_FOREGROUND_CONTRAST = 4.5
 
     /** Preserves safe accents, otherwise lifts RGB toward white only as far as necessary. */

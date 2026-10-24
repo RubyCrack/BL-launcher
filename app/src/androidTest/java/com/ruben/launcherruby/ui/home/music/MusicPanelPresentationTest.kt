@@ -464,7 +464,7 @@ class MusicPanelPresentationTest {
         val output = requireNotNull(BlurUtils.createMusicBackdrop(source, geometry))
         val whitePixels = IntArray(output.width * output.height)
         output.getPixels(whitePixels, 0, output.width, 0, 0, output.width, output.height)
-        assertTrue("White artwork has no dark or bright bands", whitePixels.all { it == whitePixels[0] })
+        assertTrue("Perimeter fades preserve the global contrast bound", whitePixels.all { maxChannel(it) <= 76 })
         val scaleX = output.width / geometry.viewportWidth.toFloat()
         val scaleY = output.height / geometry.viewportHeight.toFloat()
         val foreground = (anchors.horizontalContent + anchors.headerContent + anchors.lowerContent + anchors.bottomControls)

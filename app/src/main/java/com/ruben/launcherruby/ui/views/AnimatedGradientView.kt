@@ -5,6 +5,7 @@ import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 
 /**
  * AnimatedGradientView v5.5 — Low-GPU & Zero-Allocation Edition
@@ -82,6 +83,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var canvasAmpRange = 0.28f
     private var canvasIntensity = "medium"
 
+    private val frameScheduler = ViewFrameScheduler(this, 100L) { animadorActivo }
+
     private val animRunnable: Runnable = Runnable {
         if (!animadorActivo) return@Runnable
 
@@ -102,7 +105,7 @@ class AnimatedGradientView @JvmOverloads constructor(
                 0f
             }
             matrizSucia = true
-            invalidate()
+            frameScheduler.request()
         }
 
         if (animadorActivo && !staticPresentation) {
@@ -159,7 +162,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         musicPanelPresentation = enabled
         updateMiddleStop()
         buildShader()
-        postInvalidateOnAnimation()
+        requestPresentationDraw()
     }
 
     /** A static palette cannot be restarted by generic lifecycle or motion callbacks. */
@@ -169,7 +172,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         recomputarAnimador()
         matrizSucia = true
         buildShader()
-        invalidate()
+        requestPresentationDraw()
     }
 
     /** Caps only configured palette colors; no extra scrim draw or per-frame work. */
@@ -196,7 +199,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         gradientColors[1] = colorFondo
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)
         buildShader()
-        postInvalidateOnAnimation()
+        requestPresentationDraw()
     }
 
     fun setCanvasMode(enabled: Boolean) {
@@ -207,11 +210,8 @@ class AnimatedGradientView @JvmOverloads constructor(
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
         actualizarOscilacion()
         buildShader()
-        postInvalidateOnAnimation()
-        if (enabled && animadorActivo) {
-            removeCallbacks(animRunnable)
-            post(animRunnable)
-        }
+        requestPresentationDraw()
+        updateFrameInterval()
     }
 
     fun setCanvasIntensity(mode: String) {
@@ -222,7 +222,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
         if (normalized == canvasIntensity) return
         canvasIntensity = normalized
-        val oldThrottle = canvasThrottleMs
         when (normalized) {
             "soft" -> {
                 canvasThrottleMs = 90L
@@ -254,11 +253,8 @@ class AnimatedGradientView @JvmOverloads constructor(
         gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
         actualizarOscilacion()
         buildShader()
-        postInvalidateOnAnimation()
-        if (animadorActivo && oldThrottle != canvasThrottleMs) {
-            removeCallbacks(animRunnable)
-            post(animRunnable)
-        }
+        requestPresentationDraw()
+        updateFrameInterval()
     }
 
     // Intención del controlador (Activity): si quiere que se anime (p. ej. música sonando).
@@ -322,7 +318,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         if (matrizSucia) {
-            if (staticPresentation) {
+            if (staticPresentation || !animadorActivo) {
                 shaderMatrix.reset()
             } else {
                 val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
@@ -362,15 +358,26 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (animadorActivo == activo) return
         animadorActivo = activo
         removeCallbacks(animRunnable)
+        if (!activo) frameScheduler.cancel()
+        buildShader()
         if (activo) {
             ultimoTickMs = 0L   // primer tick sin salto: la fase continúa desde donde se pausó
             post(animRunnable)
         }
     }
 
+    private fun requestPresentationDraw() {
+        if (!isAttachedToWindow || !isShown || windowVisibility != VISIBLE) return
+        if (animadorActivo) frameScheduler.request() else invalidate()
+    }
+
+    private fun updateFrameInterval() {
+        frameScheduler.updateInterval(AnimatedGradientAnimationPolicy.frameIntervalMs(canvasMode, canvasThrottleMs))
+    }
+
     private fun buildShader() {
         if (radio <= 0f) return
-        val newShader = if (staticPresentation) {
+        val newShader = if (staticPresentation || !animadorActivo) {
             LinearGradient(0f, 0f, anchura, altura, staticGradientColors, null, Shader.TileMode.CLAMP)
         } else if (musicPanelPresentation) {
             LinearGradient(

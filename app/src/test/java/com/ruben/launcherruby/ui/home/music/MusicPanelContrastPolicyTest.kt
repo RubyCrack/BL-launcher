@@ -34,7 +34,7 @@ class MusicPanelContrastPolicyTest {
     @Test
     fun inactiveModesAndProgressTrackHaveStableContrastWithoutTransparency() {
         assertTrue(contrast(MusicPanelContrastPolicy.INACTIVE_FOREGROUND) >= 4.5)
-        assertTrue(contrast(MusicPanelContrastPolicy.PROGRESS_TRACK) >= 2.0)
+        assertTrue(contrast(MusicPanelContrastPolicy.PROGRESS_TRACK) >= 4.5)
         assertEquals(255, MusicPanelContrastPolicy.PROGRESS_TRACK ushr 24)
     }
 

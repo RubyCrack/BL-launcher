@@ -22,6 +22,6 @@ internal object HomeMusicBackdropGeometryResolver {
         val width = parent.width - parent.paddingLeft - parent.paddingRight
         val height = parent.height - parent.paddingTop - parent.paddingBottom
         if (width <= 0 || height <= 0 || density <= 0f) return null
-        return HomeMusicBackdropGeometry(profile, width, height, (8f * density + .5f).toInt().coerceAtLeast(1))
+        return HomeMusicBackdropGeometry(profile, width, height)
     }
 }
