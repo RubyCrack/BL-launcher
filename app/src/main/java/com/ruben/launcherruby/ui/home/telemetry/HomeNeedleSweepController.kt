@@ -6,6 +6,7 @@ import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 
 internal data class NeedleSweepReading(val rpm: Int, val speed: Int)
 
@@ -14,7 +15,8 @@ internal class HomeNeedleSweepController(
     private val applyValues: (rpm: Int, speed: Int) -> Unit,
     private val currentReading: () -> NeedleSweepReading?,
     private val isHostDestroyed: () -> Boolean,
-    private val onCompleted: () -> Unit
+    private val onCompleted: () -> Unit,
+    private val canAnimate: () -> Boolean = { true }
 ) {
     var isActive = false
         private set
@@ -23,7 +25,7 @@ internal class HomeNeedleSweepController(
     private var animatorSet: AnimatorSet? = null
 
     fun start(): Boolean {
-        if (hasPerformedSweep) return false
+        if (hasPerformedSweep || isHostDestroyed() || !canAnimate()) return false
         hasPerformedSweep = true
         isActive = true
 
@@ -32,19 +34,20 @@ internal class HomeNeedleSweepController(
             duration = SWEEP_UP_DURATION_MS
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { animator ->
+                if (!canAnimate()) { cancelAndRestore(); return@addUpdateListener }
                 val fraction = animator.animatedValue as Float
-                applyValues((MAX_RPM * fraction).toInt(), (MAX_SPEED * fraction).toInt())
+                applyValues((MAX_RPM * fraction).toInt(), currentReading()?.speed ?: 0)
             }
         }
         val sweepDown = ValueAnimator.ofFloat(1f, 0f).apply {
             duration = SWEEP_DOWN_DURATION_MS
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
+                if (!canAnimate()) { cancelAndRestore(); return@addUpdateListener }
                 val fraction = animator.animatedValue as Float
                 val reading = currentReading()
                 val rpm = (MAX_RPM * fraction).toInt().coerceAtLeast(reading?.rpm ?: 0)
-                val speed = (MAX_SPEED * fraction).toInt().coerceAtLeast(reading?.speed ?: 0)
-                applyValues(rpm, speed)
+                applyValues(rpm, reading?.speed ?: 0)
             }
         }
 
@@ -63,8 +66,8 @@ internal class HomeNeedleSweepController(
                     }
                 }
             })
-            start()
         }
+        animatorSet?.start()
         return true
     }
 
@@ -74,11 +77,23 @@ internal class HomeNeedleSweepController(
         isActive = false
     }
 
-    private companion object {
-        const val MAX_RPM = 8_000
-        const val MAX_SPEED = 240
-        const val SWEEP_UP_DURATION_MS = 800L
-        const val SWEEP_DOWN_DURATION_MS = 600L
+    fun cancelAndRestore() {
+        val wasActive = isActive
+        cancel()
+        if (wasActive && !isHostDestroyed()) onCompleted()
+    }
+
+    companion object {
+        internal fun allowsSweep(
+            speedKmh: Int?,
+            reverseActive: Boolean,
+            thermalLevel: ThermalLevel,
+            motionAllowed: Boolean
+        ): Boolean = (speedKmh ?: 0) <= 0 && !reverseActive && thermalLevel == ThermalLevel.NORMAL && motionAllowed
+
+        private const val MAX_RPM = 8_000
+        private const val SWEEP_UP_DURATION_MS = 800L
+        private const val SWEEP_DOWN_DURATION_MS = 600L
     }
 }
 

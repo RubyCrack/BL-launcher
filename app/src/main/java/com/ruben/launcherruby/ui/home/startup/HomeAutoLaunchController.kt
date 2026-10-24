@@ -47,7 +47,8 @@ class HomeAutoLaunchController(
     private val isUserBusyInSettings: () -> Boolean = { false },
     private val stayedInApp: (String, Long) -> Boolean? = { pkg, since ->
         AutoLaunchForegroundCheck.stayedInPackage(appContext, pkg, since)
-    }
+    },
+    private val isStartupUiReady: () -> Boolean = { true }
 ) {
     private val bootIdActual: String? by lazy(LazyThreadSafetyMode.NONE) {
         BootSessionPolicy.leerBootIdActual()
@@ -55,6 +56,7 @@ class HomeAutoLaunchController(
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var destroyed = false
     private var launchJob: kotlinx.coroutines.Job? = null
+    private var launchDelayPending = false
     private var returnJob: kotlinx.coroutines.Job? = null
     private var selectionTarget: AutoLaunchTarget? = null
     private var returnPlan: Plan? = null
@@ -97,23 +99,37 @@ class HomeAutoLaunchController(
         }
     )
 
-    fun schedulePostStartup() {
+    fun onStartupFocusChanged(hasFocus: Boolean) {
         if (destroyed) return
+        if (hasFocus) {
+            schedulePostStartup()
+        } else if (launchDelayPending) {
+            // The first app also loses Home focus; only retire the initial countdown.
+            launchDelayPending = false
+            launchJob?.cancel()
+            launchJob = null
+        }
+    }
+
+    fun schedulePostStartup() {
+        if (destroyed || !isStartupUiReady()) return
         val activeProfile = profilePrefs.activeProfile
         if (activeProfile in autoLaunchExecutedProfiles || yaLanzadoEnEsteArranque()) return
         if (launchJob?.isActive == true || !autoLaunchEnabled()) return
+        launchDelayPending = true
         launchJob = lifecycleScope.launch {
             delay(AUTO_LAUNCH_INITIAL_DELAY_MS)
-            if (!hostAvailable() || !isLauncherForeground() || !autoLaunchEnabled() ||
+            launchDelayPending = false
+            if (!hostAvailable() || !isLauncherForeground() || !isStartupUiReady() || !autoLaunchEnabled() ||
                 profilePrefs.activeProfile != activeProfile) return@launch
             val plan = readPlan()
             val packages = listOf(plan.first, plan.second).distinct().mapNotNull(::resolveLaunchablePackage)
             if (packages.isEmpty()) return@launch
             val sequence = StartupAppSequence(
                 canRun = { hostAvailable() && isCurrent(plan) },
-                isHomeForeground = isLauncherForeground,
+                isHomeForeground = { isLauncherForeground() && isStartupUiReady() },
                 stillInApp = { target ->
-                    withContext(DispatcherProvider.telemetry) { stayedInApp(target.packageName, target.openedAtMs) == true }
+                    withContext(DispatcherProvider.telemetry) { stayedInApp(target.packageName, target.openedAtMs) }
                 },
                 isAlreadyPlaying = isAlreadyPlaying,
                 tryResumeInBackground = tryResumeInBackground,
@@ -136,6 +152,7 @@ class HomeAutoLaunchController(
 
     /** Home returning invalidates the whole sequence, including delayed music confirmation. */
     fun onHomeResumed() {
+        launchDelayPending = false
         launchJob?.cancel()
         launchJob = null
         selectionTarget = null

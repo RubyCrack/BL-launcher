@@ -14,6 +14,7 @@ interface HomeDashboardPresentation {
     fun renderWeather(state: WeatherUiState)
     fun onGpsSpeed(speedKmh: Int?)
     fun setSpeedUnit(inKm: Boolean)
+    /** Decorative needle only; numeric readings remain owned by real telemetry. */
     fun renderSweep(rpm: Int, speed: Int?)
     fun invalidateTelemetryCache() {}
     fun start() {}

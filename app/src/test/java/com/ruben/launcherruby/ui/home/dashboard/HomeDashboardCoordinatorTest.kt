@@ -2,12 +2,38 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.HomeViewModel
+import com.ruben.launcherruby.ui.home.TelemetryUiState
+import com.ruben.launcherruby.ui.home.WeatherUiState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import sun.misc.Unsafe
 
 class HomeDashboardCoordinatorTest {
+    @Test fun sweepCompletionRestoresTheCurrentSnapshotWithoutANewCanEmission() {
+        val home = home()
+        val model = unsafe.allocateInstance(HomeViewModel::class.java) as HomeViewModel
+        val readings = MutableStateFlow(TelemetryUiState(rpm = 800, rpmText = "800", speed = 0))
+        setField(model, "_telemetryUiState", readings)
+        setField(model, "telemetryUiState", readings)
+        setField(home, "viewModel\$delegate", lazyOf(model))
+        val coordinator = HomeDashboardCoordinator { 100L }
+        coordinator.attach(home)
+        val dashboard = RecordingDashboard()
+        setField(coordinator, "activeDashboard", dashboard)
+        @Suppress("UNCHECKED_CAST")
+        val complete = field(coordinator.needleSweepController, "onCompleted") as () -> Unit
+        complete()
+        assertSame(readings.value, dashboard.lastTelemetry)
+        assertEquals(0, dashboard.syntheticWrites)
+        readings.value = readings.value.copy(rpm = 1200, rpmText = "1200", speed = 1)
+        complete()
+        assertSame(readings.value, dashboard.lastTelemetry)
+        assertEquals(0, dashboard.syntheticWrites)
+    }
+
     @Test fun attachIsLazyAndCannotReplaceOrReuseTheHost() {
         val home = home()
         val coordinator = HomeDashboardCoordinator()
@@ -92,6 +118,20 @@ class HomeDashboardCoordinatorTest {
 
     private fun setField(target: Any, name: String, value: Any) =
         target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
+
+    private class RecordingDashboard : HomeDashboardPresentation {
+        override val dashboardType = "card"
+        override val frameSection = "card"
+        override val root: android.view.View get() = error("No Android views in this test")
+        var lastTelemetry: TelemetryUiState? = null
+        var syntheticWrites = 0
+        override fun bindShell() {}
+        override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) { lastTelemetry = state }
+        override fun renderWeather(state: WeatherUiState) {}
+        override fun onGpsSpeed(speedKmh: Int?) {}
+        override fun setSpeedUnit(inKm: Boolean) {}
+        override fun renderSweep(rpm: Int, speed: Int?) { syntheticWrites++ }
+    }
 
     private companion object {
         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let {

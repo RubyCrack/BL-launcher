@@ -12,19 +12,24 @@ import androidx.core.content.edit
 internal class HomeStartupPermissionsController(
     private val activity: AppCompatActivity,
     private val prefs: SharedPreferences,
-    private val onRuntimePermissionsHandled: (StartupPermissionResult) -> Unit
+    private val onRuntimePermissionsHandled: (StartupPermissionResult) -> Unit,
+    private val onPromptStateChanged: () -> Unit = {}
 ) {
 
     // FIX-AUDIT-4: diálogo de arranque rastreado para cerrarlo en onDestroy (WindowLeaked).
     private var activeDialog: AlertDialog? = null
+    private var awaitingRuntimeResult = false
+    val isPending: Boolean get() = activeDialog != null || awaitingRuntimeResult
 
     /** Cierra el diálogo de permisos si está abierto. Llamar desde HomeActivity.onDestroy. */
     fun dismissDialogs() {
+        awaitingRuntimeResult = false
         activeDialog?.dismiss()
         activeDialog = null
     }
 
     fun requestIfNeeded(): Boolean {
+        if (isPending) return true
         if (prefs.getBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, false)) return false
 
         val missingPermissions = missingRuntimePermissions()
@@ -47,6 +52,8 @@ internal class HomeStartupPermissionsController(
                     putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
                     putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
                 }
+                awaitingRuntimeResult = true
+                onPromptStateChanged()
                 activity.requestPermissions(missingPermissions.toTypedArray(), REQ_STARTUP_PERMISSIONS)
             }
             .setNegativeButton("AHORA NO") { _, _ ->
@@ -64,14 +71,19 @@ internal class HomeStartupPermissionsController(
                 onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
             .create()
-        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) activeDialog = null
+            onPromptStateChanged()
+        }
         activeDialog = dialog
         dialog.show()
+        onPromptStateChanged()
         return true
     }
 
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_STARTUP_PERMISSIONS) return false
+        awaitingRuntimeResult = false
         val result = StartupPermissionResultPolicy.fromGrantResults(grantResults)
         prefs.edit {
             putBoolean(
@@ -80,6 +92,7 @@ internal class HomeStartupPermissionsController(
             )
         }
         onRuntimePermissionsHandled(result)
+        onPromptStateChanged()
         return true
     }
 

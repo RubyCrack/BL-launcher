@@ -11,7 +11,7 @@ class StartupAppSequenceTest {
         var now = 0L
         var current = true
         var foreground = true
-        var staysInApp = true
+        var staysInApp: Boolean? = true
         var resume = false
         var playing = false
         var completed = 0
@@ -43,6 +43,20 @@ class StartupAppSequenceTest {
         assertEquals(AutoLaunchTarget("maps", 0L), f.run("maps"))
         assertEquals(0, f.foregroundQueries)
         assertTrue(f.waits.isEmpty())
+    }
+
+    @Test fun unknownForegroundKeepsFirstReturnTargetWithoutOpeningTheSecondApp() = runBlocking {
+        val f = Fixture().apply { staysInApp = null }
+        assertEquals(AutoLaunchTarget("music", 0L), f.run("music", "maps"))
+        assertEquals(listOf("music" to 0L), f.opened)
+        assertEquals(1, f.completed)
+    }
+
+    @Test fun unknownForegroundDuringPlaybackConfirmationKeepsFirstReturnTarget() = runBlocking {
+        val f = Fixture().apply { resume = true; onWait = { if (now >= 15_000L) staysInApp = null } }
+        assertEquals(AutoLaunchTarget("maps", 0L), f.run("maps", "music"))
+        assertEquals(listOf("maps" to 0L), f.opened)
+        assertEquals(1, f.completed)
     }
 
     @Test fun failedBackgroundPlayIsConfirmedBeforeOpeningAndKeepsSecondAppTiming() = runBlocking {

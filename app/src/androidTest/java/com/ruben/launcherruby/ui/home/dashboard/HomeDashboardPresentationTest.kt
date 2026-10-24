@@ -14,9 +14,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
+import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import com.ruben.launcherruby.ui.views.ClassicSpeedometerView
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
@@ -26,6 +29,37 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HomeDashboardPresentationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun needleSweepNeverChangesRealNumericSpeedOrRpm() = instrumentation.runOnMainSync {
+        val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
+        val cardBinding = ActivityHomeCardBinding.inflate(LayoutInflater.from(context))
+        val performanceBinding = ActivityHomePerformanceBinding.inflate(LayoutInflater.from(context))
+        val cardViews = HomeViews()
+        val performanceViews = HomeViews()
+        val card = HomeCardDashboardController(cardBinding, cardViews, {}, {}, {}, {}, {})
+        val performance = HomePerformanceDashboardController(performanceBinding, performanceViews, TripComputer())
+        val reading = TelemetryUiState(rpm = 800, rpmText = "800", speed = 0)
+        for ((controller, views) in listOf(card to cardViews, performance to performanceViews)) {
+            controller.bindShell()
+            controller.renderTelemetry(reading, 100L)
+            val speed = requireNotNull(views.txtVelocidad)
+            val writes = mutableListOf<String>()
+            speed.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { writes += s.toString() }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            controller.renderSweep(8000, 240)
+            controller.renderSweep(0, null)
+            controller.invalidateTelemetryCache()
+            controller.renderTelemetry(reading, 200L)
+            assertEquals("0", speed.text.toString())
+            assertTrue("No synthetic value or missing-speed flash: $writes", writes.isEmpty())
+            controller.destroy()
+        }
+        assertEquals("800", cardBinding.txtRpmCard.text.toString())
+        assertEquals("800", performanceBinding.txtRpmPerf.text.toString())
+    }
 
     @Test fun homePresentationCallbacksReachOnlySelectedOwnerAndKeepPayloads() = instrumentation.runOnMainSync {
         // Exercise the real presentation entry points without starting shared hardware services.
@@ -70,7 +104,7 @@ class HomeDashboardPresentationTest {
             presentation.renderTelemetry(TelemetryUiState(speed = null), 200L)
             assertEquals("40", speed(binding.classicSpeedometer))
             presentation.renderSweep(3000, 90)
-            assertEquals("90", speed(binding.classicSpeedometer))
+            assertEquals("40", speed(binding.classicSpeedometer))
             presentation.renderTelemetry(TelemetryUiState(speed = 42), 300L)
             assertEquals("42", speed(binding.classicSpeedometer))
             presentation.setSpeedUnit(false)

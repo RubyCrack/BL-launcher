@@ -54,7 +54,7 @@ class HomeClassicDashboardController(
         renderSpeed(speedSource.speedKmh)
     }
 
-    override fun renderSweep(rpm: Int, speed: Int?) { renderSpeed(speed) }
+    override fun renderSweep(rpm: Int, speed: Int?) {}
 
     private val navigator = ClassicSettingsNavigator.from(context)
     private val volumeController = HomeMediaVolumeController(

@@ -18,6 +18,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
@@ -31,6 +32,58 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class HomeAutoLaunchControllerTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun modalAttentionCancelsCountdownAndDismissalRearmsTheFullDelay() {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.release.countDown()
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            lateinit var cancelled: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                cancelled = f.launchJob() as Job
+                f.startupReady = false
+                f.controller.onStartupFocusChanged(false)
+                f.controller.schedulePostStartup()
+                assertNull(f.launchJob())
+            }
+            runBlocking { cancelled.join(); delay(4_700L) }
+            instrumentation.runOnMainSync {
+                assertEquals(0, f.opened)
+                assertNull(f.prefs.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID))
+                f.startupReady = true
+                f.controller.onStartupFocusChanged(true)
+                assertEquals(0, f.opened)
+            }
+            lateinit var resumed: Job
+            instrumentation.runOnMainSync { resumed = f.launchJob() as Job }
+            runBlocking { withTimeout(8_000L) { resumed.join() } }
+            instrumentation.runOnMainSync { assertEquals(1, f.opened) }
+        }
+    }
+
+    @Test fun unknownUsageWithTwoAppsKeepsTheFirstAppsTimedReturn() = withOverlayPermission(false) {
+        Fixture().use { f ->
+            f.alreadyPlaying = false
+            f.release.countDown()
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "com.android.settings")
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_2, instrumentation.targetContext.packageName)
+            f.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "30s")
+            lateinit var launch: Job
+            instrumentation.runOnMainSync {
+                f.resume()
+                f.controller.schedulePostStartup()
+                launch = f.launchJob() as Job
+            }
+            runBlocking { withTimeout(20_000L) { launch.join() } }
+            instrumentation.runOnMainSync {
+                assertEquals(1, f.opened)
+                assertEquals("com.android.settings", (f.controllerField("selectionTarget") as AutoLaunchTarget).packageName)
+                assertTrue((f.controllerField("returnJob") as Job).isActive)
+            }
+        }
+    }
 
     @Test fun startupShowsTheReturnOverlayAndStayWaitsForTheUsersReturnTap() = withOverlayPermission(true) {
         Fixture().use { f ->
@@ -347,12 +400,17 @@ class HomeAutoLaunchControllerTest {
         var overlayReceiver: ResultReceiver? = null
         var alreadyPlaying = true
         var foreground = true
+        var startupReady = true
         var stayedInApp: Boolean? = null
         private val stores = ConcurrentHashMap<String, SharedPreferences>()
         private val prefix = "startup_regression_${UUID.randomUUID()}_"
         val context = object : ContextWrapper(instrumentation.targetContext) {
             override fun getApplicationContext(): Context = this
-            override fun startActivity(intent: Intent) { opened++; foreground = false }
+            override fun startActivity(intent: Intent) {
+                opened++
+                foreground = false
+                controller.onStartupFocusChanged(false)
+            }
             override fun startService(service: Intent): ComponentName? {
                 overlayStarts++
                 overlayDurationMs = service.getLongExtra(AutoResumeOverlayService.EXTRA_DURATION_MS, -1L)
@@ -394,9 +452,9 @@ class HomeAutoLaunchControllerTest {
         private val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         private val scope = owner.lifecycleScope
         val job = scope.coroutineContext[Job]!!
-        val controller = HomeAutoLaunchController(context, prefs, scope,
+        val controller: HomeAutoLaunchController = HomeAutoLaunchController(context, prefs, scope,
             isActivityUnavailable = { false }, isPackagePlaybackActive = { true }, isAlreadyPlaying = { alreadyPlaying },
-            isLauncherForeground = { foreground }, stayedInApp = { _, _ -> stayedInApp })
+            isLauncherForeground = { foreground }, stayedInApp = { _, _ -> stayedInApp }, isStartupUiReady = { startupReady })
         @Suppress("UNCHECKED_CAST")
         private val executed = HomeAutoLaunchController::class.java.getDeclaredField("autoLaunchExecutedProfiles")
             .apply { isAccessible = true }.get(null) as MutableSet<String>

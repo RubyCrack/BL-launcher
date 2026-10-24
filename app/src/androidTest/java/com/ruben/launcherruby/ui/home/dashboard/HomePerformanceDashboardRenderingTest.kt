@@ -72,9 +72,10 @@ class HomePerformanceDashboardRenderingTest {
             assertEquals(color, f.binding.txtThermalStatusPerf.currentTextColor)
             assertEquals(color, f.binding.txtThermalStatusCruise.currentTextColor)
         }
+        f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speed = 42))
         f.controller.renderSweep(3200, null)
-        assertEquals("3200", f.binding.txtRpmPerf.text.toString())
-        assertEquals("--", f.binding.txtVelocidadPerf.text.toString())
+        assertEquals("1500", f.binding.txtRpmPerf.text.toString())
+        assertEquals("42", f.binding.txtVelocidadPerf.text.toString())
         f.controller.invalidateTelemetryCache()
         f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speed = 42))
         assertEquals("1500", f.binding.txtRpmPerf.text.toString())
@@ -147,5 +148,19 @@ class HomePerformanceDashboardRenderingTest {
         f.binding.cruiseTripStripPerf.performClick()
         assertEquals(0.0, f.trip.distanceKm, 0.0)
         assertEquals(0L, f.trip.elapsedMillis)
+    }
+
+    @Test fun sweepRestorationBypassesThePreviousTelemetryThrottle() = instrumentation.runOnMainSync {
+        val f = fixture()
+        val reading = TelemetryUiState(rpm = 800, rpmText = "800", speed = 0)
+        val target = f.binding.tachoViewPerformance.javaClass.getDeclaredField("rpmTarget")
+            .apply { isAccessible = true }
+        f.controller.renderTelemetry(reading, 100L)
+        f.controller.renderSweep(8000, 240)
+        assertEquals(8000f, target.getFloat(f.binding.tachoViewPerformance), 0f)
+        f.controller.invalidateTelemetryCache()
+        f.controller.renderTelemetry(reading, 110L)
+        assertEquals(800f, target.getFloat(f.binding.tachoViewPerformance), 0f)
+        f.controller.destroy()
     }
 }

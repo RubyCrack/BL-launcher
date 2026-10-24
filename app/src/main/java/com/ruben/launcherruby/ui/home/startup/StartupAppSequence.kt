@@ -9,7 +9,7 @@ internal data class AutoLaunchTarget(val packageName: String, val openedAtMs: Lo
 internal class StartupAppSequence(
     private val canRun: () -> Boolean,
     private val isHomeForeground: () -> Boolean,
-    private val stillInApp: suspend (AutoLaunchTarget) -> Boolean,
+    private val stillInApp: suspend (AutoLaunchTarget) -> Boolean?,
     private val isAlreadyPlaying: (String) -> Boolean,
     private val tryResumeInBackground: (String) -> Boolean,
     private val isPlaybackActive: (String) -> Boolean,
@@ -25,8 +25,13 @@ internal class StartupAppSequence(
             val remaining = nextLaunchAt - nowMs()
             if (remaining > 0L) wait(remaining)
             if (!canRun()) return null
-            val foregroundAllowed = isHomeForeground() || target?.let { stillInApp(it) } == true
-            if (!foregroundAllowed || !canRun()) return null
+            val foregroundAllowed = if (isHomeForeground()) true else target?.let { stillInApp(it) }
+            if (!canRun()) return null
+            when (foregroundAllowed) {
+                true -> Unit
+                false -> return null
+                null -> return target
+            }
             nextLaunchAt = nowMs() + AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS
 
             if (isAlreadyPlaying(pkg)) {
@@ -36,8 +41,13 @@ internal class StartupAppSequence(
             if (tryResumeInBackground(pkg)) {
                 wait(BackgroundMusicResumePolicy.CONFIRM_DELAY_MS)
                 if (!canRun()) return null
-                val stillAllowed = isHomeForeground() || target?.let { stillInApp(it) } == true
-                if (!stillAllowed || !canRun()) return null
+                val stillAllowed = if (isHomeForeground()) true else target?.let { stillInApp(it) }
+                if (!canRun()) return null
+                when (stillAllowed) {
+                    true -> Unit
+                    false -> return null
+                    null -> return target
+                }
                 if (runCatching { isPlaybackActive(pkg) }.getOrDefault(false)) {
                     onCompleted()
                     continue

@@ -92,7 +92,11 @@ class HomeActivity : AppCompatActivity() {
             isLauncherForeground = {
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
             },
-            isUserBusyInSettings = { SettingsActivity.enPrimerPlano }
+            isUserBusyInSettings = { SettingsActivity.enPrimerPlano },
+            isStartupUiReady = {
+                dashboardCoordinator.isAttached && !dashboardCoordinator.destructionPrepared &&
+                    hasWindowFocus() && startupPermissionsControllerRef?.isPending != true && startupTasks.stages.isSettled
+            }
         )
     }
 
@@ -327,7 +331,7 @@ class HomeActivity : AppCompatActivity() {
 
     internal val startupPermissionsController: HomeStartupPermissionsController
         get() = startupPermissionsControllerRef ?: run {
-            HomeStartupPermissionsController(this, prefs) { result ->
+            HomeStartupPermissionsController(this, prefs, onRuntimePermissionsHandled = { result ->
                 telemetryCoordinator.startSensors()
                 telemetryCoordinator.updateStatusIcons()
                 startupPermissionFollowUpGate.onPermissionResult(result)
@@ -340,7 +344,7 @@ class HomeActivity : AppCompatActivity() {
                 if (allowsFollowUp) {
                     solicitarPermisoSiNecesario()
                 }
-            }
+            }, onPromptStateChanged = ::refreshStartupAutoLaunchFocus)
 
         }.also { startupPermissionsControllerRef = it }
 
@@ -428,6 +432,7 @@ class HomeActivity : AppCompatActivity() {
                     if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
             },
             aplicarNivelesTermicos = { level ->
+                dashboardCoordinator.cancelNeedleSweepIfRestricted()
                 dashboardCoordinator.classicDashboard?.setThermalLevel(level)
                 mediaCoordinator.vinylController.setThermalLevel(level)
                 mediaCoordinator.updateMiniEqualizerMotion()
@@ -599,6 +604,12 @@ class HomeActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (!dashboardCoordinator.isAttached) return
         if (hasFocus) window.ocultarBarrasSistema()
+        refreshStartupAutoLaunchFocus()
+    }
+
+    private fun refreshStartupAutoLaunchFocus() {
+        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared || !autoLaunchDelegate.isInitialized()) return
+        autoLaunchController.onStartupFocusChanged(hasWindowFocus() && startupPermissionsControllerRef?.isPending != true)
     }
 
     private fun prepareHomeDestroy() {

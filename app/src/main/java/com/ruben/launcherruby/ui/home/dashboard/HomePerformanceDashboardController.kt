@@ -53,6 +53,7 @@ class HomePerformanceDashboardController(
     override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
 
     override fun invalidateTelemetryCache() {
+        lastTachoUpdateMs = 0L
         cacheBoost = null
         cacheTelemetry = null
         cacheInstCons = null
@@ -127,8 +128,6 @@ class HomePerformanceDashboardController(
 
     override fun renderSweep(rpm: Int, speed: Int?) {
         binding.tachoViewPerformance.setRpm(rpm)
-        binding.txtRpmPerf.text = rpm.toString()
-        renderSpeed(speed)
     }
 
     fun renderDate(date: String) { binding.txtWeatherDateCruise.setTextIfChanged(date) }

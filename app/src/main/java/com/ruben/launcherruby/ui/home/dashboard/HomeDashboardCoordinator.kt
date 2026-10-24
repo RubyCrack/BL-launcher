@@ -47,7 +47,7 @@ import kotlinx.coroutines.*
 import com.ruben.launcherruby.ui.activities.HomeActivity
 
 /** Owns Classic, Card and Performance presentation and their visual lifecycle. */
-internal class HomeDashboardCoordinator {
+internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = SystemClock::uptimeMillis) {
     class Output(
         val onDetach: () -> Unit = {},
         val applyProgressColor: (Int) -> Unit = {},
@@ -287,22 +287,19 @@ internal class HomeDashboardCoordinator {
 
     internal var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
 
-    internal var cacheRealTelemetryState: TelemetryUiState? = null
-
     internal var needleSweepControllerRef: HomeNeedleSweepController? = null
 
     internal val needleSweepController: HomeNeedleSweepController
         get() = needleSweepControllerRef ?: run {
             HomeNeedleSweepController(
                 applyValues = ::aplicarValoresSweep,
-                currentReading = { cacheRealTelemetryState?.let { NeedleSweepReading(it.rpm, it.speed ?: 0) } },
-                isHostDestroyed = { host.isDestroyed || host.isFinishing },
+                currentReading = { viewModel.telemetryUiState.value.let { NeedleSweepReading(it.rpm, it.speed ?: 0) } },
+                isHostDestroyed = { destructionPrepared || activity?.let { it.isDestroyed || it.isFinishing } != false },
                 onCompleted = {
                     activeDashboard?.invalidateTelemetryCache()
-                    cacheRealTelemetryState?.let {
-                        actualizarRpmVisual(it)
-                    } ?: aplicarValoresSweep(0, null)
-                }
+                    actualizarRpmVisual(viewModel.telemetryUiState.value)
+                },
+                canAnimate = ::canRunNeedleSweep
             )
 
         }.also { needleSweepControllerRef = it }
@@ -613,18 +610,14 @@ internal class HomeDashboardCoordinator {
             )
         }
 
-        if (needleSweepController.isActive) {
-            cacheRealTelemetryState = state
-        } else {
-            actualizarRpmVisual(state)
-        }
+        actualizarRpmVisual(state)
 
         actualizarIconosEstadoSiProcede()
         refreshDrivingMotion()
     }
 
     internal fun actualizarRpmVisual(state: TelemetryUiState) {
-        activeDashboard?.renderTelemetry(state, SystemClock.uptimeMillis())
+        activeDashboard?.renderTelemetry(state, uptimeMillis())
     }
 
     internal fun aplicarValoresSweep(rpm: Int, speed: Int?) {
@@ -649,8 +642,30 @@ internal class HomeDashboardCoordinator {
 
     internal fun refreshDrivingMotion() {
         output?.onDrivingSpeedChanged?.invoke()
+        cancelNeedleSweepIfRestricted()
         val allowed = isTransitionMotionAllowed()
         if (decorativeMotionGate.shouldCancel(allowed)) cancelDecorativeTransitions()
+    }
+
+    private fun canRunNeedleSweep(): Boolean {
+        if (!isTransitionMotionAllowed() || performanceSafetyController.isActive) return false
+        val gps = host.telemetryCoordinator.speedSnapshot
+        val gpsSpeed = gps.speedKmh.takeIf {
+            gps.lastFixAtMs > 0L && SystemClock.elapsedRealtime() - gps.lastFixAtMs in 0 until 5_000L
+        }
+        val speed = maxOf(viewModel.telemetryUiState.value.speed ?: 0, gpsSpeed ?: 0)
+        return HomeNeedleSweepController.allowsSweep(
+            speedKmh = speed,
+            reverseActive = JancarMcuEventMonitor.state.value.reverseActive,
+            thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,
+            motionAllowed = prefsCache.motion.transitions
+        )
+    }
+
+    internal fun cancelNeedleSweepIfRestricted() {
+        if (needleSweepControllerRef?.isActive == true && !canRunNeedleSweep()) {
+            needleSweepControllerRef?.cancelAndRestore()
+        }
     }
 
     internal fun isTransitionMotionAllowed(): Boolean = !detached && activity != null && (output?.hostResumed?.invoke() == true) &&
@@ -663,6 +678,7 @@ internal class HomeDashboardCoordinator {
         )
 
     internal fun cancelDecorativeTransitions() {
+        needleSweepControllerRef?.cancelAndRestore()
         decorativeMotionGate.forceCancel()
         output?.stopMusicText?.invoke()
         activeDashboard?.root?.let {

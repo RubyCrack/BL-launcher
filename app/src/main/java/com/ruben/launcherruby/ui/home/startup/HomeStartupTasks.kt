@@ -103,6 +103,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                 onCompleted = {
                     PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
                     PerfProbe.mark("Home.startup.complete")
+                    activity.autoLaunchController.schedulePostStartup()
                 }
             ).also { stagesRef = it }
         }
@@ -142,7 +143,6 @@ internal class HomeStartupTasks(activity: HomeActivity) {
         startupOperationRunner.run("essentials.auto_resume_callback") {
             activity.mediaCoordinator.bindManagerCallbacks()
         }
-        startupOperationRunner.run("essentials.auto_launch", activity.autoLaunchController::schedulePostStartup)
         startupOperationRunner.run("essentials.health", activity.startupHealthController::scheduleCheck)
         startupOperationRunner.run("essentials.milestone") { PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY) }
         startupOperationRunner.run("essentials.end_mark") { PerfProbe.mark("Home.startup.essentials.end") }
