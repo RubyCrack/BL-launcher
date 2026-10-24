@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.ui.common.ViewFrameScheduler
+import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import com.ruben.launcherruby.testing.MotionTestActivity
 import org.junit.After
 import org.junit.Assert.*
@@ -176,11 +177,12 @@ class InstrumentMotionVisibilityTest {
     @Test fun frameRequestsShareThirtyFpsBudgetAndCancelHiddenOrDetachedDeliveries() {
         for (factory in listOf<() -> View>(
             { AngularTachoView(activity) },
+            { ClassicSpeedometerView(activity) },
             { CircularGaugeView(activity).apply { configure(0f, 100f, "Test", "", android.graphics.Color.CYAN) } }
         )) {
             val view = attach(factory)
             val scheduler = field<ViewFrameScheduler>(view, "frameScheduler")
-            val gate = field<Any>(scheduler, "gate")
+            val gate = field<FrameIntervalGate>(scheduler, "gate")
             val lastFrame = gate.javaClass.getDeclaredField("lastFrameMs").apply { isAccessible = true }
             instrumentation.runOnMainSync {
                 scheduler.cancel()
@@ -188,7 +190,7 @@ class InstrumentMotionVisibilityTest {
                 val admittedAt = lastFrame.get(gate) as Long
                 repeat(20) { scheduler.request() }
                 assertEquals("Repeated requests must retain one frame deadline", admittedAt, lastFrame.get(gate))
-                assertEquals(admittedAt + 33L, field<Long>(scheduler, "nextFrameAtMs"))
+                assertEquals(if (view is ClassicSpeedometerView) 34L else 33L, gate.delayUntilNextFrame(admittedAt))
                 parent.visibility = View.GONE
                 assertNull(lastFrame.get(gate))
             }

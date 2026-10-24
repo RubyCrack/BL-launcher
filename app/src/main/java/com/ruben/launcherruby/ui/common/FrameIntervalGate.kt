@@ -23,10 +23,15 @@ internal class FrameIntervalGate(
         lastFrameMs = null
     }
 
+    fun delayUntilNextFrame(nowMs: Long): Long {
+        val previous = lastFrameMs ?: return 0L
+        if (nowMs < previous) return 0L
+        return (minIntervalMs - (nowMs - previous)).coerceAtLeast(0L)
+    }
+
     fun updateInterval(minIntervalMs: Long) {
         require(minIntervalMs > 0L) { "minIntervalMs must be positive" }
         if (this.minIntervalMs == minIntervalMs) return
         this.minIntervalMs = minIntervalMs
-        reset()
     }
 }

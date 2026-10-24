@@ -2,32 +2,49 @@ package com.ruben.launcherruby.ui.common
 
 import android.os.SystemClock
 import android.view.View
+import java.util.function.Consumer
+import java.util.function.LongSupplier
+import java.util.function.ObjLongConsumer
 
-/** Coalesces redraw requests; each view still owns when its animation is allowed. */
+/** Coalesces redraw requests; null admits fresh data immediately with animations disabled by the view. */
 internal class ViewFrameScheduler(
-    private val view: View,
-    private val intervalMs: Long,
-    private val canRender: () -> Boolean
+    private var intervalMs: Long?,
+    private val canRender: () -> Boolean,
+    private val clock: LongSupplier,
+    private val invalidate: Runnable,
+    private val postDelayed: ObjLongConsumer<Runnable>,
+    private val removeCallbacks: Consumer<Runnable>,
 ) {
-    private val gate = FrameIntervalGate(intervalMs)
-    private var nextFrameAtMs = 0L
+    // Primitive SAMs avoid boxing uptime/delay on every animation request.
+    constructor(view: View, intervalMs: Long?, canRender: () -> Boolean) : this(
+        intervalMs, canRender, LongSupplier { SystemClock.uptimeMillis() }, Runnable { view.invalidate() },
+        ObjLongConsumer { task, delay -> view.postDelayed(task, delay) }, Consumer { view.removeCallbacks(it) },
+    )
+
+    private val gate = FrameIntervalGate(intervalMs ?: 1L)
     private val frame = Runnable { request() }
 
     fun request() {
-        view.removeCallbacks(frame)
+        removeCallbacks.accept(frame)
         if (!canRender()) return
-        val nowMs = SystemClock.uptimeMillis()
+        val nowMs = clock.asLong
+        if (intervalMs == null) gate.reset()
         if (gate.shouldRun(nowMs)) {
-            nextFrameAtMs = nowMs + intervalMs
-            view.invalidate()
+            invalidate.run()
         } else {
-            view.postDelayed(frame, (nextFrameAtMs - nowMs).coerceAtLeast(1L))
+            postDelayed.accept(frame, gate.delayUntilNextFrame(nowMs))
         }
     }
 
     fun cancel() {
-        view.removeCallbacks(frame)
+        removeCallbacks.accept(frame)
         gate.reset()
-        nextFrameAtMs = 0L
+    }
+
+    fun updateInterval(intervalMs: Long?) {
+        if (this.intervalMs == intervalMs) return
+        if (intervalMs != null) gate.updateInterval(intervalMs)
+        this.intervalMs = intervalMs
+        request()
     }
 }

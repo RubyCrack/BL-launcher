@@ -1,13 +1,32 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClassicSpeedometerStateTest {
 
+    @Test fun availabilityComesFromTheSpeedAndNeverFromFormattedText() {
+        assertFalse(ClassicSpeedometerState.from(null).hasData)
+        assertFalse(ClassicSpeedometerState.from(-1).hasData)
+        assertTrue(ClassicSpeedometerState.from(0).hasData)
+        assertTrue(ClassicSpeedometerState.from(214).hasData)
+    }
+
+    @Test fun fullDigitalValuesArePreservedInBothUnits() {
+        for ((speed, mph) in listOf(0 to "0", 99 to "62", 180 to "112", 214 to "133")) {
+            assertEquals(speed.toString(), ClassicSpeedometerState.from(speed).displayText)
+            assertEquals(mph, ClassicSpeedometerState.from(speed, false).displayText)
+        }
+    }
+
     @Test
     fun missingSpeedUsesNeutralState() {
-        assertEquals(ClassicSpeedometerState("--", 0, 0f), ClassicSpeedometerState.from(null))
+        val state = ClassicSpeedometerState.from(null)
+        assertFalse(state.hasData)
+        assertEquals("--", state.displayText)
+        assertEquals(0f, state.needleFraction, 0f)
     }
 
     @Test
@@ -15,7 +34,6 @@ class ClassicSpeedometerStateTest {
         val state = ClassicSpeedometerState.from(214)
 
         assertEquals("214", state.displayText)
-        assertEquals(180, state.needleSpeedKmh)
         assertEquals(1f, state.needleFraction)
     }
 
@@ -24,15 +42,16 @@ class ClassicSpeedometerStateTest {
         val atLimit = ClassicSpeedometerState.from(180)
         val aboveLimit = ClassicSpeedometerState.from(181)
 
-        assertEquals(180, atLimit.needleSpeedKmh)
         assertEquals(1f, atLimit.needleFraction)
-        assertEquals(180, aboveLimit.needleSpeedKmh)
         assertEquals(1f, aboveLimit.needleFraction)
     }
 
     @Test
     fun negativeSpeedUsesNeutralState() {
-        assertEquals(ClassicSpeedometerState("--", 0, 0f), ClassicSpeedometerState.from(-1))
+        val state = ClassicSpeedometerState.from(-1)
+        assertFalse(state.hasData)
+        assertEquals("--", state.displayText)
+        assertEquals(0f, state.needleFraction, 0f)
     }
     @Test fun mphChangesTheDigitalReadingWithoutChangingThePhysicalScale() {
         val km = ClassicSpeedometerState.from(50)

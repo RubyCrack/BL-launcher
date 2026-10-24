@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
@@ -15,12 +16,15 @@ import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import com.ruben.launcherruby.ui.home.dashboard.ClassicCompassTapeResolver
 import com.ruben.launcherruby.ui.home.dashboard.ClassicNeedleMotionPolicy
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedometerState
+import com.ruben.launcherruby.ui.home.dashboard.ClassicSpeedometerTextSizes
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -82,7 +86,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         typeface = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
     }
     private val compassNorthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = accentColor
+        color = Color.WHITE
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
     }
@@ -93,6 +97,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private val zenithPointerPath = Path()
 
     private val arcBounds = RectF()
+    private val readoutBounds = RectF()
     private val needlePath = Path()
     private val speedTickPoints = FloatArray(TICK_COUNT * POINTS_PER_TICK)
     private val speedLabelPoints = FloatArray(SCALE_LABELS_COUNT * POINTS_PER_LABEL)
@@ -104,8 +109,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private var state = ClassicSpeedometerState.from(null)
     private var renderedNeedleFraction = state.needleFraction
     private var speedAnimator: ValueAnimator? = null
-    private var lastSpeedFrameTime = 0L
-    private var lastBearingFrameTime = 0L
     private var displayText = state.displayText
     private var centerX = 0f
     private var centerY = 0f
@@ -115,6 +118,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private var unitBaseline = 0f
     private var compassTextBaselineOffset = 0f
     private var compassNorthBaselineOffset = 0f
+    private var compassLabelHalfFov = 60f
+    private var showScaleLabels = true
 
     // ── Bearing & Heading State ──────────────────────────────────────────
     private var renderedBearing: Float? = null
@@ -134,13 +139,15 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private var motionActive = true
     private var motionVisible = false
     private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
+    // Integer milliseconds must round up to keep the instrument at strictly <=30 FPS.
+    private val frameScheduler = ViewFrameScheduler(this, 34L, ::canRender)
 
     fun setThermalLevel(level: ThermalLevel) {
         val interval = ThermalRenderBudget.intervalMs(level)
         if (frameIntervalMs == interval) return
         frameIntervalMs = interval
-        syncMotionVisibility()
-        if (canRender()) invalidate()
+        if (interval == null) stopMotion()
+        frameScheduler.updateInterval(interval?.coerceAtLeast(34L))
     }
 
     fun setMotionActive(active: Boolean) {
@@ -163,11 +170,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     }
 
     private fun syncMotionVisibility() {
-        val visible = canAnimate()
+        val visible = canRender()
+        if (!visible) frameScheduler.cancel()
         if (visible == motionVisible) return
         motionVisible = visible
         stopMotion()
-        if (visible) invalidate()
+        if (visible) frameScheduler.request()
     }
 
     override fun onAttachedToWindow() {
@@ -192,6 +200,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         state = next
         displayText = next.displayText
+        updateReadoutBounds()
         updateAccessibilityDescription(next)
         if (!isAttachedToWindow) {
             speedAnimator?.cancel()
@@ -202,10 +211,10 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         } else {
             animateNeedleTo(
                 targetFraction = next.needleFraction,
-                hasData = next.displayText != "--",
+                hasData = next.hasData,
             )
         }
-        if (canRender()) invalidate()
+        frameScheduler.request()
     }
 
     fun setSpeedUnit(inKm: Boolean) {
@@ -215,8 +224,9 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         scaleLabels[1] = HomeTelemetryFormatter.formatSpeed(90, inKm)
         scaleLabels[2] = HomeTelemetryFormatter.formatSpeed(180, inKm)
         setSpeed(speedKmh)
+        updateReadoutBounds()
         updateAccessibilityDescription(state)
-        invalidate()
+        frameScheduler.request()
     }
 
     private fun animateNeedleTo(targetFraction: Float, hasData: Boolean) {
@@ -225,7 +235,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         if (!hasData) {
             renderedNeedleFraction = 0f
-            invalidate()
+            frameScheduler.request()
             return
         }
 
@@ -235,7 +245,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         )
         if (!decision.animate) {
             renderedNeedleFraction = decision.toFraction
-            invalidate()
+            frameScheduler.request()
             return
         }
 
@@ -248,10 +258,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             addUpdateListener { animator ->
                 if (!canAnimate()) return@addUpdateListener
                 renderedNeedleFraction = animator.animatedValue as Float
-                val now = android.os.SystemClock.uptimeMillis()
-                if (animator.animatedFraction < 1f && now - lastSpeedFrameTime < (frameIntervalMs ?: return@addUpdateListener)) return@addUpdateListener
-                lastSpeedFrameTime = now
-                invalidate()
+                frameScheduler.request()
             }
             start()
         }
@@ -272,7 +279,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         targetBearing = normalizedTarget
         if (normalizedTarget == null || start == null || !canAnimate()) {
             renderedBearing = normalizedTarget
-            if (canRender()) invalidate()
+            frameScheduler.request()
             return
         }
 
@@ -283,31 +290,29 @@ class ClassicSpeedometerView @JvmOverloads constructor(
                 if (!canAnimate()) return@addUpdateListener
                 val fraction = anim.animatedFraction
                 renderedBearing = ClassicCompassTapeResolver.interpolate(start, normalizedTarget, fraction)
-                val now = android.os.SystemClock.uptimeMillis()
-                if (fraction < 1f && now - lastBearingFrameTime < (frameIntervalMs ?: return@addUpdateListener)) return@addUpdateListener
-                lastBearingFrameTime = now
-                invalidate()
+                frameScheduler.request()
             }
             start()
         }
     }
 
     private fun updateAccessibilityDescription(state: ClassicSpeedometerState) {
-        contentDescription = if (state.displayText == "--") {
+        contentDescription = if (!state.hasData) {
             resources.getString(R.string.classic_speedometer_no_data)
         } else {
             resources.getString(if (speedInKm) R.string.classic_speedometer_value else R.string.classic_speedometer_value_mph, state.displayText)
         }
     }
 
-    fun setAccentColor(color: Int) {
-        if (color == accentColor) return
+    fun setThemeColors(color: Int, compassTextColor: Int) {
+        if (color == accentColor && compassTextPaint.color == compassTextColor) return
 
         accentColor = color
         needlePaint.color = color
-        compassNorthPaint.color = color
+        compassNorthPaint.color = compassTextColor
+        compassTextPaint.color = compassTextColor
         zenithPointerPaint.color = color
-        invalidate()
+        frameScheduler.request()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -329,7 +334,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         // 4. Main Speedometer Numbers ("0", "90", "180")
         var labelIndex = 0
         var labelPointIndex = 0
-        while (labelIndex < SCALE_LABELS_COUNT) {
+        while (showScaleLabels && labelIndex < SCALE_LABELS_COUNT) {
             canvas.drawText(
                 scaleLabels[labelIndex],
                 speedLabelPoints[labelPointIndex],
@@ -342,6 +347,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         // 5. Speed Needle
         canvas.save()
+        canvas.clipOutRect(readoutBounds)
+        canvas.save()
         canvas.rotate(
             ARC_START_DEGREES + ARC_SWEEP_DEGREES * renderedNeedleFraction,
             centerX,
@@ -352,6 +359,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         // 6. Hub, Digital Speed ("0") and Unit ("km/h") comfortably below scale labels
         canvas.drawCircle(centerX, centerY, hubRadius, hubPaint)
+        canvas.restore()
         canvas.drawText(displayText, centerX, valueBaseline, valueTextPaint)
         canvas.drawText(unitText, centerX, unitBaseline, unitTextPaint)
     }
@@ -379,18 +387,28 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         speedTickPaint.strokeWidth = maxOf(radius * TICK_STROKE_FRACTION, density * 1.2f)
         compassTickPaint.strokeWidth = maxOf(radius * 0.008f, density * 0.8f)
 
-        compassTextPaint.textSize = radius * 0.052f
-        compassNorthPaint.textSize = radius * 0.065f
-        scaleTextPaint.textSize = radius * SCALE_TEXT_SIZE_FRACTION
-        valueTextPaint.textSize = radius * VALUE_TEXT_SIZE_FRACTION
-        unitTextPaint.textSize = radius * UNIT_TEXT_SIZE_FRACTION
+        val textSizes = ClassicSpeedometerTextSizes.resolve(radius, density, resources.displayMetrics.scaledDensity)
+        compassTextPaint.textSize = textSizes.compassPx
+        compassNorthPaint.textSize = textSizes.northPx
+        scaleTextPaint.textSize = textSizes.scalePx
+        valueTextPaint.textSize = textSizes.valuePx
+        unitTextPaint.textSize = textSizes.unitPx
         hubRadius = radius * HUB_RADIUS_FRACTION
 
-        // Digital speed ("0") placed lower down, well separated from the top "90"
-        valueBaseline = centeredBaseline(centerY + radius * VALUE_CENTER_FRACTION, valueTextPaint)
-        unitBaseline = centeredBaseline(centerY + radius * UNIT_CENTER_FRACTION, unitTextPaint)
+        unitBaseline = h - paddingBottom - ceil(unitTextPaint.descent()) - density
+        val digitBounds = Rect()
+        valueTextPaint.getTextBounds("0123456789-", 0, 11, digitBounds)
+        // Digits have no descenders: reserve their ink, rather than unused font leading.
+        valueBaseline = unitBaseline + unitTextPaint.ascent() - 4f * density - digitBounds.bottom
+        val topScaleBottom = centeredBaseline(centerY - radius * SPEED_LABEL_RADIUS_FRACTION, scaleTextPaint) + scaleTextPaint.descent()
+        showScaleLabels = valueBaseline + digitBounds.top >= topScaleBottom + 4f * density
         compassTextBaselineOffset = (compassTextPaint.ascent() + compassTextPaint.descent()) / 2f
         compassNorthBaselineOffset = (compassNorthPaint.ascent() + compassNorthPaint.descent()) / 2f
+        val labelHalfHeight = maxOf(compassTextPaint.descent() - compassTextPaint.ascent(),
+            compassNorthPaint.descent() - compassNorthPaint.ascent()) / 2f
+        compassLabelHalfFov = ClassicCompassTapeResolver.labelHalfFov(radius * .90f,
+            centerY - (valueBaseline + digitBounds.top - 4f * density - labelHalfHeight))
+        updateReadoutBounds()
 
         rebuildSpeedTicks()
         rebuildSpeedLabels()
@@ -400,6 +418,13 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     private fun drawNeedle(canvas: Canvas) {
         canvas.drawPath(needlePath, needlePaint)
+    }
+
+    private fun updateReadoutBounds() {
+        val margin = 2f * resources.displayMetrics.density
+        val halfWidth = maxOf(valueTextPaint.measureText(displayText), unitTextPaint.measureText(unitText)) / 2f + margin
+        readoutBounds.set(centerX - halfWidth, valueBaseline + valueTextPaint.ascent() - margin,
+            centerX + halfWidth, (height - paddingBottom).toFloat())
     }
 
     private fun drawZenithPointer(canvas: Canvas) {
@@ -416,9 +441,9 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         var deg = 0f
         while (deg < 360f) {
             val delta = ClassicCompassTapeResolver.deltaDegrees(deg, bearing)
-            ClassicCompassTapeResolver.project(delta) { cosA, sinA, alphaFraction ->
+            ClassicCompassTapeResolver.project(delta) { cosA, sinA, alpha ->
                 val innerR = if (deg % 30f == 0f) tickMajorInner else tickMinorInner
-                compassTickPaint.alpha = (alphaFraction * 130).toInt().coerceIn(0, 255)
+                compassTickPaint.alpha = alpha
                 canvas.drawLine(
                     centerX + cosA * outerRadius,
                     centerY + sinA * outerRadius,
@@ -436,12 +461,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         while (markerIndex < markers.size) {
             val marker = markers[markerIndex]
             val delta = ClassicCompassTapeResolver.deltaDegrees(marker.headingDegrees, bearing)
-            ClassicCompassTapeResolver.project(delta) { cosA, sinA, alphaFraction ->
+            val alpha = ClassicCompassTapeResolver.labelAlpha(delta, compassLabelHalfFov)
+            if (alpha != 0) ClassicCompassTapeResolver.project(delta) { cosA, sinA, _ ->
                 val textX = centerX + cosA * labelRadius
                 val textY = centerY + sinA * labelRadius
                 val targetPaint = if (marker.isNorth) compassNorthPaint else compassTextPaint
-                val maxAlpha = if (marker.isNorth) 220 else 140
-                targetPaint.alpha = (alphaFraction * maxAlpha).toInt().coerceIn(0, 255)
+                targetPaint.alpha = alpha
                 val baseline = textY - if (marker.isNorth) compassNorthBaselineOffset else compassTextBaselineOffset
                 canvas.drawText(marker.label, textX, baseline, targetPaint)
             }
@@ -451,7 +476,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     private fun rebuildZenithPointer(density: Float) {
         val pointerSize = 4.5f * density
-        val topY = centerY - radius * 0.99f
+        val topY = paddingTop.toFloat()
         zenithPointerPath.reset()
         zenithPointerPath.moveTo(centerX, topY + pointerSize)
         zenithPointerPath.lineTo(centerX - pointerSize * 0.6f, topY)
@@ -488,7 +513,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             val textCenterY = centerY + sin(angle).toFloat() * labelRadius
 
             speedLabelPoints[pointIndex] = centerX + cos(angle).toFloat() * labelRadius
-            speedLabelPoints[pointIndex + 1] = centeredBaseline(textCenterY, scaleTextPaint)
+            speedLabelPoints[pointIndex + 1] = min(centeredBaseline(textCenterY, scaleTextPaint), height - paddingBottom - scaleTextPaint.descent())
             labelIndex++
             pointIndex += POINTS_PER_LABEL
         }
@@ -510,12 +535,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        speedAnimator?.cancel()
-        speedAnimator = null
-        renderedNeedleFraction = state.needleFraction
-        bearingAnimator?.cancel()
-        bearingAnimator = null
-        renderedBearing = targetBearing
+        stopMotion()
+        frameScheduler.cancel()
         motionVisible = false
     }
 
@@ -542,13 +563,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         private const val MAJOR_TICK_FRACTION = 0.09f
         private const val MINOR_TICK_FRACTION = 0.045f
 
-        // Digital readout positioned safely lower down:
-        private const val VALUE_CENTER_FRACTION = -0.22f
-        private const val UNIT_CENTER_FRACTION = -0.06f
-        private const val SCALE_TEXT_SIZE_FRACTION = 0.095f
-        private const val VALUE_TEXT_SIZE_FRACTION = 0.28f
-        private const val UNIT_TEXT_SIZE_FRACTION = 0.085f
-
         private const val NEEDLE_LENGTH_FRACTION = 0.64f
         private const val NEEDLE_TAIL_FRACTION = 0.09f
         private const val NEEDLE_BASE_HALF_WIDTH_FRACTION = 0.026f
@@ -557,7 +571,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         private const val TRACK_COLOR = 0x55FFFFFF
         private const val TICK_COLOR = 0xEEFFFFFF.toInt()
         private const val SCALE_TEXT_COLOR = 0xFFFFFFFF.toInt()
-        private const val UNIT_TEXT_COLOR = 0xAAFFFFFF.toInt()
+        private const val UNIT_TEXT_COLOR = 0xFFFFFFFF.toInt()
         private const val DEFAULT_ACCENT_COLOR = 0xFF00BCD4.toInt()
 
         private fun resolveThemeAccent(context: Context): Int {

@@ -6,7 +6,8 @@ import kotlin.math.roundToInt
 data class ClassicSpeedThemeStyle(
     val startColor: Int,
     val endColor: Int,
-    val accentColor: Int
+    val accentColor: Int,
+    val compassTextColor: Int,
 )
 
 object ClassicSpeedThemeStyleResolver {
@@ -16,7 +17,8 @@ object ClassicSpeedThemeStyleResolver {
         return ClassicSpeedThemeStyle(
             startColor = if (needsAccentTones) darken(accent, ACCENT_START_FACTOR) else primary,
             endColor = if (needsAccentTones) darken(accent, ACCENT_END_FACTOR) else secondary,
-            accentColor = accent
+            accentColor = accent,
+            compassTextColor = 0xFFFFFFFF.toInt(),
         )
     }
 
@@ -49,7 +51,8 @@ object ClassicSpeedThemeStyleResolver {
     }
 
     private const val LIGHT_THEME_LUMINANCE = 0.55
-    private const val ACCENT_START_FACTOR = 0.48f
+    // Registered palettes retain >=4.5:1 through Enhanced's brightest glass tint.
+    private const val ACCENT_START_FACTOR = 0.40f
     private const val ACCENT_END_FACTOR = 0.24f
     private const val NEUTRAL_CHANNEL_SPREAD = 12
     private const val OPAQUE_ALPHA = -0x1000000

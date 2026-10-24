@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClassicCompassTapeResolverTest {
+    @Test fun labelFieldOfViewReservesThePrimaryReadoutBeforeDroppingDetail() {
+        val halfFov = ClassicCompassTapeResolver.labelHalfFov(100f, 80f)
+        assertEquals(36.8699f, halfFov, .001f)
+        assertEquals(255, ClassicCompassTapeResolver.labelAlpha(halfFov, halfFov))
+        assertEquals(0, ClassicCompassTapeResolver.labelAlpha(halfFov + .1f, halfFov))
+        assertEquals(60f, ClassicCompassTapeResolver.labelHalfFov(100f, 0f), 0f)
+        assertEquals(0, ClassicCompassTapeResolver.labelAlpha(0f, ClassicCompassTapeResolver.labelHalfFov(100f, 101f)))
+    }
+    @Test fun usefulLabelsAreOpaqueAndPeripheralDetailDisappearsBeforeContrastIsLost() {
+        for (delta in listOf(-60f, -30f, 0f, 30f, 60f)) {
+            assertEquals(255, ClassicCompassTapeResolver.labelAlpha(delta))
+        }
+        for (delta in listOf(-90f, -60.1f, 60.1f, 90f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertEquals(0, ClassicCompassTapeResolver.labelAlpha(delta))
+        }
+    }
     @Test fun deltaDegreesHandlesWrapAroundCorrectly() {
         assertEquals(0f, ClassicCompassTapeResolver.deltaDegrees(0f, 0f), 0.01f)
         assertEquals(-10f, ClassicCompassTapeResolver.deltaDegrees(350f, 0f), 0.01f)
@@ -71,7 +87,7 @@ class ClassicCompassTapeResolverTest {
             calls++
             assertEquals(0f, x, 0.0001f)
             assertEquals(-1f, y, 0.0001f)
-            assertEquals(1f, alpha, 0f)
+            assertEquals(130, alpha)
         }
         assertEquals(1, calls)
     }
@@ -82,7 +98,7 @@ class ClassicCompassTapeResolverTest {
             projected = true
             assertEquals(0.70710677f, x, 0.0001f)
             assertEquals(-0.70710677f, y, 0.0001f)
-            assertEquals(0.75f, alpha, 0f)
+            assertEquals(97, alpha)
         }
         assertTrue(projected)
     }
@@ -93,7 +109,7 @@ class ClassicCompassTapeResolverTest {
             projected = true
             assertEquals(-0.70710677f, x, 0.0001f)
             assertEquals(-0.70710677f, y, 0.0001f)
-            assertEquals(0.75f, alpha, 0f)
+            assertEquals(97, alpha)
         }
         assertTrue(projected)
     }
@@ -106,7 +122,7 @@ class ClassicCompassTapeResolverTest {
 
     @Test fun fieldOfViewEdgesHaveNoVisibleInk() {
         for (delta in listOf(-90f, 90f)) {
-            ClassicCompassTapeResolver.project(delta) { _, _, alpha -> assertEquals(0f, alpha, 0f) }
+            ClassicCompassTapeResolver.project(delta) { _, _, alpha -> assertEquals(0, alpha) }
         }
     }
 

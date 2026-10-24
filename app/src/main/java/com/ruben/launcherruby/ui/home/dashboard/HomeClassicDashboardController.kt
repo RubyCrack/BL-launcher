@@ -238,7 +238,7 @@ class HomeClassicDashboardController(
         }
 
         val tint = ColorStateList.valueOf(accent)
-        binding.classicSpeedometer.setAccentColor(style.accentColor)
+        binding.classicSpeedometer.setThemeColors(style.accentColor, style.compassTextColor)
         binding.classicVolumeCard.classicVolumeSeek.progressTintList = tint
         binding.classicVolumeCard.classicVolumeSeek.thumbTintList = tint
         val musicTint = ColorStateList.valueOf(MusicPanelContrastPolicy.safeForeground(accent))
