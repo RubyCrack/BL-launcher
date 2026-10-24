@@ -23,12 +23,17 @@ import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.ConcurrentLinkedQueue
 
 @RunWith(AndroidJUnit4::class)
 class MusicManagerSourceTransitionsTest {
@@ -50,6 +55,81 @@ class MusicManagerSourceTransitionsTest {
     @After fun tearDown() = onMain {
         manager.liberar()
         source.value = originalSource
+    }
+
+    @Test fun sessionArtworkIsPublishedAfterWorkerCompletionWithoutAnotherSessionEvent() {
+        val delivered = CountDownLatch(1)
+        val replaced = CountDownLatch(1)
+        val received = AtomicReference<Bitmap?>()
+        val published = ConcurrentLinkedQueue<Bitmap>()
+        val observer = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val raw = Bitmap.createBitmap(1280, 800, Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.BLUE) }
+        lateinit var session: MediaSession
+        try {
+            onMain {
+                session = MediaSession(instrumentation.targetContext, "async-artwork-publication")
+                session.setMetadata(MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork")
+                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build())
+                session.setPlaybackState(PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
+                val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+                setField(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+                val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+                MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(manager, generation)
+                observer.launch {
+                    manager.artworkPublicationFlow.collect { publication ->
+                        publication.artwork?.let {
+                            received.set(it)
+                            published.add(it)
+                            delivered.countDown()
+                            if (it.getPixel(0, 0) == android.graphics.Color.RED) replaced.countDown()
+                        }
+                    }
+                }
+                MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(manager, generation)
+                assertEquals("Worker artwork", manager.state.value.titulo)
+                assertNull("First publication must not wait for pixels", manager.artworkPublicationFlow.value.artwork)
+            }
+            assertTrue("Worker completion must request a fresh publication", delivered.await(5, TimeUnit.SECONDS))
+            val artwork = received.get()!!
+            // MediaSession may already downscale before transferring metadata through Binder.
+            assertTrue(artwork.width in 1..640)
+            assertEquals(artwork.width * 5, artwork.height * 8)
+            assertEquals(Bitmap.Config.RGB_565, artwork.config)
+            assertEquals(android.graphics.Color.BLUE, artwork.getPixel(0, 0))
+            onMain {
+                val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+                val publish = MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }
+                repeat(3) {
+                    publish.invoke(manager, generation)
+                    assertSame("Binder copies must not restart conversion", artwork, manager.artworkPublicationFlow.value.artwork)
+                }
+                raw.eraseColor(android.graphics.Color.RED)
+                session.setMetadata(MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork")
+                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build())
+                val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+                @Suppress("UNCHECKED_CAST")
+                val changed = field(connection, "onMetadataChanged") as (MediaController?) -> Unit
+                changed(field(connection, "activeController") as MediaController)
+                publish.invoke(manager, generation)
+                assertNull("New artwork with identical text must invalidate the old cache", manager.artworkPublicationFlow.value.artwork)
+            }
+            assertTrue("Metadata callback must replace artwork even with identical text", replaced.await(5, TimeUnit.SECONDS))
+            assertFalse(artwork.isRecycled)
+            onMain { manager.liberar() }
+            assertFalse("Published artwork may still be displayed after release", artwork.isRecycled)
+            assertFalse(raw.isRecycled)
+        } finally {
+            onMain { observer.cancel(); manager.liberar(); session.release() }
+            published.toSet().forEach { it.recycle() }
+            raw.recycle()
+        }
     }
 
     @Test fun startupReadinessCannotOverrideItsConfiguredReturnOrCancelSecondApp() = onMain {

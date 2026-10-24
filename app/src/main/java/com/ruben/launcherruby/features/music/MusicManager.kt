@@ -239,6 +239,7 @@ class MusicManager(
             selectController = ::seleccionarSesionActiva,
             onControllerChanged = ::onSessionControllerChanged,
             onMetadataChanged = { controller ->
+                resetSessionArtwork()
                 invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
                 publishNextTrack(controller)
@@ -279,7 +280,13 @@ class MusicManager(
         nowMs = SystemClock::elapsedRealtime
     )
 
-    private val albumArt = AlbumArtProcessor()
+    private val albumArt = AlbumArtProcessor(onReady = ::requestUpdate)
+    private var albumArtMetadata: MediaMetadata? = null
+
+    private fun resetSessionArtwork() {
+        albumArtMetadata = null
+        albumArt.reset()
+    }
     private val oemAlbumArt = OemAlbumArtProcessor(::requestUpdate)
 
     private val paquetePreferidoCache = MusicPreferredPackageCache(
@@ -439,7 +446,7 @@ class MusicManager(
             playbackSnapshotResolver.reset()
             optimisticPlaybackCoordinator.reset()
             lastMetadataDiagnostic = null
-            albumArt.reset()
+            resetSessionArtwork()
             oemAlbumArt.reset()
             invalidatePerfilCache()
             radioDetector.reset()
@@ -634,7 +641,7 @@ class MusicManager(
         synchronized(publicationLock) {
             playbackContextRevision++
             optimisticPlaybackCoordinator.onContextChanged()
-            albumArt.reset()
+            resetSessionArtwork()
         }
         nextTrackPublicationCache.clear()
         _nextTrack.value = null
@@ -769,7 +776,7 @@ class MusicManager(
         val localMetadata = localOemMetadata(ctrl?.packageName)
         if (localMetadata != null) {
             playbackSnapshotResolver.reset()
-            albumArt.reset()
+            resetSessionArtwork()
             statePublisher.publish(generation,
                 OemLocalMusic.state(localMetadata, playbackContextRevision), OemLocalMusic.PACKAGE_NAME,
                 oemAlbumArt.artwork(localMetadata, scope))
@@ -799,9 +806,11 @@ class MusicManager(
             repeatMode = c?.repeatMode,
             nowMs = SystemClock.elapsedRealtime()
         ))
+        // Binder can return a new Bitmap on every read; retain artwork until metadata changes.
+        val artworkMetadata = albumArtMetadata ?: meta.also { albumArtMetadata = it }
         val caratulaRaw = runCatching {
-            meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            artworkMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: artworkMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         }.getOrNull()
         synchronized(publicationLock) {
             if (generation != lifecycleGeneration.get()) return
@@ -811,7 +820,7 @@ class MusicManager(
     }
 
     private fun publicarEstadoSinControlador(generation: Long) {
-        synchronized(publicationLock) { albumArt.reset() }
+        synchronized(publicationLock) { resetSessionArtwork() }
         val active = activeSource()
         if (active.nativeRadio) {
             playbackSnapshotResolver.reset()
@@ -902,7 +911,7 @@ class MusicManager(
         caratulaRaw: Bitmap?,
         mediaId: String
     ) {
-        val caratulaProcesada = albumArt.scale(caratulaRaw)
+        val caratulaProcesada = albumArt.artwork(caratulaRaw, scope)
         val pkg = ctrl.packageName
         val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
         val result = stateBuilder.build(stateAssembler.stateInputs(
@@ -934,6 +943,7 @@ class MusicManager(
         playbackContextRevision++
         optimisticPlaybackCoordinator.onContextChanged()
         invalidatePerfilCache()
+        resetSessionArtwork()
         true
     }
 

@@ -4,102 +4,111 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.*
 
-/**
- * AlbumArtProcessor — escalado y caché de la carátula recibida de MediaMetadata.
- *
- * Extraído de MusicManager (God-manager) como una unidad cohesiva y pura: sin Context,
- * sin sesión, sin estado de radio. Solo recibe un Bitmap y devuelve
- * un Bitmap procesado, cacheado por identidad y generación del bitmap.
- *
- * Thread-safety: no es thread-safe por sí mismo — replica el contrato previo, donde
- * scaleBitmapIfNeeded() se invocaba siempre desde MusicManager bajo publicationLock en
- * Main thread. El caller mantiene esa exclusión; este objeto no añade locks (evita
- * sincronización en hot-path, §10.5).
- *
- * FIX-BITMAP (heredado): de 3 bitmaps intermedios a 1.
- *   Antes (src > MAX_PX): createScaledBitmap (ARGB_8888 ~256KB) + createBitmap (~256KB)
- *   + copy(RGB_565) (~128KB) = 3 bitmaps vivos antes del GC.
- *   Ahora: createBitmap(RGB_565) + Canvas.drawBitmap con FILTER_BITMAP_FLAG = 1 bitmap.
- *
- * REVERT-WEAKREF (heredado): ultimaCaratulaRaw es referencia fuerte. El bitmap de
- * MediaMetadata sigue vivo mientras la sesión esté activa; una WeakReference dejaba al GC
- * limpiar el ancla de identidad (src === raw) justo cuando se necesitaba para comparar,
- * reprocesando de más al cambiar de canción dentro del mismo álbum.
- */
-class AlbumArtProcessor {
-
-    private companion object {
-        // El widget de carátula (cardAlbum) ocupa ~42% del ancho de pantalla con centerCrop:
-        // ~430 px en 1024×600 y ~538 px en 1280×720. A 256 px el ImageView ampliaba ~2× y se
-        // veía pixelado en la radio real (mismo efecto que el avatar pixelado: bien en emulador,
-        // mal en hardware). 640 px cubre con holgura las resoluciones de head-unit habituales sin
-        // upscaling. Coste: 640×640 RGB_565 ≈ 800 KB para 1-2 carátulas cacheadas (asumible).
-        const val MAX_CARATULA_PX = 640
-
-        // Paint precalculado una vez — cero allocations en scale().
-        // FILTER_BITMAP_FLAG activa el filtro bilineal durante el escalado, equivalente
-        // al `filter = true` de createScaledBitmap pero sin la copia intermedia ARGB_8888.
-        // Inmutable, sin riesgo de concurrencia.
-        val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
-    }
-
+/** Main owns requests/cache; pixel conversion runs on IO. Published images belong to consumers. */
+class AlbumArtProcessor(
+    private val onReady: () -> Unit = {},
+    private val workerDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.main,
+    private val processBitmap: (Bitmap) -> Bitmap? = ::convert
+) {
     private var ultimaCaratulaRaw: Bitmap? = null
     private var ultimaCaratulaProcesada: Bitmap? = null
     private var ultimaCaratulaGeneration = -1
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
+    private var job: Job? = null
+    private var token: Any? = null
 
-    /**
-     * Devuelve la carátula escalada a MAX_CARATULA_PX en RGB_565, cacheada.
-     * Equivalente a la antigua MusicManager.scaleBitmapIfNeeded().
-     */
-    fun scale(src: Bitmap?): Bitmap? {
-        if (src == null) {
-            reset()
-            return null
-        }
-
-        val max = MAX_CARATULA_PX
-        val generation = src.generationId
-        // Ancla de identidad: ver REVERT-WEAKREF arriba.
-        if (src === ultimaCaratulaRaw &&
-            generation == ultimaCaratulaGeneration &&
-            src.width == ultimaCaratulaWidth &&
-            src.height == ultimaCaratulaHeight
-        ) {
+    fun artwork(src: Bitmap?, scope: CoroutineScope): Bitmap? {
+        if (src == null || src.isRecycled) { reset(); return null }
+        if (matches(src) && (ultimaCaratulaProcesada != null || job?.isActive == true))
             return ultimaCaratulaProcesada
+        reset()
+        remember(src)
+        val generation = ultimaCaratulaGeneration
+        val width = ultimaCaratulaWidth
+        val height = ultimaCaratulaHeight
+        val request = Any().also { token = it }
+        // Install ownership before starting, including dispatchers that can execute immediately.
+        job = scope.launch(workerDispatcher, start = CoroutineStart.LAZY) {
+            var output: Bitmap? = null
+            try {
+                output = try {
+                    processBitmap(src)
+                } catch (cancelled: CancellationException) { throw cancelled
+                } catch (_: RuntimeException) { null
+                } catch (_: OutOfMemoryError) { null }
+                if (output != null) withContext(deliveryDispatcher) {
+                    if (token === request && !src.isRecycled && src.generationId == generation &&
+                        src.width == width && src.height == height
+                    ) {
+                        ultimaCaratulaProcesada = output
+                        output = null
+                        job = null
+                        onReady()
+                    }
+                }
+            } finally {
+                output?.recycle()
+            }
         }
-
-        val processed = if (src.width > max || src.height > max) {
-            val ratio = max.toFloat() / maxOf(src.width, src.height)
-            val w = (src.width * ratio).toInt().coerceAtLeast(1)
-            val h = (src.height * ratio).toInt().coerceAtLeast(1)
-
-            val dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
-            Canvas(dst).drawBitmap(src, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), SCALE_PAINT)
-            dst
-        } else {
-            // Copia defensiva en RGB_565: no devolvemos la referencia original porque
-            // el sistema puede reciclar el bitmap de MediaMetadata entre callbacks.
-            src.copy(Bitmap.Config.RGB_565, false)
-        }
-
-        ultimaCaratulaRaw = src
-        ultimaCaratulaProcesada = processed
-        ultimaCaratulaGeneration = generation
-        ultimaCaratulaWidth = src.width
-        ultimaCaratulaHeight = src.height
-
-        return processed
+        job?.start()
+        return null
     }
 
-    /** Limpieza total. Equivale a lo que liberar() hacía sobre la caché de carátula. */
+    /** Blocking conversion for worker-only callers, currently the OEM decoder. */
+    fun scale(src: Bitmap?): Bitmap? {
+        if (src == null || src.isRecycled) { reset(); return null }
+        if (matches(src)) return ultimaCaratulaProcesada
+        reset()
+        remember(src)
+        return convert(src).also { ultimaCaratulaProcesada = it }
+    }
+
     fun reset() {
+        token = null
+        job?.cancel()
+        job = null
         ultimaCaratulaRaw = null
         ultimaCaratulaProcesada = null
         ultimaCaratulaGeneration = -1
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
+    }
+
+    private fun matches(src: Bitmap): Boolean = src === ultimaCaratulaRaw &&
+        src.generationId == ultimaCaratulaGeneration && src.width == ultimaCaratulaWidth &&
+        src.height == ultimaCaratulaHeight
+
+    private fun remember(src: Bitmap) {
+        ultimaCaratulaRaw = src
+        ultimaCaratulaGeneration = src.generationId
+        ultimaCaratulaWidth = src.width
+        ultimaCaratulaHeight = src.height
+    }
+
+    private companion object {
+        // Covers the ~538px artwork widget without upscaling on supported head units.
+        const val MAX_CARATULA_PX = 640
+        val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        fun convert(src: Bitmap): Bitmap? {
+            if (src.width <= MAX_CARATULA_PX && src.height <= MAX_CARATULA_PX)
+                return src.copy(Bitmap.Config.RGB_565, false)
+            val ratio = MAX_CARATULA_PX.toFloat() / maxOf(src.width, src.height)
+            val width = (src.width * ratio).toInt().coerceAtLeast(1)
+            val height = (src.height * ratio).toInt().coerceAtLeast(1)
+            val output = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+            try {
+                Canvas(output).drawBitmap(src, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), SCALE_PAINT)
+                return output
+            } catch (failure: Throwable) {
+                output.recycle()
+                throw failure
+            }
+        }
     }
 }
