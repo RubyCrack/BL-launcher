@@ -169,7 +169,8 @@ class SettingsSectionAuditTest {
                     image = ImageView(activity).apply { tag = "settings_keep_light_text" }
                     activity.setContentView(image)
                     val controller = SettingsImageController(activity, ProfilePrefsManager(activity),
-                        activity.lifecycleScope, dispatcher, { activity.isDestroyed }, {})
+                        activity.lifecycleScope, dispatcher, { activity.isDestroyed }, {},
+                        artworkDispatcher = dispatcher)
                     controller.loadImageAsync(red.absolutePath, image)
                     controller.loadImageAsync(blue.absolutePath, image)
                 }

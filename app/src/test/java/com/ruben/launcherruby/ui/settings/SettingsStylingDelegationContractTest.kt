@@ -14,7 +14,7 @@ class SettingsStylingDelegationContractTest {
     private val hierarchyFile = sourceFile("SettingsHierarchyStyler.kt")
 
     @Test
-    fun facadeRetainsItsPublicApiAndAddsSectionTabState() {
+    fun facadeExposesTheCanonicalStylingApi() {
         val facade = readSource(facadeFile)
         val publicMethods = Regex("\\bfun\\s+(\\w+)\\s*\\(")
             .findAll(KotlinSourceContract.code(facade))
@@ -28,12 +28,12 @@ class SettingsStylingDelegationContractTest {
                 "applySettingsChrome",
                 "dp",
                 "isLightThemeActive",
-                "createThemeBackground",
-                "themeChipTextColor",
+                "applyThemeSample",
                 "sectionTabTextColor",
                 "featureTabBackgroundColor",
                 "applySegmentOptionState",
-                "applySectionTabState"
+                "applySectionTabState",
+                "applyChoiceCardState"
             ),
             publicMethods
         )
@@ -63,13 +63,8 @@ class SettingsStylingDelegationContractTest {
         )
         assertOnlyStatements(
             facade,
-            "createThemeBackground",
-            "controls.createThemeBackground(active, lightTheme)"
-        )
-        assertOnlyStatements(
-            facade,
-            "themeChipTextColor",
-            "return controls.themeChipTextColor(active, lightTheme)"
+            "applyThemeSample",
+            "controls.applyThemeSample(chip, theme, selected)"
         )
 
         assertOnlyStatements(
@@ -88,6 +83,7 @@ class SettingsStylingDelegationContractTest {
             "controls.applySegmentOptionState(option, selected, styleBackground)"
         )
         assertOnlyStatements(facade, "applySectionTabState", "controls.applySectionTabState(tab, active)")
+        assertOnlyStatements(facade, "applyChoiceCardState", "controls.applyChoiceCardState(card, selected)")
     }
 
     @Test
@@ -118,18 +114,13 @@ class SettingsStylingDelegationContractTest {
     }
 
     @Test
-    fun facadeThemeForwardersPreserveExactDefaultsAndSignatures() {
+    fun themeSamplesUseOnePresentationForwarder() {
         val facade = readSource(facadeFile)
 
         assertExactSignature(
             facade,
-            "createThemeBackground",
-            "fun createThemeBackground(active: Boolean, lightTheme: Boolean = isLightThemeActive())"
-        )
-        assertExactSignature(
-            facade,
-            "themeChipTextColor",
-            "fun themeChipTextColor(active: Boolean, lightTheme: Boolean = isLightThemeActive()): Int"
+            "applyThemeSample",
+            "fun applyThemeSample(chip: TextView, theme: String, selected: Boolean)"
         )
     }
 

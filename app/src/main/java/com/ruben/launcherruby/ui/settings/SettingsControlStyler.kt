@@ -18,11 +18,13 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import java.util.ArrayDeque
 
@@ -98,30 +100,39 @@ internal class SettingsControlStyler(
         tab.invalidate()
     }
 
-    fun createThemeBackground(active: Boolean, lightTheme: Boolean): GradientDrawable =
-        GradientDrawable().apply {
-            val palette = SettingsPalettePolicy.forTheme(if (lightTheme) "Light" else null)
-            setColor(
-                when {
-                    active && palette != null -> palette.selectedSurface
-                    active -> Color.BLACK
-                    palette != null -> palette.controlSurface
-                    else -> DARK_CHIP_BG
-                }
-            )
-            cornerRadius = CHIP_CORNER_RADIUS
-            if (active && palette == null) setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)
-            else if (palette != null) setStroke(CHIP_STROKE_LIGHT_WIDTH, palette.cardStroke)
-        }
+    fun applyChoiceCardState(card: MaterialCardView, selected: Boolean) {
+        val palette = activePalette()
+        card.isSelected = selected
+        card.isChecked = selected
+        card.setCardBackgroundColor(
+            if (selected) palette?.selectedSurface ?: DARK_CONTROL_SURFACE
+            else palette?.cardSurface ?: DARK_CARD_SURFACE
+        )
+        card.strokeColor = if (selected) palette?.textPrimary ?: Color.WHITE
+            else palette?.cardStroke ?: DARK_SURFACE_STROKE
+        card.strokeWidth = dp(if (selected) 2 else 1)
+    }
 
-    fun themeChipTextColor(active: Boolean, lightTheme: Boolean): Int {
-        val palette = SettingsPalettePolicy.forTheme(if (lightTheme) "Light" else null)
-        return when {
-            active && palette != null -> palette.textPrimary
-            active -> Color.WHITE
-            palette != null -> palette.textSecondary
-            else -> COLOR_INACTIVO
+    fun applyThemeSample(chip: TextView, theme: String, selected: Boolean) {
+        val colors = ThemeManager.getThemeColors(theme)
+        val start = ColorUtils.blendARGB(colors.primary, colors.accent, 0.28f)
+        val end = colors.secondary
+        val foreground = if (minOf(ColorUtils.calculateContrast(Color.WHITE, start),
+                ColorUtils.calculateContrast(Color.WHITE, end)) >= 4.5) Color.WHITE else Color.BLACK
+        chip.isSelected = selected
+        chip.paint.isFakeBoldText = selected
+        chip.setTextColor(foreground)
+        chip.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(start, end)).apply {
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(if (selected) 3 else 1), if (selected) foreground else colors.accent)
         }
+        val check = ContextCompat.getDrawable(context, R.drawable.ic_check)!!.mutate().apply {
+            setTint(foreground)
+            setBounds(0, 0, dp(20), dp(20))
+            alpha = if (selected) 255 else 0
+        }
+        chip.setCompoundDrawablesRelative(null, null, check, null)
+        chip.compoundDrawablePadding = dp(8)
     }
 
     fun sectionTabTextColor(active: Boolean): Int {
@@ -355,6 +366,10 @@ internal class SettingsControlStyler(
     }
 
     internal fun styleSettingsSurface(view: View) {
+        if (view is MaterialCardView && view.isCheckable) {
+            applyChoiceCardState(view, view.isSelected)
+            return
+        }
         val group = view as? ViewGroup ?: return
         val taggedKind = group.getTag(R.id.tag_settings_surface_kind) as? Int
         val kind = taggedKind ?: when (backgroundColor(group.background)) {
@@ -445,8 +460,5 @@ internal class SettingsControlStyler(
         private val DARK_CONTROL_STROKE = "#33FFFFFF".toColorInt()
         private val DARK_CHIP_BG = "#1AFFFFFF".toColorInt()
         private val DARK_CHIP_ACTIVE_BG = "#CCFFFFFF".toColorInt()
-        private const val CHIP_CORNER_RADIUS = 40f
-        private const val CHIP_STROKE_ACTIVE_WIDTH = 4
-        private const val CHIP_STROKE_LIGHT_WIDTH = 1
     }
 }

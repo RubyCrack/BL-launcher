@@ -127,42 +127,17 @@ class SettingsControlStylerContractTest {
     }
 
     @Test
-    fun themeBackgroundAndChipTextPreserveEveryPaletteBranchAndStroke() {
-        val background = method("createThemeBackground")
-        val text = method("themeChipTextColor")
-
-        assertTokensOnce(background, "SettingsPalettePolicy.forTheme(if (lightTheme) \"Light\" else null)")
-        listOf(
-            "active && palette != null -> palette.selectedSurface",
-            "active -> Color.BLACK",
-            "palette != null -> palette.controlSurface",
-            "else -> DARK_CHIP_BG"
-        ).forEach { branch -> assertTokensOnce(background, branch) }
-        assertOrdered(
-            background,
-            "setColor(",
-            "cornerRadius = CHIP_CORNER_RADIUS",
-            "if (active && palette == null) setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)",
-            "else if (palette != null) setStroke(CHIP_STROKE_LIGHT_WIDTH, palette.cardStroke)"
-        )
-        assertOnlyMutations(background, "setColor(", "setColor(")
-        assertOnlyMutations(background, "cornerRadius =", "cornerRadius = CHIP_CORNER_RADIUS")
-        assertOnlyMutations(
-            background,
-            "setStroke(",
-            "setStroke(CHIP_STROKE_ACTIVE_WIDTH, Color.WHITE)",
-            "setStroke(CHIP_STROKE_LIGHT_WIDTH, palette.cardStroke)"
-        )
-
-        listOf(
-            "active && palette != null -> palette.textPrimary",
-            "active -> Color.WHITE",
-            "palette != null -> palette.textSecondary",
-            "else -> COLOR_INACTIVO"
-        ).forEach { branch -> assertTokensOnce(text, branch) }
+    fun themeSamplesResolveTheirOwnPaletteAndPresentSelectionTogether() {
+        val body = method("applyThemeSample")
+        assertTokensOnce(body, "ThemeManager.getThemeColors(theme)")
+        assertTrue("A sample must not depend on the host theme", !body.contains("activePalette()"))
+        assertOrdered(body, "chip.isSelected = selected", "chip.paint.isFakeBoldText = selected",
+            "chip.setTextColor(foreground)", "chip.background = GradientDrawable(")
+        assertTokensOnce(body, "ColorUtils.calculateContrast(Color.WHITE, start)")
+        assertTokensOnce(body, "ColorUtils.calculateContrast(Color.WHITE, end)")
+        assertTokensOnce(body, "alpha = if (selected) 255 else 0")
+        assertTokensOnce(body, "chip.setCompoundDrawablesRelative(null, null, check, null)")
     }
-
-
 
     @Test
     fun sectionAndFeatureColorsPreserveAllLightAndDarkBranches() {
@@ -493,9 +468,6 @@ class SettingsControlStylerContractTest {
             "DARK_CONTROL_STROKE = \"#33FFFFFF\".toColorInt()",
             "DARK_CHIP_BG = \"#1AFFFFFF\".toColorInt()",
             "DARK_CHIP_ACTIVE_BG = \"#CCFFFFFF\".toColorInt()",
-            "CHIP_CORNER_RADIUS = 40f",
-            "CHIP_STROKE_ACTIVE_WIDTH = 4",
-            "CHIP_STROKE_LIGHT_WIDTH = 1"
         ).forEach { constant -> assertTokensOnce(constants, constant) }
     }
 

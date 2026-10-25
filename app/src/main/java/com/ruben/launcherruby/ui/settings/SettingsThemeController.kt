@@ -174,15 +174,19 @@ class SettingsThemeController(
             val btn = TextView(activity).apply {
                 text = etiqueta
                 tag = tema
-                isSelected = tema == temaActual
-                setTextColor(settingsUiStyler.themeChipTextColor(tema == temaActual))
-                textSize = 14f
-                setPadding(32, 16, 32, 16)
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter)
+                textSize = 16f
+                maxLines = 1
+                isFocusable = true
+                minHeight = settingsUiStyler.dp(64)
+                gravity = android.view.Gravity.CENTER
+                setPadding(settingsUiStyler.dp(16), settingsUiStyler.dp(12),
+                    settingsUiStyler.dp(16), settingsUiStyler.dp(12))
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 24, 0) }
-                background = settingsUiStyler.createThemeBackground(tema == temaActual)
+                ).apply { marginEnd = settingsUiStyler.dp(12) }
+                settingsUiStyler.applyThemeSample(this, tema, tema == temaActual)
                 setOnClickListener {
                     profilePrefs.putString(Prefs.Key.MODO_OSCURO, if (tema == "Light") "light" else "dark")
                     aplicarCambioTema(tema)
@@ -197,9 +201,7 @@ class SettingsThemeController(
         val current = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         container.children.filterIsInstance<TextView>().forEach {
             val selected = it.tag == current
-            it.isSelected = selected
-            it.setTextColor(settingsUiStyler.themeChipTextColor(selected))
-            it.background = settingsUiStyler.createThemeBackground(selected)
+            settingsUiStyler.applyThemeSample(it, it.tag as String, selected)
         }
     }
 
@@ -263,19 +265,25 @@ class SettingsThemeController(
     }
 
     private fun configurarDashboardCards(binding: TabFeaturesDashboardBinding) {
-        fun actualizarDots(tipo: String) {
-            binding.dotClassic.visibility = if (tipo == "classic") View.VISIBLE else View.GONE
-            binding.dotCard.visibility    = if (tipo == "card")    View.VISIBLE else View.GONE
-            binding.dotPerformance.visibility = if (tipo == "performance") View.VISIBLE else View.GONE
+        val choices = listOf(
+            Triple(binding.cardClassicDashboard, binding.dotClassic, "classic"),
+            Triple(binding.cardCardDashboard, binding.dotCard, "card"),
+            Triple(binding.cardPerformanceDashboard, binding.dotPerformance, "performance")
+        )
+        fun actualizarSeleccion(tipo: String) {
+            choices.forEach { (card, indicator, dashboard) ->
+                val selected = tipo == dashboard
+                settingsUiStyler.applyChoiceCardState(card, selected)
+                indicator.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+            }
         }
 
-        actualizarDots(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
+        actualizarSeleccion(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
 
-        mapOf(binding.cardClassicDashboard to "classic", binding.cardCardDashboard to "card",
-            binding.cardPerformanceDashboard to "performance").forEach { (card, dashboard) ->
+        choices.forEach { (card, _, dashboard) ->
             card.setOnClickListener {
                 profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
-                actualizarDots(dashboard)
+                actualizarSeleccion(dashboard)
                 previews.refresh()
             }
         }

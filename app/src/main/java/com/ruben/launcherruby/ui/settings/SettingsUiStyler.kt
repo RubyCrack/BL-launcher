@@ -45,12 +45,8 @@ class SettingsUiStyler(
     fun isLightThemeActive(): Boolean =
         profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == "Light"
 
-    fun createThemeBackground(active: Boolean, lightTheme: Boolean = isLightThemeActive()) = run {
-        controls.createThemeBackground(active, lightTheme)
-    }
-
-    fun themeChipTextColor(active: Boolean, lightTheme: Boolean = isLightThemeActive()): Int {
-        return controls.themeChipTextColor(active, lightTheme)
+    fun applyThemeSample(chip: TextView, theme: String, selected: Boolean) {
+        controls.applyThemeSample(chip, theme, selected)
     }
 
 
@@ -68,5 +64,9 @@ class SettingsUiStyler(
 
     fun applySectionTabState(tab: TextView, active: Boolean) {
         controls.applySectionTabState(tab, active)
+    }
+
+    fun applyChoiceCardState(card: MaterialCardView, selected: Boolean) {
+        controls.applyChoiceCardState(card, selected)
     }
 }

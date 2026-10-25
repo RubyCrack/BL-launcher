@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_dashboard_title">Diseño del inicio</string>
+    <string name="settings_dashboard_summary">Elige la distribución del salpicadero.</string>
+    <string name="settings_dashboard_classic_name">Clásico</string>
+    <string name="settings_dashboard_card_name">Tarjetas</string>
+    <string name="settings_dashboard_performance_name">Rendimiento</string>
+    <string name="settings_dashboard_classic_summary">Velocidad y música</string>
+    <string name="settings_dashboard_card_summary">Mapa y tarjetas</string>
+    <string name="settings_dashboard_performance_summary">Instrumentos de conducción</string>
+    <string name="settings_dashboard_classic_description">Clásico. Velocidad y música.</string>
+    <string name="settings_dashboard_card_description">Tarjetas. Mapa y tarjetas.</string>
+    <string name="settings_dashboard_performance_description">Rendimiento. Instrumentos de conducción.</string>
+    <string name="settings_dashboard_selected">✓ Seleccionado</string>
     <string name="profile_auto_launch_countdown">Iniciando perfil de %1$s en %2$d…</string>
     <string name="music_background_palette">Paleta fija</string>
     <string name="spotify_connection_title">Spotify · cuenta</string>

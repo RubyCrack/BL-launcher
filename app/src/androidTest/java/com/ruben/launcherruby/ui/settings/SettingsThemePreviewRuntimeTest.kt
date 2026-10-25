@@ -40,6 +40,130 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SettingsThemePreviewRuntimeTest {
+    @Test fun themeSamplesKeepTheirOwnColorsAndReadableSelectionAcrossHostThemes() = withFixture { scenario, f ->
+        scenario.onActivity { activity ->
+            for (hostTheme in listOf("Light", "Dark")) {
+                f.prefs.putString(Prefs.Key.UI_THEME, hostTheme)
+                val page = TabAppearanceThemeChoicesBinding.inflate(activity.layoutInflater)
+                f.controller.bindThemeChoices(page)
+                f.mount(page.root)
+                val chips = (0 until page.themeContainer.childCount).map { page.themeContainer.getChildAt(it) as TextView }
+                assertEquals(9, chips.size)
+                fun colors(chip: TextView): List<Int> {
+                    val colors = (chip.background as android.graphics.drawable.GradientDrawable).colors
+                    assertNotNull("${chip.tag} must preview its own palette", colors)
+                    return colors!!.toList()
+                }
+                val original = chips.associate { it.tag to colors(it) }
+                chips.forEach { chip ->
+                    val colors = colors(chip)
+                    for (sample in 0..16) {
+                        val background = androidx.core.graphics.ColorUtils.blendARGB(colors.first(), colors.last(), sample / 16f)
+                        assertTrue("Low contrast: ${chip.tag}",
+                            androidx.core.graphics.ColorUtils.calculateContrast(chip.currentTextColor, background) >= 4.5)
+                    }
+                    assertTrue(chip.minHeight >= f.styler.dp(64))
+                }
+                chips.first { it.tag == "Sky Glass" }.performClick()
+                chips.forEach { chip ->
+                    assertEquals(original[chip.tag], colors(chip))
+                    assertEquals(chip.tag == "Sky Glass", chip.isSelected)
+                    assertEquals(chip.isSelected, chip.paint.isFakeBoldText)
+                    assertEquals(if (chip.isSelected) 255 else 0, chip.compoundDrawablesRelative[2].alpha)
+                }
+                assertEquals("Sky Glass", f.prefs.getString(Prefs.Key.UI_THEME, ""))
+            }
+        }
+    }
+
+    @Test fun completeNavigationPreservesGraphicsAndFunctionsAndBoldHeadings() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = android.content.Intent(context, com.ruben.launcherruby.ui.activities.SettingsActivity::class.java)
+            .putExtra("settings_section", "appearance").putExtra("settings_tab", "home")
+        ActivityScenario.launch<com.ruben.launcherruby.ui.activities.SettingsActivity>(intent).use { scenario ->
+            lateinit var activity: com.ruben.launcherruby.ui.activities.SettingsActivity
+            scenario.onActivity {
+                activity = it
+                for (id in listOf(R.id.tabAppearanceHome, R.id.tabAppearanceTheme, R.id.tabAppearanceDisplay,
+                    R.id.tabAppearanceBackgrounds, R.id.tabAppearanceMusic, R.id.tabAppearanceEffects, R.id.tabAppearanceLighting))
+                    assertTrue(it.findViewById<View>(id).isShown)
+                assertTrue(it.findViewById<TextView>(R.id.dashboardSettingsTitle).typeface.isBold)
+                assertTrue(it.findViewById<TextView>(R.id.tabAppearanceHome).paint.isFakeBoldText)
+            }
+            // Section and sidebar entry animations run for 300 ms.
+            Thread.sleep(400)
+            saveScreen(activity.findViewById(android.R.id.content), activity, "settings-complete-graphics")
+            scenario.onActivity {
+                it.findViewById<View>(R.id.btnMenuFunctions).performClick()
+                for (id in listOf(R.id.tabFunctionsMusic, R.id.tabFunctionsApps, R.id.tabFunctionsAutomation,
+                    R.id.tabFunctionsDriving, R.id.tabFunctionsLocation)) assertTrue(it.findViewById<View>(id).isShown)
+                assertTrue(it.findViewById<TextView>(R.id.tabFunctionsApps).paint.isFakeBoldText)
+            }
+            Thread.sleep(400)
+            saveScreen(activity.findViewById(android.R.id.content), activity, "settings-complete-functions")
+            for ((theme, name) in listOf("Sky Glass" to "sky", "Sport Red" to "red")) {
+                scenario.onActivity {
+                    if (theme == "Sky Glass") {
+                        it.findViewById<View>(R.id.btnMenuAppearance).performClick()
+                        it.findViewById<View>(R.id.tabAppearanceTheme).performClick()
+                    }
+                    val choices = it.findViewById<android.widget.LinearLayout>(R.id.themeContainer)
+                    val sample = choices.findViewWithTag<TextView>(theme)
+                    sample.performClick()
+                    assertTrue(sample.isSelected)
+                    val scroll = it.findViewById<android.widget.HorizontalScrollView>(R.id.themeChoicesScroll)
+                    scroll.smoothScrollTo((sample.left - scroll.width / 2 + sample.width / 2).coerceAtLeast(0), 0)
+                }
+                Thread.sleep(400)
+                saveScreen(activity.findViewById(android.R.id.content), activity, "settings-theme-samples-$name")
+            }
+        }
+    }
+
+    @Test fun dashboardTilesExposeOneSelectionAndKeepItAcrossThemeRefresh() = withFixture { scenario, f ->
+        lateinit var page: TabFeaturesDashboardBinding
+        fun assertTileTextContrast() {
+            for (card in listOf(page.cardClassicDashboard, page.cardCardDashboard, page.cardPerformanceDashboard)) {
+                fun check(view: View) {
+                    if (view is TextView && view.text.isNotBlank()) {
+                        assertTrue("Low contrast: ${view.text}", androidx.core.graphics.ColorUtils.calculateContrast(
+                            view.currentTextColor, card.cardBackgroundColor.defaultColor) >= 4.5)
+                    }
+                    if (view is android.view.ViewGroup) for (index in 0 until view.childCount) check(view.getChildAt(index))
+                }
+                check(card)
+            }
+        }
+        scenario.onActivity {
+            f.prefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
+            page = TabFeaturesDashboardBinding.inflate(it.layoutInflater)
+            f.controller.bindDashboard(page)
+            f.mount(page.root)
+            assertTrue("The whole dashboard tile must expose selection", page.cardClassicDashboard.isSelected)
+            assertTrue(page.cardClassicDashboard.createAccessibilityNodeInfo().isCheckable)
+            assertTrue(page.cardClassicDashboard.createAccessibilityNodeInfo().isChecked)
+            page.cardCardDashboard.performClick()
+            assertFalse(page.cardClassicDashboard.isSelected)
+            assertTrue(page.cardCardDashboard.isSelected)
+            assertEquals("card", f.prefs.getString(Prefs.Key.DASHBOARD_TIPO, ""))
+            assertEquals(View.INVISIBLE, page.dotClassic.visibility)
+            assertEquals(View.VISIBLE, page.dotCard.visibility)
+            assertTileTextContrast()
+        }
+        await(scenario) { page.imgCardDashboardPreview.drawable != null }
+        saveScreen(f, "settings-dashboard-dark")
+        scenario.onActivity {
+            f.choose("Light")
+            f.mount(page.root)
+            assertTrue(page.cardCardDashboard.isSelected)
+            assertTrue(page.cardCardDashboard.createAccessibilityNodeInfo().isChecked)
+            assertFalse(page.cardPerformanceDashboard.isSelected)
+            assertTileTextContrast()
+        }
+        await(scenario) { page.imgCardDashboardPreview.drawable != null }
+        saveScreen(f, "settings-dashboard-light")
+    }
+
     private class Fixture(val activity: MapSettingsTestActivity) {
         val prefix = "theme_preview_${System.nanoTime()}_"
         val context = object : ContextWrapper(activity) {
@@ -282,20 +406,24 @@ class SettingsThemePreviewRuntimeTest {
     }
 
     private fun saveScreen(fixture: Fixture, name: String) {
+        saveScreen(fixture.shell.root, fixture.activity, name)
+    }
+
+    private fun saveScreen(root: View, activity: android.app.Activity, name: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
         val drawn = CountDownLatch(1)
         instrumentation.runOnMainSync {
-            fixture.shell.root.postOnAnimation {
-                fixture.shell.root.postOnAnimation { drawn.countDown() }
+            root.postOnAnimation {
+                root.postOnAnimation { drawn.countDown() }
             }
         }
         assertTrue("Settings must draw before its screenshot", drawn.await(3, TimeUnit.SECONDS))
-        val bitmap = android.graphics.Bitmap.createBitmap(fixture.shell.root.width,
-            fixture.shell.root.height, android.graphics.Bitmap.Config.ARGB_8888)
-        instrumentation.runOnMainSync { fixture.shell.root.draw(android.graphics.Canvas(bitmap)) }
+        val bitmap = android.graphics.Bitmap.createBitmap(root.width,
+            root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        instrumentation.runOnMainSync { root.draw(android.graphics.Canvas(bitmap)) }
         try {
-            File(fixture.activity.getExternalFilesDir(null), "$name.png").outputStream().use {
+            File(activity.getExternalFilesDir(null), "$name.png").outputStream().use {
                 assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
             }
         } finally { bitmap.recycle() }
