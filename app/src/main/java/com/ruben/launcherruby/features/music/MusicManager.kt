@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.features.music.artwork.OemAlbumArtProcessor
+import com.ruben.launcherruby.features.music.artwork.SessionArtworkLoader
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageBackend
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageTaskRunner
 import com.ruben.launcherruby.features.music.packageinfo.MusicPackageMetadataResolver
@@ -201,7 +202,6 @@ class MusicManager(
     private val updateCoalescer = MusicUpdateCoalescer()
 
     // Los metadatos RDS frecuentes comparten el scope cancelable de la instancia.
-    private var metaDebounceJob: Job? = null
     private var publicationJob: Job? = null
 
     private val publicationLock = Any()
@@ -243,7 +243,7 @@ class MusicManager(
                 invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
                 publishNextTrack(controller)
-                debounceRequestUpdate()
+                requestUpdate()
             },
             onPlaybackChanged = { controller ->
                 invalidatePerfilCache()
@@ -281,6 +281,7 @@ class MusicManager(
     )
 
     private val albumArt = AlbumArtProcessor(onReady = ::requestUpdate)
+    private val sessionArtworkLoader by lazy { SessionArtworkLoader(context) }
     private var albumArtMetadata: MediaMetadata? = null
 
     private fun resetSessionArtwork() {
@@ -378,14 +379,6 @@ class MusicManager(
         requestUpdate()
     }
 
-    private fun debounceRequestUpdate() {
-        metaDebounceJob?.cancel()
-        metaDebounceJob = scope.launch(DispatcherProvider.main) {
-            delay(500L) // Anti-spam RockFM
-            requestUpdate()
-        }
-    }
-
     fun iniciar() {
         if (sessionConnectionController.isStarted && publicationJob?.isActive == true) return
         if (!scope.isActive) scope = CoroutineScope(SupervisorJob() + DispatcherProvider.computation)
@@ -421,8 +414,6 @@ class MusicManager(
     fun liberar() {
         lifecycleGeneration.incrementAndGet()
         playbackContextRevision++
-        metaDebounceJob?.cancel()
-        metaDebounceJob = null
         publicationJob?.cancel()
         publicationJob = null
         updateCoalescer.clear()
@@ -911,7 +902,13 @@ class MusicManager(
         caratulaRaw: Bitmap?,
         mediaId: String
     ) {
-        val caratulaProcesada = albumArt.artwork(caratulaRaw, scope)
+        val profileId = profilePrefs.activeProfile
+        val revision = playbackContextRevision
+        val uris = if (snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION && caratulaRaw == null)
+            SessionArtworkLoader.uris(albumArtMetadata) else emptyList()
+        val caratulaProcesada = albumArt.artwork(caratulaRaw, scope, uris) { candidates ->
+            sessionArtworkLoader.load(profileId, revision, candidates)
+        }
         val pkg = ctrl.packageName
         val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
         val result = stateBuilder.build(stateAssembler.stateInputs(

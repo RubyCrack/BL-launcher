@@ -158,7 +158,7 @@ internal class SpotifyArtworkLoader(context: Context, private val callFactory: C
             listOf("scdn.co", "spotifycdn.com", "spotifycdn.net").any { url.host == it || url.host.endsWith(".$it") }
     }
 
-    private fun decode(bytes: ByteArray, target: Int): Bitmap? {
+    internal fun decode(bytes: ByteArray, target: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val width = bounds.outWidth

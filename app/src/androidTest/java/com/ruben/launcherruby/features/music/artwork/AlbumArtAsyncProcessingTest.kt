@@ -19,6 +19,52 @@ import kotlin.coroutines.CoroutineContext
 class AlbumArtAsyncProcessingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun uriFallbackLoadsOnceAndBitmapTakesPriority() = withFixture {
+        var loads = 0
+        val uris = listOf("content://player/art/42")
+        val load: suspend (List<String>) -> Bitmap? = { loads++; bitmap(Color.BLUE).also { outputs += it } }
+        onMain { processor.artwork(null, scope, uris, load) }
+        flush()
+        onMain { repeat(5) { assertSame(outputs.single(), processor.artwork(null, scope, uris, load)) } }
+        assertEquals(1, loads)
+        onMain { processor.artwork(raw, scope, uris, load) }
+        flush()
+        assertEquals(1, loads)
+        onMain { assertEquals(Color.RED, processor.artwork(raw, scope, uris, load)!!.getPixel(0, 0)) }
+    }
+
+    @Test fun uriFailureDoesNotRetryOnEveryPlaybackPublication() = withFixture {
+        var loads = 0
+        val load: suspend (List<String>) -> Bitmap? = { loads++; null }
+        val uris = listOf("content://player/missing")
+        onMain { processor.artwork(null, scope, uris, load) }
+        flush()
+        onMain { repeat(10) { assertNull(processor.artwork(null, scope, uris, load)) } }
+        flush()
+        assertEquals(1, loads)
+        onMain { processor.reset(); processor.artwork(null, scope, uris, load) }
+        flush()
+        assertEquals(2, loads)
+    }
+
+    @Test fun replacedUriAndProfileResetCannotDeliverOldImages() = withFixture {
+        val load: suspend (List<String>) -> Bitmap? = { bitmap(Color.BLUE).also { outputs += it } }
+        onMain { processor.artwork(null, scope, listOf("content://player/A"), load) }
+        worker.drain()
+        onMain { processor.artwork(null, scope, listOf("content://player/B"), load) }
+        flush()
+        assertTrue(outputs.first().isRecycled)
+        assertEquals(1, callbacks)
+        onMain {
+            processor.artwork(null, scope, listOf("content://player/C"), load)
+        }
+        worker.drain()
+        onMain { processor.reset() }
+        flush()
+        assertTrue(outputs.last().isRecycled)
+        assertEquals(1, callbacks)
+    }
+
     @Test fun tenTrackChangesSerializeConversionAndOnlyDeliverLatest() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)

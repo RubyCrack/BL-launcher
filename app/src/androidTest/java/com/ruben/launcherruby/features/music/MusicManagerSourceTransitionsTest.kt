@@ -42,6 +42,75 @@ class MusicManagerSourceTransitionsTest {
     private lateinit var source: MutableStateFlow<Int>
     private var originalSource = MediaSourceCatalog.SOURCE_NONE
 
+    @Test fun continuousMetadataPublishesBeforeTheSourceFallsSilent() {
+        lateinit var session: MediaSession
+        val observed = mutableSetOf<String>()
+        try {
+            onMain {
+                session = MediaSession(instrumentation.targetContext, "continuous-metadata")
+                session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+                val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+                setField(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+                val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+                MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(manager, generation)
+            }
+            repeat(8) { index ->
+                onMain {
+                    session.setMetadata(MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, "Track $index").build())
+                    val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+                    @Suppress("UNCHECKED_CAST")
+                    val changed = field(connection, "onMetadataChanged") as (MediaController?) -> Unit
+                    changed(field(connection, "activeController") as MediaController)
+                }
+                Thread.sleep(150)
+                onMain { manager.state.value.titulo.takeIf { it.startsWith("Track ") }?.let(observed::add) }
+            }
+            assertTrue("Metadata must publish while callbacks keep arriving: $observed", observed.size >= 3)
+        } finally { onMain { manager.liberar(); session.release() } }
+    }
+
+    @Test fun uriOnlySessionPublishesArtworkWithoutAnotherMetadataEvent() {
+        val context = instrumentation.targetContext
+        val directory = java.io.File(context.filesDir, "updates").apply { mkdirs() }
+        val file = java.io.File.createTempFile("session-art-", ".png", directory)
+        val raw = Bitmap.createBitmap(1280, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
+        val delivered = CountDownLatch(1)
+        val result = AtomicReference<Bitmap?>()
+        val observer = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        lateinit var session: MediaSession
+        try {
+            file.outputStream().use { assertTrue(raw.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updater", file)
+            onMain {
+                session = MediaSession(context, "uri-only-artwork")
+                session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "URI track")
+                    .putString(MediaMetadata.METADATA_KEY_ART_URI, uri.toString()).build())
+                session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+                val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+                setField(connection, "activeController", MediaController(context, session.sessionToken))
+                val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+                MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(manager, generation)
+                observer.launch {
+                    manager.artworkPublicationFlow.collect { publication ->
+                        publication.artwork?.let { result.set(it); delivered.countDown() }
+                    }
+                }
+                MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(manager, generation)
+                assertNull(manager.artworkPublicationFlow.value.artwork)
+            }
+            assertTrue(delivered.await(5, TimeUnit.SECONDS))
+            assertEquals(640, result.get()!!.width)
+            assertEquals(android.graphics.Color.BLUE, result.get()!!.getPixel(0, 0))
+        } finally {
+            onMain { observer.cancel(); manager.liberar(); session.release() }
+            result.get()?.recycle(); raw.recycle(); file.delete()
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     @Before fun setUp() = onMain {
         val context = instrumentation.targetContext

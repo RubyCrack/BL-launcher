@@ -21,13 +21,25 @@ class AlbumArtProcessor(
     private var ultimaCaratulaHeight = -1
     private var job: Job? = null
     private var token: Any? = null
+    private var ultimaCaratulaUris: List<String> = emptyList()
 
-    fun artwork(src: Bitmap?, scope: CoroutineScope): Bitmap? {
-        if (src == null || src.isRecycled) { reset(); return null }
-        if (matches(src) && (ultimaCaratulaProcesada != null || job?.isActive == true))
+    /** URI loaders transfer an owned, bounded image; published output belongs to consumers. */
+    fun artwork(
+        src: Bitmap?, scope: CoroutineScope,
+        uris: List<String> = emptyList(),
+        loadUri: suspend (List<String>) -> Bitmap? = { null }
+    ): Bitmap? {
+        val raw = src?.takeUnless { it.isRecycled }
+        if (raw == null && uris.isEmpty()) { reset(); return null }
+        if (raw != null && matches(raw) && (ultimaCaratulaProcesada != null || job?.isActive == true))
+            return ultimaCaratulaProcesada
+        // A failed URI is retried on metadata/context change, never on every playback tick.
+        if (raw == null && ultimaCaratulaRaw == null && ultimaCaratulaUris == uris && token != null)
             return ultimaCaratulaProcesada
         reset()
-        remember(src)
+        if (raw != null) remember(raw)
+        ultimaCaratulaUris = uris.toList()
+        val requestedUris = ultimaCaratulaUris
         val generation = ultimaCaratulaGeneration
         val width = ultimaCaratulaWidth
         val height = ultimaCaratulaHeight
@@ -38,14 +50,14 @@ class AlbumArtProcessor(
             try {
                 ensureActive()
                 output = try {
-                    processBitmap(src)
+                    if (raw != null) processBitmap(raw) else loadUri(requestedUris)
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: RuntimeException) { null
                 } catch (_: OutOfMemoryError) { null }
                 ensureActive()
                 if (output != null) withContext(deliveryDispatcher) {
-                    if (token === request && !src.isRecycled && src.generationId == generation &&
-                        src.width == width && src.height == height
+                    if (token === request && (raw == null || (!raw.isRecycled && raw.generationId == generation &&
+                        raw.width == width && raw.height == height))
                     ) {
                         ultimaCaratulaProcesada = output
                         output = null
@@ -79,6 +91,7 @@ class AlbumArtProcessor(
         ultimaCaratulaGeneration = -1
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
+        ultimaCaratulaUris = emptyList()
     }
 
     private fun matches(src: Bitmap): Boolean = src === ultimaCaratulaRaw &&

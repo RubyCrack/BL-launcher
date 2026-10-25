@@ -24,7 +24,7 @@ class MusicManagerProfileCacheContractTest {
     @Test
     fun `profile reconciliation reloads preferred package without persisting`() {
         val reconciliation = source.substringAfter("fun synchronizeActiveProfile()")
-            .substringBefore("private fun debounceRequestUpdate()")
+            .substringBefore("fun iniciar()")
 
         assertTrue(source.contains("private val paquetePreferidoCache = MusicPreferredPackageCache("))
         assertTrue(reconciliation.contains("paquetePreferidoCache.reload()"))
