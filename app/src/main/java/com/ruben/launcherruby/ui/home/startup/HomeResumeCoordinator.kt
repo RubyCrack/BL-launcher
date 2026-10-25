@@ -5,6 +5,7 @@ internal interface HomeResumePort {
     fun isHostAvailable(): Boolean
     fun cancelPendingReturn()
     fun hasDashboardChanged(): Boolean
+    fun replaceDashboard(): Boolean = false
     fun synchronizeManagerProfile()
     /** The registration owner must synchronize its retained profile before connecting. */
     fun registerTelemetry()
@@ -50,8 +51,8 @@ internal class HomeResumeCoordinator(private val port: HomeResumePort) {
         if (!port.isHostAvailable()) return HomeResumeResult.DEFERRED
         port.cancelPendingReturn()
         try {
-            if (port.hasDashboardChanged()) return HomeResumeResult.RECREATE
             port.synchronizeManagerProfile()
+            if (port.hasDashboardChanged() && !port.replaceDashboard()) return HomeResumeResult.RECREATE
         } catch (error: Exception) {
             pendingProfileRefresh.markPending()
             reportFailure("profile", error)

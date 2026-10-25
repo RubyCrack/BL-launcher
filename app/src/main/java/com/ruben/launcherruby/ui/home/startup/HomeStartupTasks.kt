@@ -35,6 +35,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                     appliedCardMapEnabled = activity.dashboardCoordinator.cardMapEnabledActual,
                     requestedCardMapEnabled = activity.profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
                 )
+                override fun replaceDashboard() = activity.replaceDashboardPresentation()
                 override fun synchronizeManagerProfile() { activity.viewModel.synchronizeActiveProfile() }
                 override fun registerTelemetry() = activity.telemetryCoordinator.registerTelemetry()
                 override fun resumeMode() = HomeStartupResumePolicy.resolve(

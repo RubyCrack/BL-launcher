@@ -30,16 +30,19 @@ internal class HomePeriodicTasksController(
     }
     private val jobs = ArrayList<Job>(4)
     private var detached = false
+    private var dashboard: Dashboard? = null
+    private var dashboardJob: Job? = null
 
     fun detach() {
         detached = true
+        dashboardJob?.cancel()
+        dashboardJob = null
         jobs.forEach { it.cancel() }
         jobs.clear()
     }
 
     private var clockStarted = false
     private var thermalStarted = false
-    private var dashboardStarted = false
     private var weatherStarted = false
 
     fun startWeather() {
@@ -81,12 +84,14 @@ internal class HomePeriodicTasksController(
         }
     }
 
-    /** The dashboard binding is fixed for this Activity; switching it creates a new lifecycle. */
+    /** Replace only the dashboard cadence; clock, thermal and weather keep their owners. */
     fun startDashboard(dashboard: Dashboard) {
-        if (detached || dashboardStarted) return
-        dashboardStarted = true
+        if (detached || this.dashboard == dashboard) return
+        this.dashboard = dashboard
+        dashboardJob?.cancel()
+        dashboardJob = null
         if (dashboard == Dashboard.CARD) return
-        jobs += owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
+        dashboardJob = owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 try {
                     while (isActive) {

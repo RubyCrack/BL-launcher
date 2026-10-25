@@ -14,6 +14,26 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HomePeriodicTasksControllerTest {
+    @Test fun dashboardReplacementChangesOnlyItsCadenceAndDoesNotDuplicateCommonJobs() {
+        val f = fixture()
+        onMain {
+            f.startCommon()
+            f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
+            f.state(Lifecycle.State.RESUMED)
+        }
+        assertTrue(f.port.classicTicks.isEmpty())
+        onMain { f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC) }
+        assertEquals(listOf(100_000L), f.port.classicTicks)
+        onMain { f.controller.startDashboard(HomePeriodicTasksController.Dashboard.PERFORMANCE) }
+        assertEquals(listOf(100_000L), f.port.tripTicks)
+        onMain { f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD) }
+        assertEquals(1, f.port.tripPauses)
+        assertEquals(1, f.port.clockTicks)
+        assertEquals(1, f.port.thermalTicks)
+        onMain { f.pulse(1_000L) }
+        assertEquals(1, f.port.classicTicks.size)
+        assertEquals(1, f.port.tripTicks.size)
+    }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val fixtures = mutableListOf<Fixture>()
 

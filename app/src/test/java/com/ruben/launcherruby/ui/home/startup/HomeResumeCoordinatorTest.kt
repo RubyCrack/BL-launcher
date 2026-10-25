@@ -9,6 +9,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeResumeCoordinatorTest {
+    @Test fun changedDashboardCanReplaceItsPresentationAndResumeWithoutRecreation() {
+        val port = RecordingPort().apply {
+            dashboardChanged = true
+            replacementSucceeded = true
+            profileOnDisk = "RUBEN"
+        }
+        assertEquals(HomeResumeResult.RESUMED, HomeResumeCoordinator(port).resume())
+        assertTrue(port.calls.indexOf("manager_profile") < port.calls.indexOf("replace_dashboard"))
+        assertTrue(port.calls.indexOf("replace_dashboard") < port.calls.indexOf("begin"))
+        assertEquals(listOf("RUBEN", "RUBEN"), port.restoredProfiles)
+        assertEquals(1, port.calls.count { it == "replace_dashboard" })
+    }
+
+    @Test fun replacedDashboardStillReadsLiveReverseBeforeRestoringMotion() {
+        val port = RecordingPort().apply {
+            dashboardChanged = true
+            replacementSucceeded = true
+            reverse = true
+        }
+        assertEquals(HomeResumeResult.RESUMED, HomeResumeCoordinator(port).resume())
+        assertFalse(port.mapRunning)
+        assertFalse("map_resume" in port.calls)
+        assertTrue(port.calls.indexOf("replace_dashboard") < port.calls.indexOf("reverse_snapshot"))
+        assertEquals(1, port.calls.count { it == "reverse_suppression" })
+    }
+
     @Test
     fun restoresOnlyCompletedStages() {
         val expected = mapOf(
@@ -46,10 +72,10 @@ class HomeResumeCoordinatorTest {
     }
 
     @Test
-    fun changedDashboardReturnsBeforeManagerOrResourceActivation() {
+    fun unavailablePresentationReplacementReturnsBeforeResourceActivation() {
         val port = RecordingPort().apply { dashboardChanged = true }
         assertEquals(HomeResumeResult.RECREATE, HomeResumeCoordinator(port).resume())
-        assertEquals(listOf("cancel_return", "dashboard"), port.calls)
+        assertEquals(listOf("cancel_return", "manager_profile", "dashboard", "replace_dashboard"), port.calls)
     }
 
     @Test
@@ -170,6 +196,7 @@ class HomeResumeCoordinatorTest {
         var mode = HomeStartupResumeMode.WARM
         var available = true
         var dashboardChanged = false
+        var replacementSucceeded = false
         var failSync = false
         var failAlbumProfile = false
         var failures = 0
@@ -182,6 +209,7 @@ class HomeResumeCoordinatorTest {
         override fun isHostAvailable() = available
         override fun cancelPendingReturn() { calls += "cancel_return" }
         override fun hasDashboardChanged(): Boolean { calls += "dashboard"; return dashboardChanged }
+        override fun replaceDashboard(): Boolean { calls += "replace_dashboard"; return replacementSucceeded }
         override fun synchronizeManagerProfile() {
             calls += "manager_profile"
             if (failSync) error("profile unavailable")

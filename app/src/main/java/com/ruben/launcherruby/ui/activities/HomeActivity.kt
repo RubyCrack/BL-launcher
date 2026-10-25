@@ -113,7 +113,7 @@ class HomeActivity : AppCompatActivity() {
 
     internal val prefsCache by lazy { HomePrefsCache(profilePrefs, prefs) }
 
-    internal val mediaCoordinator = HomeMediaCoordinator()
+    internal var mediaCoordinator = HomeMediaCoordinator()
     private val musicManager: MusicManager get() = viewModel.musicManager
     internal val dashboardCoordinator = HomeDashboardCoordinator()
 
@@ -232,6 +232,10 @@ class HomeActivity : AppCompatActivity() {
             onRadarRecordsUpdated = { mapManager?.updateRadarRecords(it) },
             onRadarLocation = { mapManager?.animateNearbyRadar(it) },
             onReverseChanged = dashboardCoordinator::aplicarEstadoMarchaAtras))
+        bindDashboardPresentation(savedInstanceState)
+    }
+
+    private fun bindDashboardPresentation(savedInstanceState: Bundle?) {
         dashboardCoordinator.inflate()
         mediaCoordinator.attach(this, HomeMediaCoordinator.Output(
             dashboardType = { dashboardCoordinator.dashboardActual }, applyTheme = { dashboardCoordinator.themeMotionController.applyTheme(it) },
@@ -269,8 +273,42 @@ class HomeActivity : AppCompatActivity() {
         PerfProbe.mark("Home.shell.ready")
     }
 
-    internal val mapPresentationController by lazy { HomeMapPresentationController() }
+    internal var mapPresentationController = HomeMapPresentationController()
     internal val mapManager get() = mapPresentationController.manager
+
+    internal fun replaceDashboardPresentation(): Boolean {
+        if (!startupTasks.stages.isSettled) return false
+        PerfProbe.mark("Home.dashboard.replace.start")
+        return try {
+            observersJob?.cancel()
+            observersJob = null
+            mapPresentationController.detach()
+            dashboardCoordinator.prepareDestroy()
+            mediaCoordinator.detach()
+            navigationController.clear()
+            dashboardCoordinator.clearPresentation()
+            mediaCoordinator = HomeMediaCoordinator()
+            mapPresentationController = HomeMapPresentationController()
+            attachDashboard()
+            bindDashboardPresentation(null)
+            dashboardCoordinator.finishDeferredViewBindings()
+            dock.bind()
+            mediaCoordinator.bindManagerCallbacks()
+            dashboardCoordinator.activeDashboard?.start()
+            dashboardCoordinator.actualizarRelojYCalendario()
+            dashboardCoordinator.renderTelemetryState(viewModel.telemetryUiState.value)
+            dashboardCoordinator.onWeatherUiStateChanged(viewModel.weatherUiState.value)
+            observarFlujosDeDatos()
+            PerfProbe.mark("Home.dashboard.replace.end")
+            true
+        } catch (error: Exception) {
+            // Retire a partial tree before the fallback Activity lifecycle can use it.
+            runCatching { dashboardCoordinator.prepareDestroy() }
+            android.util.Log.e("HomeActivity", "Dashboard replacement failed", error)
+            PerfProbe.mark("Home.dashboard.replace.failed:${error.javaClass.simpleName}")
+            false
+        }
+    }
 
     internal var presentationScope: CoroutineScope? = null
 
@@ -456,7 +494,7 @@ class HomeActivity : AppCompatActivity() {
                 mediaCoordinator.radioWaveController.ocultar()
                 mapManager?.setAnimacionesDecorativas(false)
             },
-            restaurarPreferenciaMovimiento = dashboardCoordinator.themeMotionController::applyMotionPreference,
+            restaurarPreferenciaMovimiento = { dashboardCoordinator.themeMotionController.applyMotionPreference() },
             refrescarDecoracionesMusica = {
                 mediaCoordinator.vinylController.onPreferenceChanged()
             },
@@ -478,6 +516,7 @@ class HomeActivity : AppCompatActivity() {
                 eta = views.txtNavEta
             )
         )
+        navigationController.render(NavigationState.state.value)
         dashboardCoordinator.accentViews = dashboardCoordinator.buildAccentViews()
         dashboardCoordinator.applyThemeAccents()
     }
@@ -505,6 +544,10 @@ class HomeActivity : AppCompatActivity() {
         } finally {
             dashboardCoordinator.resumeCoordinatorInProgress = false
         }
+        if (result == HomeResumeResult.RECREATE) {
+            recreate()
+            return
+        }
         if (result == HomeResumeResult.RESUMED) {
             (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
             mediaCoordinator.hostResumed = true
@@ -529,11 +572,10 @@ class HomeActivity : AppCompatActivity() {
             dashboardCoordinator.phoneCardController.stop()
             startupTasks.stages.onPaused()
         }
-        if (result == HomeResumeResult.RECREATE) recreate()
     }
 
     override fun onPause() {
-        if (!dashboardCoordinator.isAttached) { super.onPause(); return }
+        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onPause(); return }
         mediaCoordinator.pauseLibrary()
         mediaCoordinator.hostResumed = false
         dashboardCoordinator.cancelDecorativeTransitions()
@@ -557,7 +599,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        if (!dashboardCoordinator.isAttached) { super.onStop(); return }
+        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
         startupTasks.stages.onStopped()
         mediaCoordinator.musicProgressController.detener()
         telemetryCoordinator.unregisterTelemetry()

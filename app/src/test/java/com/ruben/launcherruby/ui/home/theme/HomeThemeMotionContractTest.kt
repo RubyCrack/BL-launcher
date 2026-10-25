@@ -15,7 +15,7 @@ class HomeThemeMotionContractTest {
         val normalized = activity.replace(Regex("\\s+"), " ")
         assertTrue(normalized.contains("HomeThemeMotionController("))
         val host = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
-        assertTrue(host.contains("restaurarPreferenciaMovimiento = dashboardCoordinator.themeMotionController::applyMotionPreference"))
+        assertTrue(host.contains("restaurarPreferenciaMovimiento = { dashboardCoordinator.themeMotionController.applyMotionPreference() }"))
         val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
         assertTrue(activity.contains("output?.clearDynamicPalette?.invoke()"))
         assertTrue(host.contains("clearDynamicPalette = { mediaCoordinator.albumArtController.clearDynamicPalette() }"))

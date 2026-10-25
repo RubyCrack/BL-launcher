@@ -186,7 +186,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeMusicTextController.render:")
         )
         JavapBytecode.assertInOrder(JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_ACTIVITY,
-            "initializeHome\$lambda", JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:")),
+            "bindDashboardPresentation\$lambda", JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:")),
             JavapBytecode.invocation("HomeCruisePanelController.onMusicUi:"))
     }
 

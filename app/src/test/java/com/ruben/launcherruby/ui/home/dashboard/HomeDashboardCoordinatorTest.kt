@@ -12,6 +12,29 @@ import org.junit.Test
 import sun.misc.Unsafe
 
 class HomeDashboardCoordinatorTest {
+    @Test fun presentationReplacementPreservesTheHostAndTripWithoutDetachingRuntime() {
+        val coordinator = HomeDashboardCoordinator()
+        val home = home()
+        var runtimeDetaches = 0
+        coordinator.attach(home, HomeDashboardCoordinator.Output(onDetach = { runtimeDetaches++ }))
+        val trip = coordinator.tripComputer
+        coordinator.cacheUltimoReloj = "12:00"
+        coordinator.artworkDominantColor = 123
+        coordinator.graphicsQualityAtLastResume = "standard"
+        coordinator.startupPresentationOwner = com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner.DECORATIVE
+        coordinator.clearPresentation()
+        assertEquals(0, runtimeDetaches)
+        assertTrue(coordinator.isAttached)
+        assertFalse(coordinator.detached)
+        assertFalse(coordinator.destructionPrepared)
+        assertSame(trip, coordinator.tripComputer)
+        assertNull(coordinator.cacheUltimoReloj)
+        assertNull(coordinator.artworkDominantColor)
+        assertNull(coordinator.graphicsQualityAtLastResume)
+        assertTrue(coordinator.isStartupMotionAllowed())
+        coordinator.attach(home)
+        coordinator.detach()
+    }
     @Test fun sweepCompletionRestoresTheCurrentSnapshotWithoutANewCanEmission() {
         val home = home()
         val model = unsafe.allocateInstance(HomeViewModel::class.java) as HomeViewModel

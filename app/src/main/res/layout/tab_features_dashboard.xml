@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fadeScrollbars="true">
-
     <LinearLayout
         android:id="@+id/dashboardSettingsContent"
         android:layout_width="match_parent"
@@ -13,153 +11,119 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Estilo del inicio"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        <TextView
+            android:id="@+id/dashboardSettingsTitle"
+            style="@style/Text.BL.Settings.PageTitle"
+            android:layout_marginBottom="8dp"
+            android:text="@string/settings_dashboard_title" />
+        <TextView
+            style="@style/Text.BL.Settings.DashboardCaption"
+            android:layout_marginBottom="24dp"
+            android:text="@string/settings_dashboard_summary" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@android:color/transparent"
-        android:orientation="horizontal"
-        android:gravity="top">
-
-        <!-- Classic -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center_horizontal">
+            android:background="@android:color/transparent"
+            android:orientation="horizontal"
+            android:baselineAligned="false">
 
-            <androidx.cardview.widget.CardView
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardClassicDashboard"
-                android:layout_width="140dp"
-                android:layout_height="79dp"
-                app:cardCornerRadius="12dp"
-                app:cardBackgroundColor="#2A2A3A"
-                app:cardElevation="4dp"
-                android:clickable="true"
-                android:focusable="true">
-                <ImageView
-                    android:id="@+id/imgClassicDashboardPreview"
+                style="@style/Widget.BL.Settings.DashboardChoice"
+                android:layout_marginEnd="12dp"
+                android:contentDescription="@string/settings_dashboard_classic_description">
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="fitCenter"
-                    android:contentDescription="@string/dashboard_preview_classic_content_description" />
-            </androidx.cardview.widget.CardView>
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:importantForAccessibility="noHideDescendants">
+                    <ImageView
+                        android:id="@+id/imgClassicDashboardPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="96dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="@string/dashboard_preview_classic_content_description" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardName"
+                        android:text="@string/settings_dashboard_classic_name" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:text="@string/settings_dashboard_classic_summary" />
+                    <TextView
+                        android:id="@+id/dotClassic"
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/settings_dashboard_selected"
+                        android:visibility="invisible" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-            <View
-                android:id="@+id/dotClassic"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_marginTop="8dp"
-                android:background="#FFFFFF" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Clásico"
-                android:tag="settings_keep_light_text"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:fontFamily="@font/inter"
-                android:layout_marginTop="4dp" />
-        </LinearLayout>
-
-        <!-- Card -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center_horizontal">
-
-            <androidx.cardview.widget.CardView
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardCardDashboard"
-                android:layout_width="140dp"
-                android:layout_height="79dp"
-                app:cardCornerRadius="12dp"
-                app:cardBackgroundColor="#2A2A3A"
-                app:cardElevation="4dp"
-                android:clickable="true"
-                android:focusable="true">
-                <ImageView
-                    android:id="@+id/imgCardDashboardPreview"
+                style="@style/Widget.BL.Settings.DashboardChoice"
+                android:layout_marginEnd="12dp"
+                android:contentDescription="@string/settings_dashboard_card_description">
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="fitCenter"
-                    android:contentDescription="@string/dashboard_preview_card_content_description" />
-            </androidx.cardview.widget.CardView>
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:importantForAccessibility="noHideDescendants">
+                    <ImageView
+                        android:id="@+id/imgCardDashboardPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="96dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="@string/dashboard_preview_card_content_description" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardName"
+                        android:text="@string/settings_dashboard_card_name" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:text="@string/settings_dashboard_card_summary" />
+                    <TextView
+                        android:id="@+id/dotCard"
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/settings_dashboard_selected"
+                        android:visibility="invisible" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-            <View
-                android:id="@+id/dotCard"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_marginTop="8dp"
-                android:background="#FFFFFF"
-                android:visibility="gone" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Tarjetas"
-                android:tag="settings_keep_light_text"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:fontFamily="@font/inter"
-                android:layout_marginTop="4dp" />
-        </LinearLayout>
-
-        <!-- Performance -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center_horizontal">
-
-            <androidx.cardview.widget.CardView
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardPerformanceDashboard"
-                android:layout_width="140dp"
-                android:layout_height="79dp"
-                app:cardCornerRadius="12dp"
-                app:cardBackgroundColor="#2A2A3A"
-                app:cardElevation="4dp"
-                android:clickable="true"
-                android:focusable="true">
-                <ImageView
-                    android:id="@+id/imgPerformanceDashboardPreview"
+                style="@style/Widget.BL.Settings.DashboardChoice"
+                android:layout_marginEnd="0dp"
+                android:contentDescription="@string/settings_dashboard_performance_description">
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="fitCenter"
-                    android:contentDescription="@string/dashboard_preview_performance_content_description" />
-            </androidx.cardview.widget.CardView>
-
-            <View
-                android:id="@+id/dotPerformance"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_marginTop="8dp"
-                android:background="#FFFFFF"
-                android:visibility="gone" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Rendimiento"
-                android:tag="settings_keep_light_text"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:fontFamily="@font/inter"
-                android:layout_marginTop="4dp" />
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:importantForAccessibility="noHideDescendants">
+                    <ImageView
+                        android:id="@+id/imgPerformanceDashboardPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="96dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="@string/dashboard_preview_performance_content_description" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardName"
+                        android:text="@string/settings_dashboard_performance_name" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:text="@string/settings_dashboard_performance_summary" />
+                    <TextView
+                        android:id="@+id/dotPerformance"
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/settings_dashboard_selected"
+                        android:visibility="invisible" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
-    </LinearLayout>
 
     <TextView
         android:layout_width="wrap_content"
@@ -168,7 +132,8 @@
         android:layout_marginBottom="12dp"
         android:text="Panel del tacómetro"
         android:textColor="#FFFFFF"
-        android:textSize="18sp"
+        android:textSize="16sp"
+        android:fontFamily="@font/inter"
         android:textStyle="bold" />
 
     <LinearLayout
@@ -183,8 +148,8 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:text="Tacómetro"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="16sp"
+            android:fontFamily="@font/inter_medium" />
 
         <TextView
             android:id="@+id/optPerformanceSafety"
@@ -192,8 +157,8 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:text="Ruta segura"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="16sp"
+            android:fontFamily="@font/inter_medium" />
     </LinearLayout>
 
     <TextView
@@ -201,8 +166,9 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
         android:text="Sustituye el tacómetro por la brújula, el radar más cercano y el estado del registro CAN."
-        android:textColor="#CCFFFFFF"
-        android:textSize="12sp" />
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:fontFamily="@font/inter" />
 
     <View
         android:layout_width="match_parent"

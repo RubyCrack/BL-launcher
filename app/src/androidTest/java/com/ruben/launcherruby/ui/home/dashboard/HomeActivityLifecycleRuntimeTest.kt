@@ -44,12 +44,21 @@ class HomeActivityLifecycleRuntimeTest {
     @Test fun cardDoesNotPassMapStateToPerformance() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, true)
     @Test fun cardResumesAsPerformanceAfterSettings() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, resumeAfterSettings = true)
     @Test fun classicResumesAsPerformanceAfterSettings() = exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance, resumeAfterSettings = true)
+    @Test fun classicSwitchesToCardInPlaceAfterSettings() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, resumeAfterSettings = true)
+    @Test fun cardSwitchesToClassicInPlaceAfterSettings() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, resumeAfterSettings = true)
+    @Test fun performanceSwitchesToCardInPlaceAfterSettings() = exercise("performance", R.id.tachoViewPerformance, "card", R.id.mapContainer, resumeAfterSettings = true)
+    @Test fun performanceSwitchesToClassicInPlaceAfterSettings() = exercise("performance", R.id.tachoViewPerformance, "classic", R.id.classicMainSurface, resumeAfterSettings = true)
+    @Test fun failedPresentationRetirementFallsBackToRecreationWithoutUsingDetachedViews() =
+        exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance,
+            resumeAfterSettings = true, failReplacement = true)
     @Test fun cardKeepsCompatibleMapState() = exercise("card", R.id.mapContainer, cardMapEnabled = true)
     @Test fun cardDoesNotPassMapStateToClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, true)
     @Test fun cardDoesNotReceiveClassicState() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, true)
 
     private fun exercise(layout: String, expectedView: Int, nextLayout: String = layout, nextView: Int = expectedView,
-                         cardMapEnabled: Boolean = false, resumeAfterSettings: Boolean = false) {
+                         cardMapEnabled: Boolean = false, resumeAfterSettings: Boolean = false,
+                         failReplacement: Boolean = false) {
+        val replacesInPlace = resumeAfterSettings && !failReplacement
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val profile = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
         val globalBefore = global.all
@@ -87,11 +96,28 @@ class HomeActivityLifecycleRuntimeTest {
             if (!cardMapEnabled) awaitEssentials(launched, requireSettled = resumeAfterSettings)
             lateinit var original: HomeActivity
             lateinit var retainedMusic: MusicManager
+            lateinit var originalRoot: View
+            lateinit var originalMedia: com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator
+            lateinit var originalMap: com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
             launched.onActivity { home ->
                 original = home
                 retainedMusic = home.viewModel.musicManager
+                originalRoot = home.dashboardCoordinator.root
+                originalMedia = home.mediaCoordinator
+                originalMap = home.mapPresentationController
                 assertInflatedAndAttached(home, expectedView)
                 assertHierarchyRestorationBoundary(home, layout)
+                if (failReplacement) {
+                    val presentation = requireNotNull(home.dashboardCoordinator.activeDashboard)
+                    val failing = object : HomeDashboardPresentation by presentation {
+                        override fun destroy() {
+                            presentation.destroy()
+                            error("Injected dashboard retirement failure")
+                        }
+                    }
+                    home.dashboardCoordinator.javaClass.getDeclaredField("activeDashboard")
+                        .apply { isAccessible = true }.set(home.dashboardCoordinator, failing)
+                }
             }
             if (resumeAfterSettings) {
                 launched.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
@@ -109,17 +135,30 @@ class HomeActivityLifecycleRuntimeTest {
                 awaitDashboard(launched, nextView)
             } else launched.recreate()
             instrumentation.runOnMainSync {
-                assertDetached(original)
+                if (replacesInPlace) {
+                    assertTrue(original.dashboardCoordinator.isAttached)
+                    assertNull(originalRoot.parent)
+                    assertNull(field(originalMedia, "activity"))
+                    assertNull(field(originalMap, "activity"))
+                    assertNull(originalMap.manager)
+                } else assertDetached(original)
                 assertTrue("Recreation released the retained MusicManager", musicScope(retainedMusic).isActive)
             }
             if (!cardMapEnabled) awaitEssentials(launched, requireSettled = resumeAfterSettings)
             lateinit var recreated: HomeActivity
             launched.onActivity { home ->
                 recreated = home
-                assertNotSame(original, home)
+                if (replacesInPlace) {
+                    assertSame("A settled dashboard switch must retain Home", original, home)
+                    assertNotSame(originalRoot, home.dashboardCoordinator.root)
+                    assertNotSame(originalMedia, home.mediaCoordinator)
+                    assertNotSame(originalMap, home.mapPresentationController)
+                    assertFalse(home.dashboardCoordinator.destructionPrepared)
+                    assertFalse(home.views.txtClock?.text.isNullOrBlank())
+                } else assertNotSame(original, home)
                 assertSame("HomeViewModel must retain MusicManager", retainedMusic, home.viewModel.musicManager)
                 assertInflatedAndAttached(home, nextView)
-                assertEquals(2, mapStates.size)
+                assertEquals(if (replacesInPlace) 1 else 2, mapStates.size)
                 assertNull(mapStates.first())
                 if (cardMapEnabled && layout == "card" && nextLayout == "card") {
                     assertEquals("card", mapStates.last()?.getString("home.saved_dashboard_type"))

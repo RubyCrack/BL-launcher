@@ -768,6 +768,41 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         )?.let { throw it }
     }
 
+    internal fun clearPresentation() {
+        check(!detached && activity != null)
+        try {
+            com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+                { prepareDestroy() },
+                { activeRoot()?.let(::clearPresentationTree) },
+                { viewRefs?.clearDashboardViews() }
+            )?.let { throw it }
+        } finally {
+            clearPresentationReferences()
+            destructionPrepared = false
+        }
+    }
+
+    private fun clearPresentationReferences() {
+        activeDashboard = null
+        cruisePanel = null
+        accentViews = emptyList()
+        clockFormatterRef = null
+        cacheUltimoReloj = null
+        performanceSafetyControllerRef = null
+        nightModeControllerRef = null
+        phoneCardControllerRef = null
+        needleSweepControllerRef = null
+        themeMotionControllerRef = null
+        shellPresentationControllerRef = null
+        graphicsQualityAtLastResume = null
+        hasResumedGraphicsPresentation = false
+        artworkDominantColor = null
+        artworkVibrantColor = null
+        artworkMusicModeAccentColor = null
+        lastArtworkAccentTheme = null
+        lastArtworkAccentProfile = null
+    }
+
     fun detach() {
         if (detached) return
         detached = true
@@ -779,16 +814,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 { viewRefs?.clearDashboardViews() }
             )?.let { throw it }
         } finally {
-            activeDashboard = null
-            cruisePanel = null
-            accentViews = emptyList()
-            clockFormatterRef = null
-            performanceSafetyControllerRef = null
-            nightModeControllerRef = null
-            phoneCardControllerRef = null
-            needleSweepControllerRef = null
-            themeMotionControllerRef = null
-            shellPresentationControllerRef = null
+            clearPresentationReferences()
             viewRefs = null
             activity = null
             output = null
