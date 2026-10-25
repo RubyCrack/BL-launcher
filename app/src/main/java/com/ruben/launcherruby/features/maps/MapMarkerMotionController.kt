@@ -29,6 +29,7 @@ internal fun interface MapMarkerFactory {
 
 internal interface MapMarkerAnimator {
     var duration: Long
+    val animationsEnabled: Boolean get() = true
     fun start()
     fun cancel()
     fun release()
@@ -93,6 +94,7 @@ private class AndroidMapMarkerAnimator(
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = defaultDurationMs
         interpolator = LinearInterpolator()
+        repeatCount = ValueAnimator.INFINITE
         addUpdateListener { valueAnimator -> onFrame(valueAnimator.animatedFraction) }
     }
 
@@ -101,6 +103,9 @@ private class AndroidMapMarkerAnimator(
         set(value) {
             animator.duration = value
         }
+
+    override val animationsEnabled: Boolean
+        get() = ValueAnimator.areAnimatorsEnabled()
 
     override fun start() = animator.start()
     override fun cancel() = animator.cancel()
@@ -134,6 +139,9 @@ internal class MapMarkerMotionController(
     private val reusableFrame = MapMarkerFrame()
     private val distanceBuffer = FloatArray(1)
 
+    private var animationRunning = false
+    private var segmentStartedAtMs = 0L
+    private var segmentDurationMs = defaultAnimationDurationMs
     private var paused = false
     private var iconDirty = false
     private var marker: MapMarkerHandle? = null
@@ -154,6 +162,7 @@ internal class MapMarkerMotionController(
     fun pause() {
         if (paused) return
         paused = true
+        animationRunning = false
         animator.cancel()
     }
 
@@ -230,6 +239,7 @@ internal class MapMarkerMotionController(
 
         val renderedPosition = checkNotNull(lastRenderedPosition)
         if (destination == renderedPosition && bearing == lastRenderedBearing) {
+            animationRunning = false
             animator.cancel()
             target = destination
             targetBearing = bearing
@@ -257,18 +267,33 @@ internal class MapMarkerMotionController(
             lastRenderedLatitude = renderedPosition.latitude,
             lastRenderedLongitude = renderedPosition.longitude
         )
-        animator.cancel()
-        from = renderedPosition
-        fromBearing = lastRenderedBearing
+        val nowMs = elapsedRealtimeMs()
+        if (animationRunning) {
+            resolveFrame(nowMs)
+            from = LatLng(reusableFrame.latitude, reusableFrame.longitude)
+            fromBearing = reusableFrame.bearing
+        } else {
+            from = renderedPosition
+            fromBearing = lastRenderedBearing
+        }
         target = destination
         targetBearing = bearing
-        animator.duration = animationDurationMs
-        animator.start()
-        work?.record(MapWorkEvent.MARKER_ANIMATION_START)
+        segmentStartedAtMs = nowMs
+        segmentDurationMs = animationDurationMs.coerceAtLeast(1L)
+        if (!animator.animationsEnabled) {
+            animationRunning = true
+            renderFrame(0f)
+        } else if (!animationRunning) {
+            animationRunning = true
+            animator.duration = segmentDurationMs
+            animator.start()
+            work?.record(MapWorkEvent.MARKER_ANIMATION_START)
+        }
         return if (cameraFramePending) CAMERA_FRAME_HANDLED_OR_PENDING else NO_CAMERA_FRAME
     }
 
     fun release() {
+        animationRunning = false
         BestEffortCleanupRunner.run(
             { animator.release() },
             { marker?.remove() },
@@ -284,6 +309,7 @@ internal class MapMarkerMotionController(
     }
 
     fun detachMap() {
+        animationRunning = false
         BestEffortCleanupRunner.run(
             { animator.cancel() },
             { marker?.remove() },
@@ -304,35 +330,23 @@ internal class MapMarkerMotionController(
         lastRenderedPosition = null
     }
 
-    private fun renderFrame(fraction: Float) {
-        if (paused) return
+    private fun renderFrame(@Suppress("UNUSED_PARAMETER") animatorFraction: Float) {
+        if (paused || !animationRunning) return
         val nowMs = elapsedRealtimeMs()
-        val finalFrame = fraction >= 1f
+        val animationsEnabled = animator.animationsEnabled
         val previousPublication = lastPublicationMs
-        if (!finalFrame && previousPublication != null &&
+        if (animationsEnabled && previousPublication != null &&
             nowMs - previousPublication < publicationIntervalMs()
         ) return
 
         val currentMarker = marker ?: return
-        val start = from ?: return
-        val destination = target ?: return
         val renderedPosition = lastRenderedPosition ?: return
-        frameResolver.resolveInto(
-            output = reusableFrame,
-            fromLatitude = start.latitude,
-            fromLongitude = start.longitude,
-            toLatitude = destination.latitude,
-            toLongitude = destination.longitude,
-            fromBearing = fromBearing,
-            toBearing = targetBearing,
-            fraction = fraction,
-            lastRenderedBearing = lastRenderedBearing,
-            lastRenderedLatitude = renderedPosition.latitude,
-            lastRenderedLongitude = renderedPosition.longitude
-        )
+        val finalFrame = resolveFrame(nowMs) ?: return
 
-        // Spatial deadbands apply only between frames; the destination must not drift.
+        // Deadbands apply between frames; the latest endpoint settles at the next publication.
         if (finalFrame) {
+            animationRunning = false
+            animator.cancel()
             reusableFrame.updatePosition = reusableFrame.latitude != renderedPosition.latitude ||
                 reusableFrame.longitude != renderedPosition.longitude
             reusableFrame.updateBearing = reusableFrame.bearing != lastRenderedBearing
@@ -350,6 +364,34 @@ internal class MapMarkerMotionController(
             lastRenderedPosition = position
             if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)
         }
+    }
+
+    private fun resolveFrame(nowMs: Long): Boolean? {
+        val start = from ?: return null
+        val destination = target ?: return null
+        val renderedPosition = lastRenderedPosition ?: return null
+        val fraction = if (animator.animationsEnabled) {
+            ((nowMs - segmentStartedAtMs).toFloat() / segmentDurationMs).coerceIn(0f, 1f)
+        } else 1f
+        frameResolver.resolveInto(
+            output = reusableFrame,
+            fromLatitude = start.latitude,
+            fromLongitude = start.longitude,
+            toLatitude = destination.latitude,
+            toLongitude = destination.longitude,
+            fromBearing = fromBearing,
+            toBearing = targetBearing,
+            fraction = fraction,
+            lastRenderedBearing = lastRenderedBearing,
+            lastRenderedLatitude = renderedPosition.latitude,
+            lastRenderedLongitude = renderedPosition.longitude
+        )
+
+        if (fraction >= 1f) {
+            reusableFrame.latitude = destination.latitude
+            reusableFrame.longitude = destination.longitude
+        }
+        return fraction >= 1f
     }
 
     private companion object {

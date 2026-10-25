@@ -200,7 +200,33 @@ class MapCameraPauseTest {
         }
     }
 
-    @Test fun frequentMarkerFramesAndTurnsWaitForCameraBudget() = onMain {
+    @Test fun newestAcceptedFixFollowsCameraEvenWhenNoMarkerCanBeCreated() {
+        onMain {
+            controller.setDynamicZoomEnabled(false)
+            controller.resume()
+            controller.attachMap(map, FALLBACK)
+            controller.updateLocation(fix(FALLBACK, 10f))
+        }
+        var before = 0
+        onMain {
+            before = positions.size
+            val policy = controller.javaClass.getDeclaredField("positionController")
+                .apply { isAccessible = true }.get(controller) as MapPositionController
+            policy.recordCameraFollowFrame(SystemClock.elapsedRealtime() - 500L)
+            controller.updateLocation(fix(LATEST, 10f))
+        }
+        onMain {
+            assertEquals(before + 1, positions.size)
+            assertEquals(LATEST, positions.last().target)
+            assertEquals(90f, positions.last().bearing, 0f)
+            controller.pauseAutoCenter(SystemClock.elapsedRealtime())
+            before = positions.size
+            controller.updateLocation(fix(FALLBACK, 10f))
+        }
+        onMain { assertEquals(before, positions.size) }
+    }
+
+    @Test fun frequentFollowRequestsAndTurnsWaitForCameraBudget() = onMain {
         controller.setDynamicZoomEnabled(false)
         controller.resume()
         controller.attachMap(map, FALLBACK)
@@ -220,7 +246,7 @@ class MapCameraPauseTest {
         assertEquals(before, positions.size)
         follow.invoke(controller, LATEST, 5f)
         assertEquals(before, positions.size)
-        policy.recordCameraFollowFrame(SystemClock.elapsedRealtime() - 250L)
+        policy.recordCameraFollowFrame(SystemClock.elapsedRealtime() - 500L)
         follow.invoke(controller, LATEST, 5f)
         assertEquals(before + 1, positions.size)
         assertEquals(5f, positions.last().bearing, 0f)

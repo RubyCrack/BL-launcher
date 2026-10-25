@@ -48,9 +48,9 @@ internal class MapCameraController(
         private const val UMBRAL_CAM_MOVIMIENTO_CALMADO_M = 6.0f
         private const val MARKER_STATIONARY_DEADBAND_M = 2.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
-        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 250L
+        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 500L
         private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 500L
-        private const val MARKER_MIN_FRAME_MS = 50L
+        private const val MARKER_MIN_FRAME_MS = 200L
         private const val MARKER_MIN_FRAME_CALMADO_MS = 200L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
         private const val DURACION_INTERP_MS = 950L
@@ -118,9 +118,9 @@ internal class MapCameraController(
     private val markerMotionController = MapMarkerMotionController(
         markerFactory = GoogleMapMarkerFactory(::currentMap),
         positionController = positionController,
-        shouldFollowCamera = { !isAutoCenterPaused() },
+        shouldFollowCamera = { false },
         onInitialPosition = ::actualizarCamaraEnVivo,
-        onCameraFrame = ::moverCamaraSiNecesario,
+        onCameraFrame = { _, _ -> },
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
         defaultAnimationDurationMs = DURACION_INTERP_MS,
         publicationIntervalMs = {
@@ -316,16 +316,24 @@ internal class MapCameraController(
             autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, ahoraMs)
         } else cameraPolicy.fixedProfile()
         currentCameraProfile = profile
-        val markerUpdate = markerMotionController.update(
+        val revisionBeforeLocationUpdate = cameraMoveRevision
+        markerMotionController.update(
             destination = nuevaPosicion,
             bearing = ultimoBearing,
             speedMps = ultimaVelocidadMps,
             animationDurationMs = positionController.animationDurationMs
         )
         if (paused) return
+        if (cameraMoveRevision == revisionBeforeLocationUpdate) {
+            moverCamaraSiNecesario(nuevaPosicion, ultimoBearing)
+        } else {
+            ultimaCamaraPosicion = nuevaPosicion
+            ultimoCamaraBearing = ultimoBearing
+            positionController.recordCameraFollowFrame(ahoraMs)
+        }
         val profileUpdate = cameraProfileUpdateGate.resolve(
             profile = profile,
-            cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending
+            cameraFrameHandledOrPending = cameraMoveRevision != revisionBeforeLocationUpdate
         )
         if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
             cameraDiagnostics.cameraProfileChanged(profile, gpsSpeedKmh, ultimaVelocidadMps * MPS_TO_KMH)
