@@ -144,7 +144,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:text="Sin seleccionar"
+                    android:text="@string/settings_auto_app_none"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:layout_marginEnd="12dp"
@@ -156,7 +156,9 @@
                     android:layout_height="wrap_content"
                     android:minHeight="64dp"
                     android:minWidth="96dp"
-                    android:text="Elegir"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false"
+                    android:text="@string/btn_elegir"
                     android:textAllCaps="false"
                     android:contentDescription="@string/settings_choose_auto_app_1" />
             </LinearLayout>
@@ -185,7 +187,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:text="Sin seleccionar"
+                    android:text="@string/settings_auto_app_none"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:layout_marginEnd="12dp"
@@ -197,7 +199,9 @@
                     android:layout_height="wrap_content"
                     android:minHeight="64dp"
                     android:minWidth="96dp"
-                    android:text="Elegir"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false"
+                    android:text="@string/btn_elegir"
                     android:textAllCaps="false"
                     android:contentDescription="@string/settings_choose_auto_app_2" />
             </LinearLayout>

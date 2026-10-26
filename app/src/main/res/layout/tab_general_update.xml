@@ -58,7 +58,7 @@
             <TextView
                 android:id="@+id/btnCheckUpdate"
                 android:layout_width="wrap_content"
-                android:layout_height="56dp"
+                android:layout_height="64dp"
                 android:minWidth="128dp"
                 android:layout_marginStart="16dp"
                 android:text="@string/settings_update_check"
@@ -180,7 +180,7 @@
         <TextView
             android:id="@+id/btnUpdateAction"
             android:layout_width="wrap_content"
-            android:layout_height="56dp"
+            android:layout_height="64dp"
             android:minWidth="160dp"
             android:layout_marginTop="16dp"
             android:gravity="center"

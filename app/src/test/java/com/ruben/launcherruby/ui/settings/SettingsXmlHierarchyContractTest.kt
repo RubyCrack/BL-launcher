@@ -112,7 +112,7 @@ class SettingsXmlHierarchyContractTest {
             }
         }
         assertEffectiveControlHeights("tab_connections_wifi.xml", 56, "btnWifiOff", "btnWifiOn")
-        assertEffectiveControlHeights("tab_user_profile.xml", 62,
+        assertEffectiveControlHeights("tab_user_profile.xml", 64,
             "btnSwitchProfile", "btnChooseProfile", "btnManageProfiles")
         val networkRow = parseXml(File(resDirectory, "layout/item_wifi_red.xml")).documentElement
         assertEquals(56, resolvedSize(networkRow, "layout_height", "minHeight"))

@@ -42,6 +42,7 @@ class SettingsSidebarController(
         val update = Runnable {
             pendingPillUpdate = null
             applySelectionPill(activeButton, transitionsEnabled)
+            binding.sidebarScrollView.smoothScrollTo(0, activeButton.top)
         }
         pendingPillUpdate = update
         binding.sidebar.post(update)
@@ -93,7 +94,7 @@ class SettingsSidebarController(
         private val INACTIVE_TEXT_COLOR = "#BBFFFFFF".toColorInt()
         private val ACTIVE_TEXT_COLOR = Color.WHITE
         private const val ACTIVE_ALPHA = 1f
-        private const val INACTIVE_ALPHA = 0.6f
+        private const val INACTIVE_ALPHA = 1f
         private const val FIRST_REVEAL_DURATION_MS = 200L
         private const val MOVE_DURATION_MS = 300L
         private const val OVERSHOOT_TENSION = 0.7f

@@ -42,5 +42,34 @@ class SettingsActivityLayoutContractTest {
             assertTrue("Missing sidebar string: $text", !strings[text.removePrefix("@string/")].isNullOrBlank())
         }
         assertEquals(1, views.count { it.getAttribute("android:text") == "@string/settings_sidebar_title" })
+
+        // Verificación de blindaje para 480dp: menú scrolleable y botón volver anclado abajo
+        val doc = parser.parse(File("src/main/res/layout/activity_settings.xml"))
+        val allElements = doc.getElementsByTagName("*")
+        val elementList = (0 until allElements.length).map { allElements.item(it) as Element }
+        val scrollView = elementList.single { it.getAttribute("android:id") == "@+id/sidebarScrollView" }
+        assertEquals("0dp", scrollView.getAttribute("android:layout_height"))
+        assertEquals("1", scrollView.getAttribute("android:layout_weight"))
+
+        // La píldora y los 6 botones deben residir dentro del ScrollView para coordinar coordenadas de animación
+        val pill = elementList.single { it.getAttribute("android:id") == "@+id/sidebarSelectionPill" }
+        assertTrue("sidebarSelectionPill debe estar dentro de sidebarScrollView", isDescendantOf(pill, scrollView))
+        for (id in listOf("btnMenuAppearance", "btnMenuFunctions", "btnMenuConnections", "btnMenuUser", "btnMenuSystem", "btnMenuAdvanced")) {
+            val btn = elementList.single { it.getAttribute("android:id") == "@+id/$id" }
+            assertTrue("$id debe estar dentro de sidebarScrollView para no cortarse en 480dp", isDescendantOf(btn, scrollView))
+        }
+
+        // El botón volver debe estar FUERA del ScrollView para permanecer visible y anclado al fondo siempre
+        val backBtn = elementList.single { it.getAttribute("android:id") == "@+id/btnVolverSettings" }
+        assertTrue("btnVolverSettings debe estar fuera de sidebarScrollView", !isDescendantOf(backBtn, scrollView))
+    }
+
+    private fun isDescendantOf(child: Element, ancestor: Element): Boolean {
+        var current = child.parentNode
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parentNode
+        }
+        return false
     }
 }

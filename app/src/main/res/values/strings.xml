@@ -414,4 +414,7 @@
     <string name="apps_drawer_title">Aplicaciones</string>
     <string name="apps_drawer_close">Cerrar aplicaciones</string>
     <string name="apps_drawer_empty">No hay aplicaciones disponibles</string>
+    <!-- Automatización y selección -->
+    <string name="btn_elegir">Elegir</string>
+    <string name="settings_auto_app_none">Sin seleccionar</string>
 </resources>
