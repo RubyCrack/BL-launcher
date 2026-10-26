@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.R
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -22,7 +23,7 @@ internal class SettingsOperationalNoticesController(
     fun bind(button: TextView, diagnostics: LauncherDiagnostics.Snapshot) {
         val notices = resolve(diagnostics)
         button.alpha = if (notices.isEmpty()) 0.55f else 1f
-        button.text = if (notices.isEmpty()) "SIN AVISOS" else "VER AVISOS"
+        button.text = if (notices.isEmpty()) activity.getString(R.string.settings_advanced_status_no_alerts) else activity.getString(R.string.settings_advanced_status_show_alerts)
         button.setOnClickListener { showList(diagnostics) }
     }
 

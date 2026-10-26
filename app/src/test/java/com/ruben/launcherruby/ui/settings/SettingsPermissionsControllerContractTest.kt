@@ -16,13 +16,15 @@ class SettingsPermissionsControllerContractTest {
 
         assertTokensOnce(body, "SETTINGS_PERMISSION_GRANTED_TAG")
         assertTokensOnce(body, "SETTINGS_PERMISSION_PENDING_TAG")
+        assertTokensOnce(body, "R.string.settings_permission_granted")
+        assertTokensOnce(body, "R.string.settings_permission_pending")
         assertOrdered(
             body,
             "val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)",
             "status.tag = if (granted) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG",
             "status.text = if (granted) \"✓\" else \"!\"",
             "status.setTextColor(SettingsPalettePolicy.permissionStatusColor(themeName, granted))",
-            "status.contentDescription = if (granted) \"Concedido\" else \"Pendiente\""
+            "status.contentDescription = activity.getString("
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.R
 import android.content.Intent
 import android.net.Uri
 import android.widget.TextView
@@ -45,7 +46,7 @@ internal class SettingsHealthActionsController(
     fun bindTorque(button: TextView) {
         val torqueIntent = activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
         button.alpha = if (torqueIntent == null) 0.45f else 1f
-        button.text = if (torqueIntent == null) "TORQUE NO INSTALADO" else "ABRIR TORQUE"
+        button.text = if (torqueIntent == null) activity.getString(R.string.settings_telemetry_torque_not_installed) else activity.getString(R.string.settings_telemetry_open_torque)
         button.isEnabled = torqueIntent != null
         button.setOnClickListener {
             if (torqueIntent != null) {
@@ -113,7 +114,7 @@ internal class SettingsHealthActionsController(
     fun bindRadioMode(binding: TabAdvancedDiagnosticsBinding) {
         val active = profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE)
         binding.rowRadioModeValue.text = if (active) "ON" else "OFF"
-        binding.btnApplyRadioMode.text = if (active) "MODO RADIO ACTIVO" else "APLICAR MODO RADIO"
+        binding.btnApplyRadioMode.text = if (active) activity.getString(R.string.settings_diagnostics_radio_active) else activity.getString(R.string.settings_diagnostics_apply_radio_mode)
         binding.btnApplyRadioMode.setOnClickListener {
             val preset = SettingsRadioModePresetPolicy.resolve(
                 JancarAppCatalog.preferredNativeRadioPackage(activity)
@@ -129,7 +130,7 @@ internal class SettingsHealthActionsController(
             profilePrefs.putBoolean(Prefs.Key.THERMAL_GLOW_ON, preset.thermalGlowOn)
             onRadioModeApplied()
             binding.rowRadioModeValue.text = "ON"
-            binding.btnApplyRadioMode.text = "MODO RADIO ACTIVO"
+            binding.btnApplyRadioMode.text = activity.getString(R.string.settings_diagnostics_radio_active)
             AlertUtils.show(activity, "Modo radio real aplicado")
         }
     }

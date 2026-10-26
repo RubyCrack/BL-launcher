@@ -12,14 +12,14 @@
         android:padding="16dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Ajustes de la Radio"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            style="@style/Text.BL.Settings.PageTitle"
             android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:layout_marginBottom="24dp" />
+            android:text="@string/settings_radio_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_radio_help" />
 
         <LinearLayout
             android:id="@+id/radioSettingsContainer"
@@ -44,7 +44,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="No se han encontrado ajustes compatibles en esta radio."
+                android:includeFontPadding="false"
+                android:text="@string/settings_radio_unsupported"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter" />

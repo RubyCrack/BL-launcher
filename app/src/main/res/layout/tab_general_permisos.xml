@@ -14,15 +14,14 @@
         android:paddingBottom="28dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Permisos del sistema"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
+            style="@style/Text.BL.Settings.PageTitle"
             android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:layout_marginBottom="24dp"/>
+            android:text="@string/settings_permissions_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_permissions_help" />
 
         <LinearLayout
             android:id="@+id/rowUsageAccess"
@@ -30,14 +29,15 @@
             android:layout_marginBottom="12dp"
             android:minWidth="48dp">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="Acceso de uso" android:textColor="#FFFFFF"
+                android:layout_weight="1" android:text="@string/settings_permission_usage_access" android:textColor="#FFFFFF"
                 android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
             <TextView android:id="@+id/estadoUsageAccess" android:layout_width="24dp"
-                android:layout_height="wrap_content" android:text="●" android:textSize="22sp"
-                android:gravity="center" android:includeFontPadding="false" />
+                android:layout_height="wrap_content" android:text="@string/settings_permission_status_unknown" android:textSize="22sp"
+                android:gravity="center" android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
-                android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="@dimen/settings_space_md" android:text="Abrir"
+                android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="@dimen/settings_space_md" android:text="@string/settings_permission_open"
                 android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#FFFFFF"
                 android:textStyle="bold" android:fontFamily="@font/inter"
                 android:background="@drawable/bg_action_btn" android:includeFontPadding="false" />
@@ -58,7 +58,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Ubicación"
+                    android:text="@string/settings_permission_location"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -68,7 +68,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="GPS y velocímetro"
+                    android:text="@string/settings_permission_location_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -80,17 +80,18 @@
                 android:id="@+id/estadoUbicacion"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
             <TextView
                 android:id="@+id/btnUbicacion"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Activar"
+                android:text="@string/settings_permission_activate"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -116,7 +117,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Micrófono"
+                    android:text="@string/settings_permission_audio"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -125,7 +126,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Visualizador de audio en vivo"
+                    android:text="@string/settings_permission_audio_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -136,17 +137,18 @@
                 android:id="@+id/estadoAudio"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
             <TextView
                 android:id="@+id/btnAudio"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Activar"
+                android:text="@string/settings_permission_activate"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -172,7 +174,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Notificaciones"
+                    android:text="@string/settings_permission_notifications"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -181,7 +183,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Detección de música en reproducción"
+                    android:text="@string/settings_permission_notifications_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -192,17 +194,18 @@
                 android:id="@+id/estadoNotificaciones"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
             <TextView
                 android:id="@+id/btnNotificaciones"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Activar"
+                android:text="@string/settings_permission_activate"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -228,7 +231,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Imágenes"
+                    android:text="@string/settings_permission_images"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -237,7 +240,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fotos de perfil y fondos de pantalla"
+                    android:text="@string/settings_permission_images_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -248,17 +251,18 @@
                 android:id="@+id/estadoImagenes"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
             <TextView
                 android:id="@+id/btnImagenes"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Activar"
+                android:text="@string/settings_permission_activate"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -285,7 +289,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Bluetooth"
+                    android:text="@string/settings_permission_bluetooth"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -295,7 +299,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Indicador de conexión en el dock"
+                    android:text="@string/settings_permission_bluetooth_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -307,17 +311,18 @@
                 android:id="@+id/estadoBluetooth"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
             <TextView
                 android:id="@+id/btnBluetooth"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Activar"
+                android:text="@string/settings_permission_activate"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -344,7 +349,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Batería"
+                    android:text="@string/settings_permission_battery"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -354,7 +359,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Evita que Android cierre música, GPS y logs"
+                    android:text="@string/settings_permission_battery_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -366,10 +371,11 @@
                 android:id="@+id/estadoBattery"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
 
             <TextView
                 android:id="@+id/btnBattery"
@@ -377,7 +383,7 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Abrir"
+                android:text="@string/settings_permission_open"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -404,7 +410,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Superposición"
+                    android:text="@string/settings_permission_overlay"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -414,7 +420,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Mostrar sobre otras apps (widgets y controles globales)"
+                    android:text="@string/settings_permission_overlay_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -426,10 +432,11 @@
                 android:id="@+id/estadoOverlay"
                 android:layout_width="24dp"
                 android:layout_height="wrap_content"
-                android:text="●"
+                android:text="@string/settings_permission_status_unknown"
                 android:textSize="22sp"
                 android:gravity="center"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
 
             <TextView
                 android:id="@+id/btnOverlay"
@@ -437,7 +444,7 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
-                android:text="Abrir"
+                android:text="@string/settings_permission_open"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -452,7 +459,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Necesarios para el funcionamiento completo de BlackBird. Internet, Wi‑Fi, fondos y reinicio se autorizan automáticamente al instalar la app."
+            android:text="@string/settings_permissions_install_help"
             android:textColor="#CCFFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/inter"
@@ -473,10 +480,11 @@
                 android:layout_height="48dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:text="Solicitar básicos"
+                android:text="@string/settings_permissions_request_basic"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOpenNativeSettings"
@@ -484,10 +492,11 @@
                 android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="Ajustes Android"
+                android:text="@string/settings_permissions_android_settings"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:includeFontPadding="false"/>
+                android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
         </LinearLayout>
 
     </LinearLayout>

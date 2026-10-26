@@ -15,15 +15,14 @@
         android:paddingBottom="28dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Actualización de software"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
+            style="@style/Text.BL.Settings.PageTitle"
             android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:layout_marginBottom="16dp" />
+            android:text="@string/settings_update_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_update_help" />
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
@@ -39,7 +38,7 @@
                     android:id="@+id/txtVersionInstalada"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Versión instalada: —"
+                    android:text="@string/settings_update_installed_placeholder"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
@@ -48,7 +47,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Versión activa en este dispositivo"
+                    android:text="@string/settings_update_active_version"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
@@ -62,7 +61,7 @@
                 android:layout_height="56dp"
                 android:minWidth="128dp"
                 android:layout_marginStart="16dp"
-                android:text="COMPROBAR"
+                android:text="@string/settings_update_check"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
@@ -86,7 +85,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Canal de actualización"
+                android:text="@string/settings_update_channel"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -105,7 +104,7 @@
                     android:minWidth="48dp"
                     android:layout_height="56dp"
                     android:layout_weight="1"
-                    android:text="ESTABLE"
+                    android:text="@string/settings_update_stable"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -116,7 +115,7 @@
                     android:minWidth="48dp"
                     android:layout_height="56dp"
                     android:layout_weight="1"
-                    android:text="BETA"
+                    android:text="@string/settings_update_beta"
                     android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -125,7 +124,7 @@
                 android:id="@+id/txtUpdateChannelHint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Estable ofrece versiones recomendadas; Beta puede incluir cambios en prueba."
+                android:text="@string/settings_update_channel_help"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
@@ -137,7 +136,7 @@
             android:id="@+id/txtUpdateStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Pulsa COMPROBAR para buscar una versión."
+            android:text="@string/settings_update_status_initial"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"

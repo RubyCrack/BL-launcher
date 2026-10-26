@@ -15,15 +15,14 @@
         android:paddingBottom="28dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Información del Sistema"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
+            style="@style/Text.BL.Settings.PageTitle"
             android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:layout_marginBottom="24dp" />
+            android:text="@string/settings_system_info_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_system_info_help" />
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
@@ -32,7 +31,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Dispositivo"
+                android:text="@string/settings_system_device"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -45,7 +44,7 @@
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
-                android:text="—"
+                android:text="@string/settings_system_value_unavailable"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
@@ -60,7 +59,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Modelo"
+                android:text="@string/settings_system_model"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -73,7 +72,7 @@
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
-                android:text="—"
+                android:text="@string/settings_system_value_unavailable"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
@@ -88,7 +87,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Firmware"
+                android:text="@string/settings_system_firmware"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -101,7 +100,7 @@
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
-                android:text="—"
+                android:text="@string/settings_system_value_unavailable"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
@@ -116,7 +115,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Android"
+                android:text="@string/settings_system_android"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -129,7 +128,7 @@
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
-                android:text="—"
+                android:text="@string/settings_system_value_unavailable"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
@@ -144,7 +143,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Versión de la app"
+                android:text="@string/settings_system_app_version"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -157,7 +156,7 @@
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
-                android:text="—"
+                android:text="@string/settings_system_value_unavailable"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
@@ -177,7 +176,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Errores de la app"
+                android:text="@string/settings_system_app_errors"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -190,7 +189,7 @@
                 android:layout_weight="1.4"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
-                android:text="—"
+                android:text="@string/settings_system_value_unavailable"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
@@ -204,7 +203,7 @@
             android:clickable="true"
             android:focusable="true"
             android:foreground="?android:attr/selectableItemBackground"
-            android:contentDescription="Aviso legal y privacidad. Ver aviso">
+            android:contentDescription="@string/settings_system_legal_notice_description">
 
             <TextView
                 android:layout_width="0dp"
@@ -212,7 +211,7 @@
                 android:layout_weight="1"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:text="Aviso legal y privacidad"
+                android:text="@string/settings_system_legal_notice"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp" />
 
@@ -224,7 +223,7 @@
                 android:fontFamily="@font/inter"
                 android:gravity="end"
                 android:includeFontPadding="false"
-                android:text="Ver aviso ›"
+                android:text="@string/settings_system_view_notice"
                 android:textColor="#FFFFFFFF"
                 android:textSize="18sp" />
         </LinearLayout>
@@ -236,7 +235,7 @@
             android:clickable="true"
             android:focusable="true"
             android:foreground="?android:attr/selectableItemBackground"
-            android:contentDescription="Privacidad, términos y fuentes de datos. Ver documentos">
+            android:contentDescription="@string/settings_system_legal_documents_description">
 
             <TextView
                 android:layout_width="0dp"
@@ -244,7 +243,7 @@
                 android:layout_weight="1"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
-                android:text="Documentos y fuentes"
+                android:text="@string/settings_system_legal_documents"
                 android:textColor="#CCFFFFFF"
                 android:textSize="16sp" />
 
@@ -256,7 +255,7 @@
                 android:fontFamily="@font/inter"
                 android:gravity="end"
                 android:includeFontPadding="false"
-                android:text="Ver enlaces ›"
+                android:text="@string/settings_system_view_links"
                 android:textColor="#FFFFFFFF"
                 android:textSize="18sp" />
         </LinearLayout>

@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
@@ -101,7 +102,7 @@ class SettingsPermissionsController(
         val granted = permissions.isEmpty() || permissions.all { isGranted(it) }
         applyPermissionStatus(status, granted)
         button.visibility = if (granted) View.GONE else View.VISIBLE
-        button.text = "Activar"
+        button.setText(R.string.settings_permission_activate)
 
         val action = View.OnClickListener {
             val missing = permissions.filterNot(::isGranted)
@@ -126,7 +127,7 @@ class SettingsPermissionsController(
         val granted = isGranted()
         applyPermissionStatus(status, granted)
         button.visibility = if (granted) View.GONE else View.VISIBLE
-        button.text = "Abrir"
+        button.setText(R.string.settings_permission_open)
 
         val action = View.OnClickListener { openSettings() }
         row.setOnClickListener(action)
@@ -138,7 +139,9 @@ class SettingsPermissionsController(
         status.tag = if (granted) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG
         status.text = if (granted) "✓" else "!"
         status.setTextColor(SettingsPalettePolicy.permissionStatusColor(themeName, granted))
-        status.contentDescription = if (granted) "Concedido" else "Pendiente"
+        status.contentDescription = activity.getString(
+            if (granted) R.string.settings_permission_granted else R.string.settings_permission_pending
+        )
     }
 
     private fun requestMissingPermissions() {

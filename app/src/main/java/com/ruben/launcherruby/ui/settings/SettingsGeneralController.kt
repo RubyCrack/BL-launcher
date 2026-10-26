@@ -188,7 +188,7 @@ class SettingsGeneralController(
     private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
         activity.lifecycleScope.launch {
             val total = withContext(DispatcherProvider.storage) { AppErrorLog.count(activity) }
-            binding.rowAppErrorsValue.text = if (total == 0) "Sin errores" else total.toString()
+            binding.rowAppErrorsValue.text = if (total == 0) activity.getString(R.string.settings_system_no_errors) else total.toString()
         }
     }
 
@@ -264,7 +264,7 @@ class SettingsGeneralController(
     }
 
     fun bindUpdate(binding: TabGeneralUpdateBinding) {
-        binding.txtVersionInstalada.text = "Versión instalada · $versionName"
+        binding.txtVersionInstalada.text = activity.getString(R.string.settings_update_installed_version, versionName)
         OtaUpdater.selectChannel(
             OtaChannel.fromStored(preferences.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL))
         )
@@ -320,15 +320,16 @@ class SettingsGeneralController(
                 binding.txtUpdateReleaseHeader.visibility =
                     if (state.release == null) View.GONE else View.VISIBLE
                 binding.txtUpdateReleaseHeader.text = state.release?.let { release ->
-                    "${release.versionName}  ·  ${if (release.prerelease) "BETA" else "ESTABLE"}"
+                    activity.getString(R.string.settings_update_release_header, release.versionName,
+                        activity.getString(if (release.prerelease) R.string.settings_update_beta else R.string.settings_update_stable))
                 }.orEmpty()
             }
             val action = when (state.phase) {
-                OtaState.Phase.AVAILABLE -> "DESCARGAR"
-                OtaState.Phase.DOWNLOADING -> "PAUSAR"
-                OtaState.Phase.PAUSED -> "REANUDAR"
-                OtaState.Phase.READY -> "INSTALAR"
-                OtaState.Phase.ERROR -> if (state.release != null) "REINTENTAR" else null
+                OtaState.Phase.AVAILABLE -> activity.getString(R.string.settings_update_download)
+                OtaState.Phase.DOWNLOADING -> activity.getString(R.string.settings_update_pause)
+                OtaState.Phase.PAUSED -> activity.getString(R.string.settings_update_resume)
+                OtaState.Phase.READY -> activity.getString(R.string.settings_update_install)
+                OtaState.Phase.ERROR -> if (state.release != null) activity.getString(R.string.settings_update_retry) else null
                 else -> null
             }
             binding.btnUpdateAction.visibility = if (action == null) View.GONE else View.VISIBLE
@@ -356,9 +357,9 @@ class SettingsGeneralController(
             binding.btnUpdateBetaChannel.alpha *= 0.5f
         }
         binding.txtUpdateChannelHint.text = if (beta) {
-            "Beta incluye versiones en prueba y las estables. Puedes volver al canal estable cuando quieras."
+            activity.getString(R.string.settings_update_beta_help)
         } else {
-            "Estable ofrece versiones publicadas para uso general."
+            activity.getString(R.string.settings_update_stable_help)
         }
     }
 

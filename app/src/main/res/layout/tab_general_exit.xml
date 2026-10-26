@@ -15,15 +15,14 @@
         android:paddingBottom="28dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Comandos del Sistema"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
+            style="@style/Text.BL.Settings.PageTitle"
             android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:layout_marginBottom="24dp" />
+            android:text="@string/settings_system_commands_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_system_commands_help" />
 
         <LinearLayout
             android:id="@+id/rowMemoryInactivity"
@@ -34,7 +33,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Aplicaciones sin usar"
+                android:text="@string/settings_system_unused_apps"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -60,7 +59,7 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:gravity="center_vertical"
-                android:text="Ajustes de Android"
+                android:text="@string/settings_system_android_settings"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -81,7 +80,7 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:gravity="center_vertical"
-                android:text="Salir del launcher"
+                android:text="@string/settings_system_exit"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -102,7 +101,7 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:gravity="center_vertical"
-                android:text="Reiniciar dispositivo"
+                android:text="@string/settings_system_reboot"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
@@ -124,7 +123,7 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:gravity="center_vertical"
-                android:text="Restablecer ajustes"
+                android:text="@string/settings_system_reset"
                 android:textColor="#FF5252"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
