@@ -198,7 +198,13 @@ internal class HomeMediaCoordinator {
         musicAppSelectorControllerRef = null
         selector?.dismiss()
     }
-    fun refreshIconTheme(theme: String) { musicAppIconControllerRef?.refreshTheme(theme) }
+    fun refreshIconTheme(theme: String) {
+        if (viewRefs != null) {
+            musicAppIconController.refreshTheme(theme)
+        } else {
+            musicAppIconControllerRef?.refreshTheme(theme)
+        }
+    }
 
     val musicAppSelectorController: HomeMusicAppSelectorController
         get() = musicAppSelectorControllerRef ?: HomeMusicAppSelectorController(host, lifecycleScope, musicManager, profilePrefs).also { musicAppSelectorControllerRef = it }

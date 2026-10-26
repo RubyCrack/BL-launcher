@@ -332,7 +332,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                         output?.manageWave?.invoke()
                     },
                     hideRadioWaveAction = { output?.hideWave?.invoke() },
-                    mapDecorativeMotionAction = { host.mapManager?.setAnimacionesDecorativas(it) }
+                    mapDecorativeMotionAction = { host.mapManager?.setAnimacionesDecorativas(it) },
+                    refreshMusicIconTheme = { theme -> output?.refreshMusicIconTheme?.invoke(theme) }
                 ),
                 environment = ::themeMotionEnvironment,
                 animatedBackgroundEnabled = {

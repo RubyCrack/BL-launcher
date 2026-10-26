@@ -121,6 +121,25 @@ class HomeMusicAppIconControllerTest {
         assertEquals(listOf("com.example.music"), port.renderAttempts)
     }
 
+    @Test
+    fun renderWithSamePackageUpdatesSpotifyLogoWhenThemeChanges() {
+        val port = FakePort()
+        var theme = "Dark"
+        val controller = HomeMusicAppIconController(
+            port = port,
+            onDefaultIconRendered = port::recordDefaultTheme,
+            currentTheme = { theme }
+        )
+
+        controller.render("com.spotify.music")
+        theme = "Sport Red"
+        controller.render("com.spotify.music")
+
+        assertEquals(listOf(R.drawable.ic_spotify_dark, R.drawable.ic_spotify_sport_red), port.spotifyResources)
+        assertTrue(port.loadRequests.isEmpty())
+        assertEquals(1, port.cancelCount)
+    }
+
     private class FakePort(
         val cachedPackages: MutableSet<String> = mutableSetOf()
     ) : HomeMusicAppIconPort {

@@ -53,20 +53,25 @@ internal class HomeMusicAppIconController(
     )
 
     fun render(packageName: String) {
-        if (destroyed || packageName == currentPackage) return
+        val theme = currentTheme()
+        if (destroyed || (packageName == currentPackage && theme == currentThemeName)) return
+        val onlyThemeChanged = (packageName == currentPackage && theme != currentThemeName)
         currentPackage = packageName
-        currentThemeName = currentTheme()
-        port.cancelPending()
+        currentThemeName = theme
+        if (!onlyThemeChanged) {
+            port.cancelPending()
+        }
 
         if (packageName.isEmpty()) {
             renderDefault()
             return
         }
-        val spotifyResource = SpotifyIconResolver.drawableFor(packageName, currentThemeName!!)
+        val spotifyResource = SpotifyIconResolver.drawableFor(packageName, theme)
         if (spotifyResource != null) {
             port.renderThemedSpotify(spotifyResource)
             return
         }
+        if (onlyThemeChanged) return
         if (port.renderCached(packageName)) return
 
         port.load(packageName) { loaded ->

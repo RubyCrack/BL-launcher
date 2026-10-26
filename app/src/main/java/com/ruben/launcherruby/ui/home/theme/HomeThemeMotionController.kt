@@ -178,7 +178,8 @@ internal class AndroidHomeThemeMotionPort(
     private val manageRadioWaveAction: () -> Unit,
     private val hideRadioWaveAction: () -> Unit,
     private val mapDecorativeMotionAction: (Boolean) -> Unit,
-    private val reapplyMusicPaletteAction: () -> Unit = {}
+    private val reapplyMusicPaletteAction: () -> Unit = {},
+    private val refreshMusicIconTheme: (String) -> Unit = {}
 ) : HomeThemeMotionPort {
     private data class ThemePresentation(
         val theme: String,
@@ -246,6 +247,7 @@ internal class AndroidHomeThemeMotionPort(
             dashboard.applyThemeColors(colors.primary, colors.secondary, colors.accent)
         }
         applyProgressColor(colors.accent)
+        refreshMusicIconTheme(theme)
         views.animatedBackground?.visibility =
             if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
         views.musicAnimatedBackground
