@@ -121,7 +121,9 @@ class HomeMusicProgressController(
         val soportado = isSeekProgresoActivo(state)
         views.musicProgressTouch?.visibility = if (soportado) View.VISIBLE else View.GONE
         views.musicProgressTouch?.isEnabled = soportado
+        views.musicProgressTouch?.isClickable = soportado
         views.musicProgressRing?.isEnabled = soportado
+        views.musicProgressRing?.isClickable = soportado
         if (!soportado) {
             cancelGesture()
             pendingSeek.reset()
@@ -141,7 +143,6 @@ class HomeMusicProgressController(
             target.setOnTouchListener { view, event ->
                 if (
                     view is PillProgressView &&
-                    event.actionMasked == MotionEvent.ACTION_DOWN &&
                     !view.isTrackHit(event.x, event.y)
                 ) {
                     false

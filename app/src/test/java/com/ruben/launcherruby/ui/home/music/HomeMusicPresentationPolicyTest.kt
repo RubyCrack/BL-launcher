@@ -88,7 +88,7 @@ class HomeMusicPresentationPolicyTest {
     }
 
     @Test
-    fun seekRequiresANonRadioLineOrBlockTimeline() {
+    fun seekRequiresANonRadioTimelineForLineBlockOrRing() {
         assertTrue(
             HomeMusicPresentationPolicy.canSeek(
                 isRadio = false,
@@ -105,7 +105,7 @@ class HomeMusicPresentationPolicyTest {
                 style = "block"
             )
         )
-        assertFalse(
+        assertTrue(
             HomeMusicPresentationPolicy.canSeek(
                 isRadio = false,
                 supportsSeek = true,

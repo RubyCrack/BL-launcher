@@ -10,6 +10,7 @@ import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 
 class PillProgressView @JvmOverloads constructor(
@@ -92,6 +93,13 @@ class PillProgressView @JvmOverloads constructor(
         val inset = progressPaint.strokeWidth / 2f + tolerance
         return x <= bounds.left + inset || x >= bounds.right - inset ||
             y <= bounds.top + inset || y >= bounds.bottom - inset
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isTrackHit(event.x, event.y)) {
+            return false
+        }
+        return super.onTouchEvent(event)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

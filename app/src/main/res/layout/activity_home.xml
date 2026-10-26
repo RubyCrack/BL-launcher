@@ -280,6 +280,19 @@
                     app:layout_constraintEnd_toStartOf="@id/btnRepeat"
                     app:layout_constraintWidth_max="260dp">
 
+                    <!-- Progreso: Ring/Pill (Rodea los 3 controles y sirve de marco exterior) -->
+                    <com.ruben.launcherruby.ui.views.PillProgressView
+                        android:id="@+id/musicProgressRing"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:visibility="gone"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent" />
+
                     <ImageButton
                         android:id="@+id/btnPrev"
                         android:layout_width="52dp"
@@ -321,19 +334,6 @@
                         app:layout_constraintTop_toTopOf="parent"
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintStart_toEndOf="@id/btnPlayPause"
-                        app:layout_constraintEnd_toEndOf="parent" />
-
-                    <!-- Progreso: Ring/Pill (Rodea los 3 controles y se dibuja por encima del fondo de los botones) -->
-                    <com.ruben.launcherruby.ui.views.PillProgressView
-                        android:id="@+id/musicProgressRing"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:visibility="gone"
-                        app:layout_constraintTop_toTopOf="parent"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent" />
                 </androidx.constraintlayout.widget.ConstraintLayout>
 

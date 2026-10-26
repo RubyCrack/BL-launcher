@@ -33,7 +33,7 @@ internal object HomeMusicPresentationPolicy {
     ): Boolean = !isRadio &&
         supportsSeek &&
         durationMs > 0L &&
-        (style == STYLE_LINE || style == STYLE_BLOCK)
+        (style == STYLE_LINE || style == STYLE_BLOCK || style == STYLE_RING)
 
     private const val STYLE_LINE = "line"
     private const val STYLE_BLOCK = "block"
