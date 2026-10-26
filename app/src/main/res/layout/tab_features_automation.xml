@@ -1,40 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="20dp">
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
+        <TextView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:text="@string/settings_automation_title"
+            android:layout_marginBottom="8dp"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_automation_help"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Volver automáticamente a Inicio" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+                android:text="Volver automáticamente a Inicio"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnReturnNever"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Nunca" />
-
+                    android:layout_width="0dp"
+                    android:text="Nunca"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnReturn30s"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="80dp"
-                    android:text="30 s" />
-
+                    android:layout_width="0dp"
+                    android:text="30 s"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnReturn1m"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="80dp"
-                    android:text="1 min" />
+                    android:layout_width="0dp"
+                    android:text="1 min"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
+            <TextView
+                style="@style/Text.BL.Settings.DashboardCaption"
+                android:text="@string/settings_auto_return_help"
+                android:layout_marginTop="12dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
         </LinearLayout>
-
         <!-- Smart app start -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -43,13 +80,11 @@
             android:orientation="vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
-
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -61,50 +96,60 @@
                         android:text="Inicio inteligente de apps"
                         android:textColor="#FFFFFF"
                         android:textStyle="bold"
-                        android:textSize="18sp"/>
+                        android:textSize="18sp"
+                        android:fontFamily="@font/inter"
+                        android:includeFontPadding="false" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Abre las apps seleccionadas después de iniciar Home"
+                        android:text="@string/settings_auto_start_help"
                         android:textColor="#CCFFFFFF"
                         android:textSize="14sp"
-                        android:layout_marginTop="4dp"/>
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="@font/inter"
+                        android:includeFontPadding="false" />
                 </LinearLayout>
-
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchAutoLaunchApps"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:thumbTint="#FFFFFF"
-                    android:trackTint="#40FFFFFF"/>
+                    android:trackTint="#40FFFFFF"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:minHeight="@dimen/settings_info_touch_size"
+                    android:layout_marginStart="12dp" />
             </LinearLayout>
-
+            <TextView
+                style="@style/Text.BL.Settings.DashboardName"
+                android:text="@string/settings_auto_app_1"
+                android:textStyle="bold"
+                android:layout_marginTop="16dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
-
                 <ImageView
                     android:id="@+id/imgAutoLaunch1"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:src="@mipmap/ic_launcher"
-                    android:contentDescription="@null"/>
-
+                    android:contentDescription="@null" />
                 <TextView
                     android:id="@+id/txtAutoLaunch1"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
                     android:text="Sin seleccionar"
                     android:textColor="#FFFFFF"
-                    android:textSize="15sp"/>
-
+                    android:textSize="16sp"
+                    android:layout_marginEnd="12dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSelectAutoLaunch1"
                     android:layout_width="wrap_content"
@@ -112,35 +157,40 @@
                     android:minHeight="64dp"
                     android:minWidth="96dp"
                     android:text="Elegir"
-                    android:textAllCaps="false"/>
+                    android:textAllCaps="false"
+                    android:contentDescription="@string/settings_choose_auto_app_1" />
             </LinearLayout>
-
+            <TextView
+                style="@style/Text.BL.Settings.DashboardName"
+                android:text="@string/settings_auto_app_2"
+                android:textStyle="bold"
+                android:layout_marginTop="16dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
-
                 <ImageView
                     android:id="@+id/imgAutoLaunch2"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:src="@mipmap/ic_launcher"
-                    android:contentDescription="@null"/>
-
+                    android:contentDescription="@null" />
                 <TextView
                     android:id="@+id/txtAutoLaunch2"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
                     android:text="Sin seleccionar"
                     android:textColor="#FFFFFF"
-                    android:textSize="15sp"/>
-
+                    android:textSize="16sp"
+                    android:layout_marginEnd="12dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSelectAutoLaunch2"
                     android:layout_width="wrap_content"
@@ -148,10 +198,10 @@
                     android:minHeight="64dp"
                     android:minWidth="96dp"
                     android:text="Elegir"
-                    android:textAllCaps="false"/>
+                    android:textAllCaps="false"
+                    android:contentDescription="@string/settings_choose_auto_app_2" />
             </LinearLayout>
         </LinearLayout>
-
         <!-- Thermal Watchdog (v3.5.0) -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -160,7 +210,6 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:padding="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -172,23 +221,28 @@
                     android:text="Protección térmica"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
-                    android:textSize="18sp"/>
+                    android:textSize="18sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Reduce los efectos visuales si la temperatura es extrema"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchThermalWatchdog"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
+                android:trackTint="#40FFFFFF"
+                android:minWidth="@dimen/settings_info_touch_size"
+                android:minHeight="@dimen/settings_info_touch_size"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
     </LinearLayout>
 </ScrollView>

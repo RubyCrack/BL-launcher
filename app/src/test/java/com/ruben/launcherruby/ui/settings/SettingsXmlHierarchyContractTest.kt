@@ -95,9 +95,9 @@ class SettingsXmlHierarchyContractTest {
             "imgPhoneApp", "txtPhoneAppSeleccionada", "btnSeleccionarPhoneApp",
             "imgSearchApp", "txtSearchAppSeleccionada", "btnSeleccionarSearchApp"
         )
+        assertResponsiveDisplayControls("tab_features_general.xml", "btnWidgetOff", "btnWidgetOn")
         assertTouchTargets(
             "tab_features_general.xml",
-            "btnWidgetOff", "btnWidgetOn",
             "btnSeleccionarNavApp", "btnSeleccionarPhoneApp", "btnSeleccionarSearchApp"
         )
 
@@ -158,17 +158,17 @@ class SettingsXmlHierarchyContractTest {
 
     @Test
     fun functionsAndGeneralTabsPreserveVisualSemantics() {
-        assertEffectiveControlHeights("tab_features_general.xml", 50, "btnWidgetOff", "btnWidgetOn")
+        assertEffectiveControlHeights("tab_features_general.xml", 64, "btnWidgetOff", "btnWidgetOn")
         listOf(
             "tab_features_general.xml" to "Mostrar Widget de Android",
             "tab_features_general.xml" to "App de Navegación",
             "tab_features_general.xml" to "App de Teléfono",
             "tab_features_general.xml" to "App de Búsqueda"
-        ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "true") }
+        ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "false") }
         mapOf(
             "tab_features_general.xml" to listOf("btnWidgetOff", "btnWidgetOn")
         ).forEach { (layout, ids) ->
-            ids.forEach { assertAttribute(layout, it, "includeFontPadding", "true") }
+            ids.forEach { assertAttribute(layout, it, "includeFontPadding", "false") }
         }
 
         listOf("Dispositivo", "Modelo", "Firmware", "Android", "Versión de la app", "Errores de la app")
@@ -204,35 +204,36 @@ class SettingsXmlHierarchyContractTest {
 
     @Test
     fun displayControlsKeepIdsAndSafeTouchTargets() {
-        assertDisplayControls(
+        assertResponsiveDisplayControls(
             "tab_display_brightness.xml",
             "btnBrilloManual", "btnBrilloAuto"
         )
         assertTouchTargetHeights("tab_display_brightness.xml", "seekBrillo")
-        assertDisplayControls(
+        assertResponsiveDisplayControls(
             "tab_display_darkmode.xml",
             "btnLight", "btnDark", "btnAuto"
         )
-        assertDisplayControls("tab_display_screen.xml", "btnScreenOff", "btnScreenOn")
+        assertResponsiveDisplayControls("tab_display_screen.xml", "btnScreenOff", "btnScreenOn")
+        assertResponsiveDisplayControls("tab_appearance_motion.xml",
+            "btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom")
         assertDisplayControls(
             "tab_appearance_motion.xml",
-            "btnMotionOff", "btnMotionLow", "btnMotionMedium", "btnMotionHigh", "btnMotionCustom",
             "infoMotionPresets", "infoMotionTouch", "infoMotionTransitions", "infoMotionAmbient",
             "infoMotionCanvas", "infoMotionMap",
             "switchMotionTouch", "switchMotionTransitions", "switchMotionAmbient",
             "switchMotionCanvas", "switchMotionMap", "switchReduceMotionDriving"
         )
-        assertDisplayControls(
+        assertResponsiveDisplayControls(
             "tab_display_led.xml",
             "btnLedDynamic", "btnLedStatic"
         )
         assertTouchTargetHeights("tab_display_led.xml", "seekLedR", "seekLedG", "seekLedB")
-        assertDisplayControls(
+        assertResponsiveDisplayControls(
             "tab_display_noche.xml",
             "btnNocheAuto", "btnNocheGps", "btnNocheOn", "btnNocheOff"
         )
         assertTouchTargetHeights("tab_display_noche.xml", "seekNocheInicio", "seekNocheFin")
-        assertDisplayControls(
+        assertResponsiveDisplayControls(
             "tab_display_unit.xml",
             "btn12h", "btn24h", "btnKm", "btnMile", "btnCelsius", "btnFahrenheit"
         )
@@ -276,15 +277,15 @@ class SettingsXmlHierarchyContractTest {
             assertAttribute("tab_appearance_motion.xml", id, "padding", "13dp")
         }
 
-        assertRowMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
-        assertRowMargin("tab_display_darkmode.xml", "Apariencia", "24dp")
-        assertRowMargin("tab_display_screen.xml", "Mantener Pantalla Encendida", "24dp")
-        assertRowMargin("tab_appearance_motion.xml", "Movimiento y Animaciones", "12dp")
+        assertModeBlockMargin("tab_display_brightness.xml", "Modo de Brillo", "24dp")
+        assertModeBlockMargin("tab_display_darkmode.xml", "Apariencia", "24dp")
+        assertModeBlockMargin("tab_display_screen.xml", "Mantener Pantalla Encendida", "24dp")
+        assertAttribute("tab_appearance_motion.xml", "rowMotionPresets", "layout_marginBottom", "12dp")
         assertRowMargin("tab_appearance_motion.xml", "Reducir al conducir", "12dp")
-        assertRowMargin("tab_display_noche.xml", "Modo Noche", "24dp")
-        assertRowMargin("tab_display_unit.xml", "Formato de Hora", "12dp")
-        assertRowMargin("tab_display_unit.xml", "Distancia", "12dp")
-        assertRowMargin("tab_display_unit.xml", "Temperatura", "12dp")
+        assertModeBlockMargin("tab_display_noche.xml", "Modo Noche", "24dp")
+        assertModeBlockMargin("tab_display_unit.xml", "Formato de Hora", "12dp")
+        assertModeBlockMargin("tab_display_unit.xml", "Velocidad", "12dp")
+        assertModeBlockMargin("tab_display_unit.xml", "Temperatura", "12dp")
         listOf(
             "tab_display_brightness.xml" to "Modo de Brillo",
             "tab_display_darkmode.xml" to "Apariencia",
@@ -294,7 +295,7 @@ class SettingsXmlHierarchyContractTest {
             "tab_display_led.xml" to "Modo LED",
             "tab_display_noche.xml" to "Modo Noche",
             "tab_display_unit.xml" to "Formato de Hora",
-            "tab_display_unit.xml" to "Distancia",
+            "tab_display_unit.xml" to "Velocidad",
             "tab_display_unit.xml" to "Temperatura"
         ).forEach { (layout, title) -> assertTextAttribute(layout, title, "includeFontPadding", "false") }
 
@@ -322,7 +323,9 @@ class SettingsXmlHierarchyContractTest {
             "tab_display_led.xml",
             "tab_display_noche.xml",
             "tab_display_unit.xml"
-        ).forEach { assertSegmentedControlHeights(it, "50dp") }
+        ).forEach {
+            assertSegmentedControlHeights(it, "64dp")
+        }
     }
 
     @Test
@@ -487,6 +490,19 @@ class SettingsXmlHierarchyContractTest {
         ids.forEach { assertTouchTargetAtLeast(layout, it, 48) }
     }
 
+    private fun assertResponsiveDisplayControls(layoutName: String, vararg ids: String) {
+        val layout = File(resDirectory, "layout/$layoutName")
+        assertLayoutContains(layout, *ids)
+        ids.forEach { id ->
+            val control = findElement(layout, id)
+            assertEquals("0dp", attribute(control, "layout_width"))
+            assertEquals("1", attribute(control, "layout_weight"))
+            assertEquals(48, resolveDimension(attribute(control, "minWidth")))
+            assertEquals(64, resolvedSize(control, "layout_height", "minHeight"))
+        }
+        // Actual widths are verified at 540dp with normal/large text by SettingsSectionAuditTest.
+    }
+
     private fun assertTouchTargetHeights(layoutName: String, vararg ids: String) {
         val layout = File(resDirectory, "layout/$layoutName")
         assertLayoutContains(layout, *ids)
@@ -557,6 +573,13 @@ class SettingsXmlHierarchyContractTest {
         val row = semanticRowAncestor(titleView)
             ?: error("$layoutName $title has no semantic row ancestor")
         assertEquals("$layoutName $title must preserve its row margin", expected, attribute(row, "layout_marginBottom"))
+    }
+
+    private fun assertModeBlockMargin(layoutName: String, title: String, expected: String) {
+        val block = findTextElement(layoutName, title).parentNode as Element
+        assertEquals("@style/Widget.BL.Settings.Row", block.getAttribute("style"))
+        assertEquals("vertical", attribute(block, "orientation"))
+        assertEquals(expected, attribute(block, "layout_marginBottom"))
     }
 
     private fun assertSegmentedControlHeights(layoutName: String, expected: String) {

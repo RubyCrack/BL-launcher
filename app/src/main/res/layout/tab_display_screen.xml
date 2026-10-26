@@ -22,29 +22,45 @@
         <LinearLayout
             android:id="@+id/rowKeepScreenOn"
             style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start"
             android:layout_marginBottom="24dp">
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
                 android:text="Mantener Pantalla Encendida" />
 
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_width="match_parent"
+                android:orientation="horizontal"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnScreenOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="OFF"
-                    android:alpha="0.5" />
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:text="@string/settings_display_no" />
 
                 <TextView
                     android:id="@+id/btnScreenOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="ON" />
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:text="@string/settings_display_yes" />
             </LinearLayout>
         </LinearLayout>
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_display_screen_help" />
 
     </LinearLayout>
 </ScrollView>

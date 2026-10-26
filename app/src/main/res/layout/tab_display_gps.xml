@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="20dp">
-
+        <TextView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:text="@string/settings_location_title"
+            android:layout_marginBottom="8dp"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_location_help"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <!--
             Tarjeta GPS Master — FUERA del grupo dependiente.
             El switch maestro controla la visibilidad/alpha de las tres
@@ -22,7 +32,6 @@
             android:gravity="center_vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -34,30 +43,34 @@
                     android:text="Servicios de ubicación"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
-                    android:textSize="18sp"/>
+                    android:textSize="18sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Activa el GPS para velocidad, mapas y tiempo"
+                    android:text="@string/settings_location_master_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchGpsMaster"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
+                android:trackTint="#40FFFFFF"
+                android:minWidth="64dp"
+                android:minHeight="64dp"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
         <!--
             TARJETAS DEPENDIENTES — se deshabilitan en bloque cuando GPS Master = OFF.
             setupGpsSwitches() itera sobre estas tres tarjetas por ID.
             No se necesita wrapper adicional porque cada tarjeta ya tiene su propio ID.
         -->
-
         <!-- Independent of GPS: removes only Card's MapView, preserving the panel. -->
         <LinearLayout
             android:id="@+id/tarjetaCardMap"
@@ -68,7 +81,6 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -81,16 +93,19 @@
                     android:text="@string/card_map_setting_title"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/card_map_setting_description"
                     android:textColor="#CCFFFFFF"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchCardMap"
                 android:layout_width="wrap_content"
@@ -99,9 +114,9 @@
                 android:minHeight="64dp"
                 android:contentDescription="@string/card_map_setting_title"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF" />
+                android:trackTint="#40FFFFFF"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/tarjetaDynamicZoom"
             android:layout_width="match_parent"
@@ -111,7 +126,6 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -124,16 +138,19 @@
                     android:text="@string/map_dynamic_zoom_title"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/map_dynamic_zoom_description"
                     android:textColor="#CCFFFFFF"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchDynamicZoom"
                 android:layout_width="wrap_content"
@@ -142,9 +159,9 @@
                 android:minHeight="64dp"
                 android:contentDescription="@string/map_dynamic_zoom_title"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF" />
+                android:trackTint="#40FFFFFF"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
         <!-- Tarjeta Modo de Mapa (AÑADIDO v3.4.5) -->
         <LinearLayout
             android:id="@+id/tarjetaModoMapa"
@@ -154,7 +171,6 @@
             android:orientation="vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -162,22 +178,23 @@
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
                 android:textSize="18sp"
-                android:layout_marginBottom="4dp"/>
-
+                android:layout_marginBottom="4dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Elige el aspecto del mapa o sincronízalo automáticamente"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
-                android:layout_marginBottom="20dp"/>
-
+                android:layout_marginBottom="20dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="50dp"
+                android:layout_height="64dp"
                 android:orientation="horizontal"
                 android:background="@drawable/bg_segmented_control">
-
                 <TextView
                     android:id="@+id/btnMapStyleAuto"
                     android:layout_width="0dp"
@@ -190,8 +207,9 @@
                     android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true" />
-
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnMapStyleLight"
                     android:layout_width="0dp"
@@ -204,8 +222,9 @@
                     android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true" />
-
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnMapStyleDark"
                     android:layout_width="0dp"
@@ -218,8 +237,9 @@
                     android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true" />
-
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnMapStyleTheme"
                     android:layout_width="0dp"
@@ -232,8 +252,9 @@
                     android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true" />
-
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnMapStyleRacing"
                     android:layout_width="0dp"
@@ -246,11 +267,11 @@
                     android:fontFamily="@font/inter"
                     android:background="@drawable/bg_segment_item"
                     android:clickable="true"
-                    android:focusable="true" />
-
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
-
         <!-- Tarjeta Radares (AÑADIDO v4.6) -->
         <LinearLayout
             android:id="@+id/tarjetaRadares"
@@ -261,7 +282,6 @@
             android:gravity="center_vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -273,24 +293,29 @@
                     android:text="Avisos de radares"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
-                    android:textSize="18sp"/>
+                    android:textSize="18sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Muestra radares cercanos en tiempo real"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchRadares"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
+                android:trackTint="#40FFFFFF"
+                android:minWidth="64dp"
+                android:minHeight="64dp"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
         <!-- Tarjeta Fusión GPS+CAN (LocationFusionEngine, claude_proposal.md P1) -->
         <LinearLayout
             android:id="@+id/tarjetaMapFusion"
@@ -301,7 +326,6 @@
             android:gravity="center_vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -313,24 +337,29 @@
                     android:text="Fusión GPS+CAN (Beta)"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
-                    android:textSize="18sp"/>
+                    android:textSize="18sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Filtra saltos del GPS usando la velocidad real del vehículo"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchMapFusion"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
+                android:trackTint="#40FFFFFF"
+                android:minWidth="64dp"
+                android:minHeight="64dp"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/tarjetaVelocimetro"
             android:layout_width="match_parent"
@@ -340,7 +369,6 @@
             android:gravity="center_vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -352,24 +380,29 @@
                     android:text="Velocímetro"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
-                    android:textSize="18sp"/>
+                    android:textSize="18sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Muestra la velocidad en el dock"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
-                    android:layout_marginTop="4dp"/>
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchVelocimetro"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:thumbTint="#FFFFFF"
-                android:trackTint="#40FFFFFF"/>
+                android:trackTint="#40FFFFFF"
+                android:minWidth="64dp"
+                android:minHeight="64dp"
+                android:layout_marginStart="12dp" />
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/tarjetaIntervalo"
             android:layout_width="match_parent"
@@ -378,7 +411,6 @@
             android:orientation="vertical"
             android:padding="20dp"
             android:layout_marginBottom="20dp">
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -386,8 +418,9 @@
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
                 android:textSize="18sp"
-                android:layout_marginBottom="20dp"/>
-
+                android:layout_marginBottom="20dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -398,7 +431,9 @@
                     android:layout_height="wrap_content"
                     android:text="Intervalo"
                     android:textColor="#CCFFFFFF"
-                    android:textSize="16sp"/>
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <SeekBar
                     android:id="@+id/seekGpsIntervalo"
                     android:layout_width="0dp"
@@ -406,7 +441,9 @@
                     android:layout_weight="1"
                     android:layout_marginHorizontal="16dp"
                     android:progressTint="#FFFFFF"
-                    android:thumbTint="#FFFFFF"/>
+                    android:thumbTint="#FFFFFF"
+                    android:minHeight="@dimen/settings_info_touch_size"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/txtGpsIntervaloValor"
                     android:layout_width="48dp"
@@ -415,10 +452,11 @@
                     android:gravity="end"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:textStyle="bold"/>
+                    android:textStyle="bold"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
-
         <!--
             AÑADIDO: id="tarjetaCoordenadas" — antes era anónimo.
             Necesario para que setupGpsSwitches() pueda deshabilitarla
@@ -431,35 +469,41 @@
             android:background="@drawable/bg_settings_card"
             android:orientation="vertical"
             android:padding="20dp">
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Coordenadas de respaldo"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold"
-                android:textSize="18sp"/>
+                android:textSize="18sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Se usan para el tiempo cuando el GPS está desactivado"
+                android:text="@string/settings_location_fallback_help"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:layout_marginTop="4dp"
-                android:layout_marginBottom="24dp"/>
-
+                android:layout_marginBottom="24dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:gravity="start"
                 android:layout_marginBottom="16dp">
                 <TextView
-                    android:layout_width="100dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Latitud"
                     android:textColor="#CCFFFFFF"
-                    android:textSize="16sp"/>
+                    android:textSize="16sp"
+                    android:layout_marginBottom="8dp"
+                    android:labelFor="@id/etLatDefault"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <EditText
                     android:id="@+id/etLatDefault"
                     android:layout_width="match_parent"
@@ -469,21 +513,27 @@
                     android:backgroundTint="#33FFFFFF"
                     android:inputType="numberDecimal|numberSigned"
                     android:imeOptions="actionDone"
-                    android:maxLines="1"/>
+                    android:maxLines="1"
+                    android:minHeight="64dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:gravity="start"
                 android:layout_marginBottom="28dp">
                 <TextView
-                    android:layout_width="100dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Longitud"
                     android:textColor="#CCFFFFFF"
-                    android:textSize="16sp"/>
+                    android:textSize="16sp"
+                    android:layout_marginBottom="8dp"
+                    android:labelFor="@id/etLonDefault"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <EditText
                     android:id="@+id/etLonDefault"
                     android:layout_width="match_parent"
@@ -493,20 +543,21 @@
                     android:backgroundTint="#33FFFFFF"
                     android:inputType="numberDecimal|numberSigned"
                     android:imeOptions="actionDone"
-                    android:maxLines="1"/>
+                    android:maxLines="1"
+                    android:minHeight="64dp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
-
                 <TextView
                     android:id="@+id/btnObtenerActuales"
                     android:layout_width="0dp"
-                    android:layout_height="62dp"
+                    android:layout_height="64dp"
                     android:layout_weight="1"
-                    android:text="USAR ACTUALES"
+                    android:text="@string/settings_use_last_location"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold"
@@ -514,14 +565,16 @@
                     android:background="@drawable/bg_action_btn"
                     android:layout_marginEnd="10dp"
                     android:clickable="true"
-                    android:focusable="true"/>
-
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnGuardarCoordenadas"
                     android:layout_width="0dp"
-                    android:layout_height="62dp"
+                    android:layout_height="64dp"
                     android:layout_weight="1"
-                    android:text="GUARDAR"
+                    android:text="@string/settings_save_coordinates"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold"
@@ -529,7 +582,10 @@
                     android:background="@drawable/bg_action_btn"
                     android:layout_marginStart="10dp"
                     android:clickable="true"
-                    android:focusable="true"/>
+                    android:focusable="true"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

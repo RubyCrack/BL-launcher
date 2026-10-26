@@ -1,93 +1,148 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="@dimen/settings_space_md">
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Fondo Dinámico" />
-
-            <ImageView
-                android:id="@+id/btnAlbumBackgroundInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+        <TextView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:text="@string/settings_music_visual_title"
+            android:layout_marginBottom="8dp" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_music_visual_help" />
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Fondo dinámico"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/btnAlbumBackgroundInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnBgOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="95dp"
-                    android:text="Apagado" />
-
+                    android:layout_width="0dp"
+                    android:text="Apagado"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnBgTheme"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="95dp"
-                    android:text="Tema" />
-
+                    android:layout_width="0dp"
+                    android:text="Tema"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnBgMusic"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="95dp"
-                    android:text="Música" />
+                    android:layout_width="0dp"
+                    android:text="Música"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/rowMusicBackgroundStyle"
-            style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Fondo del widget" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Fondo del widget"
+                    android:textSize="16sp" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnMusicBackgroundPalette"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="@string/music_background_palette" />
+                    android:text="@string/music_background_palette"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMusicBackgroundGradient"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="Gradiente" />
-
+                    android:text="Gradiente"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMusicBackgroundArtwork"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="Carátula" />
+                    android:text="Carátula"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/rowMusicCanvasBackground"
-            style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Canvas de Canción" />
-
-            <ImageView
-                android:id="@+id/btnMusicCanvasInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Canvas de canción"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/btnMusicCanvasInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnMusicCanvasOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="OFF" />
-
+                    android:text="Off"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMusicCanvasOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="ON" />
+                    android:text="On"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
         <TextView
             android:id="@+id/txtMusicCanvasStatus"
             android:layout_width="match_parent"
@@ -100,125 +155,180 @@
             android:textColor="#DDFFFFFF"
             android:textSize="14sp"
             android:visibility="gone" />
-
         <LinearLayout
             android:id="@+id/rowMusicCanvasIntensity"
-            style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Intensidad Canvas" />
-
-            <ImageView
-                android:id="@+id/btnCanvasIntensityInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Intensidad del Canvas"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/btnCanvasIntensityInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnCanvasSoft"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Suave" />
-
+                    android:layout_width="0dp"
+                    android:text="Suave"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnCanvasMedium"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Medio" />
-
+                    android:layout_width="0dp"
+                    android:text="Medio"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnCanvasHigh"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Alto" />
+                    android:layout_width="0dp"
+                    android:text="Alto"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Carátula Giratoria (Vinilo)" />
-
-            <ImageView
-                android:id="@+id/btnVinylInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Carátula giratoria"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/btnVinylInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnVinylOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="OFF" />
-
+                    android:text="Off"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnVinylOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="ON" />
+                    android:text="On"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Mostrar Widget de Música" />
-
-            <ImageView
-                android:id="@+id/btnMusicWidgetInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Widget de música"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/btnMusicWidgetInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnMusicWidgetOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="OFF" />
-
+                    android:text="Off"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMusicWidgetOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="ON" />
+                    android:text="On"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
             android:orientation="vertical"
             android:paddingTop="@dimen/settings_space_md"
             android:paddingBottom="@dimen/settings_space_md">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/Text.BL.Settings.RowTitle"
-                    android:text="Visualizador de Ondas" />
-
-                <ImageView
-                    android:id="@+id/btnWaveInfo"
-                    style="@style/Widget.BL.Settings.InfoButton" />
-
-                <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+                android:gravity="start"
+                android:orientation="vertical">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginBottom="12dp">
+                    <TextView
+                        style="@style/Text.BL.Settings.RowTitle"
+                        android:text="Visualizador de ondas"
+                        android:textSize="16sp" />
+                    <ImageView
+                        android:id="@+id/btnWaveInfo"
+                        style="@style/Widget.BL.Settings.InfoButton" />
+                </LinearLayout>
+                <LinearLayout
+                    style="@style/Widget.BL.Settings.SegmentedControl"
+                    android:layout_width="match_parent"
+                    android:layout_height="64dp">
                     <TextView
                         android:id="@+id/btnWaveOff"
                         style="@style/Widget.BL.Settings.SegmentOption"
-                        android:layout_width="80dp"
-                        android:text="Apagado" />
-
+                        android:layout_width="0dp"
+                        android:text="Apagado"
+                        android:layout_weight="1"
+                        android:minWidth="@dimen/settings_info_touch_size" />
                     <TextView
                         android:id="@+id/btnWaveSimulated"
                         style="@style/Widget.BL.Settings.SegmentOption"
-                        android:layout_width="110dp"
-                        android:text="Simulado" />
-
+                        android:layout_width="0dp"
+                        android:text="Simulado"
+                        android:layout_weight="1"
+                        android:minWidth="@dimen/settings_info_touch_size" />
                     <TextView
                         android:id="@+id/btnWaveReactive"
                         style="@style/Widget.BL.Settings.SegmentOption"
-                        android:layout_width="110dp"
-                        android:text="Reactivo" />
+                        android:layout_width="0dp"
+                        android:text="Reactivo"
+                        android:layout_weight="1"
+                        android:minWidth="@dimen/settings_info_touch_size" />
                 </LinearLayout>
             </LinearLayout>
-
             <TextView
                 android:id="@+id/txtWaveModeDesc"
                 android:layout_width="match_parent"
@@ -228,36 +338,50 @@
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp" />
         </LinearLayout>
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Estilo de Progreso" />
-
-            <ImageView
-                android:id="@+id/btnProgressInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Estilo de progreso"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/btnProgressInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnProgressLine"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Línea" />
-
+                    android:layout_width="0dp"
+                    android:text="Línea"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnProgressBlock"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Bloque" />
-
+                    android:layout_width="0dp"
+                    android:text="Bloque"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnProgressRing"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="90dp"
-                    android:text="Anillo" />
+                    android:layout_width="0dp"
+                    android:text="Anillo"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
     </LinearLayout>
 </ScrollView>

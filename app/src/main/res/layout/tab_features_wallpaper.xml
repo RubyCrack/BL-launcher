@@ -1,156 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fadeScrollbars="true"
     android:fillViewport="true">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="16dp">
-
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:fontFamily="@font/inter"
-            android:text="Fondo de pantalla"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <HorizontalScrollView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:layout_marginBottom="8dp"
+            android:text="@string/settings_wallpaper_title" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_wallpaper_help" />
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="top"
-                android:orientation="horizontal">
-
+            android:background="@android:color/transparent"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWallpaperDefault"
+                style="@style/Widget.BL.Settings.DashboardChoice"
+                android:layout_marginEnd="12dp"
+                android:contentDescription="@string/settings_wallpaper_default_description">
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="24dp"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <androidx.cardview.widget.CardView
-                        android:id="@+id/cardWallpaperDefault"
-                        android:layout_width="180dp"
-                        android:layout_height="110dp"
-                        android:clickable="true"
-                        android:focusable="true"
-                        app:cardBackgroundColor="#2A2A3A"
-                        app:cardCornerRadius="12dp"
-                        app:cardElevation="4dp">
-
-                        <ImageView
-                            android:id="@+id/imgWallpaperDefaultPreview"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:scaleType="centerCrop"
-                            android:src="@drawable/bg_settings_gradient" />
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:background="#44000000"
-                            android:gravity="bottom"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="@font/inter"
-                                android:padding="12dp"
-                                android:text="Predeterminado"
-                                android:textColor="#FFFFFF"
-                                android:textSize="16sp" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <View
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:importantForAccessibility="noHideDescendants">
+                    <ImageView
+                        android:id="@+id/imgWallpaperDefaultPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="96dp"
+                        android:scaleType="centerCrop"
+                        android:background="@drawable/bg_settings_gradient"
+                        android:src="@drawable/bg_settings_gradient" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardName"
+                        android:textStyle="bold"
+                        android:text="@string/settings_wallpaper_default_name" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:text="@string/settings_wallpaper_default_summary" />
+                    <TextView
                         android:id="@+id/dotWallpaperDefault"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:layout_marginTop="12dp"
-                        android:background="#FFFFFF"
-                        android:visibility="gone" />
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/settings_dashboard_selected"
+                        android:visibility="invisible" />
                 </LinearLayout>
-
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWallpaperCustom"
+                style="@style/Widget.BL.Settings.DashboardChoice"
+                android:layout_marginEnd="0dp"
+                android:contentDescription="@string/settings_wallpaper_custom_description">
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical">
-
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="180dp"
-                        android:layout_height="110dp"
-                        app:cardBackgroundColor="#2A2A3A"
-                        app:cardCornerRadius="12dp"
-                        app:cardElevation="4dp">
-
-                        <ImageView
-                            android:id="@+id/imgWallpaperPreview"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:scaleType="centerCrop"
-                            android:src="@null" />
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:background="#66000000"
-                            android:gravity="bottom"
-                            android:orientation="vertical">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal"
-                                android:padding="12dp">
-
-                                <TextView
-                                    android:id="@+id/btnBrowseWallpaper"
-                                    android:layout_width="0dp"
-                                    android:layout_height="48dp"
-                                    android:layout_weight="1"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:fontFamily="@font/inter"
-                                    android:gravity="center_vertical"
-                                    android:text="Elegir imagen"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="16sp" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="•••"
-                                    android:textColor="#CCFFFFFF"
-                                    android:textSize="16sp" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <View
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:importantForAccessibility="noHideDescendants">
+                    <ImageView
+                        android:id="@+id/imgWallpaperPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="96dp"
+                        android:scaleType="centerCrop"
+                        android:background="@drawable/bg_settings_gradient"
+                        android:src="@null" />
+                    <TextView
+                        android:id="@+id/btnBrowseWallpaper"
+                        style="@style/Text.BL.Settings.DashboardName"
+                        android:textStyle="bold"
+                        android:text="@string/settings_wallpaper_custom_name" />
+                    <TextView
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:text="@string/settings_wallpaper_custom_summary" />
+                    <TextView
                         android:id="@+id/dotWallpaperCustom"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:layout_marginTop="12dp"
-                        android:background="#FFFFFF"
-                        android:visibility="gone" />
+                        style="@style/Text.BL.Settings.DashboardCaption"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/settings_dashboard_selected"
+                        android:visibility="invisible" />
                 </LinearLayout>
-            </LinearLayout>
-        </HorizontalScrollView>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

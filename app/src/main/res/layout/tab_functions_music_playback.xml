@@ -1,56 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="@dimen/settings_space_md">
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Reanudar automáticamente" />
-
-            <ImageView
-                android:id="@+id/btnResumeInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
-                <TextView
-                    android:id="@+id/btnResumeOff"
-                    style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="OFF" />
-
-                <TextView
-                    android:id="@+id/btnResumeOn"
-                    style="@style/Widget.BL.Settings.SegmentOption"
-                    android:text="ON" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout style="@style/Widget.BL.Settings.Row">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Spotify True Shuffle" />
-
-            <ImageView
-                android:id="@+id/btnTrueShuffleInfo"
-                style="@style/Widget.BL.Settings.InfoButton" />
-
-            <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
-                <TextView
-                    android:id="@+id/btnTrueShuffleWeb"
-                    style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="120dp"
-                    android:textColor="#000000"
-                    android:background="@drawable/bg_toggle_selected"
-                    android:text="Abrir Web" />
-            </LinearLayout>
-        </LinearLayout>
+        <TextView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:text="@string/settings_music_playback_title"
+            android:layout_marginBottom="8dp"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_music_playback_help"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
             android:orientation="vertical"
@@ -71,35 +40,156 @@
                     style="@style/Text.BL.Settings.RowTitle"
                     android:layout_width="0dp"
                     android:layout_weight="1"
-                    android:text="@string/spotify_connection_title" />
+                    android:text="@string/spotify_connection_title"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
             <TextView
                 android:id="@+id/txtSpotifyStatus"
-                style="@style/Text.BL.Settings.RowTitle"
+                style="@style/Text.BL.Settings.DashboardCaption"
                 android:layout_width="match_parent"
                 android:layout_weight="0"
                 android:layout_marginTop="12dp"
                 android:layout_marginBottom="16dp"
                 android:textStyle="normal"
-                android:text="@string/spotify_disconnected" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:orientation="horizontal">
-                <TextView android:id="@+id/btnSpotifyConnect" style="@style/Widget.BL.Settings.SegmentOption"
+                android:text="@string/spotify_disconnected"
+                android:textSize="14sp"
+                android:layout_marginEnd="0dp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/btnSpotifyConnect"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:background="@drawable/bg_action_btn"
-                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
-                    android:layout_marginEnd="8dp" android:text="@string/spotify_connect" />
-                <TextView android:id="@+id/btnSpotifyProbe" style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="64dp"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/spotify_connect"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+                <TextView
+                    android:id="@+id/btnSpotifyProbe"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:background="@drawable/bg_action_btn"
-                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
-                    android:layout_marginEnd="8dp" android:text="@string/spotify_probe" />
-                <TextView android:id="@+id/btnSpotifyDisconnect" style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="64dp"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/spotify_probe"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+                <TextView
+                    android:id="@+id/btnSpotifyDisconnect"
+                    style="@style/Widget.BL.Settings.SegmentOption"
                     android:background="@drawable/bg_action_btn"
-                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="64dp"
-                    android:text="@string/spotify_disconnect" />
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="64dp"
+                    android:text="@string/spotify_disconnect"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
-            <TextView android:id="@+id/btnSpotifyCancel" style="@style/Widget.BL.Settings.SegmentOption"
+            <TextView
+                android:id="@+id/btnSpotifyCancel"
+                style="@style/Widget.BL.Settings.SegmentOption"
                 android:background="@drawable/bg_action_btn"
-                android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginTop="8dp"
-                android:visibility="gone" android:text="@string/spotify_cancel" />
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:layout_marginTop="8dp"
+                android:visibility="gone"
+                android:text="@string/spotify_cancel"
+                android:minWidth="@dimen/settings_info_touch_size"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
+        </LinearLayout>
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Reanudar automáticamente"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+                <ImageView
+                    android:id="@+id/btnResumeInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
+                <TextView
+                    android:id="@+id/btnResumeOff"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="Off"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+                <TextView
+                    android:id="@+id/btnResumeOn"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:text="On"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="@string/settings_shuffle_web_title"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+                <ImageView
+                    android:id="@+id/btnTrueShuffleInfo"
+                    style="@style/Widget.BL.Settings.InfoButton" />
+            </LinearLayout>
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_width="match_parent"
+                android:layout_height="64dp">
+                <TextView
+                    android:id="@+id/btnTrueShuffleWeb"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="0dp"
+                    android:background="@drawable/bg_action_btn"
+                    android:text="@string/settings_open_web"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

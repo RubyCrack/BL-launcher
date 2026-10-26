@@ -16,44 +16,65 @@
 
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
-            android:text="Modo Noche (Atenuación)"
+            android:text="@string/settings_display_night_title"
             />
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start"
             android:layout_marginBottom="24dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
                 android:text="Modo Noche" />
 
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_width="match_parent"
+                android:orientation="horizontal"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnNocheAuto"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="Auto" />
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:text="@string/settings_display_schedule" />
 
                 <TextView
                     android:id="@+id/btnNocheGps"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:text="GPS" />
 
                 <TextView
                     android:id="@+id/btnNocheOn"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:text="On" />
 
                 <TextView
                     android:id="@+id/btnNocheOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:text="Off" />
             </LinearLayout>
         </LinearLayout>
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_display_night_help" />
 
         <LinearLayout
             android:id="@+id/layoutHorasNoche"
@@ -96,11 +117,11 @@
 
                 <TextView
                     android:id="@+id/txtNocheInicioValor"
-                    android:layout_width="60dp"
+                    android:layout_width="72dp"
                     android:layout_height="wrap_content"
                     android:text="21:00"
                     android:textColor="#FFFFFF"
-                    android:textSize="18sp"
+                    android:textSize="16sp"
                     android:fontFamily="@font/inter"
                     android:textStyle="bold"
                     android:gravity="end" />
@@ -137,11 +158,11 @@
 
                 <TextView
                     android:id="@+id/txtNocheFinValor"
-                    android:layout_width="60dp"
+                    android:layout_width="72dp"
                     android:layout_height="wrap_content"
                     android:text="07:00"
                     android:textColor="#FFFFFF"
-                    android:textSize="18sp"
+                    android:textSize="16sp"
                     android:fontFamily="@font/inter"
                     android:textStyle="bold"
                     android:gravity="end" />

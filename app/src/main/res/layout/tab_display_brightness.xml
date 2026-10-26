@@ -21,27 +21,44 @@
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start"
             android:layout_marginBottom="24dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
                 android:text="Modo de Brillo" />
 
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_width="match_parent"
+                android:orientation="horizontal"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnBrilloManual"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="120dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:text="Manual" />
 
                 <TextView
                     android:id="@+id/btnBrilloAuto"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="120dp"
-                    android:text="Auto" />
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:text="@string/settings_display_system_brightness" />
             </LinearLayout>
         </LinearLayout>
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_display_brightness_help" />
 
         <LinearLayout
             android:id="@+id/layoutSeekBrillo"
@@ -63,7 +80,7 @@
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
                     android:text="Nivel"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter" />
 
@@ -75,7 +92,7 @@
                     android:layout_centerVertical="true"
                     android:text="70%"
                     android:textColor="#FFFFFF"
-                    android:textSize="20sp"
+                    android:textSize="22sp"
                     android:fontFamily="@font/inter"
                     android:textStyle="bold" />
 

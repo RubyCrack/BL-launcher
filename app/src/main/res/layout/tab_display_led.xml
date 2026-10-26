@@ -4,7 +4,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fadeScrollbars="true">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -13,12 +12,13 @@
         android:paddingEnd="20dp"
         android:paddingTop="16dp"
         android:paddingBottom="28dp">
-
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
-            android:text="LEDs de los Botones Físicos"
-            />
-
+            android:text="@string/settings_led_title"
+            android:layout_marginBottom="8dp" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_led_help" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -28,45 +28,52 @@
             android:paddingHorizontal="16dp"
             android:paddingVertical="16dp"
             android:layout_marginBottom="24dp">
-            
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:gravity="start"
                 android:layout_marginBottom="12dp">
-                
-                <TextView
-                    style="@style/Text.BL.Settings.RowTitle"
-                    android:text="Modo LED" />
-
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginBottom="12dp">
+                    <TextView
+                        style="@style/Text.BL.Settings.RowTitle"
+                        android:text="Modo LED"
+                        android:textSize="16sp" />
+                </LinearLayout>
                 <LinearLayout
                     style="@style/Widget.BL.Settings.SegmentedControl"
-                    android:layout_height="50dp">
+                    android:layout_height="64dp"
+                    android:layout_width="match_parent">
                     <TextView
                         android:id="@+id/btnLedDynamic"
                         style="@style/Widget.BL.Settings.SegmentOption"
-                        android:layout_width="110dp"
-                        android:text="Dinámico" />
-
+                        android:layout_width="0dp"
+                        android:text="Dinámico"
+                        android:layout_weight="1"
+                        android:minWidth="@dimen/settings_info_touch_size" />
                     <TextView
                         android:id="@+id/btnLedStatic"
                         style="@style/Widget.BL.Settings.SegmentOption"
-                        android:layout_width="110dp"
-                        android:text="Estático" />
+                        android:layout_width="0dp"
+                        android:text="Estático"
+                        android:layout_weight="1"
+                        android:minWidth="@dimen/settings_info_touch_size" />
                 </LinearLayout>
             </LinearLayout>
-
             <TextView
                 android:id="@+id/txtLedModeDesc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="El color sigue la carátula de la música actual."
+                android:text="@string/settings_led_dynamic_description"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter" />
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/layoutLedStaticControls"
             android:layout_width="match_parent"
@@ -76,31 +83,27 @@
             android:padding="20dp"
             android:layout_marginBottom="24dp"
             android:visibility="gone">
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Color Personalizado"
+                android:text="Color personalizado"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:layout_marginBottom="16dp" />
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="20dp">
-
                 <View
                     android:id="@+id/viewLedColorPreview"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:background="@drawable/bg_circle_led_preview"
                     android:layout_marginEnd="16dp" />
-
                 <TextView
                     android:id="@+id/txtLedColorHex"
                     android:layout_width="wrap_content"
@@ -111,71 +114,135 @@
                     android:fontFamily="@font/inter"
                     android:textStyle="bold" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
-                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="R" android:textColor="#FFAA6666" android:textSize="16sp" android:fontFamily="@font/inter" android:textStyle="bold" />
-                <SeekBar android:id="@+id/seekLedR" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FFAA6666" android:thumbTint="#FFAA6666" />
-                <TextView android:id="@+id/txtLedR" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="255" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/inter" />
+                <TextView
+                    android:layout_width="32dp"
+                    android:layout_height="wrap_content"
+                    android:text="R"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:textStyle="bold" />
+                <SeekBar
+                    android:id="@+id/seekLedR"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:minHeight="@dimen/settings_info_touch_size"
+                    android:max="255"
+                    android:progressTint="#FFAA6666"
+                    android:thumbTint="#FFAA6666" />
+                <TextView
+                    android:id="@+id/txtLedR"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:text="255"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
-                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="G" android:textColor="#FF66AA66" android:textSize="16sp" android:fontFamily="@font/inter" android:textStyle="bold" />
-                <SeekBar android:id="@+id/seekLedG" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FF66AA66" android:thumbTint="#FF66AA66" />
-                <TextView android:id="@+id/txtLedG" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/inter" />
+                <TextView
+                    android:layout_width="32dp"
+                    android:layout_height="wrap_content"
+                    android:text="G"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:textStyle="bold" />
+                <SeekBar
+                    android:id="@+id/seekLedG"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:minHeight="@dimen/settings_info_touch_size"
+                    android:max="255"
+                    android:progressTint="#FF66AA66"
+                    android:thumbTint="#FF66AA66" />
+                <TextView
+                    android:id="@+id/txtLedG"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:text="0"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:layout_marginBottom="24dp">
-                <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="B" android:textColor="#FF6688CC" android:textSize="16sp" android:fontFamily="@font/inter" android:textStyle="bold" />
-                <SeekBar android:id="@+id/seekLedB" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:minWidth="@dimen/settings_info_touch_size" android:minHeight="@dimen/settings_info_touch_size" android:max="255" android:progressTint="#FF6688CC" android:thumbTint="#FF6688CC" />
-                <TextView android:id="@+id/txtLedB" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="end" android:text="0" android:textColor="#FFFFFF" android:textSize="16sp" android:fontFamily="@font/inter" />
+                <TextView
+                    android:layout_width="32dp"
+                    android:layout_height="wrap_content"
+                    android:text="B"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter"
+                    android:textStyle="bold" />
+                <SeekBar
+                    android:id="@+id/seekLedB"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:minHeight="@dimen/settings_info_touch_size"
+                    android:max="255"
+                    android:progressTint="#FF6688CC"
+                    android:thumbTint="#FF6688CC" />
+                <TextView
+                    android:id="@+id/txtLedB"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:text="0"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="@font/inter" />
             </LinearLayout>
-
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="#22FFFFFF"
                 android:layout_marginBottom="20dp" />
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Presets Rápidos"
+                android:text="Colores rápidos"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp" />
-
             <LinearLayout
                 android:id="@+id/layoutLedPresets"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal" />
         </LinearLayout>
-
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="⚡ Los LEDs físicos se actualizan en tiempo real. Si no hay respuesta, verifica la conexión CANbus."
+            android:text="@string/settings_led_compatibility"
             android:textColor="#CCFFFFFF"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:fontFamily="@font/inter"
             android:gravity="center_horizontal" />
-
     </LinearLayout>
 </ScrollView>

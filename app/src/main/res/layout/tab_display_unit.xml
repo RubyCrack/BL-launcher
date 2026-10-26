@@ -4,7 +4,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fadeScrollbars="true">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -13,83 +12,133 @@
         android:paddingEnd="20dp"
         android:paddingTop="16dp"
         android:paddingBottom="28dp">
-
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
             android:text="Unidades y Formato"
-            />
-
+            android:layout_marginBottom="8dp"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_units_help"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="12dp">
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical"
+            android:gravity="start">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Formato de Hora" />
-
+                android:text="Formato de Hora"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_height="64dp"
+                android:layout_width="match_parent">
                 <TextView
                     android:id="@+id/btn12h"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="12 Horas" />
-
+                    android:layout_width="0dp"
+                    android:text="12 Horas"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btn24h"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="24 Horas" />
+                    android:layout_width="0dp"
+                    android:text="24 Horas"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="12dp">
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical"
+            android:gravity="start">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Distancia" />
-
+                android:text="Velocidad"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_height="64dp"
+                android:layout_width="match_parent">
                 <TextView
                     android:id="@+id/btnKm"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="Km" />
-
+                    android:layout_width="0dp"
+                    android:text="km/h"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnMile"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="Millas" />
+                    android:layout_width="0dp"
+                    android:text="mph"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="12dp">
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical"
+            android:gravity="start">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Temperatura" />
-
+                android:text="Temperatura"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_height="64dp"
+                android:layout_width="match_parent">
                 <TextView
                     android:id="@+id/btnCelsius"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="Celsius" />
-
+                    android:layout_width="0dp"
+                    android:text="Celsius"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:id="@+id/btnFahrenheit"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
-                    android:text="Fahrenheit" />
+                    android:layout_width="0dp"
+                    android:text="Fahrenheit"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
-
     </LinearLayout>
 </ScrollView>

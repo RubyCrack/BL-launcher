@@ -275,8 +275,8 @@ class SettingsDisplayDelegationContractTest {
         ).forEach { assertContainsOnce(presets, it) }
         assertOrdered(
             presets,
-            "val size = dp(40)",
-            "val margin = dp(8)",
+            "val size = dp(48)",
+            "val margin = dp(4)",
             "LinearLayout.LayoutParams(size, size)",
             "setMargins(margin, margin, margin, margin)"
         )

@@ -4,7 +4,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fadeScrollbars="true">
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -13,73 +12,84 @@
         android:paddingEnd="20dp"
         android:paddingTop="16dp"
         android:paddingBottom="28dp">
-
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
             android:id="@+id/txtAppearanceSectionTitle"
-            android:text="Efectos y movimiento" />
-
+            android:text="Efectos y movimiento"
+            android:layout_marginBottom="8dp" />
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_motion_help" />
         <LinearLayout
             android:id="@+id/rowMotionPresets"
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginBottom="12dp">
-            
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
-                android:text="Movimiento y Animaciones" />
-
-            <ImageView
-                android:id="@+id/infoMotionPresets"
-                style="@style/Widget.BL.Settings.InfoButton"
-                android:layout_marginEnd="6dp"
-                android:alpha="0.55" />
-
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical"
+            android:gravity="start">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="12dp">
+                <TextView
+                    style="@style/Text.BL.Settings.RowTitle"
+                    android:text="Movimiento y Animaciones"
+                    android:textSize="16sp" />
+                <ImageView
+                    android:id="@+id/infoMotionPresets"
+                    style="@style/Widget.BL.Settings.InfoButton"
+                    android:layout_marginEnd="6dp"
+                    android:alpha="0.55" />
+            </LinearLayout>
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_height="64dp"
+                android:layout_width="match_parent">
                 <TextView
                     android:id="@+id/btnMotionOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="62dp"
+                    android:layout_width="0dp"
                     android:background="@drawable/bg_segment_item_left"
-                    android:text="OFF"
+                    android:text="Off"
                     android:textSize="14sp"
-                    android:alpha="0.5" />
-
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMotionLow"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="62dp"
-                    android:text="BAJO"
+                    android:layout_width="0dp"
+                    android:text="Bajo"
                     android:textSize="14sp"
-                    android:alpha="0.5" />
-
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMotionMedium"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="62dp"
-                    android:text="MEDIO"
-                    android:textSize="14sp" />
-
+                    android:layout_width="0dp"
+                    android:text="Medio"
+                    android:textSize="14sp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMotionHigh"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="62dp"
-                    android:text="ALTO"
+                    android:layout_width="0dp"
+                    android:text="Alto"
                     android:textSize="14sp"
-                    android:alpha="0.5" />
-
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnMotionCustom"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="62dp"
+                    android:layout_width="0dp"
                     android:background="@drawable/bg_segment_item_right"
-                    android:text="PERS."
+                    android:text="Pers."
                     android:textSize="14sp"
-                    android:alpha="0.5" />
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/layoutMotionCustom"
             android:layout_width="match_parent"
@@ -90,7 +100,6 @@
             android:paddingHorizontal="16dp"
             android:paddingVertical="6dp"
             android:layout_marginBottom="12dp">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -128,7 +137,6 @@
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -166,7 +174,6 @@
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -204,9 +211,6 @@
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
             </LinearLayout>
-
-
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -244,7 +248,6 @@
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -282,18 +285,15 @@
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
             </LinearLayout>
-
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/rowReduceMotionDriving"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp">
-            
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Reducir al conducir" />
-
+                android:text="Reducir al conducir"
+                android:textSize="16sp" />
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchReduceMotionDriving"
                 android:layout_width="wrap_content"
@@ -301,8 +301,6 @@
                 android:minWidth="@dimen/settings_info_touch_size"
                 android:minHeight="@dimen/settings_info_touch_size"
                 android:theme="@style/Theme.AppCompat" />
-
         </LinearLayout>
-
     </LinearLayout>
 </ScrollView>

@@ -314,7 +314,7 @@ class SettingsMusicDelegationContractTest {
             bindPlayback,
             "binding.btnTrueShuffleInfo.setOnClickListener",
             "True Shuffle",
-            "Abre la web Spotify Shuffler para reordenar tu playlist de forma 100% aleatoria real, evitando el algoritmo predictivo de Spotify."
+            "Abre Spotify Shuffler en el navegador. Es un servicio externo; su disponibilidad y funcionamiento dependen de esa web."
         )
     }
 

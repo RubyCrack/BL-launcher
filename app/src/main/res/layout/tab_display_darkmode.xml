@@ -22,45 +22,55 @@
         <LinearLayout
             android:id="@+id/rowAppearanceMode"
             style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start"
             android:layout_marginBottom="24dp">
             
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp"
                 android:text="Apariencia" />
 
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="50dp">
+                android:layout_width="match_parent"
+                android:orientation="horizontal"
+                android:layout_height="64dp">
                 <TextView
                     android:id="@+id/btnLight"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:background="@drawable/bg_segment_item_left"
-                    android:text="Claro"
-                    android:alpha="0.5" />
+                    android:text="Claro" />
 
                 <TextView
                     android:id="@+id/btnDark"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:text="Oscuro" />
 
                 <TextView
                     android:id="@+id/btnAuto"
                     style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="100dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size"
                     android:background="@drawable/bg_segment_item_right"
-                    android:text="Auto"
-                    android:alpha="0.5" />
+                    android:text="@string/settings_display_schedule" />
             </LinearLayout>
         </LinearLayout>
 
         <TextView
-            style="@style/Text.BL.Settings.RowTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Auto sigue el horario de inicio y fin configurado en Modo noche. Elegir un tema visual desactiva Auto."
-            android:textSize="14sp" />
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_display_appearance_help" />
 
     </LinearLayout>
 </ScrollView>
