@@ -318,19 +318,22 @@ class SettingsThemeController(
         profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let {
             if (File(it).exists()) cargarImagenAsync(it, binding.imgWallpaperPreview)
         }
-        actualizarPuntosWallpaper(binding)
+        actualizarSeleccionWallpaper(binding)
         binding.cardWallpaperDefault.setOnClickListener {
             profilePrefs.remove(Prefs.Key.WALLPAPER_PATH)
             binding.imgWallpaperPreview.setImageDrawable(null)
-            actualizarPuntosWallpaper(binding)
+            actualizarSeleccionWallpaper(binding)
         }
-        binding.btnBrowseWallpaper.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
+        binding.cardWallpaperCustom.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
+        binding.btnBrowseWallpaper.setOnClickListener { binding.cardWallpaperCustom.performClick() }
     }
 
-    private fun actualizarPuntosWallpaper(binding: TabFeaturesWallpaperBinding) {
+    private fun actualizarSeleccionWallpaper(binding: TabFeaturesWallpaperBinding) {
         val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
-        binding.dotWallpaperDefault.visibility = if (hasCustom) View.GONE else View.VISIBLE
-        binding.dotWallpaperCustom.visibility  = if (hasCustom) View.VISIBLE else View.GONE
+        settingsUiStyler.applyChoiceCardState(binding.cardWallpaperDefault, !hasCustom)
+        settingsUiStyler.applyChoiceCardState(binding.cardWallpaperCustom, hasCustom)
+        binding.dotWallpaperDefault.visibility = if (hasCustom) View.INVISIBLE else View.VISIBLE
+        binding.dotWallpaperCustom.visibility = if (hasCustom) View.VISIBLE else View.INVISIBLE
     }
 
     private companion object {

@@ -303,8 +303,6 @@ internal class SettingsControlStyler(
 
     private fun styleDotIndicator(view: View) {
         if (view.id !in setOf(
-                R.id.dotWallpaperDefault,
-                R.id.dotWallpaperCustom,
                 R.id.dotClassic,
                 R.id.dotCard,
                 R.id.dotPerformance

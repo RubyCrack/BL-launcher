@@ -3,6 +3,8 @@ package com.ruben.launcherruby.ui.settings
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.annotation.StringRes
+import com.ruben.launcherruby.R
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.LifecycleCoroutineScope
@@ -46,6 +48,7 @@ class SettingsAppSelectorController(
                         ),
                         key = Prefs.Key.PKG_NAV,
                         apps = apps,
+                        titleRes = R.string.settings_picker_nav,
                         defaultValue = Prefs.Default.PKG_NAV
                     )
                 )
@@ -53,14 +56,16 @@ class SettingsAppSelectorController(
                     AppSelectorConfig(
                         AppSelectorViews(binding.txtPhoneAppSeleccionada, binding.btnSeleccionarPhoneApp, binding.imgPhoneApp),
                         Prefs.Key.PKG_PHONE,
-                        apps
+                        apps,
+                        titleRes = R.string.settings_picker_phone
                     )
                 )
                 configureAppSelector(
                     AppSelectorConfig(
                         AppSelectorViews(binding.txtSearchAppSeleccionada, binding.btnSeleccionarSearchApp, binding.imgSearchApp),
                         Prefs.Key.PKG_SEARCH,
-                        apps
+                        apps,
+                        titleRes = R.string.settings_picker_search
                     )
                 )
             }
@@ -80,6 +85,7 @@ class SettingsAppSelectorController(
                     ),
                     key = Prefs.Key.AUTO_LAUNCH_APP_1,
                     apps = apps,
+                    titleRes = R.string.settings_auto_app_1,
                     defaultValue = Prefs.Default.AUTO_LAUNCH_APP_1,
                     allowEmpty = true
                 )
@@ -93,6 +99,7 @@ class SettingsAppSelectorController(
                     ),
                     key = Prefs.Key.AUTO_LAUNCH_APP_2,
                     apps = apps,
+                    titleRes = R.string.settings_auto_app_2,
                     defaultValue = Prefs.Default.AUTO_LAUNCH_APP_2,
                     allowEmpty = true
                 )
@@ -161,7 +168,7 @@ class SettingsAppSelectorController(
                 ) return@launch
                 apps = latestApps
                 updateView(profilePrefs.getString(config.key, config.defaultValue))
-                showAppSelectionMenu("App", apps, config.allowEmpty) { _, packageName ->
+                showAppSelectionMenu(activity.getString(config.titleRes), apps, config.allowEmpty) { _, packageName ->
                     profilePrefs.putString(config.key, packageName)
                     updateView(packageName)
                 }
@@ -216,7 +223,8 @@ class SettingsAppSelectorController(
         val key: String,
         val apps: List<Pair<String, String>>,
         val defaultValue: String = "",
-        val allowEmpty: Boolean = false
+        val allowEmpty: Boolean = false,
+        @StringRes val titleRes: Int
     )
 
     private companion object {
