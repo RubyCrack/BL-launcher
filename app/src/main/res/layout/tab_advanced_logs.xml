@@ -7,14 +7,14 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
     <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Registros"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
+        style="@style/Text.BL.Settings.PageTitle"
         android:fontFamily="@font/inter"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        android:text="@string/settings_logs_title" />
+
+    <TextView
+        style="@style/Text.BL.Settings.Help"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_logs_help" />
     <LinearLayout
         android:id="@+id/advancedLogsContainer"
         android:layout_width="match_parent"
@@ -26,7 +26,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="@font/inter"
-            android:text="Registro CAN: --"
+            android:includeFontPadding="false"
+            android:text="@string/settings_logs_can_placeholder"
             android:textColor="#CCFFFFFF"
             android:textSize="14sp" />
         <TextView
@@ -35,16 +36,19 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:fontFamily="@font/inter"
-            android:text="Destino: Descargas/BlackBird/CanBusLogs"
+            android:includeFontPadding="false"
+            android:text="@string/settings_logs_destination_default"
             android:textColor="#CCFFFFFF"
             android:textSize="14sp" />
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/switchAutoStartCanLog"
+            android:minHeight="54dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:fontFamily="@font/inter"
-            android:text="Iniciar registro automáticamente al arrancar"
+            android:includeFontPadding="false"
+            android:text="@string/settings_logs_auto_start"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             app:theme="@style/Theme.AppCompat" />
@@ -60,8 +64,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
-                android:text="INICIAR REGISTRO CAN"
+                android:text="@string/settings_logs_start_can"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -78,8 +83,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
-                android:text="DETENER Y GUARDAR"
+                android:text="@string/settings_logs_stop_save"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -97,9 +103,10 @@
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:gravity="center"
             android:paddingHorizontal="12dp"
-            android:text="INICIAR CAN + RENDIMIENTO"
+            android:text="@string/settings_logs_start_combined"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -115,8 +122,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
-                android:text="ELEGIR CARPETA"
+                android:text="@string/settings_logs_choose_folder"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -133,8 +141,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
-                android:text="USAR PREDETERMINADA"
+                android:text="@string/settings_logs_default_folder"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -152,8 +161,9 @@
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:gravity="center"
-            android:text="CAPTURAR LOGCAT OEM"
+            android:text="@string/settings_logs_capture_oem_logcat"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />

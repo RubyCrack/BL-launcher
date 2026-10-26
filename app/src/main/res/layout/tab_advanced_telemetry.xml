@@ -7,14 +7,14 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
     <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Telemetría y vehículo"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
+        style="@style/Text.BL.Settings.PageTitle"
         android:fontFamily="@font/inter"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        android:text="@string/settings_telemetry_title" />
+
+    <TextView
+        style="@style/Text.BL.Settings.Help"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_telemetry_help" />
     <TextView
         android:id="@+id/btnOpenTorque"
         android:layout_width="190dp"
@@ -26,8 +26,9 @@
         android:clickable="true"
         android:focusable="true"
         android:fontFamily="@font/inter"
+        android:includeFontPadding="false"
         android:gravity="center"
-        android:text="ABRIR TORQUE"
+        android:text="@string/settings_telemetry_open_torque"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:textStyle="bold" />
@@ -45,18 +46,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Fuente telemetría"
+            android:text="@string/settings_telemetry_source"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowTelemetrySourceValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="AUTO"
+            android:text="@string/settings_telemetry_auto"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <androidx.constraintlayout.widget.ConstraintLayout
@@ -71,8 +74,9 @@
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:gravity="center"
-            android:text="AUTO"
+            android:text="@string/settings_telemetry_auto"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -89,8 +93,9 @@
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:gravity="center"
-            android:text="AUTOAI"
+            android:text="@string/settings_telemetry_autoai"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -106,8 +111,9 @@
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:gravity="center"
-            android:text="ICAR"
+            android:text="@string/settings_telemetry_icar"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -123,8 +129,9 @@
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:gravity="center"
-            android:text="TORQUE"
+            android:text="@string/settings_telemetry_torque"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -147,18 +154,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="MCU"
+            android:text="@string/settings_telemetry_mcu"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowMcuValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -175,18 +184,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Fuentes vehículo"
+            android:text="@string/settings_telemetry_vehicle_sources"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowVehicleSourcesValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -203,18 +214,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="AutoAI CAN"
+            android:text="@string/settings_telemetry_autoai_can"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowAutoAiCanValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -231,18 +244,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Jancar ICar"
+            android:text="@string/settings_telemetry_jancar_icar"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowJancarIcarValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

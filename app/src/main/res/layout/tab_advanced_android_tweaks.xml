@@ -11,13 +11,14 @@
         android:padding="16dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            style="@style/Text.BL.Settings.PageTitle"
             android:fontFamily="@font/inter"
-            android:text="Tweaks Android"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:text="@string/settings_android_tweaks_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_android_tweaks_help" />
 
         <TextView
             android:id="@+id/txtTweakDeveloperState"
@@ -25,6 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textColor="#CCFFFFFF"
             android:textSize="14sp" />
 
@@ -41,6 +43,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -51,6 +54,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:textColor="#FFFFFF"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -61,6 +65,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp" />
 
@@ -70,6 +75,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -80,6 +86,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:lineSpacingExtra="2dp"
                 android:textColor="#DDFFFFFF"
                 android:textSize="14sp" />
@@ -90,6 +97,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:lineSpacingExtra="2dp"
                 android:textColor="#FFFFC66D"
                 android:textSize="14sp" />
@@ -100,6 +108,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:textColor="#FF8ED6B5"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -114,6 +123,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
                 android:paddingHorizontal="12dp"
                 android:textColor="#FFFFFF"
@@ -136,8 +146,9 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="@font/inter"
+                    android:includeFontPadding="false"
                     android:gravity="center"
-                    android:text="ANTERIOR"
+                    android:text="@string/settings_android_tweaks_previous"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -152,8 +163,9 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="@font/inter"
+                    android:includeFontPadding="false"
                     android:gravity="center"
-                    android:text="NO DISPONIBLE"
+                    android:text="@string/settings_android_tweaks_unavailable"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold"
@@ -169,8 +181,9 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="@font/inter"
+                    android:includeFontPadding="false"
                     android:gravity="center"
-                    android:text="REVISADO"
+                    android:text="@string/settings_android_tweaks_reviewed"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -194,8 +207,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
-                android:text="REVISAR DESDE EL PRINCIPIO"
+                android:text="@string/settings_android_tweaks_restart"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -210,8 +224,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
-                android:text="RESTAURAR VALORES"
+                android:text="@string/settings_android_tweaks_restore"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />

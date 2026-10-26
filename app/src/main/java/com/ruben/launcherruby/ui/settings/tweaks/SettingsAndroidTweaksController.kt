@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings.tweaks
 
+import com.ruben.launcherruby.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -52,14 +53,14 @@ class SettingsAndroidTweaksController(
         if (step.id == "animations") binding.txtTweakDetected.text = readAnimationScaleStatus()
 
         binding.btnOpenAndroidSettings.text = if (!developerOptionsEnabled) {
-            "ABRIR INFORMACIÓN DEL DISPOSITIVO"
+            activity.getString(R.string.settings_android_tweaks_open_device_info)
         } else {
-            "ABRIR OPCIONES DE DESARROLLADOR"
+            activity.getString(R.string.settings_android_tweaks_open_developer_options)
         }
         binding.btnPreviousTweak.isEnabled = progress.currentIndex > 0
         binding.btnPreviousTweak.alpha = if (progress.currentIndex > 0) 1f else DISABLED_ALPHA
         binding.btnUnavailableTweak.visibility = if (step.optional) View.VISIBLE else View.GONE
-        binding.btnCompleteTweak.text = if (step.id in progress.reviewedStepIds) "REVISADO" else "MARCAR REVISADO"
+        binding.btnCompleteTweak.text = if (step.id in progress.reviewedStepIds) activity.getString(R.string.settings_android_tweaks_reviewed) else activity.getString(R.string.settings_android_tweaks_mark_reviewed)
     }
 
     private fun updateProgress(updated: AndroidTweaksProgress) {

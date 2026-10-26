@@ -6,14 +6,14 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
     <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Estado del sistema"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
+        style="@style/Text.BL.Settings.PageTitle"
         android:fontFamily="@font/inter"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        android:text="@string/settings_advanced_status_title" />
+
+    <TextView
+        style="@style/Text.BL.Settings.Help"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_advanced_status_help" />
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -28,18 +28,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Perfil"
+            android:text="@string/settings_advanced_status_profile"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowProfileValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -56,20 +58,22 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Último arranque"
+            android:text="@string/settings_advanced_status_startup"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowStartupValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxWidth="420dp"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textAlignment="viewEnd"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -86,18 +90,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Aplicación"
+            android:text="@string/settings_advanced_status_app"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowAppValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -114,18 +120,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Sistema"
+            android:text="@string/settings_advanced_status_system"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowSystemValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -142,18 +150,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Almacenamiento"
+            android:text="@string/settings_advanced_status_storage"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowStorageValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -170,18 +180,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Permisos"
+            android:text="@string/settings_advanced_status_permissions"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowPermissionsValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <LinearLayout
@@ -198,18 +210,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Alertas"
+            android:text="@string/settings_advanced_status_alerts"
             android:textColor="#CCFFFFFF"
             android:textSize="16sp"
-            android:fontFamily="@font/inter" />
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false" />
         <TextView
             android:id="@+id/rowAlertsValue"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="--"
+            android:text="@string/settings_advanced_value_pending"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
             android:textStyle="bold" />
     </LinearLayout>
     <TextView
@@ -223,8 +237,9 @@
         android:clickable="true"
         android:focusable="true"
         android:fontFamily="@font/inter"
+        android:includeFontPadding="false"
         android:gravity="center"
-        android:text="VER AVISOS"
+        android:text="@string/settings_advanced_status_show_alerts"
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:textStyle="bold" />

@@ -17,14 +17,124 @@ class SettingsXmlHierarchyContractTest {
     ).readText()
 
     @Test
+    fun advancedActionsKeepBindingsTypographyAndSafeHeights() {
+        val pages = mapOf(
+            "status" to listOf("btnShowDiagnosticAlerts"),
+            "telemetry" to listOf("btnOpenTorque", "btnTelemetryAuto", "btnTelemetryAutoAi", "btnTelemetryIcar", "btnTelemetryTorque"),
+            "logs" to listOf("switchAutoStartCanLog", "btnStartCanLog", "btnStopCanLog", "btnStartCombinedLog",
+                "btnChooseCanLogFolder", "btnDefaultCanLogFolder", "btnCaptureOemLogcat"),
+            "diagnostics" to listOf("btnTestMap", "btnApplyRadioMode", "btnExportDiagnostics", "btnPreviewPhoneCard"),
+            "android_tweaks" to listOf("btnOpenAndroidSettings", "btnPreviousTweak", "btnUnavailableTweak",
+                "btnCompleteTweak", "btnRestartTweaks", "btnShowRestoreTweaks")
+        )
+        for ((tab, ids) in pages) {
+            val name = "tab_advanced_$tab.xml"
+            assertTouchTargetHeights(name, *ids.toTypedArray())
+            for (id in ids) {
+                assertAttribute(name, id, "fontFamily", "@font/inter")
+                assertAttribute(name, id, "includeFontPadding", "false")
+            }
+        }
+    }
+
+    @Test
+    fun systemAndAdvancedPagesUseCanonicalHeadersAndResourceText() {
+        val strings = elements(parseXml(File(resDirectory, "values/strings.xml")).getElementsByTagName("string"))
+            .associate { it.getAttribute("name") to it.textContent }
+        for ((layoutName, prefix) in mapOf(
+            "tab_general_about" to "settings_system_info", "tab_general_update" to "settings_update",
+            "tab_general_permisos" to "settings_permissions", "tab_general_radio" to "settings_radio",
+            "tab_general_exit" to "settings_system_commands", "tab_advanced_status" to "settings_advanced_status",
+            "tab_advanced_telemetry" to "settings_telemetry", "tab_advanced_logs" to "settings_logs",
+            "tab_advanced_diagnostics" to "settings_diagnostics", "tab_advanced_android_tweaks" to "settings_android_tweaks"
+        )) {
+            val layout = File(resDirectory, "layout/$layoutName.xml")
+            val views = elements(parseXml(layout).getElementsByTagName("*"))
+            val title = views.first { it.tagName == "TextView" }
+            val help = title.nextSibling.let { sibling ->
+                generateSequence(sibling) { it.nextSibling }.filterIsInstance<Element>().first()
+            }
+            assertEquals("@style/Text.BL.Settings.PageTitle", title.getAttribute("style"))
+            assertEquals("@style/Text.BL.Settings.Help", help.getAttribute("style"))
+            assertEquals("@string/${prefix}_title", attribute(title, "text"))
+            assertEquals("@string/${prefix}_help", attribute(help, "text"))
+            for (view in listOf(title, help)) {
+                assertEquals("@font/inter", attribute(view, "fontFamily"))
+                assertEquals("false", attribute(view, "includeFontPadding"))
+                assertFalse(view.hasAttributeNS(ANDROID_NAMESPACE, "textSize"))
+                assertFalse(view.hasAttributeNS(ANDROID_NAMESPACE, "textColor"))
+            }
+            for (view in views) for (name in listOf("text", "hint", "contentDescription")) {
+                val value = attribute(view, name) ?: continue
+                assertTrue("${layout.name} literal $name: $value", value.startsWith("@string/") || value == "@null")
+                if (value.startsWith("@string/")) {
+                    assertTrue("Missing string $value", !strings[value.removePrefix("@string/")].isNullOrBlank())
+                }
+            }
+        }
+        assertControls("tab_general_radio.xml", "radioSettingsContainer", "txtNoRadioSettings")
+        assertTouchTargetHeights("tab_general_permisos.xml", "btnUsageAccess", "btnUbicacion", "btnAudio",
+            "btnNotificaciones", "btnImagenes", "btnBluetooth", "btnBattery", "btnOverlay",
+            "btnGrantAllPermissions", "btnOpenNativeSettings")
+    }
+
+    @Test
+    fun blockOneUsesCanonicalHeadersResourceTextAndSafeControls() {
+        val strings = elements(parseXml(File(resDirectory, "values/strings.xml")).getElementsByTagName("string"))
+            .associate { it.getAttribute("name") to it.textContent }
+        for ((layoutName, prefix) in mapOf(
+            "tab_appearance_theme_choices.xml" to "settings_theme_visual",
+            "tab_connections_wifi.xml" to "settings_wifi",
+            "tab_user_profile.xml" to "settings_user_profile"
+        )) {
+            val views = elements(parseXml(File(resDirectory, "layout/$layoutName")).getElementsByTagName("TextView"))
+            val title = views[0]
+            val help = views[1]
+            assertEquals("@style/Text.BL.Settings.PageTitle", title.getAttribute("style"))
+            assertEquals("@style/Text.BL.Settings.Help", help.getAttribute("style"))
+            assertTrue(title.parentNode === help.parentNode)
+            assertEquals("@string/${prefix}_title", attribute(title, "text"))
+            assertEquals("@string/${prefix}_help", attribute(help, "text"))
+            for (view in views) {
+                assertEquals("$layoutName font", "@font/inter", attribute(view, "fontFamily"))
+                assertEquals("$layoutName padding", "false", attribute(view, "includeFontPadding"))
+            }
+        }
+        for (layoutName in listOf("tab_appearance_theme_choices.xml", "tab_connections_wifi.xml",
+            "tab_user_profile.xml", "item_wifi_red.xml")) {
+            val views = elements(parseXml(File(resDirectory, "layout/$layoutName")).getElementsByTagName("*"))
+            for (view in views) for (name in listOf("text", "hint", "contentDescription")) {
+                val value = attribute(view, name) ?: continue
+                assertTrue("$layoutName literal $name: $value", value.startsWith("@string/") || value == "@null")
+                if (value.startsWith("@string/")) {
+                    assertTrue("Missing string: $value", !strings[value.removePrefix("@string/")].isNullOrBlank())
+                }
+            }
+        }
+        assertEffectiveControlHeights("tab_connections_wifi.xml", 56, "btnWifiOff", "btnWifiOn")
+        assertEffectiveControlHeights("tab_user_profile.xml", 62,
+            "btnSwitchProfile", "btnChooseProfile", "btnManageProfiles")
+        val networkRow = parseXml(File(resDirectory, "layout/item_wifi_red.xml")).documentElement
+        assertEquals(56, resolvedSize(networkRow, "layout_height", "minHeight"))
+        for (id in listOf("txtWifiNombre", "txtWifiEstado")) {
+            assertAttribute("item_wifi_red.xml", id, "fontFamily", "@font/inter")
+            assertAttribute("item_wifi_red.xml", id, "includeFontPadding", "false")
+        }
+        val networkTitle = findTextElement("tab_connections_wifi.xml", "@string/settings_wifi_networks_title")
+        assertEquals("@style/Text.BL.Settings.RowTitle", networkTitle.getAttribute("style"))
+        assertEquals("match_parent", attribute(networkTitle, "layout_width"))
+        assertEquals("0", attribute(networkTitle, "layout_weight"))
+    }
+
+    @Test
     fun diagnosticsResourceRowsKeepCompactLabelsAndSafeHeights() {
         val layout = File("src/main/res/layout/tab_advanced_diagnostics.xml")
         val rows = mapOf(
-            "rowSystemMemoryValue" to "RAM total del sistema",
-            "rowLauncherMemoryValue" to "RAM de BL-LAUNCHER",
-            "rowLauncherCpuValue" to "CPU app",
-            "rowExternalAppsValue" to "Aplicaciones visibles",
-            "rowRenderLoadValue" to "Render GPU~"
+            "rowSystemMemoryValue" to "@string/settings_diagnostics_system_memory",
+            "rowLauncherMemoryValue" to "@string/settings_diagnostics_launcher_memory",
+            "rowLauncherCpuValue" to "@string/settings_diagnostics_app_cpu",
+            "rowExternalAppsValue" to "@string/settings_diagnostics_visible_apps",
+            "rowRenderLoadValue" to "@string/settings_diagnostics_render_load"
         )
 
         assertLayoutContains(layout, *rows.keys.toTypedArray())
@@ -171,14 +281,14 @@ class SettingsXmlHierarchyContractTest {
             ids.forEach { assertAttribute(layout, it, "includeFontPadding", "false") }
         }
 
-        listOf("Dispositivo", "Modelo", "Firmware", "Android", "Versión de la app", "Errores de la app")
+        listOf("@string/settings_system_device", "@string/settings_system_model", "@string/settings_system_firmware", "@string/settings_system_android", "@string/settings_system_app_version", "@string/settings_system_app_errors")
             .forEach { assertRowMargin("tab_general_about.xml", it, "12dp") }
-        listOf("Aplicaciones sin usar", "Ajustes de Android", "Salir del launcher", "Reiniciar dispositivo", "Restablecer ajustes")
+        listOf("@string/settings_system_unused_apps", "@string/settings_system_android_settings", "@string/settings_system_exit", "@string/settings_system_reboot", "@string/settings_system_reset")
             .forEach { assertRowMargin("tab_general_exit.xml", it, "12dp") }
         assertAttribute("tab_general_exit.xml", "btnReset", "tag", "settings_danger_text")
-        listOf("Acceso de uso", "Ubicación", "Micrófono", "Notificaciones", "Imágenes", "Bluetooth", "Batería", "Superposición")
+        listOf("@string/settings_permission_usage_access", "@string/settings_permission_location", "@string/settings_permission_audio", "@string/settings_permission_notifications", "@string/settings_permission_images", "@string/settings_permission_bluetooth", "@string/settings_permission_battery", "@string/settings_permission_overlay")
             .forEach { assertRowMargin("tab_general_permisos.xml", it, "12dp") }
-        assertRowMargin("tab_general_update.xml", "Versión instalada: —", "16dp")
+        assertRowMargin("tab_general_update.xml", "@string/settings_update_installed_placeholder", "16dp")
 
         listOf(
             "btnUsageAccess", "btnUbicacion", "btnAudio", "btnNotificaciones",
