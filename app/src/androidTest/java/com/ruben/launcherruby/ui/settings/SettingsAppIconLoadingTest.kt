@@ -78,6 +78,7 @@ class SettingsAppIconLoadingTest {
                 scenario.onActivity { binding.btnSeleccionarNavApp.performClick() }
                 drainIo(io)
                 onView(withText("Just installed")).inRoot(isDialog()).check(matches(isDisplayed()))
+                onView(withText("App de navegación")).inRoot(isDialog()).check(matches(isDisplayed()))
                 scenario.onActivity {
                     assertEquals("Updated label", binding.txtNavAppSeleccionada.text.toString())
                     controller.dismissDialogs()

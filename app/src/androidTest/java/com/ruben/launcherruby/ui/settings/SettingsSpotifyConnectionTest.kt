@@ -34,6 +34,7 @@ class SettingsSpotifyConnectionTest {
                         activity.javaClass.getDeclaredMethod("mostrarSeccionFunctions", String::class.java).apply { isAccessible = true }.invoke(activity, "music")
                     }
                     androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.btnSpotifyConnect))
+                        .perform(androidx.test.espresso.action.ViewActions.scrollTo())
                         .check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
                     scenario.onActivity { activity ->
                         for (id in listOf(R.id.btnSpotifyConnect, R.id.btnSpotifyProbe, R.id.btnSpotifyDisconnect)) {

@@ -40,6 +40,304 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SettingsThemePreviewRuntimeTest {
+    @Test fun remainingFunctionsKeepNavigationAndUnitsInLightAndDark() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ProfilePrefsManager(context)
+        val keys = listOf(Prefs.Key.UI_THEME, Prefs.Key.MODO_OSCURO, Prefs.Key.FORMATO_HORA,
+            Prefs.Key.UNIDAD_VEL, Prefs.Key.UNIDAD_TEMP)
+        val saved = keys.associateWith(prefs::getNullableString)
+        try {
+            for (theme in listOf("Light", "Dark")) {
+                prefs.putString(Prefs.Key.UI_THEME, theme)
+                prefs.putString(Prefs.Key.MODO_OSCURO, if (theme == "Light") "light" else "dark")
+                val intent = android.content.Intent(context, com.ruben.launcherruby.ui.activities.SettingsActivity::class.java)
+                    .putExtra("settings_section", "functions").putExtra("settings_tab", "music")
+                ActivityScenario.launch<com.ruben.launcherruby.ui.activities.SettingsActivity>(intent).use { scenario ->
+                    lateinit var activity: com.ruben.launcherruby.ui.activities.SettingsActivity
+                    for (page in listOf("playback", "spotify", "web", "units", "location", "map-style", "coordinates")) {
+                        scenario.onActivity {
+                            activity = it
+                            var target: View? = null
+                            when (page) {
+                                "playback" -> assertTrue(it.findViewById<View>(R.id.btnResumeOff).isShown)
+                                "spotify" -> target = it.findViewById(R.id.btnSpotifyConnect)
+                                "web" -> target = it.findViewById(R.id.btnTrueShuffleWeb)
+                                "units" -> {
+                                    it.findViewById<View>(R.id.tabFunctionsDriving).performClick()
+                                    it.findViewById<View>(R.id.btn24h).performClick()
+                                    it.findViewById<View>(R.id.btnMile).performClick()
+                                    it.findViewById<View>(R.id.btnCelsius).performClick()
+                                    assertEquals("24", prefs.getString(Prefs.Key.FORMATO_HORA, ""))
+                                    assertEquals("mi", prefs.getString(Prefs.Key.UNIDAD_VEL, ""))
+                                    assertEquals("C", prefs.getString(Prefs.Key.UNIDAD_TEMP, ""))
+                                }
+                                "location" -> it.findViewById<View>(R.id.tabFunctionsLocation).performClick()
+                                "map-style" -> target = it.findViewById(R.id.btnMapStyleTheme)
+                                "coordinates" -> {
+                                    it.findViewById<android.widget.EditText>(R.id.etLatDefault).setText("0.000000")
+                                    it.findViewById<android.widget.EditText>(R.id.etLonDefault).setText("0.000000")
+                                    target = it.findViewById(R.id.btnGuardarCoordenadas)
+                                }
+                            }
+                            target?.let { control ->
+                                control.requestRectangleOnScreen(android.graphics.Rect(0, 0, control.width, control.height), true)
+                            }
+                        }
+                        Thread.sleep(400)
+                        saveScreen(activity.findViewById(android.R.id.content), activity, "settings-functions-$page-${theme.lowercase()}")
+                    }
+                }
+            }
+        } finally {
+            saved.forEach { (key, value) -> if (value == null) prefs.remove(key) else prefs.putString(key, value) }
+        }
+    }
+
+    @Test fun appsAndAutomationPagesKeepRealNavigationInLightAndDark() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ProfilePrefsManager(context)
+        val keys = listOf(Prefs.Key.UI_THEME, Prefs.Key.MODO_OSCURO)
+        val saved = keys.associateWith(prefs::getNullableString)
+        try {
+            for (theme in listOf("Light", "Dark")) {
+                prefs.putString(Prefs.Key.UI_THEME, theme)
+                prefs.putString(Prefs.Key.MODO_OSCURO, if (theme == "Light") "light" else "dark")
+                val intent = android.content.Intent(context, com.ruben.launcherruby.ui.activities.SettingsActivity::class.java)
+                    .putExtra("settings_section", "functions").putExtra("settings_tab", "apps")
+                ActivityScenario.launch<com.ruben.launcherruby.ui.activities.SettingsActivity>(intent).use { scenario ->
+                    lateinit var activity: com.ruben.launcherruby.ui.activities.SettingsActivity
+                    for (page in listOf("apps", "apps-bottom", "automation", "automation-bottom")) {
+                        scenario.onActivity {
+                            activity = it
+                            when (page) {
+                                "apps" -> assertTrue(it.findViewById<View>(R.id.btnSeleccionarNavApp).isShown)
+                                "automation" -> {
+                                    it.findViewById<View>(R.id.tabFunctionsAutomation).performClick()
+                                    assertTrue(it.findViewById<View>(R.id.btnReturnNever).isShown)
+                                }
+                                else -> {
+                                    val control = it.findViewById<View>(if (page == "apps-bottom")
+                                        R.id.btnSeleccionarSearchApp else R.id.switchThermalWatchdog)
+                                    var parent = control.parent
+                                    while (parent is View) {
+                                        when (parent) {
+                                            is android.widget.ScrollView -> parent.fullScroll(View.FOCUS_DOWN)
+                                            is androidx.core.widget.NestedScrollView -> parent.fullScroll(View.FOCUS_DOWN)
+                                        }
+                                        parent = parent.parent
+                                    }
+                                }
+                            }
+                        }
+                        Thread.sleep(400)
+                        saveScreen(activity.findViewById(android.R.id.content), activity, "settings-$page-${theme.lowercase()}")
+                    }
+                }
+            }
+        } finally {
+            saved.forEach { (key, value) -> if (value == null) prefs.remove(key) else prefs.putString(key, value) }
+        }
+    }
+
+    @Test fun remainingGraphicsPagesKeepNavigationInLightAndDark() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ProfilePrefsManager(context)
+        val keys = listOf(Prefs.Key.UI_THEME, Prefs.Key.MODO_OSCURO, Prefs.Key.LED_MODE)
+        val saved = keys.associateWith(prefs::getNullableString)
+        try {
+            for (theme in listOf("Light", "Dark")) {
+                prefs.putString(Prefs.Key.UI_THEME, theme)
+                prefs.putString(Prefs.Key.MODO_OSCURO, if (theme == "Light") "light" else "dark")
+                val intent = android.content.Intent(context, com.ruben.launcherruby.ui.activities.SettingsActivity::class.java)
+                    .putExtra("settings_section", "appearance").putExtra("settings_tab", "music")
+                ActivityScenario.launch<com.ruben.launcherruby.ui.activities.SettingsActivity>(intent).use { scenario ->
+                    lateinit var activity: com.ruben.launcherruby.ui.activities.SettingsActivity
+                    for (page in listOf("music", "music-bottom", "motion", "motion-bottom", "dashboard", "dashboard-bottom", "led", "led-bottom")) {
+                        scenario.onActivity {
+                            activity = it
+                            when (page) {
+                                "music" -> assertTrue(it.findViewById<View>(R.id.btnBgOff).isShown)
+                                "music-bottom" -> {
+                                    val button = it.findViewById<View>(R.id.btnProgressRing)
+                                    var parent = button.parent
+                                    while (parent !is android.widget.ScrollView) parent = parent.parent
+                                    parent.fullScroll(View.FOCUS_DOWN)
+                                }
+                                "motion" -> {
+                                    it.findViewById<View>(R.id.tabAppearanceEffects).performClick()
+                                    assertTrue(it.findViewById<View>(R.id.btnMotionCustom).isShown)
+                                }
+                                "motion-bottom", "dashboard-bottom", "led-bottom" -> {
+                                    val control = it.findViewById<View>(when (page) {
+                                        "motion-bottom" -> R.id.switchReduceMotionDriving
+                                        "dashboard-bottom" -> R.id.btnGraphicsQualityEnhanced
+                                        else -> R.id.layoutLedPresets
+                                    })
+                                    var parent = control.parent
+                                    while (parent is View) {
+                                        when (parent) {
+                                            is android.widget.ScrollView -> parent.fullScroll(View.FOCUS_DOWN)
+                                            is androidx.core.widget.NestedScrollView -> parent.fullScroll(View.FOCUS_DOWN)
+                                        }
+                                        parent = parent.parent
+                                    }
+                                }
+                                "dashboard" -> {
+                                    it.findViewById<View>(R.id.tabDashboardEffects).performClick()
+                                    assertNotNull(it.findViewById<View>(R.id.imgDashboardStylePreview))
+                                }
+                                "led" -> {
+                                    it.findViewById<View>(R.id.tabAppearanceLighting).performClick()
+                                    it.findViewById<View>(R.id.btnLedStatic).performClick()
+                                    assertTrue(it.findViewById<View>(R.id.layoutLedStaticControls).isShown)
+                                }
+                            }
+                        }
+                        Thread.sleep(400)
+                        saveScreen(activity.findViewById(android.R.id.content), activity,
+                            "settings-graphics-$page-${theme.lowercase()}")
+                    }
+                }
+            }
+        } finally {
+            saved.forEach { (key, value) -> if (value == null) prefs.remove(key) else prefs.putString(key, value) }
+        }
+    }
+
+    @Test fun musicAndMotionControlsPreserveTheirPreferenceContracts() = withFixture { scenario, f ->
+        scenario.onActivity { activity ->
+            val music = com.ruben.launcherruby.databinding.TabFeaturesMusicBinding.inflate(activity.layoutInflater)
+            SettingsMusicPresentationController(activity, f.prefs,
+                { view, selected -> if (view != null) f.styler.applySegmentOptionState(view, selected) }, { _, _ -> })
+                .bindVisual(music)
+            music.btnProgressRing.performClick()
+            assertEquals("ring", f.prefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, ""))
+            assertTrue(music.btnProgressRing.isSelected)
+            assertFalse(music.btnProgressLine.isSelected)
+            music.btnVinylOn.performClick()
+            assertTrue(f.prefs.getBoolean(Prefs.Key.VINYL_EFFECT, false))
+            music.btnMusicWidgetOff.performClick()
+            assertFalse(f.prefs.getBoolean(Prefs.Key.SHOW_MUSIC_WIDGET, true))
+            val motion = com.ruben.launcherruby.databinding.TabAppearanceMotionBinding.inflate(activity.layoutInflater)
+            SettingsThemeMotionController(activity, f.prefs,
+                { view, selected -> if (view != null) f.styler.applySegmentOptionState(view, selected) }, {}, { _, _ -> })
+                .bindMotion(motion)
+            motion.btnMotionLow.performClick()
+            assertEquals("low", f.prefs.getString(Prefs.Key.MOTION_MODE, ""))
+            assertTrue(motion.btnMotionLow.isSelected)
+            motion.switchMotionTouch.isChecked = !motion.switchMotionTouch.isChecked
+            assertEquals("custom", f.prefs.getString(Prefs.Key.MOTION_MODE, ""))
+            assertTrue(motion.btnMotionCustom.isSelected)
+            assertEquals(View.VISIBLE, motion.layoutMotionCustom.visibility)
+        }
+    }
+
+    @Test fun wallpaperPageKeepsRealNavigationInLightAndDark() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ProfilePrefsManager(context)
+        val saved = prefs.getNullableString(Prefs.Key.UI_THEME)
+        try {
+            for (theme in listOf("Light", "Dark")) {
+                prefs.putString(Prefs.Key.UI_THEME, theme)
+                val intent = android.content.Intent(context, com.ruben.launcherruby.ui.activities.SettingsActivity::class.java)
+                    .putExtra("settings_section", "appearance").putExtra("settings_tab", "backgrounds")
+                ActivityScenario.launch<com.ruben.launcherruby.ui.activities.SettingsActivity>(intent).use { scenario ->
+                    lateinit var activity: com.ruben.launcherruby.ui.activities.SettingsActivity
+                    scenario.onActivity {
+                        activity = it
+                        assertTrue(it.findViewById<View>(R.id.tabAppearanceBackgrounds).isSelected)
+                        assertTrue(it.findViewById<View>(R.id.cardWallpaperDefault).isShown)
+                        assertTrue(it.findViewById<View>(R.id.cardWallpaperCustom).isShown)
+                    }
+                    Thread.sleep(400)
+                    saveScreen(activity.findViewById(android.R.id.content), activity, "settings-wallpaper-navigation-${theme.lowercase()}")
+                }
+            }
+        } finally {
+            if (saved == null) prefs.remove(Prefs.Key.UI_THEME) else prefs.putString(Prefs.Key.UI_THEME, saved)
+        }
+    }
+
+    @Test fun wallpaperCardsKeepSelectionAndPickerAcrossThemes() = withFixture { scenario, f ->
+        for (theme in listOf("Light", "Dark")) {
+            scenario.onActivity { activity ->
+                f.prefs.putString(Prefs.Key.UI_THEME, theme)
+                f.prefs.remove(Prefs.Key.WALLPAPER_PATH)
+                val page = com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding.inflate(activity.layoutInflater)
+                f.controller.bindWallpaper(page)
+                f.mount(page.root)
+                val default = page.cardWallpaperDefault
+                assertTrue("Wallpaper choices must expose their checked state", default.isCheckable)
+                val custom = page.cardWallpaperCustom
+                assertTrue(default.isChecked)
+                assertFalse(custom.isChecked)
+                val before = f.wallpaperPickerLaunches
+                custom.performClick()
+                assertEquals(before + 1, f.wallpaperPickerLaunches)
+                assertNull("Opening the picker must not select an image", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, "selected-image.jpg")
+                f.controller.bindWallpaper(page)
+                assertTrue(custom.isChecked)
+                assertFalse(default.isChecked)
+                assertEquals(View.VISIBLE, page.dotWallpaperCustom.visibility)
+                default.performClick()
+                assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+                assertTrue(default.isChecked)
+                assertFalse(custom.isChecked)
+                assertEquals(View.VISIBLE, page.dotWallpaperDefault.visibility)
+                assertEquals(View.INVISIBLE, page.dotWallpaperCustom.visibility)
+            }
+            saveScreen(f, "settings-wallpaper-${theme.lowercase()}")
+        }
+    }
+
+    @Test fun displayPagesKeepNavigationAndSelectionInLightAndDark() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = ProfilePrefsManager(context)
+        val keys = listOf(Prefs.Key.UI_THEME, Prefs.Key.MODO_OSCURO, Prefs.Key.BRILLO_MODO, Prefs.Key.MODO_NOCHE)
+        val saved = keys.associateWith(prefs::getNullableString)
+        try {
+            for (theme in listOf("Light", "Dark")) {
+                prefs.putString(Prefs.Key.UI_THEME, theme)
+                prefs.putString(Prefs.Key.MODO_OSCURO, if (theme == "Light") "light" else "dark")
+                val intent = android.content.Intent(context, com.ruben.launcherruby.ui.activities.SettingsActivity::class.java)
+                    .putExtra("settings_section", "appearance").putExtra("settings_tab", "display")
+                ActivityScenario.launch<com.ruben.launcherruby.ui.activities.SettingsActivity>(intent).use { scenario ->
+                    lateinit var activity: com.ruben.launcherruby.ui.activities.SettingsActivity
+                    for (page in listOf("brightness", "night", "screen", "mode")) {
+                        scenario.onActivity {
+                            activity = it
+                            when (page) {
+                                "brightness" -> {
+                                    it.findViewById<View>(R.id.btnBrilloManual).performClick()
+                                    assertTrue(it.findViewById<View>(R.id.btnBrilloManual).isSelected)
+                                }
+                                "night" -> {
+                                    it.findViewById<View>(R.id.tabNight).performClick()
+                                    it.findViewById<View>(R.id.btnNocheAuto).performClick()
+                                    assertTrue(it.findViewById<View>(R.id.layoutHorasNoche).isShown)
+                                }
+                                "screen" -> {
+                                    it.findViewById<View>(R.id.tabScreen).performClick()
+                                    assertNotNull(it.findViewById<View>(R.id.rowKeepScreenOn))
+                                }
+                                else -> {
+                                    it.findViewById<View>(R.id.tabAppearanceTheme).performClick()
+                                    it.findViewById<View>(R.id.tabLightDarkMode).performClick()
+                                    assertTrue(it.findViewById<View>(if (theme == "Light") R.id.btnLight else R.id.btnDark).isSelected)
+                                }
+                            }
+                        }
+                        Thread.sleep(400)
+                        saveScreen(activity.findViewById(android.R.id.content), activity, "settings-display-$page-${theme.lowercase()}")
+                    }
+                }
+            }
+        } finally {
+            saved.forEach { (key, value) -> if (value == null) prefs.remove(key) else prefs.putString(key, value) }
+        }
+    }
+
     @Test fun themeSamplesKeepTheirOwnColorsAndReadableSelectionAcrossHostThemes() = withFixture { scenario, f ->
         scenario.onActivity { activity ->
             for (hostTheme in listOf("Light", "Dark")) {
@@ -176,8 +474,12 @@ class SettingsThemePreviewRuntimeTest {
         val host = shell.contenidoSettings
         val background = shell.animatedBackground
         var themeApplications = 0
+        var wallpaperPickerLaunches = 0
         val picker = object : ActivityResultLauncher<Array<String>>() {
-            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) = Unit
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                assertArrayEquals(arrayOf("image/*"), input)
+                wallpaperPickerLaunches++
+            }
             override fun unregister() = Unit
             override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
         }

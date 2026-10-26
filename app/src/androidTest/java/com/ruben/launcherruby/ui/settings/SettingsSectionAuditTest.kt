@@ -44,6 +44,326 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class SettingsSectionAuditTest {
+    @Test fun musicWebActionKeepsReadableContrastInBothThemes() = withIsolatedProfiles { activity, profiles ->
+        for (theme in listOf("Light", "Dark")) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val root = LayoutInflater.from(activity).inflate(R.layout.tab_functions_music_playback, null)
+            val styler = SettingsUiStyler(activity, profiles)
+            styler.applyCommonTabStyle(root)
+            styler.applyLightThemeContrast(root)
+            val button = root.findViewById<TextView>(R.id.btnTrueShuffleWeb)
+            val sample = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(sample)
+                canvas.drawColor(Color.BLACK)
+                for (background in listOf((button.parent as View).background, button.background)) {
+                    background?.setBounds(0, 0, 64, 64)
+                    background?.draw(canvas)
+                }
+                val surface = sample.getPixel(32, 32)
+                val foreground = androidx.core.graphics.ColorUtils.compositeColors(button.currentTextColor, surface)
+                assertTrue("Unreadable web action in $theme",
+                    androidx.core.graphics.ColorUtils.calculateContrast(foreground, surface) >= 4.5)
+            } finally { sample.recycle() }
+        }
+    }
+
+    @Test fun musicUnitsAndLocationFitLargeTextAndSafeTargets() = withIsolatedProfiles { activity, profiles ->
+        val pages = mapOf(
+            R.layout.tab_functions_music_playback to listOf(R.id.btnResumeOff, R.id.btnResumeOn,
+                R.id.btnTrueShuffleWeb, R.id.btnSpotifyConnect, R.id.btnSpotifyProbe, R.id.btnSpotifyDisconnect),
+            R.layout.tab_display_unit to listOf(R.id.btn12h, R.id.btn24h, R.id.btnKm, R.id.btnMile,
+                R.id.btnCelsius, R.id.btnFahrenheit),
+            R.layout.tab_display_gps to listOf(R.id.btnMapStyleAuto, R.id.btnMapStyleLight, R.id.btnMapStyleDark,
+                R.id.btnMapStyleTheme, R.id.btnMapStyleRacing, R.id.btnObtenerActuales, R.id.btnGuardarCoordenadas,
+                R.id.etLatDefault, R.id.etLonDefault)
+        )
+        for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
+            val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
+            val styler = SettingsUiStyler(context, profiles)
+            for ((layout, ids) in pages) {
+                val root = LayoutInflater.from(context).inflate(layout, null) as ViewGroup
+                root.findViewById<TextView>(R.id.txtSpotifyStatus)?.text = "Spotify no disponible. Comprueba los permisos de conexión y vuelve a intentarlo."
+                root.findViewById<EditText>(R.id.etLatDefault)?.setText("-90.000000")
+                root.findViewById<EditText>(R.id.etLonDefault)?.setText("180.000000")
+                styler.applyCommonTabStyle(root)
+                styler.applyLightThemeContrast(root)
+                val density = context.resources.displayMetrics.density
+                root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                for (id in ids) {
+                    val control = root.findViewById<View>(id)
+                    assertTrue("Control too short: $id", control.height >= (64 * density).toInt())
+                    assertTrue("Control too narrow: $id", control.width >= (48 * density).toInt())
+                }
+                fun check(view: View) {
+                    if (view.visibility == View.GONE) return
+                    if (view is TextView && view.text.isNotEmpty()) {
+                        val bounds = android.graphics.Rect()
+                        view.getDrawingRect(bounds)
+                        root.offsetDescendantRectToMyCoords(view, bounds)
+                        assertTrue("${view.text}: outside viewport", bounds.left >= 0 && bounds.right <= root.width)
+                        val text = view.layout
+                        assertNotNull(text)
+                        for (line in 0 until text.lineCount) {
+                            assertEquals("${view.text}: ellipsized", 0, text.getEllipsisCount(line))
+                            assertTrue("${view.text}: clipped at $scale", text.getLineMax(line) <= text.width + 1)
+                        }
+                    }
+                    if (view is ViewGroup) for (i in 0 until view.childCount) check(view.getChildAt(i))
+                }
+                check(root)
+            }
+        }
+    }
+
+    @Test fun appsAndAutomationRetainProfilePreferencesAndThermalConfirmation() = withIsolatedProfiles { activity, profiles ->
+        val selector = SettingsAppSelectorController(activity, profiles, activity.lifecycleScope, kotlinx.coroutines.Dispatchers.IO)
+        var confirmations = 0
+        val styler = SettingsUiStyler(activity, profiles)
+        val controller = SettingsFeaturesController(profiles, selector,
+            { view, selected -> styler.applySegmentOptionState(view, selected) },
+            { accept, _ -> confirmations++; accept() })
+        for ((profile, returnMode) in listOf("PAPA" to "never", "RUBEN" to "1m")) {
+            profiles.setActiveProfile(profile)
+            profiles.putBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false)
+            val apps = com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding.inflate(activity.layoutInflater)
+            controller.bindFeaturesGen(apps).cancel()
+            apps.btnWidgetOff.performClick()
+            assertFalse(profiles.getBoolean(Prefs.Key.SHOW_ANDROID_WIDGET, true))
+            val automation = com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding.inflate(activity.layoutInflater)
+            controller.bindAutomation(automation).cancel()
+            automation.switchAutoLaunchApps.isChecked = true
+            assertTrue(profiles.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, false))
+            if (returnMode == "never") automation.btnReturnNever.performClick() else automation.btnReturn1m.performClick()
+            assertEquals(returnMode, profiles.getString(Prefs.Key.AUTO_LAUNCH_RETURN, ""))
+            assertTrue(if (returnMode == "never") automation.btnReturnNever.isSelected else automation.btnReturn1m.isSelected)
+            automation.switchThermalWatchdog.isChecked = true
+            assertTrue(profiles.getBoolean(Prefs.Key.THERMAL_WATCHDOG_ON, false))
+        }
+        assertEquals(2, confirmations)
+        profiles.setActiveProfile("PAPA")
+        assertEquals("never", profiles.getString(Prefs.Key.AUTO_LAUNCH_RETURN, ""))
+        profiles.setActiveProfile("RUBEN")
+        assertEquals("1m", profiles.getString(Prefs.Key.AUTO_LAUNCH_RETURN, ""))
+        selector.dismissDialogs()
+    }
+
+    @Test fun appsAndAutomationKeepLongNamesAndSafeControlsAtLargeText() = withIsolatedProfiles { activity, profiles ->
+        val pages = mapOf(
+            R.layout.tab_features_general to listOf(R.id.btnWidgetOff, R.id.btnWidgetOn,
+                R.id.btnSeleccionarNavApp, R.id.btnSeleccionarPhoneApp, R.id.btnSeleccionarSearchApp),
+            R.layout.tab_features_automation to listOf(R.id.btnReturnNever, R.id.btnReturn30s,
+                R.id.btnReturn1m, R.id.btnSelectAutoLaunch1, R.id.btnSelectAutoLaunch2)
+        )
+        val names = listOf(R.id.txtNavAppSeleccionada, R.id.txtPhoneAppSeleccionada, R.id.txtSearchAppSeleccionada,
+            R.id.txtAutoLaunch1, R.id.txtAutoLaunch2)
+        val longName = "Aplicación de navegación y reproducción multimedia con un nombre especialmente largo"
+        for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
+            val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
+            val styler = SettingsUiStyler(context, profiles)
+            for ((layout, controls) in pages) {
+                val root = LayoutInflater.from(context).inflate(layout, null) as ViewGroup
+                for (id in names) root.findViewById<TextView>(id)?.text = longName
+                styler.applyCommonTabStyle(root)
+                styler.applyLightThemeContrast(root)
+                val density = context.resources.displayMetrics.density
+                root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                for (id in controls) {
+                    val control = root.findViewById<View>(id)
+                    assertTrue("Control too short: $id", control.height >= (64 * density).toInt())
+                    assertTrue("Control too narrow: $id", control.width >= (48 * density).toInt())
+                }
+                fun check(view: View) {
+                    if (view is TextView) {
+                        val bounds = android.graphics.Rect()
+                        view.getDrawingRect(bounds)
+                        root.offsetDescendantRectToMyCoords(view, bounds)
+                        assertTrue("${view.text}: outside viewport", bounds.left >= 0 && bounds.right <= root.width)
+                        val text = view.layout
+                        assertNotNull(text)
+                        for (line in 0 until text.lineCount) {
+                            assertEquals("${view.text}: ellipsized at $scale", 0, text.getEllipsisCount(line))
+                            assertTrue("${view.text}: clipped at $scale", text.getLineMax(line) <= text.width + 1)
+                        }
+                        if (view.id in names) assertEquals(longName.length, text.getLineEnd(text.lineCount - 1))
+                    }
+                    if (view is ViewGroup) for (i in 0 until view.childCount) check(view.getChildAt(i))
+                }
+                check(root)
+            }
+        }
+    }
+
+    @Test fun ledPresetsExposeSafeTargetsAndStoredRgbWithoutHardwareWrites() = withIsolatedProfiles { activity, profiles ->
+        profiles.putInt(Prefs.Key.LED_STATIC_COLOR, Color.rgb(32, 64, 128))
+        val page = com.ruben.launcherruby.databinding.TabDisplayLedBinding.inflate(activity.layoutInflater)
+        SettingsLedController(activity, profiles) { view, selected -> view?.isSelected = selected }.bind(page)
+        assertEquals("32", page.txtLedR.text.toString())
+        assertEquals("64", page.txtLedG.text.toString())
+        assertEquals("128", page.txtLedB.text.toString())
+        assertEquals("#204080", page.txtLedColorHex.text.toString())
+        val density = activity.resources.displayMetrics.density
+        assertEquals(7, page.layoutLedPresets.childCount)
+        for (i in 0 until page.layoutLedPresets.childCount) {
+            val preset = page.layoutLedPresets.getChildAt(i)
+            assertTrue(preset.isClickable && preset.isFocusable)
+            assertTrue(preset.layoutParams.width >= (48 * density).toInt())
+            assertTrue(preset.layoutParams.height >= (48 * density).toInt())
+            assertFalse(preset.contentDescription.isNullOrBlank())
+        }
+        page.btnLedStatic.performClick()
+        assertEquals(View.VISIBLE, page.layoutLedStaticControls.visibility)
+        assertEquals(activity.getString(R.string.settings_led_static_description), page.txtLedModeDesc.text.toString())
+        page.btnLedDynamic.performClick()
+        assertEquals(View.GONE, page.layoutLedStaticControls.visibility)
+        assertEquals(activity.getString(R.string.settings_led_dynamic_description), page.txtLedModeDesc.text.toString())
+    }
+
+    @Test fun remainingGraphicsControlsFitLargeTextAndSafeTargets() = withIsolatedProfiles { activity, profiles ->
+        val pages = mapOf(
+            R.layout.tab_features_music to listOf(R.id.btnBgOff, R.id.btnBgTheme, R.id.btnBgMusic,
+                R.id.btnMusicBackgroundPalette, R.id.btnMusicBackgroundGradient, R.id.btnMusicBackgroundArtwork,
+                R.id.btnMusicCanvasOff, R.id.btnMusicCanvasOn, R.id.btnCanvasSoft, R.id.btnCanvasMedium, R.id.btnCanvasHigh,
+                R.id.btnVinylOff, R.id.btnVinylOn, R.id.btnMusicWidgetOff, R.id.btnMusicWidgetOn,
+                R.id.btnWaveOff, R.id.btnWaveSimulated, R.id.btnWaveReactive,
+                R.id.btnProgressLine, R.id.btnProgressBlock, R.id.btnProgressRing),
+            R.layout.tab_appearance_motion to listOf(R.id.btnMotionOff, R.id.btnMotionLow,
+                R.id.btnMotionMedium, R.id.btnMotionHigh, R.id.btnMotionCustom),
+            R.layout.tab_appearance_dashboard_effects to listOf(R.id.btnGraphicsQualityStandard, R.id.btnGraphicsQualityEnhanced),
+            R.layout.tab_display_led to listOf(R.id.btnLedDynamic, R.id.btnLedStatic)
+        )
+        for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
+            val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
+            val styler = SettingsUiStyler(context, profiles)
+            for ((layout, ids) in pages) {
+                val root = LayoutInflater.from(context).inflate(layout, null) as ViewGroup
+                if (layout == R.layout.tab_display_led) {
+                    SettingsLedController(activity, profiles) { view, selected -> view?.isSelected = selected }
+                        .bind(com.ruben.launcherruby.databinding.TabDisplayLedBinding.bind(root))
+                }
+                root.findViewById<View>(R.id.layoutMotionCustom)?.visibility = View.VISIBLE
+                root.findViewById<View>(R.id.layoutLedStaticControls)?.visibility = View.VISIBLE
+                styler.applyCommonTabStyle(root)
+                styler.applyLightThemeContrast(root)
+                val density = context.resources.displayMetrics.density
+                root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                fun check(view: View) {
+                    if (view.visibility == View.GONE) return
+                    if (view.isClickable) {
+                        val bounds = android.graphics.Rect()
+                        view.getDrawingRect(bounds)
+                        root.offsetDescendantRectToMyCoords(view, bounds)
+                        assertTrue("Control outside viewport at $scale: ${view.contentDescription}",
+                            bounds.left >= 0 && bounds.right <= root.width)
+                    }
+                    if (view is TextView && view.text.isNotEmpty()) {
+                        val bounds = android.graphics.Rect()
+                        view.getDrawingRect(bounds)
+                        root.offsetDescendantRectToMyCoords(view, bounds)
+                        assertTrue("${view.text}: outside viewport at $scale", bounds.left >= 0 && bounds.right <= root.width)
+                        val text = view.layout
+                        assertNotNull("${view.text}: missing layout", text)
+                        for (line in 0 until text.lineCount) {
+                            assertEquals("${view.text}: ellipsized", 0, text.getEllipsisCount(line))
+                            assertTrue("${view.text}: clipped at $scale", text.getLineMax(line) <= text.width + 1)
+                        }
+                    }
+                    if (view is ViewGroup) for (i in 0 until view.childCount) check(view.getChildAt(i))
+                }
+                check(root)
+                for (id in ids) {
+                    val button = root.findViewById<TextView>(id)
+                    assertTrue("${button.text}: target too short", button.height >= (64 * density).toInt())
+                    assertTrue("${button.text}: target too narrow", button.width >= (48 * density).toInt())
+                }
+            }
+        }
+    }
+
+    @Test fun wallpaperChoicesFitLargeTextWithoutHorizontalScrolling() = withIsolatedProfiles { activity, profiles ->
+        for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
+            val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
+            val root = LayoutInflater.from(context).inflate(R.layout.tab_features_wallpaper, null) as ViewGroup
+            val styler = SettingsUiStyler(context, profiles)
+            styler.applyCommonTabStyle(root)
+            styler.applyLightThemeContrast(root)
+            val density = context.resources.displayMetrics.density
+            root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            fun check(view: View) {
+                assertFalse("Wallpaper choices must fit the content width", view is android.widget.HorizontalScrollView)
+                if (view is TextView) {
+                    val bounds = android.graphics.Rect()
+                    view.getDrawingRect(bounds)
+                    root.offsetDescendantRectToMyCoords(view, bounds)
+                    assertTrue("${view.text}: outside viewport", bounds.left >= 0 && bounds.right <= root.width)
+                    val text = view.layout
+                    assertNotNull(text)
+                    for (line in 0 until text.lineCount) {
+                        assertEquals("${view.text}: ellipsized at $scale", 0, text.getEllipsisCount(line))
+                        assertTrue("${view.text}: clipped at $scale", text.getLineMax(line) <= text.width + 1)
+                    }
+                }
+                if (view is com.google.android.material.card.MaterialCardView) {
+                    assertTrue(view.isClickable && view.isFocusable && view.isCheckable)
+                    assertTrue(view.height >= (64 * density).toInt())
+                }
+                if (view is ViewGroup) for (i in 0 until view.childCount) check(view.getChildAt(i))
+            }
+            check(root)
+        }
+    }
+
+    @Test fun displayChoicesFitNarrowRadioWidthsWithLargeText() = withIsolatedProfiles { activity, profiles ->
+        val pages = mapOf(
+            R.layout.tab_display_darkmode to listOf(R.id.btnLight, R.id.btnDark, R.id.btnAuto),
+            R.layout.tab_display_brightness to listOf(R.id.btnBrilloManual, R.id.btnBrilloAuto),
+            R.layout.tab_display_noche to listOf(R.id.btnNocheAuto, R.id.btnNocheGps, R.id.btnNocheOn, R.id.btnNocheOff),
+            R.layout.tab_display_screen to listOf(R.id.btnScreenOff, R.id.btnScreenOn)
+        )
+        for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
+            profiles.putString(Prefs.Key.UI_THEME, theme)
+            val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
+            val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
+            val styler = SettingsUiStyler(context, profiles)
+            for ((layout, ids) in pages) {
+                val root = LayoutInflater.from(context).inflate(layout, null)
+                styler.applyCommonTabStyle(root)
+                styler.applyLightThemeContrast(root)
+                val density = context.resources.displayMetrics.density
+                root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                for (id in ids) {
+                    val button = root.findViewById<TextView>(id)
+                    val bounds = android.graphics.Rect()
+                    button.getDrawingRect(bounds)
+                    (root as ViewGroup).offsetDescendantRectToMyCoords(button, bounds)
+                    assertTrue("${button.text}: target too short", button.height >= (64 * density).toInt())
+                    assertTrue("${button.text}: target too narrow", button.width >= (48 * density).toInt())
+                    assertTrue("${button.text}: outside viewport at $scale", bounds.left >= 0 && bounds.right <= root.width)
+                    assertTrue("${button.text}: text clipped at $scale",
+                        button.paint.measureText(button.text.toString()) <= button.width - button.compoundPaddingLeft - button.compoundPaddingRight)
+                }
+            }
+        }
+    }
+
     @Test fun inlineSwitchLabelsUseTheActiveTheme() = withIsolatedProfiles { activity, profiles ->
         for (theme in listOf("Light", "Dark")) {
             profiles.putString(Prefs.Key.UI_THEME, theme)
