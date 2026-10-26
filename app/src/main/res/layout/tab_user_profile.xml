@@ -13,6 +13,17 @@
         android:paddingHorizontal="28dp"
         android:paddingVertical="32dp">
 
+        <TextView
+            style="@style/Text.BL.Settings.PageTitle"
+            android:layout_gravity="start"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_user_profile_title" />
+
+        <TextView
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_user_profile_help" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -47,8 +58,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:letterSpacing="0.08"
-                android:text="PERFIL 1"
+                android:text="@string/nombre_papa_default"
                 android:textColor="#FFFFFF"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -59,7 +71,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:fontFamily="@font/inter"
-                android:text="Perfil activo"
+                android:includeFontPadding="false"
+                android:text="@string/user_active_profile"
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp" />
 
@@ -72,9 +85,9 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
                 android:letterSpacing="0.05"
-                android:text="CAMBIAR A PERFIL 2"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -88,9 +101,10 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
                 android:letterSpacing="0.05"
-                android:text="VOLVER A SELECCIÓN DE PERFIL"
+                android:text="@string/settings_user_choose_profile"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -104,9 +118,10 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
                 android:gravity="center"
                 android:letterSpacing="0.05"
-                android:text="ADMINISTRAR PERFILES"
+                android:text="@string/settings_user_manage_profiles"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />

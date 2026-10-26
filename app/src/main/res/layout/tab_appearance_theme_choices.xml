@@ -14,13 +14,14 @@
 
     <TextView
         android:id="@+id/txtThemeVisualTitle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Tema visual"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        style="@style/Text.BL.Settings.PageTitle"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_theme_visual_title" />
+
+    <TextView
+        style="@style/Text.BL.Settings.Help"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_theme_visual_help" />
 
     <HorizontalScrollView
         android:id="@+id/themeChoicesScroll"
@@ -41,24 +42,25 @@
         style="@style/Widget.BL.Settings.Row">
         <TextView
             style="@style/Text.BL.Settings.RowTitle"
-            android:text="Fondo Global Dinámico" />
+            android:text="@string/settings_theme_dynamic_background" />
 
         <ImageView
             android:id="@+id/btnGlobalDynamicInfo"
-            style="@style/Widget.BL.Settings.InfoButton" />
+            style="@style/Widget.BL.Settings.InfoButton"
+            android:contentDescription="@string/settings_theme_dynamic_info" />
 
         <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
             <TextView
                 android:id="@+id/btnGlobalDynamicOff"
                 style="@style/Widget.BL.Settings.SegmentOption"
                 android:layout_width="95dp"
-                android:text="Tema" />
+                android:text="@string/settings_theme_background_theme" />
 
             <TextView
                 android:id="@+id/btnGlobalDynamicOn"
                 style="@style/Widget.BL.Settings.SegmentOption"
                 android:layout_width="95dp"
-                android:text="Música" />
+                android:text="@string/settings_theme_background_music" />
         </LinearLayout>
     </LinearLayout>
 

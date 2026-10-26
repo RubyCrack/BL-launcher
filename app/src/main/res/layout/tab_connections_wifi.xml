@@ -8,52 +8,41 @@
     android:paddingBottom="12dp">
 
     <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Wi-Fi"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:textSize="18sp"
-        android:layout_marginBottom="12dp" />
+        style="@style/Text.BL.Settings.PageTitle"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_wifi_title" />
+
+    <TextView
+        style="@style/Text.BL.Settings.Help"
+        android:fontFamily="@font/inter"
+        android:text="@string/settings_wifi_help" />
 
     <LinearLayout
+        style="@style/Widget.BL.Settings.SegmentedControl"
         android:layout_width="200dp"
-        android:layout_height="50dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_segmented_control">
 
         <TextView
             android:id="@+id/btnWifiOff"
+            style="@style/Widget.BL.Settings.SegmentOption"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="OFF"
-            android:gravity="center"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:background="@drawable/bg_segment_item" />
+            android:text="@string/settings_wifi_off" />
 
         <TextView
             android:id="@+id/btnWifiOn"
+            style="@style/Widget.BL.Settings.SegmentOption"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:text="ON"
-            android:gravity="center"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:background="@drawable/bg_segment_item" />
+            android:text="@string/settings_wifi_on" />
     </LinearLayout>
 
     <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Redes disponibles"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold"
-        android:textSize="18sp"
+        style="@style/Text.BL.Settings.RowTitle"
+        android:layout_width="match_parent"
+        android:layout_weight="0"
+        android:text="@string/settings_wifi_networks_title"
         android:layout_marginTop="24dp"
         android:layout_marginBottom="12dp" />
 
@@ -67,9 +56,8 @@
         android:id="@+id/txtSinRedes"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Buscando redes..."
-        android:textColor="#CCFFFFFF"
-        android:textSize="16sp"
+        style="@style/Text.BL.Settings.Help"
+        android:text="@string/settings_wifi_searching"
         android:gravity="center"
         android:padding="24dp"
         android:visibility="visible" />
