@@ -53,13 +53,14 @@
             android:paddingBottom="20dp"
             android:paddingStart="12dp"
             android:paddingTop="8dp"
-            android:text="AJUSTES"
+            android:text="@string/settings_sidebar_title"
             android:textColor="#80FFFFFF"
             android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnMenuAppearance"
+            android:contentDescription="@string/settings_sidebar_appearance_description"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -71,12 +72,13 @@
             android:fontFamily="@font/inter"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Gráficos"
+            android:text="@string/settings_menu_appearance"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
         <TextView
             android:id="@+id/btnMenuFunctions"
+            android:contentDescription="@string/settings_sidebar_functions_description"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -88,12 +90,13 @@
             android:fontFamily="@font/inter"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Funciones"
+            android:text="@string/settings_menu_functions"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
         <TextView
             android:id="@+id/btnMenuConnections"
+            android:contentDescription="@string/settings_sidebar_connections_description"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -105,12 +108,13 @@
             android:fontFamily="@font/inter"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Conexiones"
+            android:text="@string/settings_menu_connections"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
         <TextView
             android:id="@+id/btnMenuUser"
+            android:contentDescription="@string/settings_sidebar_user_description"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -122,12 +126,13 @@
             android:fontFamily="@font/inter"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Usuario"
+            android:text="@string/settings_menu_user"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
         <TextView
             android:id="@+id/btnMenuSystem"
+            android:contentDescription="@string/settings_sidebar_system_description"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -139,12 +144,13 @@
             android:fontFamily="@font/inter"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Sistema"
+            android:text="@string/settings_menu_system"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
         <TextView
             android:id="@+id/btnMenuAdvanced"
+            android:contentDescription="@string/settings_sidebar_advanced_description"
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:layout_marginBottom="4dp"
@@ -156,7 +162,7 @@
             android:fontFamily="@font/inter"
             android:gravity="center_vertical"
             android:paddingHorizontal="16dp"
-            android:text="Avanzado"
+            android:text="@string/settings_menu_advanced"
             android:textColor="#FFFFFF"
             android:textSize="17sp" />
 
@@ -175,15 +181,16 @@
         <!-- Botón volver — se tinta con accent en Kotlin -->
         <TextView
             android:id="@+id/btnVolverSettings"
+            android:contentDescription="@string/settings_sidebar_back_description"
             android:layout_width="match_parent"
-            android:layout_height="62dp"
+            android:layout_height="64dp"
             android:background="@drawable/bg_action_btn"
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="@font/inter"
             android:gravity="center"
             android:letterSpacing="0.05"
-            android:text="← VOLVER"
+            android:text="@string/settings_btn_volver"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />

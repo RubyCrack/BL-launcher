@@ -394,4 +394,20 @@
     <string name="admin_ruben_launcher_selection">Launcher del perfil 2: %1$s. Toca para cambiar.</string>
     <string name="admin_autostart_papa_description">Abrir el perfil 1 al arrancar la radio</string>
     <string name="admin_autostart_ruben_description">Abrir el perfil 2 al arrancar la radio</string>
+    <!-- Ajustes · Marco principal y navegación lateral -->
+    <string name="settings_sidebar_title">AJUSTES</string>
+    <string name="settings_menu_appearance">Gráficos</string>
+    <string name="settings_menu_functions">Funciones</string>
+    <string name="settings_menu_connections">Conexiones</string>
+    <string name="settings_menu_user">Usuario</string>
+    <string name="settings_menu_system">Sistema</string>
+    <string name="settings_menu_advanced">Avanzado</string>
+    <string name="settings_btn_volver">← VOLVER</string>
+    <string name="settings_sidebar_appearance_description">Abrir ajustes de gráficos</string>
+    <string name="settings_sidebar_functions_description">Abrir ajustes de funciones</string>
+    <string name="settings_sidebar_connections_description">Abrir ajustes de conexiones</string>
+    <string name="settings_sidebar_user_description">Abrir ajustes de usuario</string>
+    <string name="settings_sidebar_system_description">Abrir ajustes del sistema</string>
+    <string name="settings_sidebar_advanced_description">Abrir ajustes avanzados</string>
+    <string name="settings_sidebar_back_description">Volver a la pantalla anterior</string>
 </resources>
