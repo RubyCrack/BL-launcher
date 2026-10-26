@@ -29,7 +29,7 @@
         android:gravity="center"
         android:textColor="#DDFFFFFF"
         android:textSize="17sp"
-        android:fontFamily="sans-serif-medium"
+        android:fontFamily="@font/inter"
         android:letterSpacing="0.02"
         android:lines="2"
         android:maxLines="2"

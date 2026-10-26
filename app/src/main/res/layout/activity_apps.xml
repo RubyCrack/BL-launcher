@@ -27,7 +27,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Aplicaciones"
+            android:fontFamily="@font/inter"
+            android:text="@string/apps_drawer_title"
             android:textColor="#FFFFFF"
             android:textSize="22sp"
             android:letterSpacing="0.08"
@@ -35,13 +36,13 @@
 
         <ImageButton
             android:id="@+id/btnCerrarApps"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:src="@drawable/ic_close"
             android:background="@drawable/bg_action_btn"
             android:padding="10dp"
             app:tint="#FFFFFF"
-            android:contentDescription="Cerrar" />
+            android:contentDescription="@string/apps_drawer_close" />
 
     </LinearLayout>
 
@@ -61,7 +62,8 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:gravity="center"
-        android:text="No hay aplicaciones disponibles"
+        android:fontFamily="@font/inter"
+        android:text="@string/apps_drawer_empty"
         android:textColor="#FFFFFF"
         android:textSize="18sp"
         android:visibility="gone"

@@ -410,4 +410,8 @@
     <string name="settings_sidebar_system_description">Abrir ajustes del sistema</string>
     <string name="settings_sidebar_advanced_description">Abrir ajustes avanzados</string>
     <string name="settings_sidebar_back_description">Volver a la pantalla anterior</string>
+    <!-- Cajón de aplicaciones -->
+    <string name="apps_drawer_title">Aplicaciones</string>
+    <string name="apps_drawer_close">Cerrar aplicaciones</string>
+    <string name="apps_drawer_empty">No hay aplicaciones disponibles</string>
 </resources>

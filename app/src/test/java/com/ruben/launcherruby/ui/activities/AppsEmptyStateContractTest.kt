@@ -12,19 +12,19 @@ class AppsEmptyStateContractTest {
     private val layout = File("src/main/res/layout/activity_apps.xml").readText()
 
     @Test
-    fun closeButtonUsesA56dpTouchTarget() {
+    fun closeButtonUsesA64dpTouchTarget() {
         val closeButton = openingTag("btnCerrarApps")
 
-        assertEquals("56dp", attribute(closeButton, "layout_width"))
-        assertEquals("56dp", attribute(closeButton, "layout_height"))
+        assertEquals("64dp", attribute(closeButton, "layout_width"))
+        assertEquals("64dp", attribute(closeButton, "layout_height"))
     }
 
     @Test
-    fun emptyStateIsCenteredBelowTopBarWithReadableSpanishCopy() {
+    fun emptyStateIsCenteredBelowTopBarWithLocalizedCopy() {
         val emptyState = openingTag("txtAppsEmpty")
 
         assertTrue(emptyState.contains("android:visibility=\"gone\""))
-        assertEquals("No hay aplicaciones disponibles", attribute(emptyState, "text"))
+        assertEquals("@string/apps_drawer_empty", attribute(emptyState, "text"))
         assertEquals("18sp", attribute(emptyState, "textSize"))
         assertEquals("center", attribute(emptyState, "gravity"))
         assertTrue(emptyState.contains("android:textColor=\"#FFFFFF\""))
