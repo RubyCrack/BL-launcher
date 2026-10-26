@@ -20,11 +20,11 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <TextView android:id="@+id/tabAdvancedStatus" style="@style/Text.BL.Settings.SectionTab" android:text="Estado" />
-            <TextView android:id="@+id/tabAdvancedTelemetry" style="@style/Text.BL.Settings.SectionTab" android:text="Telemetría" />
-            <TextView android:id="@+id/tabAdvancedLogs" style="@style/Text.BL.Settings.SectionTab" android:text="Registros" />
-            <TextView android:id="@+id/tabAdvancedDiagnostics" style="@style/Text.BL.Settings.SectionTab" android:text="Diagnóstico" />
-            <TextView android:id="@+id/tabAdvancedTweaks" style="@style/Text.BL.Settings.SectionTab" android:text="Tweaks Android" />
+            <TextView android:id="@+id/tabAdvancedStatus" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_status" android:contentDescription="@string/section_tab_status" />
+            <TextView android:id="@+id/tabAdvancedTelemetry" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_telemetry" android:contentDescription="@string/section_tab_telemetry" />
+            <TextView android:id="@+id/tabAdvancedLogs" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_logs" android:contentDescription="@string/section_tab_logs" />
+            <TextView android:id="@+id/tabAdvancedDiagnostics" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_diagnostics" android:contentDescription="@string/section_tab_diagnostics" />
+            <TextView android:id="@+id/tabAdvancedTweaks" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_tweaks" android:contentDescription="@string/section_tab_tweaks" />
         </LinearLayout>
     </HorizontalScrollView>
 

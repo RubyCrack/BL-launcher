@@ -20,10 +20,10 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <TextView android:id="@+id/tabSystemPermissions" style="@style/Text.BL.Settings.SectionTab" android:text="Permisos" />
-            <TextView android:id="@+id/tabSystemUpdate" style="@style/Text.BL.Settings.SectionTab" android:text="Actualización" />
-            <TextView android:id="@+id/tabSystemAbout" style="@style/Text.BL.Settings.SectionTab" android:text="Información" />
-            <TextView android:id="@+id/tabSystemActions" style="@style/Text.BL.Settings.SectionTab" android:text="Acciones" />
+            <TextView android:id="@+id/tabSystemPermissions" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_permissions" android:contentDescription="@string/section_tab_permissions" />
+            <TextView android:id="@+id/tabSystemUpdate" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_update" android:contentDescription="@string/section_tab_update" />
+            <TextView android:id="@+id/tabSystemAbout" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_about" android:contentDescription="@string/section_tab_about" />
+            <TextView android:id="@+id/tabSystemActions" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_actions" android:contentDescription="@string/section_tab_actions" />
         </LinearLayout>
     </HorizontalScrollView>
 

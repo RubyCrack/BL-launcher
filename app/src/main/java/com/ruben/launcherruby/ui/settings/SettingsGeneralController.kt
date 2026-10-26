@@ -68,12 +68,19 @@ class SettingsGeneralController(
         )
     )
 
-    fun bindRadio(binding: TabGeneralRadioBinding) {
-        val entries = JancarAppCatalog.availableRadioSettings(activity)
+    fun bindRadio(binding: TabGeneralRadioBinding): Job = activity.lifecycleScope.launch {
+        val entries = withContext(DispatcherProvider.storage) {
+            JancarAppCatalog.availableRadioSettings(activity.applicationContext)
+        }
+        populateRadioSettings(binding, entries)
+    }
+
+    private fun populateRadioSettings(binding: TabGeneralRadioBinding, entries: List<JancarAppCatalog.Entry>) {
         fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
         binding.txtNoRadioSettings.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
-
         binding.radioSettingsContainer.removeAllViews()
+        val interTypeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter)
+
         entries.forEach { entry ->
             val row = LinearLayout(activity).apply {
                 layoutParams = LinearLayout.LayoutParams(
@@ -104,7 +111,7 @@ class SettingsGeneralController(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                typeface = activity.resources.getFont(R.font.inter)
+                typeface = interTypeface
                 text = entry.label
                 setTextColor(Color.WHITE)
                 textSize = 16f
@@ -114,7 +121,7 @@ class SettingsGeneralController(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(4) }
-                typeface = activity.resources.getFont(R.font.inter)
+                typeface = interTypeface
                 text = entry.packageName
                 setTextColor("#CCFFFFFF".toColorInt())
                 textSize = 13f

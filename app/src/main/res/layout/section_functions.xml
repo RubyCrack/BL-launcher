@@ -20,11 +20,11 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <TextView android:id="@+id/tabFunctionsMusic" style="@style/Text.BL.Settings.SectionTab" android:text="Música" />
-            <TextView android:id="@+id/tabFunctionsApps" style="@style/Text.BL.Settings.SectionTab" android:text="Aplicaciones" />
-            <TextView android:id="@+id/tabFunctionsAutomation" style="@style/Text.BL.Settings.SectionTab" android:text="Automatización" />
-            <TextView android:id="@+id/tabFunctionsDriving" style="@style/Text.BL.Settings.SectionTab" android:text="Unidades" />
-            <TextView android:id="@+id/tabFunctionsLocation" style="@style/Text.BL.Settings.SectionTab" android:text="Ubicación" />
+            <TextView android:id="@+id/tabFunctionsMusic" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_music" android:contentDescription="@string/section_tab_music" />
+            <TextView android:id="@+id/tabFunctionsApps" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_apps" android:contentDescription="@string/section_tab_apps" />
+            <TextView android:id="@+id/tabFunctionsAutomation" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_automation" android:contentDescription="@string/section_tab_automation" />
+            <TextView android:id="@+id/tabFunctionsDriving" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_units" android:contentDescription="@string/section_tab_units" />
+            <TextView android:id="@+id/tabFunctionsLocation" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_location" android:contentDescription="@string/section_tab_location" />
         </LinearLayout>
     </HorizontalScrollView>
 

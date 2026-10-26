@@ -99,9 +99,15 @@ internal class SettingsConnectionsSectionController(
     }
 
     private fun showRadio(container: FrameLayout) {
-        tabHost.show(container, CONNECTIONS_RADIO_CACHE_KEY, R.layout.tab_general_radio) { view ->
-            generalController.bindRadio(TabGeneralRadioBinding.bind(view))
-        }
+        tabHost.show(
+            container,
+            CONNECTIONS_RADIO_CACHE_KEY,
+            R.layout.tab_general_radio,
+            onShow = { view ->
+                generalController.bindRadio(TabGeneralRadioBinding.bind(view))
+            },
+            init = { }
+        )
     }
 
     private fun resolveTab(initialTab: String): SettingsConnectionTab =

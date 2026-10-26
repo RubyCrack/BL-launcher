@@ -91,9 +91,10 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
                     <TextView
+                        android:id="@+id/txtAutoStartTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Inicio inteligente de apps"
+                        android:text="@string/settings_auto_start_title"
                         android:textColor="#FFFFFF"
                         android:textStyle="bold"
                         android:textSize="18sp"
@@ -113,6 +114,8 @@
                     android:id="@+id/switchAutoLaunchApps"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:contentDescription="@string/settings_auto_start_title"
+                    android:labelFor="@id/txtAutoStartTitle"
                     android:thumbTint="#FFFFFF"
                     android:trackTint="#40FFFFFF"
                     android:minWidth="@dimen/settings_info_touch_size"
@@ -220,9 +223,10 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
                 <TextView
+                    android:id="@+id/txtThermalWatchdogTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Protección térmica"
+                    android:text="@string/settings_thermal_watchdog_title"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="18sp"
@@ -231,7 +235,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Reduce los efectos visuales si la temperatura es extrema"
+                    android:text="@string/settings_thermal_watchdog_help"
                     android:textColor="#CCFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"
@@ -242,6 +246,8 @@
                 android:id="@+id/switchThermalWatchdog"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:contentDescription="@string/settings_thermal_watchdog_title"
+                android:labelFor="@id/txtThermalWatchdogTitle"
                 android:thumbTint="#FFFFFF"
                 android:trackTint="#40FFFFFF"
                 android:minWidth="@dimen/settings_info_touch_size"

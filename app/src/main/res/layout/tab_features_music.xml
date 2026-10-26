@@ -28,7 +28,7 @@
                 android:layout_marginBottom="12dp">
                 <TextView
                     style="@style/Text.BL.Settings.RowTitle"
-                    android:text="Fondo dinámico"
+                    android:text="@string/settings_music_bg_mode_title"
                     android:textSize="16sp" />
                 <ImageView
                     android:id="@+id/btnAlbumBackgroundInfo"
@@ -42,21 +42,21 @@
                     android:id="@+id/btnBgOff"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="0dp"
-                    android:text="Apagado"
+                    android:text="@string/settings_music_bg_off"
                     android:layout_weight="1"
                     android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnBgTheme"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="0dp"
-                    android:text="Tema"
+                    android:text="@string/settings_music_bg_theme"
                     android:layout_weight="1"
                     android:minWidth="@dimen/settings_info_touch_size" />
                 <TextView
                     android:id="@+id/btnBgMusic"
                     style="@style/Widget.BL.Settings.SegmentOption"
                     android:layout_width="0dp"
-                    android:text="Música"
+                    android:text="@string/settings_music_bg_music"
                     android:layout_weight="1"
                     android:minWidth="@dimen/settings_info_touch_size" />
             </LinearLayout>

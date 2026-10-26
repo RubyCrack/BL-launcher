@@ -879,6 +879,58 @@ class SettingsXmlHierarchyContractTest {
         }
     }
 
+    @Test
+    fun horizontalSectionTabsUseLocalizedStringsAndContentDescriptions() {
+        val strings = elements(parseXml(File(resDirectory, "values/strings.xml")).getElementsByTagName("string"))
+            .associate { it.getAttribute("name") to it.textContent }
+
+        val sectionLayouts = listOf(
+            "section_appearance.xml",
+            "section_functions.xml",
+            "section_connections.xml",
+            "section_system.xml",
+            "section_advanced.xml"
+        )
+
+        for (layoutName in sectionLayouts) {
+            val file = File(resDirectory, "layout/$layoutName")
+            val views = elements(parseXml(file).getElementsByTagName("TextView"))
+            for (view in views) {
+                val text = attribute(view, "text") ?: continue
+                assertTrue("$layoutName text must be a localized string: $text", text.startsWith("@string/section_tab_"))
+                val key = text.removePrefix("@string/")
+                assertTrue("Missing string for key: $key", strings.containsKey(key))
+
+                val desc = attribute(view, "contentDescription")
+                assertTrue(
+                    "$layoutName TextView must have contentDescription: ${view.getAttribute(ANDROID_ID)}",
+                    desc != null && desc.startsWith("@string/section_tab_")
+                )
+            }
+        }
+    }
+
+    @Test
+    fun interactiveSwitchesHaveAccessibilityLabelsAndDescriptions() {
+        val switchesWithLabels = listOf(
+            Triple("tab_features_automation.xml", "switchAutoLaunchApps", "txtAutoStartTitle"),
+            Triple("tab_features_automation.xml", "switchThermalWatchdog", "txtThermalWatchdogTitle"),
+            Triple("tab_appearance_dashboard_effects.xml", "switchNeonGlow", "txtNeonGlowTitle"),
+            Triple("tab_appearance_dashboard_effects.xml", "switchMetalGlow", "txtMetalGlowTitle"),
+            Triple("tab_appearance_dashboard_effects.xml", "switchThermalGlow", "txtThermalGlowTitle")
+        )
+
+        for ((layoutName, switchId, labelId) in switchesWithLabels) {
+            val file = File(resDirectory, "layout/$layoutName")
+            val switchEl = findElement(file, switchId)
+            val desc = attribute(switchEl, "contentDescription")
+            val labelFor = attribute(switchEl, "labelFor")
+
+            assertTrue("$layoutName $switchId must have contentDescription", !desc.isNullOrBlank() && desc.startsWith("@string/"))
+            assertEquals("$layoutName $switchId labelFor must point to @id/$labelId", "@id/$labelId", labelFor)
+        }
+    }
+
     private companion object {
         const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
         const val ANDROID_ID = "android:id"

@@ -415,6 +415,46 @@
     <string name="apps_drawer_close">Cerrar aplicaciones</string>
     <string name="apps_drawer_empty">No hay aplicaciones disponibles</string>
     <!-- Automatización y selección -->
+    <string name="settings_auto_start_title">Inicio inteligente de apps</string>
     <string name="btn_elegir">Elegir</string>
     <string name="settings_auto_app_none">Sin seleccionar</string>
+    <string name="settings_thermal_watchdog_title">Protección térmica</string>
+    <string name="settings_thermal_watchdog_help">Reduce los efectos visuales si la temperatura es extrema</string>
+    <!-- Pestañas de secciones horizontales -->
+    <string name="section_tab_home">Inicio</string>
+    <string name="section_tab_theme">Tema</string>
+    <string name="section_tab_display">Pantalla</string>
+    <string name="section_tab_backgrounds">Fondos</string>
+    <string name="section_tab_music_visual">Música visual</string>
+    <string name="section_tab_effects">Efectos</string>
+    <string name="section_tab_lighting">Iluminación</string>
+    <string name="section_tab_music">Música</string>
+    <string name="section_tab_apps">Aplicaciones</string>
+    <string name="section_tab_automation">Automatización</string>
+    <string name="section_tab_units">Unidades</string>
+    <string name="section_tab_location">Ubicación</string>
+    <string name="section_tab_wifi">Wi-Fi</string>
+    <string name="section_tab_radio">Radio</string>
+    <string name="section_tab_permissions">Permisos</string>
+    <string name="section_tab_update">Actualización</string>
+    <string name="section_tab_about">Información</string>
+    <string name="section_tab_actions">Acciones</string>
+    <string name="section_tab_status">Estado</string>
+    <string name="section_tab_telemetry">Telemetría</string>
+    <string name="section_tab_logs">Registros</string>
+    <string name="section_tab_diagnostics">Diagnóstico</string>
+    <string name="section_tab_tweaks">Tweaks Android</string>
+    <!-- Efectos visuales de salpicadero -->
+    <string name="settings_effects_style_title">Estilo visual</string>
+    <string name="settings_effects_style_description">Normal conserva las superficies originales. Estilizado añade reflejos suaves, superficies tintadas y bordes iluminados.</string>
+    <string name="settings_effects_style_standard">Normal</string>
+    <string name="settings_effects_style_enhanced">Estilizado</string>
+    <string name="settings_effects_neon_glow_title">Brillo neón del tacómetro</string>
+    <string name="settings_effects_metal_glow_title">Reflejos metálicos del indicador</string>
+    <string name="settings_effects_thermal_glow_title">Colores cálidos del ecualizador</string>
+    <!-- Música y fondo dinámico -->
+    <string name="settings_music_bg_mode_title">Fondo dinámico</string>
+    <string name="settings_music_bg_off">Apagado</string>
+    <string name="settings_music_bg_theme">Tema</string>
+    <string name="settings_music_bg_music">Música</string>
 </resources>

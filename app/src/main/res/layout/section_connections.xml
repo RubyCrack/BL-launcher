@@ -17,12 +17,14 @@
         <TextView
             android:id="@+id/tabWifi"
             style="@style/Text.BL.Settings.SectionTab"
-            android:text="Wi-Fi" />
+            android:text="@string/section_tab_wifi"
+            android:contentDescription="@string/section_tab_wifi" />
 
         <TextView
             android:id="@+id/tabRadio"
             style="@style/Text.BL.Settings.SectionTab"
-            android:text="Radio" />
+            android:text="@string/section_tab_radio"
+            android:contentDescription="@string/section_tab_radio" />
 
     </LinearLayout>
 

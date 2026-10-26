@@ -20,13 +20,13 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <TextView android:id="@+id/tabAppearanceHome" style="@style/Text.BL.Settings.SectionTab" android:text="Inicio" />
-            <TextView android:id="@+id/tabAppearanceTheme" style="@style/Text.BL.Settings.SectionTab" android:text="Tema" />
-            <TextView android:id="@+id/tabAppearanceDisplay" style="@style/Text.BL.Settings.SectionTab" android:text="Pantalla" />
-            <TextView android:id="@+id/tabAppearanceBackgrounds" style="@style/Text.BL.Settings.SectionTab" android:text="Fondos" />
-            <TextView android:id="@+id/tabAppearanceMusic" style="@style/Text.BL.Settings.SectionTab" android:text="Música visual" />
-            <TextView android:id="@+id/tabAppearanceEffects" style="@style/Text.BL.Settings.SectionTab" android:text="Efectos" />
-            <TextView android:id="@+id/tabAppearanceLighting" style="@style/Text.BL.Settings.SectionTab" android:text="Iluminación" />
+            <TextView android:id="@+id/tabAppearanceHome" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_home" android:contentDescription="@string/section_tab_home" />
+            <TextView android:id="@+id/tabAppearanceTheme" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_theme" android:contentDescription="@string/section_tab_theme" />
+            <TextView android:id="@+id/tabAppearanceDisplay" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_display" android:contentDescription="@string/section_tab_display" />
+            <TextView android:id="@+id/tabAppearanceBackgrounds" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_backgrounds" android:contentDescription="@string/section_tab_backgrounds" />
+            <TextView android:id="@+id/tabAppearanceMusic" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_music_visual" android:contentDescription="@string/section_tab_music_visual" />
+            <TextView android:id="@+id/tabAppearanceEffects" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_effects" android:contentDescription="@string/section_tab_effects" />
+            <TextView android:id="@+id/tabAppearanceLighting" style="@style/Text.BL.Settings.SectionTab" android:text="@string/section_tab_lighting" android:contentDescription="@string/section_tab_lighting" />
         </LinearLayout>
     </HorizontalScrollView>
 
