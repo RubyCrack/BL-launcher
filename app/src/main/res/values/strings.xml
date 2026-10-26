@@ -371,4 +371,27 @@
     <string name="settings_android_tweaks_mark_reviewed">MARCAR REVISADO</string>
     <string name="settings_android_tweaks_open_device_info">ABRIR INFORMACIÓN DEL DISPOSITIVO</string>
     <string name="settings_android_tweaks_open_developer_options">ABRIR OPCIONES DE DESARROLLADOR</string>
+    <!-- Administración de perfiles -->
+    <string name="admin_active_launcher_title">LAUNCHER ACTIVO</string>
+    <string name="admin_active_launcher_help">Toca para recorrer los launchers instalados</string>
+    <string name="admin_autostart_title">AUTO-INICIO</string>
+    <string name="admin_autostart_help">Abrir este perfil al arrancar la radio</string>
+    <string name="admin_autostart_disable">Desactivar Auto-inicio</string>
+    <string name="admin_system_button">SISTEMA</string>
+    <string name="admin_name_hint">Nombre</string>
+    <string name="admin_launcher_blackbird" translatable="false">BLACKBIRD</string>
+    <string name="admin_launcher_vivid" translatable="false">VIVID</string>
+    <string name="admin_change_papa_photo">Cambiar foto del perfil 1</string>
+    <string name="admin_change_ruben_photo">Cambiar foto del perfil 2</string>
+    <string name="admin_change_papa_launcher">Cambiar launcher del perfil 1</string>
+    <string name="admin_change_ruben_launcher">Cambiar launcher del perfil 2</string>
+    <string name="admin_papa_name">Nombre del perfil 1</string>
+    <string name="admin_ruben_name">Nombre del perfil 2</string>
+    <string name="admin_photo_save_error">No se pudo guardar la imagen</string>
+    <string name="admin_launcher_load_error">No se pudieron cargar los launchers</string>
+    <string name="admin_choose_launcher">Selecciona Launcher</string>
+    <string name="admin_papa_launcher_selection">Launcher del perfil 1: %1$s. Toca para cambiar.</string>
+    <string name="admin_ruben_launcher_selection">Launcher del perfil 2: %1$s. Toca para cambiar.</string>
+    <string name="admin_autostart_papa_description">Abrir el perfil 1 al arrancar la radio</string>
+    <string name="admin_autostart_ruben_description">Abrir el perfil 2 al arrancar la radio</string>
 </resources>

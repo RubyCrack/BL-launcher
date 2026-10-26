@@ -45,7 +45,7 @@ class AdminActivity : AppCompatActivity() {
     private val photoController by lazy { MainProfilePhotoController(lifecycleScope) }
     private val photoSelectionController by lazy {
         ProfilePhotoSelectionController(applicationContext, prefs, lifecycleScope, ::showPhoto,
-            onFailure = { AlertUtils.show(this, "No se pudo guardar la imagen") })
+            onFailure = { AlertUtils.show(this, getString(R.string.admin_photo_save_error)) })
     }
 
     // ── Selectores de foto ───────────────────────────────────────────────────
@@ -80,7 +80,7 @@ class AdminActivity : AppCompatActivity() {
                 throw error
             } catch (error: Exception) {
                 android.util.Log.w("Admin", "No se pudieron cargar los launchers", error)
-                AlertUtils.show(this@AdminActivity, "No se pudieron cargar los launchers")
+                AlertUtils.show(this@AdminActivity, getString(R.string.admin_launcher_load_error))
             }
         }
     }
@@ -111,16 +111,6 @@ class AdminActivity : AppCompatActivity() {
 
     private fun aplicarTema() {
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        val esTemaClaro = (tema == "Light")
-        val colorTexto = if (esTemaClaro) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-
-        binding.txtAdminTitle.setTextColor(colorTexto)
-        binding.editNombrePapa.setTextColor(colorTexto)
-        binding.editNombreRuben.setTextColor(colorTexto)
-
-        val colorBoton = if (esTemaClaro) android.graphics.Color.DKGRAY else android.graphics.Color.parseColor("#4CAF50")
-        binding.btnGuardar.backgroundTintList = android.content.res.ColorStateList.valueOf(colorBoton)
-
         ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, emptyList())
     }
 
@@ -129,12 +119,16 @@ class AdminActivity : AppCompatActivity() {
             if (opcionesLauncher.isNotEmpty()) {
                 indicePapa = (indicePapa + 1) % opcionesLauncher.size
                 binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
+                binding.framePapaAdmin.contentDescription = getString(
+                    R.string.admin_papa_launcher_selection, binding.txtLauncherPapa.text)
             }
         }
         binding.frameRubenAdmin.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
                 binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
+                binding.frameRubenAdmin.contentDescription = getString(
+                    R.string.admin_ruben_launcher_selection, binding.txtLauncherRuben.text)
             }
         }
 
@@ -146,7 +140,7 @@ class AdminActivity : AppCompatActivity() {
 
         binding.btnSelectorManual.setOnClickListener {
             val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
-            startActivity(Intent.createChooser(intent, "Selecciona Launcher"))
+            startActivity(Intent.createChooser(intent, getString(R.string.admin_choose_launcher)))
         }
 
         binding.btnGuardar.setOnClickListener { guardarCambios() }
@@ -173,12 +167,12 @@ class AdminActivity : AppCompatActivity() {
             launchers.map { info ->
                 val pkg = info.activityInfo.packageName
                 val nombre = if (pkg == packageName) {
-                    "BLACKBIRD"
+                    getString(R.string.admin_launcher_blackbird)
                 } else {
                     info.loadLabel(packageManager).toString().uppercase()
                 }
                 nombre to pkg
-            }.sortedWith(compareBy({ it.first != "BLACKBIRD" }, { it.first }))
+            }.sortedWith(compareBy({ it.first != getString(R.string.admin_launcher_blackbird) }, { it.first }))
         }
 
         opcionesLauncher = tempLista
@@ -201,10 +195,14 @@ class AdminActivity : AppCompatActivity() {
             val pkgP = validarLauncherGuardado(Prefs.Key.PKG_PAPA)
             indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.takeIf { it >= 0 } ?: 0
             binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
+            binding.framePapaAdmin.contentDescription = getString(
+                R.string.admin_papa_launcher_selection, binding.txtLauncherPapa.text)
 
             val pkgR = validarLauncherGuardado(Prefs.Key.PKG_RUBEN)
             indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.takeIf { it >= 0 } ?: 0
             binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
+            binding.frameRubenAdmin.contentDescription = getString(
+                R.string.admin_ruben_launcher_selection, binding.txtLauncherRuben.text)
         }
     }
 

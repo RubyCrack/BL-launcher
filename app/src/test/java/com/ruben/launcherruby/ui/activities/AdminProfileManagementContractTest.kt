@@ -1,6 +1,9 @@
 package com.ruben.launcherruby.ui.activities
 
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,6 +13,72 @@ class AdminProfileManagementContractTest {
         "src/main/java/com/ruben/launcherruby/ui/activities/AdminActivity.kt"
     ).readText()
     private val layout = File("src/main/res/layout/activity_admin.xml").readText()
+
+    @Test
+    fun adminUsesResourceTextInterAndAccessibleTouchTargets() {
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/layout/activity_admin.xml"))
+        val nodes = document.getElementsByTagName("*")
+        val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/values/strings.xml")).getElementsByTagName("string")
+        val names = (0 until strings.length).map { (strings.item(it) as Element).getAttribute("name") }.toSet()
+        assertFalse(layout.contains("tools:ignore"))
+        for (index in 0 until nodes.length) {
+            val view = nodes.item(index) as Element
+            for (name in listOf("text", "hint", "contentDescription")) {
+                val value = view.getAttribute("android:$name")
+                if (value.isBlank()) continue
+                assertTrue("Literal $name: $value", value.startsWith("@string/"))
+                assertTrue("Missing $value", value.removePrefix("@string/") in names)
+            }
+            if (view.tagName in listOf("TextView", "EditText", "RadioButton", "com.google.android.material.button.MaterialButton")) {
+                assertEquals("@font/inter", view.getAttribute("android:fontFamily"))
+                assertEquals("false", view.getAttribute("android:includeFontPadding"))
+            }
+        }
+        for (id in listOf("btnGuardar", "btnVolver")) {
+            assertTrue(openingTag(id).contains("android:layout_height=\"64dp\""))
+        }
+        for (id in listOf("radioPapaDefault", "radioRubenDefault", "radioNoneDefault")) {
+            assertTrue(openingTag(id).contains("android:layout_height=\"48dp\""))
+        }
+        for (id in listOf("imgPapaAdmin", "imgRubenAdmin", "framePapaAdmin", "frameRubenAdmin")) {
+            assertTrue(openingTag(id).contains("android:contentDescription=\"@string/"))
+        }
+        assertTrue(layout.indexOf("@+id/adminContrastScrim") > layout.indexOf("@+id/backgroundGradient"))
+        assertTrue(layout.indexOf("@+id/adminContrastScrim") < layout.indexOf("@+id/txtAdminTitle"))
+    }
+
+    @Test
+    fun glassLabelsAndSaveButtonHaveSafeContrastEvenOverWhiteWallpaper() {
+        fun color(value: String) = value.removePrefix("#").toLong(16)
+        fun blend(foreground: Long, background: Long): Long {
+            val alpha = (foreground shr 24 and 255) / 255.0
+            return listOf(16, 8, 0).fold(0xFF000000L) { result, shift ->
+                val channel = ((foreground shr shift and 255) * alpha + (background shr shift and 255) * (1 - alpha)).toLong()
+                result or (channel shl shift)
+            }
+        }
+        fun luminance(value: Long): Double = listOf(16 to 0.2126, 8 to 0.7152, 0 to 0.0722).sumOf { (shift, weight) ->
+            val channel = (value shr shift and 255) / 255.0
+            weight * if (channel <= 0.04045) channel / 12.92 else Math.pow((channel + 0.055) / 1.055, 2.4)
+        }
+        fun contrast(text: Long, surface: Long): Double {
+            val foreground = luminance(blend(text, surface))
+            val background = luminance(surface)
+            return (maxOf(foreground, background) + 0.05) / (minOf(foreground, background) + 0.05)
+        }
+        val scrim = Regex("android:background=\"(#[A-Fa-f0-9]+)\"").find(openingTag("adminContrastScrim"))!!.groupValues[1]
+        val card = Regex("app:cardBackgroundColor=\"(#[A-Fa-f0-9]+)\"").find(layout)!!.groupValues[1]
+        val surface = blend(color(card), blend(color(scrim), 0xFFFFFFFF))
+        for (text in Regex("android:textColor(?:Hint)?=\"(#[A-Fa-f0-9]+)\"").findAll(layout)) {
+            val hex = text.groupValues[1].let { if (it.length == 7) "#FF" + it.drop(1) else it }
+            assertTrue("Insufficient contrast: $hex", contrast(color(hex), surface) >= 4.5)
+        }
+        val save = Regex("app:backgroundTint=\"(#[A-Fa-f0-9]+)\"").find(openingTag("btnGuardar"))!!.groupValues[1]
+        assertTrue(contrast(0xFFFFFFFF, color("#FF" + save.drop(1))) >= 4.5)
+        assertFalse(source.contains("setTextColor"))
+    }
 
     @Test
     fun adminActivityDoesNotOwnLocationOrNetworkMachinery() {
