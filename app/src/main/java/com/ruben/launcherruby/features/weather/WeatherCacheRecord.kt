@@ -45,6 +45,13 @@ internal object WeatherCacheDecoder {
 
         val displayTemp = values.getInt(WeatherCacheKeys.TEMP_DISPLAY, 0)
         val displayUnit = values.getString(WeatherCacheKeys.UNIT, "°C")
+        val celsius = when {
+            hasCanonical -> values.getInt(WeatherCacheKeys.TEMP_CELSIUS, 0).toDouble()
+            displayUnit == "°F" -> (displayTemp.toDouble() - 32.0) * 5.0 / 9.0
+            displayUnit == "°C" -> displayTemp.toDouble()
+            else -> return null
+        }
+        if (!isSupportedWeatherCelsius(celsius)) return null
         val tempCelsius = if (hasCanonical) {
             values.getInt(WeatherCacheKeys.TEMP_CELSIUS, 0)
         } else if (displayUnit == "°F") {

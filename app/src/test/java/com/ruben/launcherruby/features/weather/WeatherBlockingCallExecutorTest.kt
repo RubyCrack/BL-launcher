@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.weather
 
+import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,7 @@ class WeatherBlockingCallExecutorTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val exited = CountDownLatch(1)
-        val executor = WeatherBlockingCallExecutor("WeatherNonCooperativeTest")
+        val executor = IsolatedBlockingCallExecutor("WeatherNonCooperativeTest")
         try {
             val blocked = async(Dispatchers.Default) {
                 executor.run(500L) {
@@ -32,7 +33,7 @@ class WeatherBlockingCallExecutorTest {
             assertTrue(entered.await(2, TimeUnit.SECONDS))
             assertNull(blocked.await())
             // Inspect the real queue; a canceled Future must not wait behind stuck Binder.
-            val poolField = WeatherBlockingCallExecutor::class.java.getDeclaredField("executor")
+            val poolField = IsolatedBlockingCallExecutor::class.java.getDeclaredField("executor")
                 .apply { isAccessible = true }
             repeat(3) {
                 assertNull(executor.run(30L) { error("Canceled queued work must not execute") })
@@ -47,7 +48,7 @@ class WeatherBlockingCallExecutorTest {
 
     @Test
     fun timeoutReturnsWithoutWaitingForBlockingCallToFinish() = runBlocking {
-        val executor = WeatherBlockingCallExecutor("WeatherBlockingTest")
+        val executor = IsolatedBlockingCallExecutor("WeatherBlockingTest")
         try {
             val startedAt = System.nanoTime()
             val result = executor.run(timeoutMs = 50L) {

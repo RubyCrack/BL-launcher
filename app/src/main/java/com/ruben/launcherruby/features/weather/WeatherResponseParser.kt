@@ -41,7 +41,10 @@ internal object WeatherResponseParser {
                 // Math.round (no toInt): toInt trunca hacia cero → 20.7 °C se mostraba como
                 // 20°, y en negativos -3.6 °C como -3° (debería ser -4°). Redondear al grado
                 // más cercano corrige hasta ~1° de sesgo en cada lectura.
-                "temperature" -> temp = try { Math.round(reader.nextDouble()).toInt() } catch (e: Exception) { null }
+                "temperature" -> temp = try {
+                    val value = reader.nextDouble()
+                    if (isSupportedWeatherCelsius(value)) Math.round(value).toInt() else null
+                } catch (e: Exception) { null }
                 "weathercode" -> code = try { reader.nextInt() }            catch (e: Exception) { 0 }
                 else          -> reader.skipValue()
             }

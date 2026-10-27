@@ -2,6 +2,9 @@ package com.ruben.launcherruby.features.weather
 
 import java.io.IOException
 
+/** Supported ambient-weather range, shared by HTTP and persisted readings. */
+internal fun isSupportedWeatherCelsius(value: Double): Boolean = value.isFinite() && value in -100.0..100.0
+
 internal data class WeatherReading(
     val tempCelsius: Int,
     val weatherCode: Int

@@ -7,6 +7,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherCacheDecoderTest {
+    @Test fun rejectsUnknownLegacyUnitsButKeepsCanonicalCelsius() {
+        assertNull(WeatherCacheDecoder.decode(FakeCacheValues(
+            WeatherCacheKeys.TEMP_DISPLAY to 293, WeatherCacheKeys.UNIT to "°K")))
+        assertEquals(20, WeatherCacheDecoder.decode(FakeCacheValues(
+            WeatherCacheKeys.TEMP_CELSIUS to 20, WeatherCacheKeys.UNIT to "°K"))!!.tempCelsius)
+    }
+    @Test fun rejectsExtremeCanonicalAndLegacyValuesBeforeConversionCanOverflow() {
+        for (value in listOf(Int.MIN_VALUE, Int.MAX_VALUE, 101, -101)) {
+            assertNull(WeatherCacheDecoder.decode(FakeCacheValues(WeatherCacheKeys.TEMP_CELSIUS to value)))
+        }
+        for (value in listOf(Int.MIN_VALUE, Int.MAX_VALUE, 213, -149)) {
+            assertNull(WeatherCacheDecoder.decode(FakeCacheValues(
+                WeatherCacheKeys.TEMP_DISPLAY to value, WeatherCacheKeys.UNIT to "°F")))
+        }
+    }
+
     @Test fun cachedCoordinatesRemainOptionalForLegacyRecordsAndRejectInvalidValues() {
         val temperature = WeatherCacheKeys.TEMP_CELSIUS to 20
         assertNull(WeatherCacheDecoder.decode(FakeCacheValues(temperature))!!.coordinates)
