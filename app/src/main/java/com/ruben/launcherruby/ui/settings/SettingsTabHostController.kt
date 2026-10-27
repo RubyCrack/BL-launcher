@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import android.content.Context
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -13,7 +15,7 @@ import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import kotlinx.coroutines.Job
 
 internal class SettingsTabHostController(
-    private val activity: android.app.Activity,
+    private val context: Context,
     private val profilePrefs: ProfilePrefsManager,
     private val styler: SettingsUiStyler,
     cacheCapacity: Int = DEFAULT_CACHE_CAPACITY
@@ -32,7 +34,7 @@ internal class SettingsTabHostController(
         init: (View) -> Unit
     ) {
         refreshThemeIfChanged()
-        val view = views[cacheKey] ?: activity.layoutInflater
+        val view = views[cacheKey] ?: LayoutInflater.from(context)
             .inflate(layoutRes, container, false)
             .also {
                 styler.applyCommonTabStyle(it)
@@ -107,7 +109,7 @@ internal class SettingsTabHostController(
             }
         }
 
-        return NestedScrollView(activity).apply {
+        return NestedScrollView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT

@@ -35,6 +35,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 
@@ -45,7 +46,8 @@ class SettingsGeneralController(
     private val finishAffinity: () -> Unit,
     private val versionName: String,
     private val drivingActionGuard: DrivingActionGuard,
-    private val settingsUiStyler: SettingsUiStyler
+    private val settingsUiStyler: SettingsUiStyler,
+    private val radioDispatcher: CoroutineDispatcher = DispatcherProvider.storage
 ) {
     private var activeDialog: AlertDialog? = null
     private val legalNoticeController = LegalNoticeController(activity)
@@ -69,7 +71,7 @@ class SettingsGeneralController(
     )
 
     fun bindRadio(binding: TabGeneralRadioBinding): Job = activity.lifecycleScope.launch {
-        val entries = withContext(DispatcherProvider.storage) {
+        val entries = withContext(radioDispatcher) {
             JancarAppCatalog.availableRadioSettings(activity.applicationContext)
         }
         populateRadioSettings(binding, entries)

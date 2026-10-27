@@ -44,7 +44,7 @@ import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
 class SettingsSectionAuditTest {
-    @Test fun systemAndAdvancedPagesKeepHierarchyAndSafeControlsInLightAndDark() = withIsolatedProfiles { activity, profiles ->
+    @Test fun canonicalPagesKeepHierarchyAndSafeControlsInBothThemesAtLargeText() = withIsolatedProfiles { activity, profiles ->
         val pages = mapOf(
             R.layout.tab_general_about to listOf(R.id.rowAppErrors, R.id.rowLegalNotice, R.id.rowLegalDocuments),
             R.layout.tab_general_update to listOf(R.id.btnCheckUpdate, R.id.btnUpdateStableChannel,
@@ -63,25 +63,29 @@ class SettingsSectionAuditTest {
             R.layout.tab_advanced_diagnostics to listOf(R.id.btnTestMap, R.id.btnApplyRadioMode,
                 R.id.btnExportDiagnostics, R.id.btnPreviewPhoneCard),
             R.layout.tab_advanced_android_tweaks to listOf(R.id.btnOpenAndroidSettings, R.id.btnPreviousTweak,
-                R.id.btnUnavailableTweak, R.id.btnCompleteTweak, R.id.btnRestartTweaks, R.id.btnShowRestoreTweaks)
+                R.id.btnUnavailableTweak, R.id.btnCompleteTweak, R.id.btnRestartTweaks, R.id.btnShowRestoreTweaks),
+            R.layout.tab_appearance_theme_choices to listOf(R.id.btnGlobalDynamicOff, R.id.btnGlobalDynamicOn),
+            R.layout.tab_connections_wifi to listOf(R.id.btnWifiOff, R.id.btnWifiOn),
+            R.layout.tab_user_profile to listOf(R.id.btnSwitchProfile, R.id.btnChooseProfile, R.id.btnManageProfiles)
         )
         for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
             profiles.putString(Prefs.Key.UI_THEME, theme)
             val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
             val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
-            val styler = SettingsUiStyler(context, profiles)
             val density = context.resources.displayMetrics.density
             for ((layout, ids) in pages) {
-                val page = LayoutInflater.from(context).inflate(layout, null) as ViewGroup
-                val host = SettingsTabHostController(activity, profiles, styler)
-                val wrap = host.javaClass.getDeclaredMethod("createHost", View::class.java).apply { isAccessible = true }
-                val root = wrap.invoke(host, page) as ViewGroup
-                ids.forEach { root.findViewById<View>(it).visibility = View.VISIBLE }
-                root.findViewById<TextView>(R.id.btnUpdateAction)?.setText(R.string.settings_update_download)
-                root.findViewById<TextView>(R.id.btnOpenAndroidSettings)?.setText(R.string.settings_android_tweaks_open_developer_options)
-                root.findViewById<View>(R.id.txtNoRadioSettings)?.visibility = View.VISIBLE
-                styler.applyCommonTabStyle(page)
-                styler.applyLightThemeContrast(page)
+                val host = SettingsTabHostController(context, profiles, SettingsUiStyler(context, profiles))
+                val container = FrameLayout(context)
+                lateinit var page: ViewGroup
+                host.show(container, layout.toString(), layout, init = { view ->
+                    page = view as ViewGroup
+                    ids.forEach { page.findViewById<View>(it).visibility = View.VISIBLE }
+                    page.findViewById<TextView>(R.id.btnSwitchProfile)?.text = context.getString(R.string.user_switch_profile, "PERFIL 2")
+                    page.findViewById<TextView>(R.id.btnUpdateAction)?.setText(R.string.settings_update_download)
+                    page.findViewById<TextView>(R.id.btnOpenAndroidSettings)?.setText(R.string.settings_android_tweaks_open_developer_options)
+                    page.findViewById<View>(R.id.txtNoRadioSettings)?.visibility = View.VISIBLE
+                })
+                val root = container.getChildAt(0) as ViewGroup
                 root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
                 root.layout(0, 0, root.measuredWidth, root.measuredHeight)
@@ -98,7 +102,13 @@ class SettingsSectionAuditTest {
                 }
                 for (id in ids) {
                     val control = root.findViewById<View>(id)
-                    assertTrue("Control too short: $id", control.height >= (48 * density).toInt())
+                    val minimumHeight = when (layout) {
+                        R.layout.tab_user_profile -> 64
+                        R.layout.tab_appearance_theme_choices, R.layout.tab_connections_wifi -> 56
+                        else -> 48
+                    }
+                    assertTrue("Control too short: $id", control.height >= (minimumHeight * density).toInt())
+                    if (control is TextView) assertFalse(control.includeFontPadding)
                     assertTrue("Control too narrow: $id", control.width >= (48 * density).toInt())
                 }
                 fun check(view: View) {
@@ -116,47 +126,16 @@ class SettingsSectionAuditTest {
                     if (view is ViewGroup) for (i in 0 until view.childCount) check(view.getChildAt(i))
                 }
                 check(root)
+                host.clear()
             }
         }
     }
 
-    @Test fun blockOneKeepsHeadersAndSafeTargetsInBothThemesAtLargeText() = withIsolatedProfiles { activity, profiles ->
-        val pages = mapOf(
-            R.layout.tab_appearance_theme_choices to listOf(R.id.btnGlobalDynamicOff, R.id.btnGlobalDynamicOn),
-            R.layout.tab_connections_wifi to listOf(R.id.btnWifiOff, R.id.btnWifiOn),
-            R.layout.tab_user_profile to listOf(R.id.btnSwitchProfile, R.id.btnChooseProfile, R.id.btnManageProfiles)
-        )
-        for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
-            profiles.putString(Prefs.Key.UI_THEME, theme)
+    @Test fun wifiRowsKeepSafeHeightAndTypographyAtLargeText() = withIsolatedProfiles { activity, _ ->
+        for (scale in listOf(1f, 1.3f)) {
             val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
             val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
-            val styler = SettingsUiStyler(context, profiles)
             val density = context.resources.displayMetrics.density
-            for ((layout, ids) in pages) {
-                val root = LayoutInflater.from(context).inflate(layout, null) as ViewGroup
-                root.findViewById<TextView>(R.id.btnSwitchProfile)?.text = context.getString(R.string.user_switch_profile, "PERFIL 2")
-                styler.applyCommonTabStyle(root)
-                styler.applyLightThemeContrast(root)
-                root.measure(View.MeasureSpec.makeMeasureSpec((540 * density).toInt(), View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
-                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
-                val content = if (root is android.widget.ScrollView) root.getChildAt(0) as ViewGroup else root
-                val title = content.getChildAt(0) as TextView
-                val help = content.getChildAt(1) as TextView
-                assertTrue(title.text.isNotBlank())
-                assertTrue(help.text.isNotBlank())
-                assertTrue(title.textSize > help.textSize)
-                for (id in ids) {
-                    val control = root.findViewById<TextView>(id)
-                    assertTrue("Control too short: $id", control.height >= (54 * density).toInt())
-                    assertTrue("Control too narrow: $id", control.width >= (48 * density).toInt())
-                    assertFalse(control.includeFontPadding)
-                    val text = control.layout
-                    assertNotNull(text)
-                    assertTrue("Clipped control: ${control.text}",
-                        text.getLineBottom(text.lineCount - 1) <= control.height - control.compoundPaddingTop - control.compoundPaddingBottom)
-                }
-            }
             val row = LayoutInflater.from(context).inflate(R.layout.item_wifi_red, null) as ViewGroup
             row.findViewById<TextView>(R.id.txtWifiEstado).visibility = View.VISIBLE
             row.measure(View.MeasureSpec.makeMeasureSpec((492 * density).toInt(), View.MeasureSpec.EXACTLY),
@@ -713,16 +692,11 @@ class SettingsSectionAuditTest {
             profiles.putString(Prefs.Key.UI_THEME, theme)
             val config = Configuration(activity.resources.configuration).apply { fontScale = scale }
             val context = android.view.ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_LauncherRuby)
-            val styler = SettingsUiStyler(context, profiles)
-            val host = SettingsTabHostController(activity, profiles, styler)
-            val wrap = host.javaClass.getDeclaredMethod("createHost", View::class.java).apply { isAccessible = true }
+            val host = SettingsTabHostController(context, profiles, SettingsUiStyler(context, profiles))
+            val container = FrameLayout(context)
             for (layout in layouts) {
-                val content = LayoutInflater.from(context).inflate(layout, null)
-                styler.applyCommonTabStyle(content)
-                // Use the production scroll wrapper rather than constraining wrap-content
-                // forms to the viewport height and creating artificial clipping.
-                val root = wrap.invoke(host, content) as View
-                styler.applyLightThemeContrast(root)
+                host.show(container, layout.toString(), layout, init = {})
+                val root = container.getChildAt(0)
                 val density = root.resources.displayMetrics.density
                 root.measure(View.MeasureSpec.makeMeasureSpec((width * density).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((440 * density).toInt(), View.MeasureSpec.EXACTLY))
                 root.layout(0, 0, root.measuredWidth, root.measuredHeight)
