@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,6 +76,18 @@ class HomeMusicProgressLayoutContractTest {
                 .find(tag)?.groupValues?.get(1)?.toInt()
             assertTrue("$id width was $width dp", width != null && width >= 48)
             assertTrue("$id height was $height dp", height != null && height >= 48)
+        }
+    }
+
+    @Test fun transportButtonsRemainAboveRingInClassicLayout() {
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/layout/activity_home.xml")).getElementsByTagName("*")
+        val views = (0 until nodes.length).map { nodes.item(it) as Element }
+        val ring = views.single { it.getAttribute("android:id") == "@+id/musicProgressRing" }
+        for (id in listOf("btnPrev", "btnPlayPause", "btnNext")) {
+            val button = views.single { it.getAttribute("android:id") == "@+id/$id" }
+            assertTrue("$id must share the ring's parent", button.parentNode === ring.parentNode)
+            assertTrue("$id must draw above the ring", views.indexOf(button) > views.indexOf(ring))
         }
     }
 

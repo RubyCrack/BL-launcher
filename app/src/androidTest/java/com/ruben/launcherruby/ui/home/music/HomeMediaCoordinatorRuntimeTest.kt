@@ -112,8 +112,8 @@ class HomeMediaCoordinatorRuntimeTest {
         )
         var stateReads = 0
         val progress = HomeMusicProgressController(
-            views, owner.lifecycleScope, manager, { "line" }, { stateReads++; state },
-            { state.positionUpdatedAtMs }, { false }
+            views, owner.lifecycleScope, { "line" }, { stateReads++; state },
+            { state.positionUpdatedAtMs }, { false }, manager::seekTo
         )
         val media = HomeMediaCoordinator().apply { attach(home) }
         setField(media, "musicProgressControllerRef", progress)

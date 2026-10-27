@@ -150,8 +150,8 @@ class HomeMusicProgressRuntimeTest {
             txtTimeTotal = TextView(context)
         }
         touchParent = InterceptParent(context).apply { addView(views.musicProgressTouch) }
-        controller = HomeMusicProgressController(views, owner.lifecycleScope, manager,
-            { style }, { current }, { timestamp }, { gone })
+        controller = HomeMusicProgressController(views, owner.lifecycleScope,
+            { style }, { current }, { timestamp }, { gone }, manager::seekTo)
     }
 
     @After fun tearDown() = onMain {

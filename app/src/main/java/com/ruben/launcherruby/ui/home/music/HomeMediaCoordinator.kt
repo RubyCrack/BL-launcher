@@ -219,7 +219,7 @@ internal class HomeMediaCoordinator {
         get() = musicProgressControllerRef ?: HomeMusicProgressController(
             views = views,
             scope = lifecycleScope,
-            musicManager = musicManager,
+            seekTo = musicManager::seekTo,
             progressStyle = { prefsCache.musicProgressStyle },
             currentState = { musicStateCoordinator.currentState },
             lastTimestamp = { musicStateCoordinator.lastTimestampMs },

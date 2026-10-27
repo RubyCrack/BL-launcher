@@ -95,11 +95,11 @@ class PillProgressView @JvmOverloads constructor(
             y <= bounds.top + inset || y >= bounds.bottom - inset
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isTrackHit(event.x, event.y)) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && !isTrackHit(event.x, event.y)) {
             return false
         }
-        return super.onTouchEvent(event)
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
