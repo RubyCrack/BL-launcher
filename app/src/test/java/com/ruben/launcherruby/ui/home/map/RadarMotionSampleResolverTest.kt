@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.map
 
 import android.location.Location
+import com.ruben.launcherruby.features.maps.location.movingGpsBearing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -62,6 +63,18 @@ class RadarMotionSampleResolverTest {
         assertNull(threshold.bearingDegrees)
         assertNull(nonFinite.bearingDegrees)
         assertNull(missing.bearingDegrees)
+    }
+
+    @Test
+    fun sharedGpsBearingRejectsStoppedMissingOrInvalidSpeed() {
+        for (speed in listOf(null, -1f, 0f, 0.5f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            val fix = location(speedMps = speed, bearingDegrees = 90f)
+            assertNull("speed=$speed", fix.movingGpsBearing())
+            assertNull("vehicle speed cannot validate GPS bearing", RadarMotionSampleResolver.resolve(fix, 40f).bearingDegrees)
+        }
+        assertEquals(0f, location(speedMps = 0.51f, bearingDegrees = 0f).movingGpsBearing())
+        assertNull(location(speedMps = 1f, bearingDegrees = Float.NEGATIVE_INFINITY).movingGpsBearing())
+        assertNull(location(speedMps = 1f).movingGpsBearing())
     }
 
     private fun location(speedMps: Float?, bearingDegrees: Float? = null): Location =

@@ -271,6 +271,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         }
         val normalizedTarget = ClassicCompassTapeResolver.normalize(bearingDeg)
         val previousTarget = targetBearing
+        if (normalizedTarget == null && previousTarget == null && renderedBearing == null) return
         if (normalizedTarget != null && previousTarget != null &&
             abs(ClassicCompassTapeResolver.deltaDegrees(normalizedTarget, previousTarget)) < 0.3f) return
         bearingAnimator?.cancel()

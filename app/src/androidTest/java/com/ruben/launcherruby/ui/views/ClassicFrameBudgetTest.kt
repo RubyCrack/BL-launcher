@@ -113,6 +113,22 @@ class ClassicFrameBudgetTest {
         instrumentation.runOnMainSync { assertEquals(before, probe.frames.size) }
     }
 
+    @Test fun repeatedUnavailableBearingDoesNotRequestFrames() {
+        val view = attach()
+        instrumentation.runOnMainSync {
+            val probe = Probe(view)
+            view.setThermalLevel(ThermalLevel.HOT)
+            view.setBearing(90f)
+            view.setBearing(null)
+            val framesAfterClear = probe.frames.size
+            assertTrue(probe.pending.isEmpty())
+            repeat(20) { view.setBearing(null) }
+            assertEquals(framesAfterClear, probe.frames.size)
+            assertTrue(probe.pending.isEmpty())
+            parent.removeView(view)
+        }
+    }
+
     private inner class Probe(view: ClassicSpeedometerView) {
         val frames = mutableListOf<Frame>()
         val pending = mutableSetOf<Runnable>()

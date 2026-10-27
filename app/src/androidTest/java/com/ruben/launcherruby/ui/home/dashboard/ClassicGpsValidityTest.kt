@@ -154,9 +154,22 @@ class ClassicGpsValidityTest {
             controller.bindShell()
             invoke(coordinator, "onGnssSignalChanged", GnssSignalSnapshot::class.java, signal)
             invoke(coordinator, "onGpsStatusChanged", HomeGpsStatus::class.java, HomeGpsStatus.FRESH)
-            val location = Location("test").apply { bearing = 0f }
+            val location = Location("test").apply { bearing = 0f; speed = 1f }
             invoke(coordinator, "onGpsLocationChanged", Location::class.java, location)
             assertEquals(0f, field(binding.classicSpeedometer, "targetBearing"))
+            location.speed = 0f
+            invoke(coordinator, "onGpsLocationChanged", Location::class.java, location)
+            assertNull("Stationary GPS must not display a heading", field(binding.classicSpeedometer, "targetBearing"))
+            location.speed = 0.5f
+            invoke(coordinator, "onGpsLocationChanged", Location::class.java, location)
+            assertNull("The movement threshold is exclusive", field(binding.classicSpeedometer, "targetBearing"))
+            location.speed = 0.51f
+            invoke(coordinator, "onGpsLocationChanged", Location::class.java, location)
+            assertEquals(0f, field(binding.classicSpeedometer, "targetBearing"))
+            location.removeSpeed()
+            invoke(coordinator, "onGpsLocationChanged", Location::class.java, location)
+            assertNull("A bearing without GPS speed must not be displayed", field(binding.classicSpeedometer, "targetBearing"))
+            location.speed = 1f
             location.removeBearing()
             invoke(coordinator, "onGpsLocationChanged", Location::class.java, location)
             assertNull(field(binding.classicSpeedometer, "targetBearing"))

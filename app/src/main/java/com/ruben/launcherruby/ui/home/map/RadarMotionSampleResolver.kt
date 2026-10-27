@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.map
 
 import android.location.Location
+import com.ruben.launcherruby.features.maps.location.movingGpsBearing
 
 internal data class RadarMotionSample(
     val bearingDegrees: Float?,
@@ -16,18 +17,11 @@ internal object RadarMotionSampleResolver {
             ?.takeIf { it.isFinite() && it >= 0f }
             ?: gpsSpeedMps?.times(MPS_TO_KMH)
             ?: 0f
-        val bearingDegrees = location.bearing.takeIf {
-            location.hasBearing() &&
-                it.isFinite() &&
-                gpsSpeedMps != null &&
-                gpsSpeedMps > MIN_MOVING_SPEED_MPS
-        }
         return RadarMotionSample(
-            bearingDegrees = bearingDegrees,
+            bearingDegrees = location.movingGpsBearing(),
             speedKmh = resolvedSpeedKmh,
         )
     }
 
     private const val MPS_TO_KMH = 3.6f
-    private const val MIN_MOVING_SPEED_MPS = 0.5f
 }
