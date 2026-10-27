@@ -74,6 +74,7 @@ internal class HomeMusicAppIconController(
         if (onlyThemeChanged) return
         if (port.renderCached(packageName)) return
 
+        port.renderDefault()
         port.load(packageName) { loaded ->
             if (destroyed || packageName != currentPackage) return@load
             if (loaded && port.renderCached(packageName)) return@load

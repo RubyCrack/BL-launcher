@@ -58,26 +58,23 @@ internal object SessionSelector {
                 (bluetoothActiveNative && !radioActiveNative && it.isNativeRadioSource)
         }
 
-        val chosen = selectables.firstOrNull { it.packageName == preferredPackage && it.isActive }
-            // Cuando IMedia confirma que la fuente real es la radio nativa, su sesión la publica un
-            // proxy OEM (services/bluetooth/music) cuyo packageName ≠ paquete de radio preferido →
-            // la regla "preferido activo" no la captura. Sin esta prioridad, una sesión activa
-            // residual (p.ej. Spotify) podría ganar por la regla "primer activo" y el widget mostraría
-            // la app equivocada mientras suena la radio. Por eso el proxy/radio activo va ANTES.
-            ?: selectables.firstOrNull {
-                radioActiveNative && it.isActive && (it.isOemProxySource || it.isNativeRadioSource)
-            }
+        // Confirmed radio outranks residual app sessions; preferences still break native ties.
+        val activeRadio = selectables.filter {
+            radioActiveNative && it.isActive && (it.isOemProxySource || it.isNativeRadioSource)
+        }
+        val ranked = activeRadio.ifEmpty { selectables }
+        val chosen = ranked.firstOrNull { it.packageName == preferredPackage && it.isActive }
             // Separación Jancar/OEM vs apps normales: una app estándar (Spotify, Deezer, RockFM…)
             // que está reproduciendo gana al proxy OEM / fuente nativa. Sin esto, desde que el proxy
             // OEM registra IMediaInfoCallback publica una sesión "activa" con metadata vacía que,
             // por orden de lista, robaba el "primer activo" y el widget mostraba "Sin reproducción".
             // La radio real ya se resolvió arriba (radioActiveNative); aquí solo priorizamos apps.
-            ?: selectables.firstOrNull {
+            ?: ranked.firstOrNull {
                 it.isActive && !it.isOemProxySource && !it.isNativeRadioSource && !it.isNativeBluetoothSource
             }
-            ?: selectables.firstOrNull { it.isActive }
-            ?: selectables.firstOrNull { it.packageName == preferredPackage }
-            ?: selectables.firstOrNull()
+            ?: ranked.firstOrNull { it.isActive }
+            ?: ranked.firstOrNull { it.packageName == preferredPackage }
+            ?: ranked.firstOrNull()
 
         return chosen?.payload
     }

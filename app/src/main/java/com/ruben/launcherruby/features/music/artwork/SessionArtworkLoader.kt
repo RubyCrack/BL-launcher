@@ -6,17 +6,15 @@ import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.net.Uri
 import android.os.CancellationSignal
+import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.spotify.SpotifyServices
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.buffer
@@ -60,16 +58,15 @@ internal class SessionArtworkLoader(
         return null
     }
 
-    private suspend fun readLocal(value: String): ByteArray? = withContext(DispatcherProvider.network) {
-        suspendCancellableCoroutine { continuation ->
-            val signal = CancellationSignal()
-            val stream = AtomicReference<InputStream?>()
-            continuation.invokeOnCancellation {
-                signal.cancel()
-                runCatching { stream.getAndSet(null)?.close() }
-            }
+    private suspend fun readLocal(value: String): ByteArray? {
+        val signal = CancellationSignal()
+        val stream = AtomicReference<InputStream?>()
+        return localCalls.run(5_000L, onCancellation = {
+            signal.cancel()
+            runCatching { stream.getAndSet(null)?.close() }
+        }) {
             try {
-                val result = openLocal(Uri.parse(value), signal)?.use { asset ->
+                openLocal(Uri.parse(value), signal)?.use { asset ->
                     asset.createInputStream().use { input ->
                         stream.set(input)
                         signal.throwIfCanceled()
@@ -83,14 +80,12 @@ internal class SessionArtworkLoader(
                         }
                     }
                 }
-                if (continuation.isActive) continuation.resume(result)
-            } catch (failure: Exception) {
-                if (continuation.isActive) continuation.resumeWithException(failure)
             } finally { stream.set(null) }
         }
     }
 
     companion object {
+        private val localCalls = IsolatedBlockingCallExecutor("SessionArtwork", threads = 2)
         private const val MAX_BYTES = 2L * 1024 * 1024
 
         fun uris(metadata: MediaMetadata?): List<String> = SessionArtworkUriPolicy.candidates(listOf(

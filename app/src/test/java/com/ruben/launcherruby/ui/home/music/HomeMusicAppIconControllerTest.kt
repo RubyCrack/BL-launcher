@@ -49,7 +49,7 @@ class HomeMusicAppIconControllerTest {
         assertEquals(listOf(packageName), port.loadRequests)
         assertEquals(1, port.cancelCount)
         assertEquals(listOf(packageName, packageName), port.renderAttempts)
-        assertEquals(0, port.defaultIconCount)
+        assertEquals(1, port.defaultIconCount)
     }
 
     @Test
@@ -61,7 +61,7 @@ class HomeMusicAppIconControllerTest {
         controller.render("")
 
         assertEquals(2, port.cancelCount)
-        assertEquals(1, port.defaultIconCount)
+        assertEquals(2, port.defaultIconCount)
         assertEquals(1, port.defaultThemeCount)
     }
 
@@ -103,7 +103,7 @@ class HomeMusicAppIconControllerTest {
         controller.render("com.example.missing")
 
         assertEquals(2, port.loadRequests.count { it == "com.example.missing" })
-        assertEquals(1, port.defaultIconCount)
+        assertEquals(3, port.defaultIconCount)
         assertEquals(1, port.defaultThemeCount)
     }
 
@@ -140,6 +140,26 @@ class HomeMusicAppIconControllerTest {
         assertEquals(1, port.cancelCount)
     }
 
+    @Test
+    fun changingFromSpotifyToUncachedAppShowsNeutralIconUntilLoadCompletes() {
+        val port = FakePort()
+        val controller = HomeMusicAppIconController(port, port::recordDefaultTheme)
+        val packageName = "com.example.radio"
+
+        controller.render("com.spotify.music")
+        assertEquals("spotify", port.displayedIcon)
+        controller.render(packageName)
+
+        assertEquals("default", port.displayedIcon)
+        assertEquals(0, port.defaultThemeCount)
+        assertEquals(listOf(packageName), port.loadRequests)
+
+        port.cachedPackages += packageName
+        port.complete(packageName, loaded = true)
+        assertEquals(packageName, port.displayedIcon)
+        assertEquals(0, port.defaultThemeCount)
+    }
+
     private class FakePort(
         val cachedPackages: MutableSet<String> = mutableSetOf()
     ) : HomeMusicAppIconPort {
@@ -150,10 +170,11 @@ class HomeMusicAppIconControllerTest {
         var cancelCount = 0
         var defaultIconCount = 0
         var defaultThemeCount = 0
+        var displayedIcon = "default"
 
         override fun renderCached(packageName: String): Boolean {
             renderAttempts += packageName
-            return packageName in cachedPackages
+            return (packageName in cachedPackages).also { if (it) displayedIcon = packageName }
         }
 
         override fun load(packageName: String, onLoaded: (Boolean) -> Unit) {
@@ -167,10 +188,12 @@ class HomeMusicAppIconControllerTest {
 
         override fun renderDefault() {
             defaultIconCount++
+            displayedIcon = "default"
         }
 
         override fun renderThemedSpotify(resourceId: Int) {
             spotifyResources += resourceId
+            displayedIcon = "spotify"
         }
 
         fun recordDefaultTheme() {
