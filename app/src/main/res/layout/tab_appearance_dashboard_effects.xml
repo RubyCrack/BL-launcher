@@ -101,6 +101,7 @@
                 android:layout_marginBottom="12dp">
                 <TextView
                     android:id="@+id/txtNeonGlowTitle"
+                    android:labelFor="@id/switchNeonGlow"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -115,7 +116,6 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:contentDescription="@string/settings_effects_neon_glow_title"
-                    android:labelFor="@id/txtNeonGlowTitle"
                     android:thumbTint="#FFFFFF"
                     android:trackTint="#40FFFFFF"
                     android:minWidth="@dimen/settings_info_touch_size" />
@@ -132,6 +132,7 @@
                 android:layout_marginBottom="12dp">
                 <TextView
                     android:id="@+id/txtMetalGlowTitle"
+                    android:labelFor="@id/switchMetalGlow"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -146,7 +147,6 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:contentDescription="@string/settings_effects_metal_glow_title"
-                    android:labelFor="@id/txtMetalGlowTitle"
                     android:thumbTint="#FFFFFF"
                     android:trackTint="#40FFFFFF"
                     android:minWidth="@dimen/settings_info_touch_size" />
@@ -163,6 +163,7 @@
                 android:layout_marginBottom="12dp">
                 <TextView
                     android:id="@+id/txtThermalGlowTitle"
+                    android:labelFor="@id/switchThermalGlow"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -177,7 +178,6 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:contentDescription="@string/settings_effects_thermal_glow_title"
-                    android:labelFor="@id/txtThermalGlowTitle"
                     android:thumbTint="#FFFFFF"
                     android:trackTint="#40FFFFFF"
                     android:minWidth="@dimen/settings_info_touch_size" />

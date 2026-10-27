@@ -5,6 +5,7 @@ import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -38,7 +39,7 @@ class SettingsXmlHierarchyContractTest {
     }
 
     @Test
-    fun systemAndAdvancedPagesUseCanonicalHeadersAndResourceText() {
+    fun standardizedPagesUseCanonicalHeadersAndResourceText() {
         val strings = elements(parseXml(File(resDirectory, "values/strings.xml")).getElementsByTagName("string"))
             .associate { it.getAttribute("name") to it.textContent }
         for ((layoutName, prefix) in mapOf(
@@ -46,24 +47,13 @@ class SettingsXmlHierarchyContractTest {
             "tab_general_permisos" to "settings_permissions", "tab_general_radio" to "settings_radio",
             "tab_general_exit" to "settings_system_commands", "tab_advanced_status" to "settings_advanced_status",
             "tab_advanced_telemetry" to "settings_telemetry", "tab_advanced_logs" to "settings_logs",
-            "tab_advanced_diagnostics" to "settings_diagnostics", "tab_advanced_android_tweaks" to "settings_android_tweaks"
+            "tab_advanced_diagnostics" to "settings_diagnostics", "tab_advanced_android_tweaks" to "settings_android_tweaks",
+            "tab_appearance_theme_choices" to "settings_theme_visual", "tab_connections_wifi" to "settings_wifi",
+            "tab_user_profile" to "settings_user_profile", "item_wifi_red" to null
         )) {
             val layout = File(resDirectory, "layout/$layoutName.xml")
             val views = elements(parseXml(layout).getElementsByTagName("*"))
-            val title = views.first { it.tagName == "TextView" }
-            val help = title.nextSibling.let { sibling ->
-                generateSequence(sibling) { it.nextSibling }.filterIsInstance<Element>().first()
-            }
-            assertEquals("@style/Text.BL.Settings.PageTitle", title.getAttribute("style"))
-            assertEquals("@style/Text.BL.Settings.Help", help.getAttribute("style"))
-            assertEquals("@string/${prefix}_title", attribute(title, "text"))
-            assertEquals("@string/${prefix}_help", attribute(help, "text"))
-            for (view in listOf(title, help)) {
-                assertEquals("@font/inter", attribute(view, "fontFamily"))
-                assertEquals("false", attribute(view, "includeFontPadding"))
-                assertFalse(view.hasAttributeNS(ANDROID_NAMESPACE, "textSize"))
-                assertFalse(view.hasAttributeNS(ANDROID_NAMESPACE, "textColor"))
-            }
+            if (prefix != null) assertCanonicalHeader(views, prefix)
             for (view in views) for (name in listOf("text", "hint", "contentDescription")) {
                 val value = attribute(view, name) ?: continue
                 assertTrue("${layout.name} literal $name: $value", value.startsWith("@string/") || value == "@null")
@@ -78,37 +68,30 @@ class SettingsXmlHierarchyContractTest {
             "btnGrantAllPermissions", "btnOpenNativeSettings")
     }
 
+    private fun assertCanonicalHeader(views: List<Element>, prefix: String) {
+        val title = views.first { it.tagName == "TextView" }
+        val help = title.nextSibling.let { sibling ->
+            generateSequence(sibling) { it.nextSibling }.filterIsInstance<Element>().first()
+        }
+        assertEquals("@style/Text.BL.Settings.PageTitle", title.getAttribute("style"))
+        assertEquals("@style/Text.BL.Settings.Help", help.getAttribute("style"))
+        assertEquals("@string/${prefix}_title", attribute(title, "text"))
+        assertEquals("@string/${prefix}_help", attribute(help, "text"))
+        for (view in listOf(title, help)) {
+            assertEquals("@font/inter", attribute(view, "fontFamily"))
+            assertEquals("false", attribute(view, "includeFontPadding"))
+            assertFalse(view.hasAttributeNS(ANDROID_NAMESPACE, "textSize"))
+            assertFalse(view.hasAttributeNS(ANDROID_NAMESPACE, "textColor"))
+        }
+    }
+
     @Test
-    fun blockOneUsesCanonicalHeadersResourceTextAndSafeControls() {
-        val strings = elements(parseXml(File(resDirectory, "values/strings.xml")).getElementsByTagName("string"))
-            .associate { it.getAttribute("name") to it.textContent }
-        for ((layoutName, prefix) in mapOf(
-            "tab_appearance_theme_choices.xml" to "settings_theme_visual",
-            "tab_connections_wifi.xml" to "settings_wifi",
-            "tab_user_profile.xml" to "settings_user_profile"
-        )) {
+    fun blockOneKeepsTypographyAndSafeControls() {
+        for (layoutName in listOf("tab_appearance_theme_choices.xml", "tab_connections_wifi.xml", "tab_user_profile.xml")) {
             val views = elements(parseXml(File(resDirectory, "layout/$layoutName")).getElementsByTagName("TextView"))
-            val title = views[0]
-            val help = views[1]
-            assertEquals("@style/Text.BL.Settings.PageTitle", title.getAttribute("style"))
-            assertEquals("@style/Text.BL.Settings.Help", help.getAttribute("style"))
-            assertTrue(title.parentNode === help.parentNode)
-            assertEquals("@string/${prefix}_title", attribute(title, "text"))
-            assertEquals("@string/${prefix}_help", attribute(help, "text"))
             for (view in views) {
                 assertEquals("$layoutName font", "@font/inter", attribute(view, "fontFamily"))
                 assertEquals("$layoutName padding", "false", attribute(view, "includeFontPadding"))
-            }
-        }
-        for (layoutName in listOf("tab_appearance_theme_choices.xml", "tab_connections_wifi.xml",
-            "tab_user_profile.xml", "item_wifi_red.xml")) {
-            val views = elements(parseXml(File(resDirectory, "layout/$layoutName")).getElementsByTagName("*"))
-            for (view in views) for (name in listOf("text", "hint", "contentDescription")) {
-                val value = attribute(view, name) ?: continue
-                assertTrue("$layoutName literal $name: $value", value.startsWith("@string/") || value == "@null")
-                if (value.startsWith("@string/")) {
-                    assertTrue("Missing string: $value", !strings[value.removePrefix("@string/")].isNullOrBlank())
-                }
             }
         }
         assertEffectiveControlHeights("tab_connections_wifi.xml", 56, "btnWifiOff", "btnWifiOn")
@@ -924,10 +907,11 @@ class SettingsXmlHierarchyContractTest {
             val file = File(resDirectory, "layout/$layoutName")
             val switchEl = findElement(file, switchId)
             val desc = attribute(switchEl, "contentDescription")
-            val labelFor = attribute(switchEl, "labelFor")
+            val labelFor = attribute(findElement(file, labelId), "labelFor")
+            assertNull("$switchId must not label its title", attribute(switchEl, "labelFor"))
 
             assertTrue("$layoutName $switchId must have contentDescription", !desc.isNullOrBlank() && desc.startsWith("@string/"))
-            assertEquals("$layoutName $switchId labelFor must point to @id/$labelId", "@id/$labelId", labelFor)
+            assertEquals("$layoutName $labelId must label @id/$switchId", "@id/$switchId", labelFor)
         }
     }
 
