@@ -68,7 +68,7 @@ class InstantConsumptionSelectionTest {
             fun render(): InstantConsumptionResolution {
                 val result = manager.resolvedInstantConsumption(SystemClock.elapsedRealtime())
                 controller.renderVehicleReadings(750, result.reading)
-                if (result.reading == null) assertEquals("—", binding.txtClassicConsumption.text.toString())
+                if (result.reading == null) assertEquals("— L/100 km", binding.txtClassicConsumption.text.toString())
                 else {
                     assertTrue(binding.txtClassicConsumption.text.toString().startsWith("≈"))
                     assertEquals(ConsumptionValidation.UNVALIDATED, result.reading.validation)

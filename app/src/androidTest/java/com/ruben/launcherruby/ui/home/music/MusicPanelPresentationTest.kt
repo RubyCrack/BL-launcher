@@ -310,7 +310,7 @@ class MusicPanelPresentationTest {
             assertTrue(binding.classicConsumptionCell.tooltipText.toString().contains("pendiente de validar"))
             controller.renderVehicleReadings(CarTelemetryManager.UNKNOWN_INT, null)
             assertEquals("— km", binding.txtClassicRange.text.toString())
-            assertEquals("—", binding.txtClassicConsumption.text.toString())
+            assertEquals("— L/100 km", binding.txtClassicConsumption.text.toString())
             controller.renderVehicleReadings(750, InstantConsumptionReading(6.5f, ConsumptionSource.RAISE_PSA))
             root.measure(View.MeasureSpec.makeMeasureSpec((1024 * density).toInt(), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec((600 * density).toInt(), View.MeasureSpec.EXACTLY))

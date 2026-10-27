@@ -29,14 +29,21 @@ def read_events(path):
     wall_day_offset_ms = 0
     previous_wall_ms = None
     fuel_contract = {}
+    session = 0
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if re.search(r"\bSESSION_START\b", line):
+            session += 1
+            fuel_contract = {}
+            wall_day_offset_ms = 0
+            previous_wall_ms = None
+            continue
         if " FUEL_CONTRACT " in line:
             fuel_contract = dict(FIELD.findall(line.split(" FUEL_CONTRACT ", 1)[1]))
             continue
         event = EVENT.search(line)
         if event is None:
             continue
-        fields = {**fuel_contract, **dict(FIELD.findall(event.group(3)))}
+        fields = {**fuel_contract, **dict(FIELD.findall(event.group(3))), "_session": session}
         event_type = event.group(2)
         # Prefer the monotonic sample clock. Old logs have a session-relative
         # +Nms prefix; the earliest log has only a wall clock timestamp.
@@ -73,6 +80,7 @@ def read_events(path):
             fields["_source"] = event_type
             trips.append((elapsed_ms, fields))
         elif event_type == "PSA_TRIP_SAMPLE":
+            fields["_source"] = event_type
             fuel_samples.append((elapsed_ms, fields))
         elif event_type == "GPS_RATE_SUMMARY":
             # This is a window summary, not a timestamped speed sample.
@@ -94,6 +102,39 @@ def nearest_gps(gps, times, elapsed_ms, max_delta_ms):
         return None
     nearest = min(candidates, key=lambda item: abs(item[0] - elapsed_ms))
     return nearest if abs(nearest[0] - elapsed_ms) <= max_delta_ms else None
+
+
+def estimated_consumption(pairs):
+    """Integrate only covered moving intervals; never bridge missing/invalid samples."""
+    totals = {}
+    previous = None
+    for at_ms, fields, fix in pairs:
+        key = (fields.get("_session", 0), fields.get("_source", "PSA_TRIP_SAMPLE"))
+        try:
+            consumption = float(fields.get("instFuelSample", "nan"))
+            speed = float(fix[1]) if fix is not None else float("nan")
+        except (ValueError, TypeError):
+            consumption = speed = float("nan")
+        valid = (fields.get("fuelUnit") == "L/100km" and
+                 math.isfinite(consumption) and 0 <= consumption <= 6553.4 and
+                 math.isfinite(speed) and speed >= 0 and fix is not None and
+                 fix[2].get("_session", 0) == key[0])
+        if not valid:
+            previous = None
+            continue
+        if previous is not None:
+            old_ms, old_key, old_consumption, old_speed = previous
+            elapsed = at_ms - old_ms
+            if old_key == key and 0 < elapsed <= 5000:
+                hours = elapsed / 3_600_000
+                distance = (old_speed + speed) / 2 * hours
+                if distance > 0:
+                    liters = (old_consumption * old_speed + consumption * speed) / 2 * hours / 100
+                    covered_km, covered_liters = totals.get(key, (0.0, 0.0))
+                    totals[key] = (covered_km + distance, covered_liters + liters)
+        previous = (at_ms, key, consumption, speed)
+    return [(key, distance, liters, 100 * liters / distance)
+            for key, (distance, liters) in totals.items()]
 
 
 def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
@@ -136,15 +177,22 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
     gps = usable_gps
     times = [sample[0] for sample in gps]
     verified_fixes.sort(key=lambda sample: sample[0])
-    fix_times = [sample[0] for sample in verified_fixes]
+    fixes_by_session = collections.defaultdict(list)
+    for sample in verified_fixes:
+        fixes_by_session[sample[2].get("_session", 0)].append(sample)
+    fix_times_by_session = {session: [sample[0] for sample in samples]
+                            for session, samples in fixes_by_session.items()}
     observations = fuel_samples if fuel_samples else [row for row in trips if "instFuelSample" in row[1]]
     paired = []
     verified_pairs = []
+    estimate_pairs = []
     for elapsed_ms, fields in observations:
         sample = nearest_gps(gps, times, elapsed_ms, max_delta_ms)
         if sample is not None:
             paired.append((elapsed_ms, fields, sample))
-        verified = nearest_gps(verified_fixes, fix_times, elapsed_ms, max_delta_ms)
+        session = fields.get("_session", 0)
+        verified = nearest_gps(fixes_by_session[session], fix_times_by_session.get(session, []), elapsed_ms, max_delta_ms)
+        estimate_pairs.append((elapsed_ms, fields, verified))
         if verified is not None:
             verified_pairs.append((elapsed_ms, fields, verified))
 
@@ -216,6 +264,13 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
         print(f"  decoded gear=P: {sum(row[1].get('gear') == 'P' for row in moving)}")
     print("Counts refer to emitted CAN events; the same GPS event may pair with several CAN events.")
     print("Pairs do not prove fuel units, temporal coverage, or causality.")
+    estimates = estimated_consumption(estimate_pairs)
+    if not estimates:
+        print("Estimated average fuel: unavailable (insufficient covered moving intervals)")
+    for (session, source), distance, liters, average in estimates:
+        print(f"Estimated average fuel: {average:.2f} L/100km; covered={distance:.6f} km; "
+              f"estimatedFuel={liters:.6f} L; session={session} source={source}; "
+              "estimated/partial, excludes idle; physical accuracy remains unvalidated")
 
 
 def main():

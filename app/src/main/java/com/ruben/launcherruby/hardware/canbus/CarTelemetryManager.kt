@@ -203,6 +203,23 @@ class CarTelemetryManager(
 
     @Volatile private var instantConsumptionSample: TorqueTelemetryParser.ConsumptionSample? = null
 
+    private val averageHistory = com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory(appContext)
+    val averageConsumption get() = averageHistory.reading?.let {
+        if (System.currentTimeMillis() - it.recordedAtMs !in 0..5_000L) it.copy(historical = true) else it
+    }
+    private var averageSampleJob: Job? = null
+
+    fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long) {
+        if (averageSampleJob?.isActive == true) return
+        val instant = resolvedInstantConsumption(nowMs).reading
+        val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
+            ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
+        val reported = currentState().avgConsumption.takeIf { allowsTorque(cachedTelemetrySource) }
+        averageSampleJob = scope.launch(DispatcherProvider.io) {
+            averageHistory.update(nowMs, System.currentTimeMillis(), instant, speed, reported)
+        }
+    }
+
     private val consumptionLogGate = ChangedOrHeartbeatGate(10_000L)
 
     /** Torque PID first, otherwise direct Raise PSA units with unvalidated physical accuracy. */
@@ -391,6 +408,7 @@ class CarTelemetryManager(
     // sincronización. La línea se exporta al USB al detener el registro.
     private fun logTorquePidsToSession(keys: Array<String>, values: FloatArray, count: Int) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        if (!profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)) return
         val now = elapsedRealtime()
         if (now - lastTorqueSessionLogMs < TORQUE_SESSION_LOG_INTERVAL_MS) return
         lastTorqueSessionLogMs = now
@@ -398,7 +416,7 @@ class CarTelemetryManager(
         for (i in 0 until count) {
             sb.append(' ').append(keys[i]).append('=').append(values[i])
         }
-        CanBusDiagnosticLogger.log(sb.toString())
+        CanBusDiagnosticLogger.logObd(sb.toString())
     }
 
     private fun valorExtraParaDump(extras: Bundle, key: String): Any? {

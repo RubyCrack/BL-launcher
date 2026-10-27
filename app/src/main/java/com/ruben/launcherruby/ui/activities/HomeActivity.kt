@@ -332,8 +332,11 @@ class HomeActivity : AppCompatActivity() {
                 override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn
                 override suspend fun checkThermalHealth() = telemetryCoordinator.checkThermalHealth()
                 override fun updateClassic(nowMillis: Long) {
+                    val gps = telemetryCoordinator.speedSnapshot
+                    viewModel.carManager.sampleAverageConsumption(nowMillis, gps.speedKmh?.toDouble(), gps.lastFixAtMs)
                     val reading = viewModel.carManager.resolvedInstantConsumption(nowMillis)
-                    dashboardCoordinator.classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading)
+                    dashboardCoordinator.classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading,
+                        viewModel.carManager.averageConsumption)
                 }
                 override fun updatePerformanceTrip(nowMillis: Long) {
                     val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)

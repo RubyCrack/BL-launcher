@@ -65,6 +65,7 @@ local.properties
 
 # Release notes and templates (managed on GitHub Releases / distribution repo)
 /docs/release_notes_*.md
+!/docs/release_notes_v3_7_7.md
 /docs/releases/
 /docs/releases-repo/
 
@@ -74,5 +75,7 @@ local.properties
 # Ephemeral audit and analysis scripts
 /*.py
 /delete_unused_files.sh
+__pycache__/
+*.pyc
 
 

@@ -566,6 +566,8 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:includeFontPadding="false"
                             android:text="@string/classic_vehicle_range"
                             android:textColor="@color/classic_text_secondary"
                             android:textSize="13sp" />
@@ -573,12 +575,18 @@
                             android:id="@+id/txtClassicRange"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:includeFontPadding="false"
                             android:maxLines="1"
                             android:ellipsize="end"
                             android:text="— km"
                             android:textColor="@color/classic_text_primary"
-                            android:textSize="26sp"
-                            android:textStyle="bold" />
+                            android:textSize="24sp"
+                            android:textStyle="bold"
+                            android:autoSizeTextType="uniform"
+                            android:autoSizeMinTextSize="14sp"
+                            android:autoSizeMaxTextSize="24sp"
+                            android:autoSizeStepGranularity="1sp" />
                     </LinearLayout>
                     <LinearLayout
                         android:id="@+id/classicConsumptionCell"
@@ -591,6 +599,8 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:includeFontPadding="false"
                             android:text="@string/classic_vehicle_consumption"
                             android:textColor="@color/classic_text_secondary"
                             android:textSize="13sp" />
@@ -598,18 +608,50 @@
                             android:id="@+id/txtClassicConsumption"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:includeFontPadding="false"
                             android:maxLines="1"
                             android:ellipsize="end"
-                            android:text="—"
+                            android:text="— L/100 km"
                             android:textColor="@color/classic_text_primary"
-                            android:textSize="26sp"
-                            android:textStyle="bold" />
+                            android:textSize="24sp"
+                            android:textStyle="bold"
+                            android:autoSizeTextType="uniform"
+                            android:autoSizeMinTextSize="14sp"
+                            android:autoSizeMaxTextSize="24sp"
+                            android:autoSizeStepGranularity="1sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_vertical">
                         <TextView
+                            android:id="@+id/txtClassicAverageLabel"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="L/100 km"
+                            android:fontFamily="@font/inter"
+                            android:includeFontPadding="false"
+                            android:text="@string/classic_average_title"
                             android:textColor="@color/classic_text_secondary"
-                            android:textSize="12sp" />
+                            android:textSize="13sp" />
+                        <TextView
+                            android:id="@+id/txtClassicAverage"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:text="@string/classic_average_empty"
+                            android:textColor="@color/classic_text_primary"
+                            android:textSize="24sp"
+                            android:textStyle="bold"
+                            android:autoSizeTextType="uniform"
+                            android:autoSizeMinTextSize="14sp"
+                            android:autoSizeMaxTextSize="24sp"
+                            android:autoSizeStepGranularity="1sp" />
                     </LinearLayout>
                 </LinearLayout>
 

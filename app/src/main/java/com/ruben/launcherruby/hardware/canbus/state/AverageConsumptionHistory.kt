@@ -1,0 +1,97 @@
+package com.ruben.launcherruby.hardware.canbus.state
+
+import android.content.Context
+import com.ruben.launcherruby.core.prefs.Prefs
+import org.json.JSONObject
+
+/** Covered moving intervals only: this is not a whole-trip or idle-inclusive average. */
+internal class FuelAverageAccumulator(var distanceKm: Double = 0.0, var liters: Double = 0.0) {
+    private var previous: Sample? = null
+    private data class Sample(val time: Long, val speed: Double, val consumption: Double)
+    val average: Float? get() = (100.0 * liters / distanceKm).takeIf { distanceKm > 0 && it.isFinite() }?.toFloat()
+    fun pause() { previous = null }
+    fun sample(time: Long, speed: Double?, consumption: Double?): Boolean {
+        if (time <= 0 || speed == null || !speed.isFinite() || speed !in 0.0..300.0 ||
+            consumption == null || !consumption.isFinite() || consumption !in 0.0..6553.4) {
+            pause(); return false
+        }
+        val next = Sample(time, speed, consumption)
+        val old = previous
+        previous = next
+        if (old == null || time - old.time !in 1..5000) return false
+        val hours = (time - old.time) / 3_600_000.0
+        val distance = (old.speed + speed) * 0.5 * hours
+        if (distance <= 0) return false
+        distanceKm += distance
+        liters += (old.consumption * old.speed + consumption * speed) * 0.5 * hours / 100.0
+        return true
+    }
+}
+
+data class AverageConsumptionReading(
+    val litersPer100Km: Float,
+    val source: ConsumptionSource,
+    val estimated: Boolean,
+    val historical: Boolean,
+    val recordedAtMs: Long
+)
+
+/** Called on IO; one atomic preference value stores the vehicle history, shared by profiles. */
+internal class AverageConsumptionHistory(context: Context) {
+    private val context = context.applicationContext
+    @Volatile var reading: AverageConsumptionReading? = null
+        private set
+    private var loaded = false
+    private var accumulator = FuelAverageAccumulator()
+    private var previousSource: ConsumptionSource? = null
+    private var lastSavedAt = 0L
+    private var lastSampleAt = 0L
+    private val prefs get() = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+
+    @Synchronized fun update(now: Long, wallTime: Long, instant: InstantConsumptionReading?, speed: Double?, reported: Float?) {
+        if (!loaded) {
+            loaded = true
+            try {
+                val json = JSONObject(prefs.getString(Prefs.Key.FUEL_AVERAGE_HISTORY, "") ?: "")
+                val value = json.getDouble("value")
+                val distance = json.optDouble("distance", 0.0)
+                val liters = json.optDouble("liters", 0.0)
+                val source = ConsumptionSource.valueOf(json.getString("source"))
+                val at = json.getLong("at")
+                if (json.getString("unit") == "L/100km" && value.isFinite() && value in 0.0..6553.4 && at > 0 &&
+                    distance.isFinite() && distance >= 0 && liters.isFinite() && liters >= 0) {
+                    reading = AverageConsumptionReading(value.toFloat(), source, json.getBoolean("estimated"), true, at)
+                    if (source == ConsumptionSource.RAISE_PSA) accumulator = FuelAverageAccumulator(distance, liters)
+                    previousSource = source
+                }
+            } catch (_: org.json.JSONException) {
+                // Corrupt history must never become a live reading.
+            } catch (_: IllegalArgumentException) {
+                // A source from a newer build is not a supported reading.
+            }
+        }
+        if (now <= lastSampleAt) return
+        lastSampleAt = now
+        if (instant?.source != previousSource) accumulator.pause()
+        previousSource = instant?.source
+        val fresh = when {
+            reported != null && reported.isFinite() && reported in 0f..6553.4f ->
+                AverageConsumptionReading(reported, ConsumptionSource.TORQUE, false, false, wallTime)
+            instant?.source == ConsumptionSource.RAISE_PSA -> {
+                if (accumulator.sample(now, speed, instant.litersPer100Km.toDouble()))
+                    accumulator.average?.let { AverageConsumptionReading(it, ConsumptionSource.RAISE_PSA, true, false, wallTime) }
+                else null
+            }
+            else -> { accumulator.pause(); null }
+        }
+        reading = fresh ?: reading?.copy(historical = true)
+        // shortcut: checkpoint at most every 30 s; abrupt power loss can lose the latest 30 s.
+        if (fresh != null && (lastSavedAt == 0L || now - lastSavedAt >= 30_000)) {
+            val value = JSONObject().put("value", fresh.litersPer100Km.toDouble()).put("unit", "L/100km")
+                .put("source", fresh.source.name).put("estimated", fresh.estimated).put("at", fresh.recordedAtMs)
+                .put("distance", accumulator.distanceKm).put("liters", accumulator.liters)
+            lastSavedAt = now
+            prefs.edit().putString(Prefs.Key.FUEL_AVERAGE_HISTORY, value.toString()).commit()
+        }
+    }
+}

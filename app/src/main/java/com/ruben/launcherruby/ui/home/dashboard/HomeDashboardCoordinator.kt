@@ -39,6 +39,7 @@ import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.maps.location.movingGpsBearing
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -717,7 +718,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal fun onGpsLocationChanged(location: android.location.Location) {
         if (activity == null || detached || destructionPrepared) return
         output?.onDrivingStateChanged?.invoke()
-        classicDashboard?.renderBearing(location.bearing.takeIf { location.hasBearing() })
+        classicDashboard?.renderBearing(location.movingGpsBearing())
     }
 
     internal fun onGpsStatusChanged(status: com.ruben.launcherruby.ui.home.map.HomeGpsStatus) {
