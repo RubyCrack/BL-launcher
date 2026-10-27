@@ -66,6 +66,8 @@ class SettingsSectionAuditTest {
                 R.id.btnUnavailableTweak, R.id.btnCompleteTweak, R.id.btnRestartTweaks, R.id.btnShowRestoreTweaks),
             R.layout.tab_appearance_theme_choices to listOf(R.id.btnGlobalDynamicOff, R.id.btnGlobalDynamicOn),
             R.layout.tab_connections_wifi to listOf(R.id.btnWifiOff, R.id.btnWifiOn),
+            R.layout.tab_connections_obd to listOf(R.id.switchObdEnabled, R.id.btnObdClassic, R.id.btnObdBle, R.id.btnObdSearch,
+                R.id.btnObdDisconnect, R.id.btnObdBluetoothSettings, R.id.btnObdExport),
             R.layout.tab_user_profile to listOf(R.id.btnSwitchProfile, R.id.btnChooseProfile, R.id.btnManageProfiles)
         )
         for (theme in listOf("Light", "Dark")) for (scale in listOf(1f, 1.3f)) {
@@ -103,7 +105,7 @@ class SettingsSectionAuditTest {
                 for (id in ids) {
                     val control = root.findViewById<View>(id)
                     val minimumHeight = when (layout) {
-                        R.layout.tab_user_profile -> 64
+                        R.layout.tab_user_profile, R.layout.tab_connections_obd -> 64
                         R.layout.tab_appearance_theme_choices, R.layout.tab_connections_wifi -> 56
                         else -> 48
                     }

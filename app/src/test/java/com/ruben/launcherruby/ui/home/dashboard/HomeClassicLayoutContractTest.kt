@@ -142,6 +142,20 @@ class HomeClassicLayoutContractTest {
     }
 
     @Test
+    fun volumeCardUsesLocalizedLabelsAndInter() {
+        val card = File("src/main/res/layout/layout_classic_volume_card.xml").readText()
+        assertTrue(openingTag(card, "txtMediaVolume").contains("android:fontFamily=\"@font/inter\""))
+        assertTrue(openingTag(card, "txtMediaVolume").contains("android:text=\"@string/classic_media_volume\""))
+        for ((id, resource) in mapOf(
+            "btnVolumeDown" to "classic_volume_down",
+            "classicVolumeSeek" to "classic_media_volume",
+            "btnVolumeUp" to "classic_volume_up"
+        )) {
+            assertTrue(openingTag(card, id).contains("android:contentDescription=\"@string/$resource\""))
+        }
+    }
+
+    @Test
     fun frequentMusicAndVolumeControlsRemainTouchable() {
         listOf("btnPrev", "btnPlayPause", "btnNext").forEach { id ->
             assertDimensionAtLeast(layout, id, "layout_width", 48)

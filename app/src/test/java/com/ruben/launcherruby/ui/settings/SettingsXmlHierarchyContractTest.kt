@@ -49,7 +49,8 @@ class SettingsXmlHierarchyContractTest {
             "tab_advanced_telemetry" to "settings_telemetry", "tab_advanced_logs" to "settings_logs",
             "tab_advanced_diagnostics" to "settings_diagnostics", "tab_advanced_android_tweaks" to "settings_android_tweaks",
             "tab_appearance_theme_choices" to "settings_theme_visual", "tab_connections_wifi" to "settings_wifi",
-            "tab_user_profile" to "settings_user_profile", "item_wifi_red" to null
+            "tab_user_profile" to "settings_user_profile", "item_wifi_red" to null,
+            "tab_connections_obd" to "settings_obd", "item_obd_device" to null
         )) {
             val layout = File(resDirectory, "layout/$layoutName.xml")
             val views = elements(parseXml(layout).getElementsByTagName("*"))

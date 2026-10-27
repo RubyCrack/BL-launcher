@@ -30,9 +30,10 @@
             android:layout_width="108dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="12dp"
+            android:fontFamily="@font/inter"
             android:includeFontPadding="false"
             android:maxLines="2"
-            android:text="Volumen multimedia"
+            android:text="@string/classic_media_volume"
             android:textColor="@color/classic_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -42,7 +43,7 @@
             android:layout_width="64dp"
             android:layout_height="64dp"
             android:background="@drawable/bg_classic_dock_button"
-            android:contentDescription="Bajar volumen"
+            android:contentDescription="@string/classic_volume_down"
             android:padding="12dp"
             android:src="@android:drawable/ic_lock_silent_mode"
             app:tint="@color/classic_text_primary" />
@@ -54,7 +55,7 @@
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:layout_marginEnd="8dp"
-            android:contentDescription="Volumen multimedia"
+            android:contentDescription="@string/classic_media_volume"
             android:max="15"
             android:progress="8"
             android:progressDrawable="@drawable/bg_classic_volume_track"
@@ -65,7 +66,7 @@
             android:layout_width="64dp"
             android:layout_height="64dp"
             android:background="@drawable/bg_classic_dock_button"
-            android:contentDescription="Subir volumen"
+            android:contentDescription="@string/classic_volume_up"
             android:padding="12dp"
             android:src="@android:drawable/ic_lock_silent_mode_off"
             app:tint="@color/classic_text_primary" />

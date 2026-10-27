@@ -135,6 +135,8 @@ object Prefs {
 
         // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
         const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar" | "torque"
+        const val OBD_ENABLED = "obd_enabled"
+        const val FUEL_AVERAGE_HISTORY = "fuel_average_history"
     }
 
     object Default {
@@ -186,7 +188,7 @@ object Prefs {
         const val NOCHE_HORA_FIN  = 7
 
         const val DASHBOARD_TIPO  = "classic"
-        const val PERFORMANCE_TACHO_WIDGET = "tacho"
+        const val PERFORMANCE_TACHO_WIDGET = "safety"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
         const val PKG_SEARCH      = "com.android.chrome"
@@ -238,6 +240,7 @@ object Prefs {
         const val AUTO_START_CAN_LOG = true
         const val MEMORY_INACTIVITY = "5m"
         const val TELEMETRY_SOURCE    = "auto"
+        const val OBD_ENABLED = false
     }
 
     const val BG_MODE_OFF = 0

@@ -45,7 +45,7 @@
                 android:paddingStart="12dp"
                 android:paddingTop="4dp"
                 android:text="@string/settings_sidebar_title"
-                android:textColor="#80FFFFFF"
+                android:textColor="#BBFFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 

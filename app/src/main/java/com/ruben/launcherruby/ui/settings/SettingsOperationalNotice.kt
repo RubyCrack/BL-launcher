@@ -42,5 +42,6 @@ internal data class SettingsOperationalNoticeInput(
     val notificationListenerEnabled: Boolean,
     val telemetryStatus: LauncherEventBus.TelemetryStatus,
     val appStates: List<LauncherDiagnostics.AppState>,
-    val dismissedIds: Set<SettingsOperationalNotice.Id>
+    val dismissedIds: Set<SettingsOperationalNotice.Id>,
+    val obdEnabled: Boolean
 )

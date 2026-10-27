@@ -42,7 +42,18 @@ class SettingsSidebarController(
         val update = Runnable {
             pendingPillUpdate = null
             applySelectionPill(activeButton, transitionsEnabled)
-            binding.sidebarScrollView.smoothScrollTo(0, activeButton.top)
+            val scroll = binding.sidebarScrollView
+            val target = when {
+                activeButton.top < scroll.scrollY -> activeButton.top
+                activeButton.bottom > scroll.scrollY + scroll.height -> activeButton.bottom - scroll.height
+                else -> scroll.scrollY
+            }
+            if (transitionsEnabled && target != scroll.scrollY) {
+                scroll.smoothScrollTo(0, target)
+            } else {
+                scroll.smoothScrollBy(0, 0, 0)
+                if (target != scroll.scrollY) scroll.scrollTo(0, target)
+            }
         }
         pendingPillUpdate = update
         binding.sidebar.post(update)

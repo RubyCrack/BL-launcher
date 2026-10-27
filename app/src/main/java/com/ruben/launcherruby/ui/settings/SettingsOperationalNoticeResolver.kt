@@ -6,7 +6,7 @@ import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 internal class SettingsOperationalNoticeResolver {
     fun resolve(input: SettingsOperationalNoticeInput): List<SettingsOperationalNotice> = buildList {
         addMapNotice(input)
-        if (input.telemetrySource == TORQUE_SOURCE && !input.torqueLaunchable) {
+        if (input.obdEnabled && input.telemetrySource == TORQUE_SOURCE && !input.torqueLaunchable) {
             add(torqueUnavailableNotice())
         }
         if (!input.locationPermissionGranted) add(locationPermissionNotice())

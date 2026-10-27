@@ -14,6 +14,11 @@ import java.lang.reflect.Modifier
  * Tests JVM puros (sin Android): [Prefs.Key] son `const val String`, legibles por reflexión.
  */
 class PrefsScopeTest {
+    @Test fun obdActivationIsGlobalAndOptIn() {
+        assertTrue(Prefs.Key.OBD_ENABLED in PrefsScope.GLOBAL)
+        assertTrue(Prefs.Key.OBD_ENABLED !in PrefsScope.PROFILED)
+        assertEquals(false, Prefs.Default.OBD_ENABLED)
+    }
 
     /** Todas las constantes String declaradas en Prefs.Key, leídas por reflexión. */
     private fun clavesDeclaradas(): Set<String> =

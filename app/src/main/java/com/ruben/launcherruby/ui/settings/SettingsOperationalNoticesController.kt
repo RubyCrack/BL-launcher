@@ -133,6 +133,7 @@ internal class SettingsOperationalNoticesController(
             SettingsOperationalNoticeInput(
                 map = diagnostics.maps,
                 torqueLaunchable = diagnostics.torqueLaunchable,
+                obdEnabled = profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED),
                 telemetrySource = profilePrefs.getString(
                     Prefs.Key.TELEMETRY_SOURCE,
                     Prefs.Default.TELEMETRY_SOURCE

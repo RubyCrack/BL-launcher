@@ -11,6 +11,12 @@ import org.junit.Test
 class SettingsOperationalNoticeResolverTest {
     private val resolver = SettingsOperationalNoticeResolver()
 
+    @Test fun disabledObdSuppressesMissingTorqueButPreservesOtherNotices() {
+        val notices = resolver.resolve(input(obdEnabled = false, torqueLaunchable = false,
+            telemetrySource = "torque", locationPermissionGranted = false))
+        assertEquals(listOf(SettingsOperationalNotice.Id.LOCATION_PERMISSION), notices.map { it.id })
+    }
+
     @Test fun pendingEnvironmentDoesNotHideFatalRuntimeEvidenceOrInventANetworkIssue() {
         val pending = mapState().copy(environment = null)
         assertTrue(resolver.resolve(input(map = pending)).isEmpty())
@@ -107,7 +113,8 @@ class SettingsOperationalNoticeResolverTest {
         notificationListenerEnabled: Boolean = true,
         telemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
         appStates: List<LauncherDiagnostics.AppState> = emptyList(),
-        dismissedIds: Set<SettingsOperationalNotice.Id> = emptySet()
+        dismissedIds: Set<SettingsOperationalNotice.Id> = emptySet(),
+        obdEnabled: Boolean = true
     ) = SettingsOperationalNoticeInput(
         map = map,
         torqueLaunchable = torqueLaunchable,
@@ -116,7 +123,8 @@ class SettingsOperationalNoticeResolverTest {
         notificationListenerEnabled = notificationListenerEnabled,
         telemetryStatus = telemetryStatus,
         appStates = appStates,
-        dismissedIds = dismissedIds
+        dismissedIds = dismissedIds,
+        obdEnabled = obdEnabled
     )
 
     private fun mapState(
