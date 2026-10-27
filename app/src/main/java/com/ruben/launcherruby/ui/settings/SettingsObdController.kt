@@ -1,0 +1,286 @@
+package com.ruben.launcherruby.ui.settings
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.obd.*
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+internal class SettingsObdController(
+    private val activity: AppCompatActivity,
+    private val styler: SettingsUiStyler,
+    private val guard: DrivingActionGuard,
+    private val requestPermissions: (Array<String>) -> Unit,
+    private val export: (String) -> Unit
+) {
+    private val discovery = ObdDiscovery(activity)
+    private val prefs = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
+    private var binding: TabConnectionsObdBinding? = null
+    private var owner: Job? = null
+    private var scope: CoroutineScope? = null
+    private var operation: Job? = null
+    private var kind = ObdConnectionKind.BLE
+    private var trace = ObdTrace(CanBusDiagnosticLogger::logObd)
+    private var generation = 0
+    private val devices = linkedMapOf<String, TextView>()
+    private val identifiedDevices = mutableSetOf<String>()
+
+    fun bind(view: TabConnectionsObdBinding): Job {
+        pause()
+        val activation = ++generation
+        binding = view
+        devices.clear()
+        view.obdDevices.removeAllViews()
+        view.obdEmpty.setText(R.string.settings_obd_no_devices)
+        view.obdEmpty.visibility = android.view.View.VISIBLE
+        view.switchObdEnabled.setOnCheckedChangeListener(null)
+        view.switchObdEnabled.isChecked = obdEnabled()
+        view.switchObdEnabled.setOnCheckedChangeListener { _, enabled ->
+            prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, enabled).apply()
+            if (!enabled) disconnect()
+            applyEnabled(view, enabled)
+        }
+        view.btnObdClassic.setOnClickListener { chooseKind(ObdConnectionKind.CLASSIC) }
+        view.btnObdBle.setOnClickListener { chooseKind(ObdConnectionKind.BLE) }
+        view.btnObdSearch.setOnClickListener {
+            guard.runWhenStationary(activity.getString(R.string.settings_obd_search_action)) {
+                if (generation == activation && binding === view) search()
+            }
+        }
+        view.btnObdDisconnect.setOnClickListener { disconnect() }
+        view.btnObdBluetoothSettings.setOnClickListener {
+            guard.runWhenStationary(activity.getString(R.string.settings_obd_bluetooth_action)) {
+                if (generation != activation || binding !== view) return@runWhenStationary
+                runCatching { activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                    .onFailure { view.obdStatus.setText(R.string.settings_obd_settings_unavailable) }
+            }
+        }
+        view.btnObdExport.setOnClickListener {
+            guard.runWhenStationary(activity.getString(R.string.settings_obd_export_action)) {
+                if (generation == activation && binding === view) export(trace.snapshot())
+            }
+        }
+        styleKind(view)
+        view.btnObdDisconnect.isEnabled = false
+        applyEnabled(view, obdEnabled())
+        return activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            coroutineScope {
+                scope = this
+                try { awaitCancellation() }
+                finally {
+                    if (generation == activation && binding === view) {
+                        releaseView(view)
+                    }
+                }
+            }
+        }.also { owner = it }
+    }
+
+    fun pause() {
+        binding?.let(::releaseView)
+        generation++
+        operation?.cancel()
+        operation = null
+        owner?.cancel()
+        owner = null
+    }
+
+    private fun releaseView(view: TabConnectionsObdBinding) {
+        binding = null
+        scope = null
+        devices.clear()
+        listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch, view.btnObdDisconnect,
+            view.btnObdBluetoothSettings, view.btnObdExport).forEach { it.setOnClickListener(null) }
+        view.obdDevices.removeAllViews()
+        view.switchObdEnabled.setOnCheckedChangeListener(null)
+    }
+
+    private fun obdEnabled(): Boolean = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+
+    private fun applyEnabled(view: TabConnectionsObdBinding, enabled: Boolean) {
+        listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch).forEach { it.isEnabled = enabled }
+        if (!enabled) {
+            view.btnObdDisconnect.isEnabled = false
+            view.obdDevices.removeAllViews()
+            devices.clear()
+            view.obdEmpty.visibility = android.view.View.VISIBLE
+        }
+        view.obdStatus.setText(if (enabled) R.string.settings_obd_ready else R.string.settings_obd_disabled)
+    }
+
+    private fun chooseKind(value: ObdConnectionKind) {
+        val view = binding ?: return
+        disconnect()
+        kind = value
+        devices.clear()
+        view.obdDevices.removeAllViews()
+        view.obdEmpty.visibility = android.view.View.VISIBLE
+        view.obdStatus.setText(R.string.settings_obd_ready)
+        styleKind(view)
+    }
+
+    private fun styleKind(view: TabConnectionsObdBinding) {
+        styler.applySegmentOptionState(view.btnObdClassic, kind == ObdConnectionKind.CLASSIC)
+        styler.applySegmentOptionState(view.btnObdBle, kind == ObdConnectionKind.BLE)
+    }
+
+    private fun search() {
+        val view = binding ?: return
+        if (!obdEnabled()) return
+        val missing = ObdDiscovery.requiredPermissions().filter {
+            ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            view.obdStatus.setText(R.string.settings_obd_permission_help)
+            requestPermissions(missing.toTypedArray())
+            return
+        }
+        val adapter = discovery.adapter
+        if (adapter == null) { view.obdStatus.setText(R.string.settings_obd_unavailable); return }
+        try {
+            if (!adapter.isEnabled) { view.obdStatus.setText(R.string.settings_obd_bluetooth_off); return }
+            if (android.os.Build.VERSION.SDK_INT < 31 &&
+                activity.getSystemService(LocationManager::class.java)?.isLocationEnabled != true) {
+                view.obdStatus.setText(R.string.settings_obd_location_off)
+                return
+            }
+        } catch (_: SecurityException) { view.obdStatus.setText(R.string.settings_obd_permission_help); return }
+        devices.clear()
+        view.obdDevices.removeAllViews()
+        view.obdEmpty.visibility = android.view.View.VISIBLE
+        view.obdStatus.setText(R.string.settings_obd_scanning)
+        val selectedKind = kind
+        startOperation(view) {
+            discovery.scan(selectedKind) { device ->
+                if (binding === view && kind == selectedKind) addDevice(view, device)
+            }
+            if (binding === view) view.obdStatus.text = activity.getString(R.string.settings_obd_scan_complete, devices.size)
+        }
+    }
+
+    private fun addDevice(view: TabConnectionsObdBinding, device: ObdDevice) {
+        val existing = devices[device.address]
+        // shortcut: cap the diagnostic list at 40 devices; paginate if crowded sites require more.
+        if (existing == null && devices.size == 40) return
+        val row = existing ?: LayoutInflater.from(activity).inflate(R.layout.item_obd_device, view.obdDevices, false) as TextView
+        val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
+        val type = activity.getString(if (kind == ObdConnectionKind.BLE) R.string.settings_obd_ble else R.string.settings_obd_classic)
+        val signal = device.rssi?.let { activity.getString(R.string.settings_obd_rssi, it) }
+            ?: activity.getString(if (device.bonded) R.string.settings_obd_paired else R.string.settings_obd_discovered)
+        val identified = device.address in identifiedDevices
+        val hasObdIcon = identified || device.isObdCandidate
+        val details = when {
+            identified -> activity.getString(R.string.settings_obd_device_identified, signal)
+            device.isObdCandidate -> activity.getString(R.string.settings_obd_device_candidate, signal)
+            else -> signal
+        }
+        row.text = activity.getString(R.string.settings_obd_device_row, name, type, device.address.takeLast(5), details)
+        row.contentDescription = row.text
+        applyObdIcon(row, hasObdIcon, styler.isLightThemeActive())
+        val activation = generation
+        val discoveredKind = kind
+        row.setOnClickListener {
+            guard.runWhenStationary(activity.getString(R.string.settings_obd_connect_action)) {
+                if (generation == activation && binding === view && kind == discoveredKind) connect(device, discoveredKind)
+            }
+        }
+        devices[device.address] = row
+        view.obdEmpty.visibility = android.view.View.GONE
+        if (existing == null) view.obdDevices.addView(row)
+        styler.applyCommonTabStyle(row)
+        styler.applyLightThemeContrast(row)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun connect(device: ObdDevice, selectedKind: ObdConnectionKind) {
+        val view = binding ?: return
+        if (!obdEnabled()) return
+        val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
+        view.obdStatus.text = activity.getString(R.string.settings_obd_connecting, name)
+        trace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
+            event("SESSION transport=$selectedKind device_suffix=${device.address.takeLast(5)}")
+        }
+        startOperation(view) {
+            val remote = discovery.adapter?.getRemoteDevice(device.address) ?: error("Bluetooth unavailable")
+            val transport = when (selectedKind) {
+                ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote)
+                ObdConnectionKind.BLE -> BleObdTransport(activity, remote, trace::event)
+            }
+            ObdProbe.run(transport, trace,
+                onLinked = { if (binding === view) view.obdStatus.text = activity.getString(R.string.settings_obd_linked, name) },
+                onIdentity = {
+                    if (binding === view) {
+                        identifiedDevices += device.address
+                        addDevice(view, device)
+                        view.obdStatus.text = activity.getString(R.string.settings_obd_identity, name, it)
+                    }
+                })
+        }
+    }
+
+    private fun startOperation(view: TabConnectionsObdBinding, block: suspend () -> Unit) {
+        val currentScope = scope ?: return
+        val previous = operation
+        previous?.cancel()
+        val next = currentScope.launch(start = CoroutineStart.LAZY) {
+            previous?.join()
+            if (binding === view) view.btnObdDisconnect.isEnabled = true
+            try { block() }
+            catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: SecurityException) { showFailure(view, R.string.settings_obd_permission_help, failure) }
+            catch (failure: ObdUnsupportedGattException) { showFailure(view, R.string.settings_obd_gatt_unsupported, failure) }
+            catch (failure: ObdIdentityException) { showFailure(view, R.string.settings_obd_unrecognized, failure) }
+            catch (failure: Exception) { showFailure(view, R.string.settings_obd_failed, failure) }
+            finally { if (binding === view) view.btnObdDisconnect.isEnabled = false }
+        }
+        operation = next
+        view.btnObdDisconnect.isEnabled = true
+        next.start()
+    }
+
+    private fun showFailure(view: TabConnectionsObdBinding, message: Int, failure: Exception) {
+        trace.event("ERROR ${failure.javaClass.simpleName}: ${failure.message}")
+        if (binding === view) view.obdStatus.setText(message)
+    }
+
+    private fun disconnect() {
+        operation?.cancel()
+        binding?.let {
+            it.btnObdDisconnect.isEnabled = false
+            it.obdStatus.setText(R.string.settings_obd_disconnected)
+        }
+    }
+
+    companion object {
+        internal fun applyObdIcon(row: TextView, visible: Boolean, lightTheme: Boolean) {
+            val icon = if (visible) {
+                ContextCompat.getDrawable(row.context, if (lightTheme) R.drawable.obd_b else R.drawable.obd_w)?.apply {
+                    val size = (48 * row.resources.displayMetrics.density).toInt()
+                    setBounds(0, 0, size, size)
+                }
+            } else null
+            row.compoundDrawableTintList = null
+            row.setCompoundDrawablesRelative(icon, null, null, null)
+            row.compoundDrawablePadding = if (visible) (12 * row.resources.displayMetrics.density).toInt() else 0
+        }
+    }
+}

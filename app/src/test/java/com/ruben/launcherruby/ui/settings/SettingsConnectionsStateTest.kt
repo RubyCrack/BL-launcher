@@ -5,6 +5,17 @@ import org.junit.Test
 
 class SettingsConnectionsStateTest {
 
+    @Test fun obdStopsBeforeLeavingAndOnPauseAndResumesWithoutWifi() {
+        val state = SettingsConnectionsState()
+        assertEquals(listOf(SettingsConnectionsAction.SHOW_OBD), state.select(SettingsConnectionTab.OBD))
+        assertEquals(listOf(SettingsConnectionsAction.STOP_OBD), state.onPause())
+        assertEquals(emptyList<SettingsConnectionsAction>(), state.onPause())
+        assertEquals(listOf(SettingsConnectionsAction.SHOW_OBD), state.onResume())
+        assertEquals(listOf(SettingsConnectionsAction.STOP_OBD, SettingsConnectionsAction.SHOW_RADIO),
+            state.select(SettingsConnectionTab.RADIO))
+        assertEquals(SettingsRoute(SettingsSection.CONNECTIONS, "obd"), SettingsNavigationPolicy.restore("connections", "obd"))
+    }
+
     @Test
     fun initialWifiSelectionShowsWifi() {
         val state = SettingsConnectionsState()

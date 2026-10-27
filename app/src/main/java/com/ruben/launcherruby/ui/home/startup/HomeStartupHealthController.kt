@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
+import android.content.Context
 
 class HomeStartupHealthController(
     private val activity: AppCompatActivity,
@@ -42,10 +44,12 @@ class HomeStartupHealthController(
                         add("GPS sin permiso")
                     }
                     HomeStartupMapWarningPolicy.resolve(MapDiagnostics.inspect(appContext))?.let(::add)
-                    addTelemetryIssue(carManager.state.value)
                 }
-            }
+            }.toMutableList()
             if (activity.isDestroyed || activity.isFinishing) return@launch
+            val obdEnabled = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+                .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+            HomeStartupObdWarningPolicy.resolve(obdEnabled, carManager.state.value)?.let(issues::add)
 
             if (issues.isNotEmpty()) {
                 healthToastShown = true
@@ -57,19 +61,18 @@ class HomeStartupHealthController(
         }
     }
 
-    private fun MutableList<String>.addTelemetryIssue(state: CarTelemetryManager.CarState) {
-        if (!state.torqueInstalled) {
-            add("Torque no instalado")
-            return
-        }
-        if (state.obdTimedOut && !state.everReceivedObd) {
-            add("Torque sin datos")
-        }
-    }
-
     private companion object {
         private const val STARTUP_HEALTH_DELAY_MS = 7_000L
         private const val MAX_VISIBLE_ISSUES = 3
+    }
+}
+
+internal object HomeStartupObdWarningPolicy {
+    fun resolve(enabled: Boolean, state: CarTelemetryManager.CarState): String? = when {
+        !enabled -> null
+        !state.torqueInstalled -> "Torque no instalado"
+        state.obdTimedOut && !state.everReceivedObd -> "Torque sin datos"
+        else -> null
     }
 }
 

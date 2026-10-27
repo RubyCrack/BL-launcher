@@ -172,7 +172,8 @@ object LauncherDiagnostics {
             ownPackage = appContext.packageName,
             torqueInstalled = static.torqueInstalled,
             notificationListenerEnabled = static.notificationListenerEnabled,
-            health = health
+            health = health,
+            obdEnabled = profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
         )
 
         return Snapshot(
@@ -488,6 +489,7 @@ object LauncherDiagnostics {
         "mapStyle" to profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE),
         "mapFusion" to profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON).toString(),
         "telemetrySource" to profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE),
+        "obdEnabled" to profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED).toString(),
         "radioRealMode" to profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE).toString(),
         "musicProgress" to profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE),
         "waveMode" to profilePrefs.getString(Prefs.Key.WAVE_MODE, Prefs.Default.WAVE_MODE),
@@ -496,14 +498,15 @@ object LauncherDiagnostics {
         "musicCanvasIntensity" to profilePrefs.getString(Prefs.Key.MUSIC_CANVAS_INTENSITY, Prefs.Default.MUSIC_CANVAS_INTENSITY)
     )
 
-    private fun buildAlerts(
+    internal fun buildAlerts(
         maps: MapDiagnostics.State,
         permissions: List<Pair<String, Boolean>>,
         apps: List<AppState>,
         ownPackage: String,
         torqueInstalled: Boolean,
         notificationListenerEnabled: Boolean,
-        health: LauncherEventBus.HealthState
+        health: LauncherEventBus.HealthState,
+        obdEnabled: Boolean
     ): List<String> = buildList {
         if (maps.isApiKeyMissing) add("Maps sin API key")
         if (maps.isPlayServicesUnavailable) add("Play Services: ${maps.playServicesStatus}")
@@ -511,7 +514,7 @@ object LauncherDiagnostics {
         maps.lastError?.let { add("Maps error: $it") }
         permissions.filterNot { it.second }.forEach { (label, _) -> add("Permiso pendiente: $label") }
         if (!notificationListenerEnabled) add("Notification Listener OFF")
-        if (!torqueInstalled) add("Torque Pro no instalado")
+        if (obdEnabled && !torqueInstalled) add("Torque Pro no instalado")
         // Solo apps configuradas hacia un paquete externo real: ignoramos las sin
         // configurar ("--") y las que apuntan al propio launcher (default de perfil),
         // que no son un fallo sino ausencia de configuración.

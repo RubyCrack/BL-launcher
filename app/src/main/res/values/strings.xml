@@ -1,5 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- OBD II: sesión diagnóstica de conexión, sin sondeo de PIDs. -->
+    <string name="settings_obd_title">OBD II</string>
+    <string name="settings_obd_enabled">Activar OBD</string>
+    <string name="settings_obd_enabled_help">Con OBD activado, sus eventos se añaden al registro CAN mientras esté grabando. Al desactivarlo se cierra la conexión y se ocultan los avisos de Torque.</string>
+    <string name="settings_obd_disabled">OBD desactivado. Actívalo para buscar y conectar el adaptador.</string>
+    <string name="section_tab_obd">OBD II</string>
+    <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar su respuesta. Para la entrada iOS de tu VGATE, prueba BLE. Esta prueba identifica el adaptador; todavía no comprueba la ECU ni lee PIDs.</string>
+    <string name="settings_obd_classic">Bluetooth clásico</string>
+    <string name="settings_obd_ble">BLE</string>
+    <string name="settings_obd_ready">Pulsa Buscar con el vehículo detenido. La sesión se cierra al salir de esta pestaña.</string>
+    <string name="settings_obd_search">Buscar</string>
+    <string name="settings_obd_disconnect">Desconectar</string>
+    <string name="settings_obd_devices_title">Dispositivos disponibles</string>
+    <string name="settings_obd_no_devices">Sin dispositivos. Enciende el adaptador y libera su conexión en el móvil u otra app.</string>
+    <string name="settings_obd_bluetooth_settings">Bluetooth de Android</string>
+    <string name="settings_obd_export">Exportar registro</string>
+    <string name="settings_obd_permission_help">Se necesitan permisos para buscar y conectar. Tras concederlos, pulsa Buscar de nuevo.</string>
+    <string name="settings_obd_unavailable">La radio no ofrece Bluetooth a las aplicaciones.</string>
+    <string name="settings_obd_bluetooth_off">Bluetooth está apagado. Actívalo en Bluetooth de Android.</string>
+    <string name="settings_obd_location_off">Activa la ubicación de Android para descubrir dispositivos Bluetooth.</string>
+    <string name="settings_obd_scanning">Buscando dispositivos…</string>
+    <string name="settings_obd_scan_complete">Búsqueda terminada: %1$d dispositivos (máximo 40). Toca el adaptador para conectar.</string>
+    <string name="settings_obd_unnamed">Dispositivo sin nombre</string>
+    <string name="settings_obd_rssi">Señal %1$d dBm</string>
+    <string name="settings_obd_paired">Emparejado</string>
+    <string name="settings_obd_discovered">Detectado</string>
+    <string name="settings_obd_device_row">%1$s\n%2$s · %3$s · %4$s</string>
+    <string name="settings_obd_device_candidate">%1$s · Posible OBD</string>
+    <string name="settings_obd_device_identified">%1$s · OBD identificado</string>
+    <string name="settings_obd_connecting">Conectando con %1$s…</string>
+    <string name="settings_obd_linked">%1$s conectado. Esperando identificación del ELM…</string>
+    <string name="settings_obd_identity">%1$s responde: %2$s. ECU todavía sin comprobar.</string>
+    <string name="settings_obd_disconnected">Sesión desconectada.</string>
+    <string name="settings_obd_timeout">El adaptador no ha respondido a tiempo. Comprueba que otra app no esté conectada.</string>
+    <string name="settings_obd_gatt_unsupported">El dispositivo BLE no ofrece el servicio OBD compatible. Exporta el registro para revisar sus servicios.</string>
+    <string name="settings_obd_unrecognized">Se recibieron datos, pero no una identificación ELM reconocible. Revisa el registro.</string>
+    <string name="settings_obd_failed">No se pudo completar la conexión o se ha perdido. Revisa Bluetooth y el registro.</string>
+    <string name="settings_obd_settings_unavailable">Los ajustes Bluetooth de Android no están disponibles en esta radio.</string>
+    <string name="settings_obd_exported">Registro OBD exportado.</string>
+    <string name="settings_obd_export_failed">No se pudo guardar el registro OBD.</string>
+    <string name="settings_obd_search_action">buscar el adaptador OBD</string>
+    <string name="settings_obd_connect_action">conectar el adaptador OBD</string>
+    <string name="settings_obd_bluetooth_action">abrir los ajustes Bluetooth</string>
+    <string name="settings_obd_export_action">exportar el registro OBD</string>
     <string name="settings_display_schedule">Horario</string>
     <string name="settings_display_system_brightness">Sistema</string>
     <string name="settings_display_no">No</string>
@@ -457,4 +501,18 @@
     <string name="settings_music_bg_off">Apagado</string>
     <string name="settings_music_bg_theme">Tema</string>
     <string name="settings_music_bg_music">Música</string>
+    <!-- Volumen multimedia del cuadro clásico -->
+    <string name="classic_media_volume">Volumen multimedia</string>
+    <string name="classic_volume_down">Bajar volumen</string>
+    <string name="classic_volume_up">Subir volumen</string>
+    <!-- Classic: persisted average is distinct from live instantaneous consumption. -->
+    <string name="classic_average_title">Media</string>
+    <string name="classic_average_estimated">Media est.</string>
+    <string name="classic_average_historical">Última media</string>
+    <string name="classic_average_value">≈ %1$.1f L/100 km</string>
+    <string name="classic_average_reported_value">%1$.1f L/100 km</string>
+    <string name="classic_average_reported_description">Media comunicada por Torque: %1$s. Actualizada: %2$s.</string>
+    <string name="classic_average_empty">— L/100 km</string>
+    <string name="classic_average_description">Media guardada: %1$s. Actualizada: %2$s. Estimación de tramos con señal, sin consumo al ralentí.</string>
+    <string name="classic_average_unavailable">Consumo medio no disponible</string>
 </resources>

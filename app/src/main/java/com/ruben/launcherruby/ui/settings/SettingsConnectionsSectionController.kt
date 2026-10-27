@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.SectionConnectionsBinding
 import com.ruben.launcherruby.databinding.TabConnectionsWifiBinding
+import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
 
 internal class SettingsConnectionsSectionController(
@@ -14,6 +15,7 @@ internal class SettingsConnectionsSectionController(
     private val tabHost: SettingsTabHostController,
     private val generalController: SettingsGeneralController,
     private val wifiController: SettingsWifiController,
+    private val obdController: SettingsObdController,
     private val styler: SettingsUiStyler,
     private val updateTab: (TextView, Boolean) -> Unit,
     private val onTabChanged: (String) -> Unit
@@ -32,6 +34,7 @@ internal class SettingsConnectionsSectionController(
 
         section.tabWifi.setOnClickListener { select(SettingsConnectionTab.WIFI) }
         section.tabRadio.setOnClickListener { select(SettingsConnectionTab.RADIO) }
+        section.tabObd.setOnClickListener { select(SettingsConnectionTab.OBD) }
 
         applySelection(section, resolveTab(initialTab), state.select(resolveTab(initialTab)))
         rootContainer.addView(section.root)
@@ -65,9 +68,9 @@ internal class SettingsConnectionsSectionController(
         tab: SettingsConnectionTab,
         actions: List<SettingsConnectionsAction>
     ) {
-        val isWifi = tab == SettingsConnectionTab.WIFI
-        updateTab(section.tabWifi, isWifi)
-        updateTab(section.tabRadio, !isWifi)
+        updateTab(section.tabWifi, tab == SettingsConnectionTab.WIFI)
+        updateTab(section.tabRadio, tab == SettingsConnectionTab.RADIO)
+        updateTab(section.tabObd, tab == SettingsConnectionTab.OBD)
         onTabChanged(tab.routeKey)
         applyActions(section, actions)
     }
@@ -81,6 +84,8 @@ internal class SettingsConnectionsSectionController(
                 SettingsConnectionsAction.STOP_WIFI -> wifiController.pauseSection()
                 SettingsConnectionsAction.SHOW_WIFI -> showWifi(section.connectionsContenido)
                 SettingsConnectionsAction.SHOW_RADIO -> showRadio(section.connectionsContenido)
+                SettingsConnectionsAction.STOP_OBD -> obdController.pause()
+                SettingsConnectionsAction.SHOW_OBD -> showObd(section.connectionsContenido)
             }
         }
     }
@@ -110,15 +115,23 @@ internal class SettingsConnectionsSectionController(
         )
     }
 
-    private fun resolveTab(initialTab: String): SettingsConnectionTab =
-        if (initialTab == RADIO_ROUTE_KEY) {
-            SettingsConnectionTab.RADIO
-        } else {
-            SettingsConnectionTab.WIFI
-        }
+    private fun showObd(container: FrameLayout) {
+        tabHost.show(container, "conn_obd", R.layout.tab_connections_obd,
+            onShow = { view -> obdController.bind(TabConnectionsObdBinding.bind(view)) }, init = {})
+    }
+
+    private fun resolveTab(initialTab: String): SettingsConnectionTab = when (initialTab) {
+        RADIO_ROUTE_KEY -> SettingsConnectionTab.RADIO
+        "obd" -> SettingsConnectionTab.OBD
+        else -> SettingsConnectionTab.WIFI
+    }
 
     private val SettingsConnectionTab.routeKey: String
-        get() = if (this == SettingsConnectionTab.RADIO) RADIO_ROUTE_KEY else WIFI_ROUTE_KEY
+        get() = when (this) {
+            SettingsConnectionTab.RADIO -> RADIO_ROUTE_KEY
+            SettingsConnectionTab.WIFI -> WIFI_ROUTE_KEY
+            SettingsConnectionTab.OBD -> "obd"
+        }
 
     private companion object {
         private const val WIFI_ROUTE_KEY = "wifi"

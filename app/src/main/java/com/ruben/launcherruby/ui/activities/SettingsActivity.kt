@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
@@ -40,6 +41,7 @@ import com.ruben.launcherruby.ui.settings.SettingsAppSelectorController
 import com.ruben.launcherruby.ui.settings.SettingsAppearanceSectionController
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
 import com.ruben.launcherruby.ui.settings.SettingsConnectionsSectionController
+import com.ruben.launcherruby.ui.settings.SettingsObdController
 import com.ruben.launcherruby.ui.settings.SettingsHealthActionsController
 import com.ruben.launcherruby.ui.settings.SettingsHealthStatusController
 import com.ruben.launcherruby.ui.settings.SettingsImageController
@@ -131,6 +133,39 @@ class SettingsActivity : AppCompatActivity() {
         SettingsWifiController(this, ::actualizarEstadoBoton)
     }
     private val settingsWifiController by settingsWifiControllerDelegate
+    private var pendingObdTrace: String? = null
+    private val obdPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private val obdExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val snapshot = pendingObdTrace
+        pendingObdTrace = null
+        if (uri != null && snapshot != null) lifecycleScope.launch {
+            val result = try {
+                withContext(ioDispatcher) {
+                    val stream = contentResolver.openOutputStream(uri, "wt")
+                        ?: throw java.io.IOException("No export stream")
+                    stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
+                }
+                R.string.settings_obd_exported
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                R.string.settings_obd_export_failed
+            }
+            if (!isFinishing && !isDestroyed) AlertUtils.show(this@SettingsActivity, getString(result))
+        }
+    }
+    private val settingsObdController by lazy {
+        SettingsObdController(this, settingsUiStyler, drivingActionGuard,
+            requestPermissions = { obdPermissions.launch(it) },
+            export = {
+                pendingObdTrace = it
+                try { obdExport.launch("bl-obd-${System.currentTimeMillis()}.txt") }
+                catch (_: android.content.ActivityNotFoundException) {
+                    pendingObdTrace = null
+                    AlertUtils.show(this, getString(R.string.settings_obd_export_failed))
+                }
+            })
+    }
     private val settingsImageController: SettingsImageController by lazy {
         SettingsImageController(
             this,
@@ -256,6 +291,7 @@ class SettingsActivity : AppCompatActivity() {
             tabHost = tabHostController,
             generalController = settingsGeneralController,
             wifiController = settingsWifiController,
+            obdController = settingsObdController,
             styler = settingsUiStyler,
             updateTab = settingsUiStyler::applySectionTabState,
             onTabChanged = { ultimoTab = it }
@@ -357,6 +393,7 @@ class SettingsActivity : AppCompatActivity() {
         outState.putString("tab",     ultimoTab)
         outState.putString("nested_tab", currentNestedTab())
         outState.putString("permission_action", permissionCoordinator.pendingAction()?.name)
+        outState.putString("obd_export", pendingObdTrace)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -377,6 +414,7 @@ class SettingsActivity : AppCompatActivity() {
         )
         binding.btnVolverSettings.setOnClickListener { finish() }
         permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
+        pendingObdTrace = savedInstanceState?.getString("obd_export")
 
         val route = SettingsNavigationPolicy.restore(
             savedInstanceState?.getString("seccion") ?: intent.getStringExtra("settings_section") ?: ultimaSeccion,

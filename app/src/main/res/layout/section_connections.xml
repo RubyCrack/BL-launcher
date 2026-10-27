@@ -21,6 +21,15 @@
             android:contentDescription="@string/section_tab_wifi" />
 
         <TextView
+            android:id="@+id/tabObd"
+            style="@style/Text.BL.Settings.SectionTab"
+            android:layout_height="64dp"
+            android:minHeight="64dp"
+            android:fontFamily="@font/inter"
+            android:text="@string/section_tab_obd"
+            android:contentDescription="@string/section_tab_obd" />
+
+        <TextView
             android:id="@+id/tabRadio"
             style="@style/Text.BL.Settings.SectionTab"
             android:text="@string/section_tab_radio"

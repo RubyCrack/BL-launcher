@@ -2,13 +2,16 @@ package com.ruben.launcherruby.ui.settings
 
 internal enum class SettingsConnectionTab {
     WIFI,
-    RADIO
+    RADIO,
+    OBD
 }
 
 internal enum class SettingsConnectionsAction {
     STOP_WIFI,
     SHOW_WIFI,
-    SHOW_RADIO
+    SHOW_RADIO,
+    SHOW_OBD,
+    STOP_OBD
 }
 
 internal class SettingsConnectionsState(
@@ -34,6 +37,9 @@ internal class SettingsConnectionsState(
         if (wasVisible && !wasPaused && previousTab == SettingsConnectionTab.WIFI && tab != SettingsConnectionTab.WIFI) {
             actions += SettingsConnectionsAction.STOP_WIFI
         }
+        if (wasVisible && !wasPaused && previousTab == SettingsConnectionTab.OBD && tab != SettingsConnectionTab.OBD) {
+            actions += SettingsConnectionsAction.STOP_OBD
+        }
 
         currentTab = tab
         visible = true
@@ -43,6 +49,7 @@ internal class SettingsConnectionsState(
             actions += when (tab) {
                 SettingsConnectionTab.WIFI -> SettingsConnectionsAction.SHOW_WIFI
                 SettingsConnectionTab.RADIO -> SettingsConnectionsAction.SHOW_RADIO
+                SettingsConnectionTab.OBD -> SettingsConnectionsAction.SHOW_OBD
             }
         }
 
@@ -52,20 +59,20 @@ internal class SettingsConnectionsState(
     fun onPause(): List<SettingsConnectionsAction> {
         if (!visible || paused) return emptyList()
         paused = true
-        return if (currentTab == SettingsConnectionTab.WIFI) {
-            listOf(SettingsConnectionsAction.STOP_WIFI)
-        } else {
-            emptyList()
+        return when (currentTab) {
+            SettingsConnectionTab.WIFI -> listOf(SettingsConnectionsAction.STOP_WIFI)
+            SettingsConnectionTab.OBD -> listOf(SettingsConnectionsAction.STOP_OBD)
+            SettingsConnectionTab.RADIO -> emptyList()
         }
     }
 
     fun onResume(): List<SettingsConnectionsAction> {
         if (!visible || !paused) return emptyList()
         paused = false
-        return if (currentTab == SettingsConnectionTab.WIFI) {
-            listOf(SettingsConnectionsAction.SHOW_WIFI)
-        } else {
-            emptyList()
+        return when (currentTab) {
+            SettingsConnectionTab.WIFI -> listOf(SettingsConnectionsAction.SHOW_WIFI)
+            SettingsConnectionTab.OBD -> listOf(SettingsConnectionsAction.SHOW_OBD)
+            SettingsConnectionTab.RADIO -> emptyList()
         }
     }
 }

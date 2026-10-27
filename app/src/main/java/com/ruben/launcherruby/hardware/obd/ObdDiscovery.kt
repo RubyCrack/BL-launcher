@@ -1,0 +1,95 @@
+package com.ruben.launcherruby.hardware.obd
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import androidx.core.content.ContextCompat
+import java.io.IOException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal data class ObdDevice(val address: String, val name: String?, val rssi: Int?, val bonded: Boolean) {
+    // A discovery hint, never evidence that the adapter or the ECU has responded.
+    val isObdCandidate: Boolean
+        get() = name?.let(OBD_NAME::containsMatchIn) == true
+
+    private companion object {
+        val OBD_NAME = Regex(
+            "(?:^|[^a-z0-9])(?:obd(?:ii|2|link)?|elm[ _-]?327|vgate|vlink(?:er)?|icar[ _-]?pro(?:[ _-]?2s)?|veepeak)(?:$|[^a-z0-9])",
+            RegexOption.IGNORE_CASE
+        )
+    }
+}
+
+@SuppressLint("MissingPermission")
+internal class ObdDiscovery(context: Context) {
+    private val context = context.applicationContext
+    val adapter: BluetoothAdapter?
+        get() = context.getSystemService(BluetoothManager::class.java)?.adapter
+
+    suspend fun scan(kind: ObdConnectionKind, onDevice: (ObdDevice) -> Unit) {
+        val bluetooth = adapter ?: throw IOException("Bluetooth unavailable")
+        withTimeoutOrNull(12_000) {
+            callbackFlow {
+                fun found(device: BluetoothDevice, rssi: Int?, advertisedName: String? = null) {
+                    try {
+                        val value = ObdDevice(device.address, advertisedName ?: device.name, rssi, device.bondState == BluetoothDevice.BOND_BONDED)
+                        if (!trySend(value).isSuccess) close(IOException("Discovery queue overflow"))
+                    } catch (failure: Exception) { close(failure) }
+                }
+                if (kind == ObdConnectionKind.BLE) {
+                    val scanner = bluetooth.bluetoothLeScanner ?: throw IOException("BLE scanner unavailable")
+                    val callback = object : ScanCallback() {
+                        override fun onScanResult(callbackType: Int, result: ScanResult) = found(result.device, result.rssi, result.scanRecord?.deviceName)
+                        override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { found(it.device, it.rssi, it.scanRecord?.deviceName) }
+                        override fun onScanFailed(errorCode: Int) { close(IOException("BLE scan error=$errorCode")) }
+                    }
+                    scanner.startScan(callback)
+                    awaitClose { runCatching { scanner.stopScan(callback) } }
+                } else {
+                    bluetooth.bondedDevices.filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }.forEach { found(it, null) }
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context, intent: Intent) {
+                            if (intent.action == BluetoothAdapter.ACTION_DISCOVERY_FINISHED) { close(); return }
+                            @Suppress("DEPRECATION")
+                            val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+                            if (device.type == BluetoothDevice.DEVICE_TYPE_LE) return
+                            val rssi = if (intent.hasExtra(BluetoothDevice.EXTRA_RSSI)) {
+                                intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, 0).toInt()
+                            } else null
+                            found(device, rssi)
+                        }
+                    }
+                    ContextCompat.registerReceiver(context, receiver, IntentFilter(BluetoothDevice.ACTION_FOUND).apply {
+                        addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+                    }, ContextCompat.RECEIVER_EXPORTED)
+                    try {
+                        if (bluetooth.isDiscovering) bluetooth.cancelDiscovery()
+                        if (!bluetooth.startDiscovery()) throw IOException("Classic discovery rejected")
+                        awaitClose { }
+                    } finally {
+                        context.unregisterReceiver(receiver)
+                        runCatching { bluetooth.cancelDiscovery() }
+                    }
+                }
+            }.collect(onDevice)
+        }
+    }
+
+    companion object {
+        fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 31) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+}

@@ -330,6 +330,14 @@ object CanBusDiagnosticLogger {
         }
     }
 
+    fun logObd(event: String) {
+        if (!isAcceptingEvents) return
+        val context = appContext ?: return
+        val enabled = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+        if (enabled) log("OBD $event")
+    }
+
     internal fun recordGraphicsContext(sessionId: String, snapshot: DiagnosticGraphicsSnapshot) {
         if (activeRecordingContext?.id != sessionId) return
         sessionAdmission.log("GRAPHICS_CONTEXT") { token, _, dropped ->
