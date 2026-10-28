@@ -6,6 +6,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapPositionControllerTest {
+    @Test fun resetDropsInferenceHistoryEvenAcrossAShortPause() {
+        val controller = controller()
+        controller.resolveTick(1_000L, 20f, 0f)
+        controller.reset()
+        assertEquals(0f, controller.effectiveSpeedMps, 0f)
+        assertEquals(950L, controller.animationDurationMs)
+        controller.resolveTick(1_100L, 0f, 1_000f)
+        assertEquals(0f, controller.effectiveSpeedMps, 0f)
+    }
+
+    @Test fun longGapDoesNotTurnPastTravelIntoCurrentSpeed() {
+        val controller = controller()
+        controller.resolveTick(1_000L, 0f, 0f)
+        controller.resolveTick(61_000L, 0f, 1_000f)
+        assertEquals(0f, controller.effectiveSpeedMps, 0.001f)
+        controller.resolveTick(121_000L, 12f, 1_000f)
+        assertEquals(12f, controller.effectiveSpeedMps, 0.001f)
+    }
+
 
     @Test
     fun inaccurateFix_isRejected() {

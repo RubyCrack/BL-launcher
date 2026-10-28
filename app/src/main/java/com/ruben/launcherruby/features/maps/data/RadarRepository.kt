@@ -346,11 +346,13 @@ class RadarRepository internal constructor(
         val numStr   = if (delimIdx < 0) maxspeed else maxspeed.substring(0, delimIdx)
         val speed    = numStr.toDoubleOrNull() ?: return "Radar"
 
-        val kmh = when {
-            maxspeed.contains("mph",   ignoreCase = true) -> (speed * 1.60934).toInt()
-            maxspeed.contains("knots", ignoreCase = true) -> (speed * 1.852).toInt()
-            else                                          -> speed.toInt()
+        val converted = when {
+            maxspeed.contains("mph",   ignoreCase = true) -> speed * 1.60934
+            maxspeed.contains("knots", ignoreCase = true) -> speed * 1.852
+            else                                          -> speed
         }
+        if (!converted.isFinite() || converted !in 1.0..Int.MAX_VALUE.toDouble()) return "Radar"
+        val kmh = converted.toInt()
 
         // FIX-C: concatenación directa — el compilador lo optimiza a un StringBuilder.
         return "Radar · " + kmh + " km/h"

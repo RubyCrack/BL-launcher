@@ -28,7 +28,7 @@ internal class MapPositionController(
     fun resolveTick(nowMs: Long, gpsSpeedMps: Float, inferredDistanceM: Float) {
         val deltaMs = nowMs - lastTickMs
         val gpsSpeed = gpsSpeedMps.takeIf { it.isFinite() && it >= 0f } ?: 0f
-        val inferredSpeedMps = if (lastTickMs > 0L && deltaMs >= MIN_INFERENCE_INTERVAL_MS) {
+        val inferredSpeedMps = if (lastTickMs > 0L && deltaMs in MIN_INFERENCE_INTERVAL_MS..MAX_INFERENCE_INTERVAL_MS) {
             val elapsedSeconds = deltaMs / 1_000f
             val rawInferredSpeed = inferredDistanceM
                 .takeIf { it.isFinite() && it >= 0f }
@@ -46,6 +46,13 @@ internal class MapPositionController(
         }
         lastTickMs = nowMs
         effectiveSpeedMps = max(gpsSpeed, inferredSpeedMps)
+    }
+
+    fun reset() {
+        lastTickMs = 0L
+        lastCameraFollowFrameMs = 0L
+        effectiveSpeedMps = 0f
+        animationDurationMs = defaultAnimationDurationMs
     }
 
     fun shouldAnimateMarker(speedMps: Float, distanceToTargetM: Float): Boolean =
@@ -82,6 +89,8 @@ internal class MapPositionController(
 
     private companion object {
         private const val MIN_INFERENCE_INTERVAL_MS = 100L
+        // Displacement across a signal gap is not a current speed measurement.
+        private const val MAX_INFERENCE_INTERVAL_MS = 5_000L
         private const val MAX_ACCELERATION_MPS2 = 10f
         private const val INFERENCE_UNCERTAINTY_MPS = 2f
     }

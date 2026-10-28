@@ -166,12 +166,17 @@ internal class MapCameraController(
     fun pause() {
         if (released.get() || paused) return
         paused = true
+        positionController.reset()
+        headingReliabilityLatch.reset()
+        ultimoBearingEsFiable = false
+        ultimaVelocidadMps = 0f
         uiHandler.removeCallbacks(autoCenterResumeRunnable)
         markerMotionController.pause()
     }
 
     fun resume() {
         if (released.get() || !paused) return
+        positionController.reset()
         // A map may have been attached while hidden. Seed it before allowing publications.
         miUbicacion?.let { position ->
             markerMotionController.update(position, ultimoBearing, ultimaVelocidadMps, positionController.animationDurationMs)

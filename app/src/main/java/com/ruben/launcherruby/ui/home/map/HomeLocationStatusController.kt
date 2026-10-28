@@ -433,8 +433,8 @@ class HomeLocationStatusController(
 
             val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
             if (!fixAdmission.accepts(sampledAtMs, SystemClock.elapsedRealtime())) return
+            if (!LauncherEventBus.updateGps(location)) return
             controller.locationManager?.let(controller::registrarEstadoGnss)
-            LauncherEventBus.updateGps(location)
             controller.onFreshLocationFix(sampledAtMs)
 
             val snapshot = GpsSpeedSnapshot.from(

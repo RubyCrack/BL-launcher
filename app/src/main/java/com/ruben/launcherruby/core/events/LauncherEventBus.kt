@@ -70,27 +70,29 @@ object LauncherEventBus {
         }
     }
 
-    fun updateGps(location: Location) {
+    /** Returns true only when this measurement wins global GPS admission. */
+    fun updateGps(location: Location): Boolean {
         val now = SystemClock.elapsedRealtime()
         val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
-        if (sampledAtMs !in 1..now || sampledAtMs <= _health.value.lastGpsFixAtMs) return
+        if (sampledAtMs !in 1..now) return false
         val speed = GpsSpeedSnapshot.from(location.takeIf { it.hasSpeed() }?.speed, sampledAtMs)
+        val accuracy = location.takeIf { it.hasAccuracy() }?.accuracy
+        val provider = location.provider
+        while (true) {
+            val previous = _health.value
+            if (sampledAtMs <= previous.lastGpsFixAtMs) return false
+            val next = previous.copy(
+                lastGpsFixAtMs = sampledAtMs,
+                lastGpsAccuracyM = accuracy,
+                lastGpsProvider = provider,
+                lastGpsSpeedKmh = speed.speedKmh
+            )
+            if (_health.compareAndSet(previous, next)) break
+        }
         if (speed.lastFixAtMs > 0L) {
             DrivingActionSignals.updateGps(speed.speedKmh, speed.lastFixAtMs)
         }
-        _health.update { previous ->
-            if (sampledAtMs <= previous.lastGpsFixAtMs) return@update previous
-            val newAccuracy = location.takeIf { it.hasAccuracy() }?.accuracy
-            val newProvider = location.provider
-            val newSpeedKmh = speed.speedKmh
-
-            previous.copy(
-                lastGpsFixAtMs = sampledAtMs,
-                lastGpsAccuracyM = newAccuracy,
-                lastGpsProvider = newProvider,
-                lastGpsSpeedKmh = newSpeedKmh
-            )
-        }
+        return true
     }
 
     private const val TELEMETRY_TIMESTAMP_THROTTLE_MS = 1_000L
