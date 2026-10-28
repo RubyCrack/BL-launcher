@@ -393,7 +393,7 @@ class HomeActivity : AppCompatActivity() {
 
     internal val startupHealthController: HomeStartupHealthController
         get() = startupHealthControllerRef ?: run {
-            HomeStartupHealthController(this, homeScope, dashboardCoordinator.musicManager, viewModel.carManager)
+            HomeStartupHealthController(this, homeScope, dashboardCoordinator.musicManager, viewModel.carManager, profilePrefs)
 
         }.also { startupHealthControllerRef = it }
 

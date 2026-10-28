@@ -216,7 +216,7 @@ internal class SettingsObdController(
         val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
         view.obdStatus.text = activity.getString(R.string.settings_obd_connecting, name)
         trace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
-            event("SESSION transport=$selectedKind device_suffix=${device.address.takeLast(5)}")
+            event("SESSION transport=$selectedKind")
         }
         startOperation(view) {
             val remote = discovery.adapter?.getRemoteDevice(device.address) ?: error("Bluetooth unavailable")

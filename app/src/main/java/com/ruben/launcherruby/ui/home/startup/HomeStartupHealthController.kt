@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import android.content.Context
 
@@ -22,7 +23,8 @@ class HomeStartupHealthController(
     private val activity: AppCompatActivity,
     private val lifecycleScope: CoroutineScope,
     private val musicManager: MusicManager,
-    private val carManager: CarTelemetryManager
+    private val carManager: CarTelemetryManager,
+    private val profilePrefs: ProfilePrefsManager
 ) {
     // FIX BUG 2: era companion object var → estado compartido entre instancias (JVM static).
     // Si HomeActivity se recrea (cambio de dashboard → recreate()), healthToastShown
@@ -49,7 +51,11 @@ class HomeStartupHealthController(
             if (activity.isDestroyed || activity.isFinishing) return@launch
             val obdEnabled = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
                 .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
-            HomeStartupObdWarningPolicy.resolve(obdEnabled, carManager.state.value)?.let(issues::add)
+            HomeStartupObdWarningPolicy.resolve(
+                obdEnabled,
+                profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE),
+                carManager.state.value
+            )?.let(issues::add)
 
             if (issues.isNotEmpty()) {
                 healthToastShown = true
@@ -68,8 +74,8 @@ class HomeStartupHealthController(
 }
 
 internal object HomeStartupObdWarningPolicy {
-    fun resolve(enabled: Boolean, state: CarTelemetryManager.CarState): String? = when {
-        !enabled -> null
+    fun resolve(enabled: Boolean, source: String, state: CarTelemetryManager.CarState): String? = when {
+        !enabled || source != CarTelemetryManager.SOURCE_TORQUE -> null
         !state.torqueInstalled -> "Torque no instalado"
         state.obdTimedOut && !state.everReceivedObd -> "Torque sin datos"
         else -> null

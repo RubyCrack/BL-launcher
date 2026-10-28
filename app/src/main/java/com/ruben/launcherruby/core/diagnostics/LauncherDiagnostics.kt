@@ -20,6 +20,7 @@ import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
@@ -173,7 +174,8 @@ object LauncherDiagnostics {
             torqueInstalled = static.torqueInstalled,
             notificationListenerEnabled = static.notificationListenerEnabled,
             health = health,
-            obdEnabled = profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+            obdEnabled = profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED),
+            telemetrySource = profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
         )
 
         return Snapshot(
@@ -506,7 +508,8 @@ object LauncherDiagnostics {
         torqueInstalled: Boolean,
         notificationListenerEnabled: Boolean,
         health: LauncherEventBus.HealthState,
-        obdEnabled: Boolean
+        obdEnabled: Boolean,
+        telemetrySource: String
     ): List<String> = buildList {
         if (maps.isApiKeyMissing) add("Maps sin API key")
         if (maps.isPlayServicesUnavailable) add("Play Services: ${maps.playServicesStatus}")
@@ -514,7 +517,7 @@ object LauncherDiagnostics {
         maps.lastError?.let { add("Maps error: $it") }
         permissions.filterNot { it.second }.forEach { (label, _) -> add("Permiso pendiente: $label") }
         if (!notificationListenerEnabled) add("Notification Listener OFF")
-        if (obdEnabled && !torqueInstalled) add("Torque Pro no instalado")
+        if (obdEnabled && telemetrySource == CarTelemetryManager.SOURCE_TORQUE && !torqueInstalled) add("Torque Pro no instalado")
         // Solo apps configuradas hacia un paquete externo real: ignoramos las sin
         // configurar ("--") y las que apuntan al propio launcher (default de perfil),
         // que no son un fallo sino ausencia de configuración.

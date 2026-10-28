@@ -12,6 +12,19 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObdProbeTest {
+    @Test fun identificationCompletesAndClosesWithoutConsumingUnsolicitedData() = runTest {
+        val port = Port("ATI\rELM327 v2.3\r>", "unsolicited")
+        val trace = ObdTrace()
+        val job = launch { ObdProbe.run(port, trace, {}, {}) }
+        try {
+            runCurrent()
+            assertTrue("ATI is a finite diagnostic capture", job.isCompleted)
+            assertTrue(port.closed)
+            assertEquals(listOf("unsolicited"), port.responses.toList())
+            assertTrue(trace.snapshot().contains("ECU_NOT_TESTED"))
+            assertTrue(trace.snapshot().contains("TRANSPORT_CLOSED"))
+        } finally { job.cancel(); job.join() }
+    }
     @Test fun liveTraceObserverReceivesSanitizedEventsWithoutReplayingOldEntries() {
         val forwarded = mutableListOf<String>()
         val trace = ObdTrace(forwarded::add)
@@ -34,7 +47,7 @@ class ObdProbeTest {
         override fun close() { closed = true }
     }
 
-    @Test fun fragmentedIdentityWithEchoIsAcceptedAndSessionClosesOnCancellation() = runTest {
+    @Test fun fragmentedIdentityWithEchoIsAcceptedAndSessionClosesNormally() = runTest {
         val port = Port("ATI\r\rEL", "M327 v2.3\r", ">")
         var identity: String? = null
         val trace = ObdTrace()
@@ -43,7 +56,9 @@ class ObdProbeTest {
         assertEquals("ELM327 v2.3", identity)
         assertEquals(listOf("ATI\r"), port.sent)
         assertTrue(trace.snapshot().contains("RX"))
-        job.cancel(); job.join()
+        job.join()
+        assertTrue(job.isCompleted)
+        assertFalse(job.isCancelled)
         assertTrue(port.closed)
     }
 

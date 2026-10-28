@@ -60,7 +60,7 @@ class BleObdTransportTest {
     }
 
     @Suppress("DEPRECATION")
-    @Test fun iosNamedDeviceUsesDiscoveredGattAndClosesAfterProbeCancellation() = runTest {
+    @Test fun iosNamedDeviceUsesDiscoveredGattAndClosesAfterIdentification() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val adapter = BluetoothAdapter.getDefaultAdapter()
         shadowOf(adapter).setEnabled(true)
@@ -85,11 +85,12 @@ class BleObdTransportTest {
             shadow.gattCallback.onCharacteristicChanged(gatt, rx)
             runCurrent()
             assertEquals("ELM327 v2.3", identity)
-            job.cancel(); job.join()
+            job.join()
+            assertTrue(job.isCompleted)
             assertTrue(shadow.isClosed)
             rx.value = "late\r>".toByteArray()
             shadow.gattCallback.onCharacteristicChanged(gatt, rx)
-            assertTrue(job.isCancelled)
+            assertFalse(job.isCancelled)
         } finally {
             job.cancel(); transport.close(); Dispatchers.resetMain()
         }

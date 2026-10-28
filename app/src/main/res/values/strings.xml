@@ -6,10 +6,10 @@
     <string name="settings_obd_enabled_help">Con OBD activado, sus eventos se añaden al registro CAN mientras esté grabando. Al desactivarlo se cierra la conexión y se ocultan los avisos de Torque.</string>
     <string name="settings_obd_disabled">OBD desactivado. Actívalo para buscar y conectar el adaptador.</string>
     <string name="section_tab_obd">OBD II</string>
-    <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar su respuesta. Para la entrada iOS de tu VGATE, prueba BLE. Esta prueba identifica el adaptador; todavía no comprueba la ECU ni lee PIDs.</string>
+    <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar su respuesta. El nombre no confirma el transporte. La prueba identifica el adaptador y cierra la conexión; todavía no comprueba la ECU ni lee PIDs.</string>
     <string name="settings_obd_classic">Bluetooth clásico</string>
     <string name="settings_obd_ble">BLE</string>
-    <string name="settings_obd_ready">Pulsa Buscar con el vehículo detenido. La sesión se cierra al salir de esta pestaña.</string>
+    <string name="settings_obd_ready">Pulsa Buscar con el vehículo detenido. La prueba se cierra al identificar el adaptador o al salir de esta pestaña.</string>
     <string name="settings_obd_search">Buscar</string>
     <string name="settings_obd_disconnect">Desconectar</string>
     <string name="settings_obd_devices_title">Dispositivos disponibles</string>
@@ -31,7 +31,7 @@
     <string name="settings_obd_device_identified">%1$s · OBD identificado</string>
     <string name="settings_obd_connecting">Conectando con %1$s…</string>
     <string name="settings_obd_linked">%1$s conectado. Esperando identificación del ELM…</string>
-    <string name="settings_obd_identity">%1$s responde: %2$s. ECU todavía sin comprobar.</string>
+    <string name="settings_obd_identity">%1$s respondió: %2$s. Prueba terminada; ECU sin comprobar.</string>
     <string name="settings_obd_disconnected">Sesión desconectada.</string>
     <string name="settings_obd_timeout">El adaptador no ha respondido a tiempo. Comprueba que otra app no esté conectada.</string>
     <string name="settings_obd_gatt_unsupported">El dispositivo BLE no ofrece el servicio OBD compatible. Exporta el registro para revisar sus servicios.</string>

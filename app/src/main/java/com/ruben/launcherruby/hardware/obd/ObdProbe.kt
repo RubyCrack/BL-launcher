@@ -76,12 +76,6 @@ internal object ObdProbe {
             } ?: throw ObdIdentityException()
             trace.event("ELM_IDENTIFIED $identity; ECU_NOT_TESTED")
             onIdentity(identity)
-            // A blocking read observes a remote disconnect without a polling timer.
-            while (true) {
-                val bytes = port.read()
-                if (bytes.isEmpty()) throw IOException("Transport EOF")
-                trace.record("RX", bytes)
-            }
         } finally {
             port.close()
             trace.event("TRANSPORT_CLOSED")
