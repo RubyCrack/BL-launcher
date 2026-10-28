@@ -29,6 +29,12 @@ class HomePerformanceDashboardController(
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
 
+    override fun resume() = binding.tachoViewPerformance.setMotionActive(true)
+
+    override fun pause() = binding.tachoViewPerformance.setMotionActive(false)
+
+    override fun destroy() = pause()
+
     override fun onGpsSpeed(speedKmh: Int?) {
         val update = speedSource.onGps(speedKmh)
         if (update.shouldRender) renderSpeed(update.speedKmh)
