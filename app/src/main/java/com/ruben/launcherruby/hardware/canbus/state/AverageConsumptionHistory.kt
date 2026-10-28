@@ -48,7 +48,7 @@ internal class AverageConsumptionHistory(context: Context) {
     private var lastSampleAt = 0L
     private val prefs get() = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
 
-    @Synchronized fun update(now: Long, wallTime: Long, instant: InstantConsumptionReading?, speed: Double?, reported: Float?) {
+    @Synchronized fun update(now: Long, wallTime: Long, instant: InstantConsumptionReading?, speed: Double?) {
         if (!loaded) {
             loaded = true
             try {
@@ -58,10 +58,11 @@ internal class AverageConsumptionHistory(context: Context) {
                 val liters = json.optDouble("liters", 0.0)
                 val source = ConsumptionSource.valueOf(json.getString("source"))
                 val at = json.getLong("at")
-                if (json.getString("unit") == "L/100km" && value.isFinite() && value in 0.0..6553.4 && at > 0 &&
+                // Legacy Torque units/identity were never confirmed; retain the bytes, not a live reading.
+                if (source == ConsumptionSource.RAISE_PSA && json.getString("unit") == "L/100km" && value.isFinite() && value in 0.0..6553.4 && at > 0 &&
                     distance.isFinite() && distance >= 0 && liters.isFinite() && liters >= 0) {
                     reading = AverageConsumptionReading(value.toFloat(), source, json.getBoolean("estimated"), true, at)
-                    if (source == ConsumptionSource.RAISE_PSA) accumulator = FuelAverageAccumulator(distance, liters)
+                    accumulator = FuelAverageAccumulator(distance, liters)
                     previousSource = source
                 }
             } catch (_: org.json.JSONException) {
@@ -75,8 +76,6 @@ internal class AverageConsumptionHistory(context: Context) {
         if (instant?.source != previousSource) accumulator.pause()
         previousSource = instant?.source
         val fresh = when {
-            reported != null && reported.isFinite() && reported in 0f..6553.4f ->
-                AverageConsumptionReading(reported, ConsumptionSource.TORQUE, false, false, wallTime)
             instant?.source == ConsumptionSource.RAISE_PSA -> {
                 if (accumulator.sample(now, speed, instant.litersPer100Km.toDouble()))
                     accumulator.average?.let { AverageConsumptionReading(it, ConsumptionSource.RAISE_PSA, true, false, wallTime) }

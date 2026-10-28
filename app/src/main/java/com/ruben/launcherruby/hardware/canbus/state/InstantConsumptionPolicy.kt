@@ -43,16 +43,10 @@ internal object InstantConsumptionPolicy {
     fun resolve(
         nowMs: Long,
         torqueEnabled: Boolean,
-        torqueTimedOut: Boolean,
-        torqueSample: TorqueTelemetryParser.ConsumptionSample?,
         canEnabled: Boolean,
         can: JancarCanBusClient.NativeCanState
     ): InstantConsumptionResolution {
-        val torqueStatus = when {
-            !torqueEnabled -> ConsumptionAvailability.DISABLED
-            torqueTimedOut -> ConsumptionAvailability.TIMED_OUT
-            else -> sampleStatus(torqueSample?.value ?: Float.NaN, torqueSample?.sampledAtMs ?: 0L, nowMs)
-        }
+        val torqueStatus = if (torqueEnabled) ConsumptionAvailability.UNKNOWN_UNIT else ConsumptionAvailability.DISABLED
         val canStatus = when {
             !canEnabled -> ConsumptionAvailability.DISABLED
             !can.connected -> ConsumptionAvailability.DISCONNECTED
@@ -60,13 +54,9 @@ internal object InstantConsumptionPolicy {
             can.instantFuelSample > 6553.4f -> ConsumptionAvailability.INVALID_SAMPLE
             else -> sampleStatus(can.instantFuelSample, can.lastFuelSampleAtMs, nowMs)
         }
-        val reading = when {
-            torqueStatus == ConsumptionAvailability.AVAILABLE ->
-                InstantConsumptionReading(requireNotNull(torqueSample).value, ConsumptionSource.TORQUE)
-            canStatus == ConsumptionAvailability.AVAILABLE ->
-                InstantConsumptionReading(can.instantFuelSample, ConsumptionSource.RAISE_PSA)
-            else -> null
-        }
+        val reading = if (canStatus == ConsumptionAvailability.AVAILABLE)
+            InstantConsumptionReading(can.instantFuelSample, ConsumptionSource.RAISE_PSA)
+        else null
         return InstantConsumptionResolution(reading, torqueStatus, canStatus)
     }
 

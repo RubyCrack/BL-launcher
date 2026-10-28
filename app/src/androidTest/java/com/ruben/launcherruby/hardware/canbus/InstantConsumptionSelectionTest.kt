@@ -48,7 +48,6 @@ class InstantConsumptionSelectionTest {
             @Suppress("UNCHECKED_CAST")
             val managerState = manager.javaClass.getDeclaredField("_state").apply { isAccessible = true }
                 .get(manager) as MutableStateFlow<CarTelemetryManager.CarState>
-            val torque = manager.javaClass.getDeclaredField("instantConsumptionSample").apply { isAccessible = true }
             val read = client.javaClass.getDeclaredMethod("readDashboard", Parcel::class.java,
                 Boolean::class.javaPrimitiveType).apply { isAccessible = true }
             val root = LayoutInflater.from(activity).inflate(R.layout.activity_home, null)
@@ -79,13 +78,13 @@ class InstantConsumptionSelectionTest {
                 managerState.value = CarTelemetryManager.CarState(obdTimedOut = false)
                 native.value = JancarCanBusClient.NativeCanState(fuelUnit = "L/100km")
                 callback(7f)
-                torque.set(manager, TorqueTelemetryParser.ConsumptionSample(6f, SystemClock.elapsedRealtime()))
-                assertEquals(ConsumptionSource.TORQUE, render().reading!!.source)
-                assertTrue(binding.classicConsumptionCell.tooltipText.toString().contains("Torque"))
-
-                torque.set(manager, TorqueTelemetryParser.ConsumptionSample(6f, SystemClock.elapsedRealtime() - 5_001L))
+                manager.onTorqueIntent(Intent("org.prowl.torque.DATA_RECEIVED")
+                    .putExtra("keys", arrayOf("ff125a", "ff125c"))
+                    .putExtra("values", floatArrayOf(6f, 7f)))
+                assertEquals(ConsumptionSource.RAISE_PSA, render().reading!!.source)
+                assertFalse(binding.classicConsumptionCell.tooltipText.toString().contains("Torque"))
                 val fallback = render()
-                assertEquals(ConsumptionAvailability.STALE, fallback.torqueStatus)
+                assertEquals(ConsumptionAvailability.UNKNOWN_UNIT, fallback.torqueStatus)
                 assertEquals(ConsumptionSource.RAISE_PSA, fallback.reading!!.source)
                 assertEquals(7f, fallback.reading.litersPer100Km, 0f)
 
@@ -100,7 +99,8 @@ class InstantConsumptionSelectionTest {
                 assertEquals(8f, render().reading!!.litersPer100Km, 0f)
                 native.value = native.value.copy(lastFuelSampleAtMs = SystemClock.elapsedRealtime() - 5_001L)
                 assertEquals(ConsumptionAvailability.STALE, render().canStatus)
-                torque.set(manager, TorqueTelemetryParser.ConsumptionSample(0f, SystemClock.elapsedRealtime()))
+                assertNull(render().reading)
+                callback(0f)
                 assertEquals(0f, render().reading!!.litersPer100Km, 0f)
                 callback(9f)
                 prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTOAI)
@@ -108,7 +108,6 @@ class InstantConsumptionSelectionTest {
                 assertEquals(ConsumptionSource.RAISE_PSA, render().reading!!.source)
                 prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_TORQUE)
                 manager.refreshTelemetrySource()
-                torque.set(manager, TorqueTelemetryParser.ConsumptionSample(0f, SystemClock.elapsedRealtime() - 5_001L))
                 assertEquals(ConsumptionAvailability.DISABLED, render().canStatus)
             } finally {
                 native.value = original

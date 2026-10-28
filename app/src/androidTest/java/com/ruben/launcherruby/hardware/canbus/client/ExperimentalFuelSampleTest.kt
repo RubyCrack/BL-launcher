@@ -36,7 +36,7 @@ class ExperimentalFuelSampleTest {
             val callbackTime = flow.value.lastFuelSampleAtMs
             assertTrue(callbackTime > 0L)
             assertEquals(5f, flow.value.instantFuelSample, 0f)
-            assertEquals(5f, InstantConsumptionPolicy.resolve(callbackTime, false, false, null, true, flow.value).reading!!.litersPer100Km, 0f)
+            assertEquals(5f, InstantConsumptionPolicy.resolve(callbackTime, false, true, flow.value).reading!!.litersPer100Km, 0f)
             val changedAt = flow.value.fuelValueChangedAtMs
             sample(5f, true)
             assertEquals(changedAt, flow.value.fuelValueChangedAtMs)
@@ -50,7 +50,7 @@ class ExperimentalFuelSampleTest {
             sample(-0.1f, true)
             assertEquals(-0.1f, flow.value.instantFuelSample, 0f)
             assertEquals(0, flow.value.repeatedFuelCallbacks)
-            assertNull(InstantConsumptionPolicy.resolve(flow.value.lastFuelSampleAtMs, false, false, null, true, flow.value).reading)
+            assertNull(InstantConsumptionPolicy.resolve(flow.value.lastFuelSampleAtMs, false, true, flow.value).reading)
             val connection = client.javaClass.getDeclaredMethod("publishConnection", Boolean::class.javaPrimitiveType, String::class.java).apply { isAccessible = true }
             connection.invoke(client, false, "test_disconnect")
             connection.invoke(client, true, "test_connect")

@@ -9,28 +9,20 @@ class InstantConsumptionPolicyTest {
     private fun can(value: Float = 7f, at: Long = 10_000L) = JancarCanBusClient.NativeCanState(
         connected = true, fuelUnit = "L/100km", instantFuelSample = value, lastFuelSampleAtMs = at
     )
-    private fun resolve(torque: TorqueTelemetryParser.ConsumptionSample? = null,
-                        native: JancarCanBusClient.NativeCanState = can(),
+    private fun resolve(native: JancarCanBusClient.NativeCanState = can(),
                         torqueEnabled: Boolean = true, canEnabled: Boolean = true,
-                        torqueTimedOut: Boolean = false, nowMs: Long = 10_000L) =
-        InstantConsumptionPolicy.resolve(nowMs, torqueEnabled, torqueTimedOut, torque, canEnabled, native)
+                        nowMs: Long = 10_000L) =
+        InstantConsumptionPolicy.resolve(nowMs, torqueEnabled, canEnabled, native)
 
-    @Test fun freshTorqueWinsWithoutClaimingPhysicalValidation() {
-        val result = resolve(TorqueTelemetryParser.ConsumptionSample(6f, 10_000L))
-        assertEquals(6f, result.reading!!.litersPer100Km, 0f)
-        assertEquals(ConsumptionSource.TORQUE, result.reading.source)
+    @Test fun unverifiedTorqueContractCannotDisplaceCanOrClaimPhysicalValidation() {
+        val result = resolve()
+        assertEquals(7f, result.reading!!.litersPer100Km, 0f)
+        assertEquals(ConsumptionSource.RAISE_PSA, result.reading.source)
         assertEquals(ConsumptionValidation.UNVALIDATED, result.reading.validation)
-        assertTrue(result.toDiagnosticLog().contains("consumptionSource=torque"))
+        assertEquals(ConsumptionAvailability.UNKNOWN_UNIT, result.torqueStatus)
+        assertTrue(result.toDiagnosticLog().contains("consumptionSource=raise_psa"))
         assertTrue(result.toDiagnosticLog().contains("consumptionValidation=unvalidated"))
-    }
-    @Test fun staleInvalidOrTimedOutTorqueFallsBackToCan() {
-        for (sample in listOf(TorqueTelemetryParser.ConsumptionSample(6f, 4_999L),
-            TorqueTelemetryParser.ConsumptionSample(Float.NaN, 10_000L))) {
-            assertEquals(ConsumptionSource.RAISE_PSA, resolve(sample).reading!!.source)
-        }
-        val timedOut = resolve(TorqueTelemetryParser.ConsumptionSample(6f, 10_000L), torqueTimedOut = true)
-        assertEquals(ConsumptionAvailability.TIMED_OUT, timedOut.torqueStatus)
-        assertEquals(ConsumptionSource.RAISE_PSA, timedOut.reading!!.source)
+        assertNull(resolve(canEnabled = false).reading)
     }
     @Test fun unavailableReasonsAndSourceRestrictionsAreExplicit() {
         val cases = listOf(
@@ -49,7 +41,7 @@ class InstantConsumptionPolicyTest {
         }
         assertNull(resolve(canEnabled = false).reading)
         assertEquals(ConsumptionAvailability.DISABLED, resolve(canEnabled = false).canStatus)
-        assertEquals(ConsumptionSource.RAISE_PSA, resolve(TorqueTelemetryParser.ConsumptionSample(6f, 10_000L), torqueEnabled = false).reading!!.source)
+        assertEquals(ConsumptionSource.RAISE_PSA, resolve(torqueEnabled = false).reading!!.source)
     }
     @Test fun repeatedValuesAreObservationsNotAnExpiryCondition() {
         val result = resolve(native = can().copy(fuelValueChangedAtMs = 1L, repeatedFuelCallbacks = 1000))

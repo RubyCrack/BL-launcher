@@ -77,16 +77,7 @@ object HomeTelemetryFormatter {
         value.isNaN()
 
     fun resolveStatus(state: CarTelemetryManager.CarState): LauncherEventBus.TelemetryStatus {
-        val hasTorque = !state.obdTimedOut && (
-            isKnownTelemetry(state.obdRpm) ||
-                isKnownTelemetry(state.obdSpeed) ||
-                !isUnknownTelemetry(state.turboBoost) ||
-                !isUnknownTelemetry(state.engineLoad) ||
-                isKnownTelemetry(state.coolantTemp) ||
-                !isUnknownTelemetry(state.batteryVoltage) ||
-                isKnownTelemetry(state.intakeTemp) ||
-                isKnownTelemetry(state.oilTemp)
-            )
+        val hasTorque = !state.obdTimedOut && state.everReceivedObd
         val hasCanbus = !state.canTimedOut && (
             isKnownTelemetry(state.canRpm) ||
                 isKnownTelemetry(state.canSpeed) ||

@@ -3,20 +3,14 @@ package com.ruben.launcherruby.hardware.canbus.state
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
 
 internal object TorqueTelemetryParser {
-    private const val PID_RPM = "ff100c"
-    private const val PID_SPEED = "ff100d"
-    private const val PID_COOLANT = "ff1005"
-    private const val PID_LOAD = "ff1004"
-    private const val PID_BOOST = "ff1102"
-    private const val PID_VOLTAGE = "ff1042"
-    private const val PID_INTAKE = "ff100f"
-    private const val PID_OIL = "ff105c"
-    private const val PID_THROTTLE = "ff1011"
-    private const val PID_MAP = "ff100b"
-    private const val PID_INST_CONSUMPTION = "ff125a"
-    private const val PID_AVG_CONSUMPTION = "ff125c"
+    data class Parsed(val state: CarState, val signals: Set<String>)
 
-    fun apply(state: CarState, keys: Array<String>, values: FloatArray): CarState {
+    // Work bounds for an external broadcast, not limits on ECU support.
+    fun acceptsPacket(keys: Array<out String?>, values: FloatArray): Boolean =
+        keys.size in 1..128 && keys.size == values.size && keys.all { it == null || it.length <= 32 }
+
+    fun parse(state: CarState, keys: Array<out String?>, values: FloatArray): Parsed {
+        if (!acceptsPacket(keys, values)) return Parsed(state, emptySet())
         var obdRpm = state.obdRpm
         var obdSpeed = state.obdSpeed
         var coolantTemp = state.coolantTemp
@@ -25,36 +19,32 @@ internal object TorqueTelemetryParser {
         var batteryVoltage = state.batteryVoltage
         var intakeTemp = state.intakeTemp
         var oilTemp = state.oilTemp
-        var instantConsumption = state.instantConsumption
-        var avgConsumption = state.avgConsumption
         var throttlePosition = state.throttlePosition
         var mapPressure = state.mapPressure
         var lastPidName = state.lastObdPidName
+        val signals = mutableSetOf<String>()
 
-        repeat(minOf(keys.size, values.size)) { index ->
+        for (index in keys.indices) {
+            val name = nameFor(keys[index]) ?: continue
             val value = values[index]
-            if (keys[index].equals(PID_INST_CONSUMPTION, ignoreCase = true)) {
-                instantConsumption = value.takeIf { it.isFinite() && it >= 0f } ?: Float.NaN
-                lastPidName = "INST_CONS"
-                return@repeat
-            }
-            if (!value.isFinite()) return@repeat
-            when (keys[index].lowercase()) {
-                PID_RPM -> if (value >= 0f) { obdRpm = value.toInt(); lastPidName = "RPM" }
-                PID_SPEED -> if (value >= 0f) { obdSpeed = value.toInt(); lastPidName = "SPEED" }
-                PID_COOLANT -> { coolantTemp = value.toInt(); lastPidName = "COOLANT" }
-                PID_LOAD -> { engineLoad = value; lastPidName = "LOAD" }
-                PID_BOOST -> { turboBoost = value; lastPidName = "BOOST" }
-                PID_VOLTAGE -> { batteryVoltage = value; lastPidName = "VOLTAGE" }
-                PID_INTAKE -> { intakeTemp = value.toInt(); lastPidName = "INTAKE" }
-                PID_OIL -> { oilTemp = value.toInt(); lastPidName = "OIL" }
-                PID_AVG_CONSUMPTION -> { avgConsumption = value; lastPidName = "AVG_CONS" }
-                PID_THROTTLE -> { throttlePosition = value; lastPidName = "THROTTLE" }
-                PID_MAP -> { mapPressure = value; lastPidName = "MAP" }
+            if (!acceptsValue(name, value)) continue
+            signals += name
+            lastPidName = name
+            when (name) {
+                "RPM" -> obdRpm = value.toInt()
+                "SPEED" -> obdSpeed = value.toInt()
+                "COOLANT" -> coolantTemp = value.toInt()
+                "LOAD" -> engineLoad = value
+                "BOOST" -> turboBoost = value
+                "VOLTAGE" -> batteryVoltage = value
+                "INTAKE" -> intakeTemp = value.toInt()
+                "OIL" -> oilTemp = value.toInt()
+                "THROTTLE" -> throttlePosition = value
+                "MAP" -> mapPressure = value
             }
         }
-        return state.copy(
-            torqueInstalled = true,
+        if (signals.isEmpty()) return Parsed(state, emptySet())
+        return Parsed(state.copy(
             obdTimedOut = false,
             everReceivedObd = true,
             obdRpm = obdRpm,
@@ -65,65 +55,35 @@ internal object TorqueTelemetryParser {
             batteryVoltage = batteryVoltage,
             intakeTemp = intakeTemp,
             oilTemp = oilTemp,
-            instantConsumption = instantConsumption,
-            avgConsumption = avgConsumption,
             throttlePosition = throttlePosition,
             mapPressure = mapPressure,
             lastObdPidName = lastPidName
-        )
+        ), signals)
     }
 
-    data class ConsumptionSample(val value: Float, val sampledAtMs: Long)
-
-    /** A separate clock avoids waking every CarState observer for unchanged fuel values. */
-    fun consumptionSample(keys: Array<String>, values: FloatArray, sampledAtMs: Long): ConsumptionSample? {
-        for (index in minOf(keys.size, values.size) - 1 downTo 0) {
-            if (keys[index].equals(PID_INST_CONSUMPTION, ignoreCase = true)) {
-                return ConsumptionSample(values[index].takeIf { it.isFinite() && it >= 0f } ?: Float.NaN, sampledAtMs)
-            }
-        }
-        return null
+    // Mode 01 encoding domains in metric units, never engine-specific gauge thresholds.
+    private fun acceptsValue(name: String, value: Float): Boolean = value.isFinite() && when (name) {
+        "RPM" -> value in 0f..16383.75f
+        "SPEED", "MAP" -> value in 0f..255f
+        "COOLANT", "INTAKE", "OIL" -> value in -40f..215f
+        "LOAD", "THROTTLE" -> value in 0f..100f
+        "VOLTAGE" -> value in 0f..65.535f
+        "BOOST" -> true // Torque-derived; no standard-PID range established for this value.
+        else -> false
     }
 
-    fun hasSpeedSample(keys: Array<String>, values: FloatArray): Boolean {
-        val count = minOf(keys.size, values.size)
-        return (0 until count).any { index ->
-            keys[index].equals(PID_SPEED, ignoreCase = true) && values[index].isFinite() && values[index] >= 0f
-        }
-    }
-
-    fun hasRpmSample(keys: Array<String>, values: FloatArray): Boolean {
-        val count = minOf(keys.size, values.size)
-        return (0 until count).any { index ->
-            keys[index].equals(PID_RPM, ignoreCase = true) && values[index].isFinite() && values[index] >= 0f
-        }
-    }
-
-    /** Signal names match CarState fields without adding sample timestamps to UI equality. */
-    fun sampledSignalNames(keys: Array<String>, values: FloatArray): Set<String> = buildSet {
-        repeat(minOf(keys.size, values.size)) { index ->
-            val name = nameFor(keys[index]) ?: return@repeat
-            val value = values[index]
-            if (value.isFinite() &&
-                (name != "INST_CONS" || value >= 0f) &&
-                (name != "RPM" && name != "SPEED" || value >= 0f)
-            ) add(name)
-        }
-    }
-
-    fun nameFor(key: String): String? = when (key.lowercase()) {
-        PID_RPM -> "RPM"
-        PID_SPEED -> "SPEED"
-        PID_COOLANT -> "COOLANT"
-        PID_LOAD -> "LOAD"
-        PID_BOOST -> "BOOST"
-        PID_VOLTAGE -> "VOLTAGE"
-        PID_INTAKE -> "INTAKE"
-        PID_OIL -> "OIL"
-        PID_INST_CONSUMPTION -> "INST_CONS"
-        PID_AVG_CONSUMPTION -> "AVG_CONS"
-        PID_THROTTLE -> "THROTTLE"
-        PID_MAP -> "MAP"
+    // ff125a/ff125c remain capture candidates: neither their identity nor unit is confirmed.
+    fun nameFor(key: String?): String? = when (key?.lowercase()) {
+        "ff100c" -> "RPM"
+        "ff100d" -> "SPEED"
+        "ff1005" -> "COOLANT"
+        "ff1004" -> "LOAD"
+        "ff1102" -> "BOOST"
+        "ff1042" -> "VOLTAGE"
+        "ff100f" -> "INTAKE"
+        "ff105c" -> "OIL"
+        "ff1011" -> "THROTTLE"
+        "ff100b" -> "MAP"
         else -> null
     }
 }

@@ -111,14 +111,13 @@ class CarTelemetryManager(
         val coolantTemp:         Int     = UNKNOWN_INT,
         val batteryVoltage:      Float   = UNKNOWN_FLOAT,
         // Temperatura de aire de admisión (PID 0x0F) y de aceite (PID 0x5C).
-        // Solo llegan por OBD-II/Torque: la CAN PSA no las expone. El vGate
-        // iCar Pro 2S reporta admisión de forma fiable en el DV6 HDi; el aceite
-        // (0x5C) puede no estar soportado por la EDC17 — quedará en UNKNOWN.
+        // Contratos Torque: la CAN PSA no las expone. El soporte físico de cada
+        // PID en la combinación radio/adaptador/ECU sigue pendiente de captura.
         val intakeTemp:          Int     = UNKNOWN_INT,
         val oilTemp:             Int     = UNKNOWN_INT,
-        // Consumo Torque (L/100km). El resolver añade la lectura directa Raise PSA
-        // por separado: unidad del contrato OEM conocida, precisión sin validar.
-        // Los PIDs Torque ff12xx también son calculados. NaN = sin dato.
+        // Campos anteriores conservados para los consumidores; sin productor Torque
+        // hasta confirmar identidad/unidad. El resolver usa Raise PSA por separado.
+        // NaN = sin dato; la precisión física de Raise sigue sin validar.
         val instantConsumption:  Float   = UNKNOWN_FLOAT,
         val avgConsumption:      Float   = UNKNOWN_FLOAT,
         // Posición de acelerador (%, PID 0x11) y presión de admisión/MAP (kPa, PID 0x0B).
@@ -201,8 +200,6 @@ class CarTelemetryManager(
         )
     }
 
-    @Volatile private var instantConsumptionSample: TorqueTelemetryParser.ConsumptionSample? = null
-
     private val averageHistory = com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory(appContext)
     val averageConsumption get() = averageHistory.reading?.let {
         if (System.currentTimeMillis() - it.recordedAtMs !in 0..5_000L) it.copy(historical = true) else it
@@ -214,20 +211,18 @@ class CarTelemetryManager(
         val instant = resolvedInstantConsumption(nowMs).reading
         val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
             ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
-        val reported = currentState().avgConsumption.takeIf { allowsTorque(cachedTelemetrySource) }
         averageSampleJob = scope.launch(DispatcherProvider.io) {
-            averageHistory.update(nowMs, System.currentTimeMillis(), instant, speed, reported)
+            averageHistory.update(nowMs, System.currentTimeMillis(), instant, speed)
         }
     }
 
     private val consumptionLogGate = ChangedOrHeartbeatGate(10_000L)
 
-    /** Torque PID first, otherwise direct Raise PSA units with unvalidated physical accuracy. */
+    /** Direct Raise PSA units; candidate Torque fuel hashes have no confirmed contract. */
     fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionResolution {
         val source = telemetrySource
         val result = InstantConsumptionPolicy.resolve(
             nowMs, source == SOURCE_AUTO || source == SOURCE_TORQUE,
-            currentState().obdTimedOut, instantConsumptionSample,
             source == SOURCE_AUTO || source == SOURCE_AUTOAI, JancarCanBusClient.state.value
         )
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
@@ -294,7 +289,6 @@ class CarTelemetryManager(
                     lastObdSpeedEventMs = 0L
                     lastObdRpmEventMs = 0L
                     lastObdSignalTimes = emptyMap()
-                    instantConsumptionSample = null
                     current = CarTelemetryStateReducer.clearObdTelemetry(current)
                 }
             }
@@ -471,23 +465,21 @@ class CarTelemetryManager(
         if (!allowsTorque()) return
         val keys = intent.getStringArrayExtra("keys") ?: return
         val values = intent.getFloatArrayExtra("values") ?: return
-        val count = minOf(keys.size, values.size)
-        if (count == 0) return
+        if (!TorqueTelemetryParser.acceptsPacket(keys, values)) return
+        val count = keys.size
         if (MODO_BUSQUEDA) snifferDumpTorque(keys, values, count)
         logTorquePidsToSession(keys, values, count)
         val now = elapsedRealtime()
         updateState { old ->
             if (!allowsTorque(cachedTelemetrySource)) return@updateState old
-            val sampledSignals = TorqueTelemetryParser.sampledSignalNames(keys, values)
-            if (sampledSignals.isNotEmpty()) {
-                lastObdEventMs = now
-                lastObdSignalTimes = lastObdSignalTimes + sampledSignals.associateWith { now }
-            }
-            if (TorqueTelemetryParser.hasSpeedSample(keys, values)) lastObdSpeedEventMs = now
-            if (TorqueTelemetryParser.hasRpmSample(keys, values)) lastObdRpmEventMs = now
-            TorqueTelemetryParser.consumptionSample(keys, values, now)?.let { instantConsumptionSample = it }
+            val parsed = TorqueTelemetryParser.parse(old, keys, values)
+            if (parsed.signals.isEmpty()) return@updateState old
+            lastObdEventMs = now
+            lastObdSignalTimes = lastObdSignalTimes + parsed.signals.associateWith { now }
+            if ("SPEED" in parsed.signals) lastObdSpeedEventMs = now
+            if ("RPM" in parsed.signals) lastObdRpmEventMs = now
             CarTelemetryStateReducer.resolvePriorities(
-                TorqueTelemetryParser.apply(old, keys, values), cachedTelemetrySource
+                parsed.state, cachedTelemetrySource
             )
         }
     }
