@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
 import android.location.Location
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.widget.ImageView
 import androidx.lifecycle.lifecycleScope
@@ -11,6 +13,7 @@ import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.data.RadarRepository
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
+import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.location.SpeedSample
 import com.ruben.launcherruby.features.maps.location.SpeedSource
 import com.ruben.launcherruby.features.maps.radar.*
@@ -60,6 +63,8 @@ internal class HomeTelemetryCoordinator {
     private var fusionController: HomeMapFusionController? = null
     private var budgetController: HomeThermalBudgetController? = null
     private var safetyController: HomeHmiSafetyController? = null
+    private var radarPositionExpiryHandler: Handler? = null
+    private var radarPositionExpiryRunnable: Runnable? = null
     var reverseActive: Boolean? = null
         private set
 
@@ -123,6 +128,7 @@ internal class HomeTelemetryCoordinator {
     }
     fun stopSensors() {
         BestEffortCleanupRunner.run(
+            ::expireRadarPosition,
             { statusIconsController?.invalidate() },
             { fusionController?.stop() },
             { locationController?.stopGpsForScreenStop() }
@@ -183,7 +189,7 @@ internal class HomeTelemetryCoordinator {
                 },
                 updateWeatherPosition = { activity?.viewModel?.weatherManager?.actualizarPosicionGps(it) },
                 updateGnssQuality = mapFusionController::onGnssQualityChanged,
-                onFixExpired = { MapSafetyState.setRadarPositionFresh(false) },
+                onFixExpired = ::expireRadarPosition,
                 updateGnssSignal = { output?.onGnssSignalChanged?.invoke(it) },
                 updateHomeGpsStatus = { output?.onGpsStatusChanged?.invoke(it) },
                 onGpsIndicatorInvalidated = { statusIconsController?.updateStatusIcons() }
@@ -228,7 +234,10 @@ internal class HomeTelemetryCoordinator {
         val vehicleSpeedKmh = activity?.viewModel?.carManager?.resolvedSpeedSnapshot()?.speedKmh?.toFloat()
         val sample = RadarMotionSampleResolver.resolve(location, vehicleSpeedKmh)
         val recoveredGps = !isPrediction && !MapSafetyState.state.value.radarPositionFresh
-        if (!isPrediction) MapSafetyState.setRadarPositionFresh(true)
+        if (!isPrediction) {
+            MapSafetyState.setRadarPositionFresh(true)
+            scheduleRadarPositionExpiry(location)
+        }
         val runtime = radarRuntimeController
         runtime?.onLocation(
             location,
@@ -240,6 +249,25 @@ internal class HomeTelemetryCoordinator {
             MapSafetyState.updateRadar(snapshot.selection, snapshot.status)
         }
         output?.onRadarLocation?.invoke(location)
+    }
+
+    private fun scheduleRadarPositionExpiry(location: Location) {
+        val handler = radarPositionExpiryHandler ?: Handler(Looper.getMainLooper()).also {
+            radarPositionExpiryHandler = it
+        }
+        radarPositionExpiryRunnable?.let(handler::removeCallbacks)
+        val expiry = Runnable { expireRadarPosition() }
+        radarPositionExpiryRunnable = expiry
+        // Only an accepted real position renews this deadline, never raw rejected fixes or predictions.
+        val ageMs = SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000L
+        val remainingMs = (GpsFixAdmissionGate.MAX_FIX_AGE_MS - ageMs).coerceAtLeast(0L)
+        handler.postDelayed(expiry, remainingMs + 1L)
+    }
+
+    private fun expireRadarPosition() {
+        radarPositionExpiryRunnable?.let { radarPositionExpiryHandler?.removeCallbacks(it) }
+        radarPositionExpiryRunnable = null
+        MapSafetyState.setRadarPositionFresh(false)
     }
 
     private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {
@@ -273,6 +301,7 @@ internal class HomeTelemetryCoordinator {
         val runtime = radarRuntimeController
         radarRuntimeController = null
         BestEffortCleanupRunner.run(
+            ::expireRadarPosition,
             { observer?.cancel() },
             { runtime?.release() },
             { runtime?.let { onRadarRuntimeStateChanged(it.state.value) } }
@@ -307,6 +336,7 @@ internal class HomeTelemetryCoordinator {
             statusIconsController = null
             budgetController = null
             safetyController = null
+            radarPositionExpiryHandler = null
             reverseActive = null
         }
     }
