@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.canbus.diagnostics
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -319,13 +320,14 @@ internal object DiagnosticLogStorage {
         }
         // Prune only files sharing this file's prefix (canbus_, performance_, …) so each
         // category keeps its own quota. Perf keeps the agreed 10; CAN keeps MAX_LOG_FILES.
+        // Provider dates can be zero; retain the verified document by identity.
         if (source.name.startsWith("performance_")) {
-            pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES)
+            pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES, DocumentsContract.getDocumentId(destination))
         } else if (source.name.startsWith("canbus_")) {
-            pruneCanTreeLogs(context, treeUri)
+            pruneCanTreeLogs(context, treeUri, DocumentsContract.getDocumentId(destination))
         } else {
             AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
-                pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES)
+                pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES, DocumentsContract.getDocumentId(destination))
             }
         }
     }
@@ -389,21 +391,23 @@ internal object DiagnosticLogStorage {
         return documents
     }
 
-    private fun pruneTreeLogs(context: Context, treeUri: Uri, prefix: String, keep: Int) {
-        listTreeLogs(context, treeUri, prefix).sortedByDescending { it.third }
+    private fun pruneTreeLogs(context: Context, treeUri: Uri, prefix: String, keep: Int, preserveId: String) {
+        listTreeLogs(context, treeUri, prefix)
+            .sortedWith(compareByDescending<Triple<String, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
             .drop(keep)
             .forEach { (documentId, _, _) -> deleteTreeDocument(context, treeUri, documentId) }
     }
 
-    private fun pruneCanTreeLogs(context: Context, treeUri: Uri) {
+    private fun pruneCanTreeLogs(context: Context, treeUri: Uri, preserveId: String) {
         val documents = listTreeLogs(context, treeUri, "canbus_")
         val idsByName = documents.associate { it.second to it.first }
         selectDiagnosticFilesToDelete(
-            files = documents.map { DiagnosticLogFile(it.second, it.third) },
+            files = documents.map { DiagnosticLogFile(it.second, it.third, it.first == preserveId) },
             completedLimit = MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
         ).forEach { candidate ->
-            idsByName[candidate.name]?.let { deleteTreeDocument(context, treeUri, it) }
+            idsByName[candidate.name]?.takeUnless { it == preserveId }
+                ?.let { deleteTreeDocument(context, treeUri, it) }
         }
     }
 
@@ -485,7 +489,7 @@ private object MediaStoreExporter {
                 "Verificación MediaStore fallida: origen=${source.length()} " +
                     "destino=${destinationBytes ?: "desconocido"}"
             }
-            pruneMediaStoreLogs(context)
+            pruneMediaStoreLogs(context, ContentUris.parseId(uri))
         } catch (error: Exception) {
             resolver.delete(uri, null, null)
             throw error
@@ -500,7 +504,7 @@ private object MediaStoreExporter {
         resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, selectionArgs)
     }
 
-    private fun pruneMediaStoreLogs(context: Context) {
+    private fun pruneMediaStoreLogs(context: Context, preserveId: Long) {
         val resolver = context.contentResolver
         val projection = arrayOf(
             MediaStore.Downloads._ID,
@@ -531,22 +535,22 @@ private object MediaStoreExporter {
         val idsByName = documents.associate { it.second to it.first }
         val canDeletes = selectDiagnosticFilesToDelete(
             files = documents.filter { it.second.startsWith("canbus_") }
-                .map { DiagnosticLogFile(it.second, it.third) },
+                .map { DiagnosticLogFile(it.second, it.third, it.first == preserveId) },
             completedLimit = MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
         )
         val perfDeletes = documents.filter { it.second.startsWith("performance_") }
-            .sortedByDescending { it.third }
+            .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
             .drop(MAX_PERFORMANCE_FILES)
             .map { DiagnosticLogFile(it.second, it.third) }
         val auxiliaryDeletes = AUXILIARY_LOG_PREFIXES.flatMap { prefix ->
             documents.filter { it.second.startsWith(prefix) && it.second.endsWith(".txt") }
-                .sortedByDescending { it.third }
+                .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
                 .drop(MAX_LOG_FILES)
                 .map { DiagnosticLogFile(it.second, it.third) }
         }
         (canDeletes + perfDeletes + auxiliaryDeletes).forEach { candidate ->
-            idsByName[candidate.name]?.let { id ->
+            idsByName[candidate.name]?.takeUnless { it == preserveId }?.let { id ->
                 val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
                     .buildUpon()
                     .appendPath(id.toString())

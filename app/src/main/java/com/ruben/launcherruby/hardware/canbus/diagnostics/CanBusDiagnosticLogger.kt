@@ -401,9 +401,7 @@ object CanBusDiagnosticLogger {
             )
             file.writeText(content)
             val result = exportToDestination(contextApp, file)
-            if (result.success && result.verified) {
-                DiagnosticLogStorage.pruneAuxiliaryLogs(logDir, "diagnostic_", file.name)
-            }
+            DiagnosticLogStorage.pruneAuxiliaryLogs(logDir, "diagnostic_", file.name)
             result.message
         }.getOrElse { error ->
             "Error al exportar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
