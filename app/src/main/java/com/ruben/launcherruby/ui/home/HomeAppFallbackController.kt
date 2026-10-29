@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -9,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -65,7 +67,13 @@ class HomeAppFallbackController(
             showSelector(title, apps) { packageName ->
                 saveSelection(packageName)
                 if (!launchTracked(packageName) && fallbackUrl != null) {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                    try {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                    } catch (_: ActivityNotFoundException) {
+                        AlertUtils.show(activity, "No se pudo abrir el buscador")
+                    } catch (_: SecurityException) {
+                        AlertUtils.show(activity, "No se pudo abrir el buscador")
+                    }
                 }
             }
         }

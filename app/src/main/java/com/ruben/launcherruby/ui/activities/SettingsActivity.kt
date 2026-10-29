@@ -781,7 +781,8 @@ class SettingsActivity : AppCompatActivity() {
             },
             onFailure = {
                 AlertUtils.show(this, "No se pudo completar el restablecimiento. Inténtalo de nuevo.")
-            }
+            },
+            beforeReset = { settingsImageController.cancelWallpaperImport() }
         )
     }
 

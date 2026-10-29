@@ -36,8 +36,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
             JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
             JavapBytecode.invocation("AppCompatActivity.onPause:"),
-            JavapBytecode.invocation("HomeTelemetryCoordinator.stopSensors:"),
-            JavapBytecode.invocation("MapManager.pausar:")
+            JavapBytecode.invocation("pauseSensorsAndMap:")
         )
     }
 

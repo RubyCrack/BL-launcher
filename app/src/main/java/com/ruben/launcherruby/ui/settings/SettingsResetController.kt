@@ -14,13 +14,15 @@ internal class SettingsResetController(
     private val owner: LifecycleOwner,
     private val profilePrefs: ProfilePrefsManager,
     private val onSuccess: () -> Unit,
-    private val onFailure: () -> Unit
+    private val onFailure: () -> Unit,
+    private val beforeReset: suspend () -> Unit = {}
 ) {
     private var resetJob: Job? = null
 
     fun reset() {
         if (!isResumed() || resetJob?.isCompleted == false) return
         resetJob = owner.lifecycleScope.launch(DispatcherProvider.main) {
+            beforeReset()
             val saved = withContext(DispatcherProvider.storage) {
                 profilePrefs.clearAllSettings()
             }

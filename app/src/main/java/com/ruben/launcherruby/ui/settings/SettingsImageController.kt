@@ -20,6 +20,7 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +46,15 @@ class SettingsImageController(
         "${profilePrefs.activeProfile.lowercase()}_$baseName"
 
     private var wallpaperJob: Job? = null
+
+    suspend fun cancelWallpaperImport() {
+        ++wallpaperGeneration
+        val previous = wallpaperJob
+        previous?.cancelAndJoin()
+        if (wallpaperJob === previous) wallpaperJob = null
+        // A previous Settings instance can still be finishing a guarded publication.
+        wallpaperMutex.withLock { }
+    }
 
     fun processSelectedWallpaper(uri: Uri, name: String) {
         val profile = profilePrefs.activeProfile

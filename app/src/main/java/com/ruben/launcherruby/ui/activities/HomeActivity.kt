@@ -574,6 +574,7 @@ class HomeActivity : AppCompatActivity() {
             dashboardCoordinator.themeMotionController.onPause()
             dashboardCoordinator.phoneCardController.stop()
             startupTasks.stages.onPaused()
+            pauseSensorsAndMap()
         }
     }
 
@@ -597,6 +598,10 @@ class HomeActivity : AppCompatActivity() {
 
         if (!dashboardCoordinator.isAttached) return
         FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
+        pauseSensorsAndMap()
+    }
+
+    private fun pauseSensorsAndMap() {
         telemetryCoordinator.stopSensors()
         mapManager?.pausar()
     }

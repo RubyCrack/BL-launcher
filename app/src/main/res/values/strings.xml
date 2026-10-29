@@ -496,7 +496,7 @@
     <string name="section_tab_tweaks">Tweaks Android</string>
     <!-- Efectos visuales de salpicadero -->
     <string name="settings_effects_style_title">Estilo visual</string>
-    <string name="settings_effects_style_description">Normal conserva las superficies originales. Estilizado añade reflejos suaves, superficies tintadas y bordes iluminados.</string>
+    <string name="settings_effects_style_description">Normal conserva las superficies originales. Estilizado usa superficies mates y bordes discretos. El neón y el brillo metálico solo están disponibles en Normal; tus preferencias se conservan.</string>
     <string name="settings_effects_style_standard">Normal</string>
     <string name="settings_effects_style_enhanced">Estilizado</string>
     <string name="settings_effects_neon_glow_title">Brillo neón del tacómetro</string>
