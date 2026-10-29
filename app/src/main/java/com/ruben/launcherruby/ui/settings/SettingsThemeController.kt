@@ -99,6 +99,9 @@ class SettingsThemeController(
     /** Visibility never rewrites the profile's stored choices. */
     fun refreshDashboardEffectsVisibility(binding: TabAppearanceDashboardEffectsBinding) {
         val dashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        val glowsAvailable = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) != GRAPHICS_ENHANCED
+        binding.switchNeonGlow.isEnabled = glowsAvailable
+        binding.switchMetalGlow.isEnabled = glowsAvailable
         binding.rowNeonGlow.visibility = if (dashboard == "card") View.VISIBLE else View.GONE
         binding.rowMetalGlow.visibility = if (dashboard == "performance") View.VISIBLE else View.GONE
         binding.rowThermalGlow.visibility = if (dashboard == "performance") View.GONE else View.VISIBLE
@@ -111,6 +114,7 @@ class SettingsThemeController(
         fun update(value: String) {
             settingsUiStyler.applySegmentOptionState(standard, value == GRAPHICS_STANDARD)
             settingsUiStyler.applySegmentOptionState(enhanced, value == GRAPHICS_ENHANCED)
+            refreshDashboardEffectsVisibility(binding)
         }
 
         val stored = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY)

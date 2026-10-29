@@ -1,0 +1,39 @@
+package com.ruben.launcherruby.ui.home.theme
+
+import android.app.Application
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import com.google.android.material.card.MaterialCardView
+import com.ruben.launcherruby.R
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class HomeMatteSurfaceTest {
+    private data class Dashboard(val name: String, val layout: Int, val card: Int, val overlay: Int)
+
+    @Test fun enhancedSurfacesKeepFineNeutralBordersAndNoGlassAfterStyleSwitches() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        for ((dashboard, layout, cardId, overlayId) in listOf(
+            Dashboard("classic", R.layout.activity_home, R.id.classicMusicCard, R.id.classicSpeedGlassOverlay),
+            Dashboard("card", R.layout.activity_home_card, R.id.musicWidget, R.id.cardWeatherGlassOverlay)
+        )) {
+            val root = LayoutInflater.from(context).inflate(layout, null)
+            val card = root.findViewById<MaterialCardView>(cardId)
+            for (quality in listOf("enhanced", "standard", "enhanced")) {
+                HomeGraphicsQualityStyler.apply(root, dashboard, quality, 0xFFFF00FF.toInt(), allowEntryFeedback = false)
+                assertEquals(View.GONE, root.findViewById<View>(overlayId).visibility)
+                if (quality == "enhanced") {
+                    assertEquals((context.resources.displayMetrics.density + 0.5f).toInt(), card.strokeWidth)
+                    assertEquals(0x30FFFFFF, card.strokeColor)
+                }
+            }
+        }
+    }
+}

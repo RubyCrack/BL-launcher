@@ -415,16 +415,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 (!hasResumedGraphicsPresentation || graphicsQualityAtLastResume != normalizedQuality) &&
                 isTransitionMotionAllowed()
         )
+        aplicarWowModeEfectos()
         cardDashboard?.updateWeatherSurfaceAccent(weatherSurfaceAccent)
         val isDynamicArtworkAccent = artworkColor != null
         classicDashboard?.applyThemeColors(
             primary = if (isDynamicArtworkAccent) {
-                androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.24f)
+                androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.04f)
             } else {
                 themeColors.primary
             },
             secondary = if (isDynamicArtworkAccent) {
-                androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.12f)
+                androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.02f)
             } else {
                 themeColors.secondary
             },
@@ -563,9 +564,10 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun aplicarWowModeEfectos() {
-        val neon = prefsCache.neonGlowOn
+        val matte = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) == "enhanced"
+        val neon = prefsCache.neonGlowOn && !matte
         val thermal = prefsCache.thermalGlowOn
-        val metal = prefsCache.metalGlowOn
+        val metal = prefsCache.metalGlowOn && !matte
 
         views.tachoViewCard?.isNeonGlowEnabled = neon
         views.radioWaveView?.setThermalGlow(thermal)
