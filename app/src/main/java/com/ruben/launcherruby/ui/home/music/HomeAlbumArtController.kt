@@ -254,7 +254,8 @@ class HomeAlbumArtController(
             suppressedArtworkAccentIdentity = null
         }
         if (transition.keyChanged || transition.trackChanged) {
-            // Avoid carrying the previous song's accent while a new cover is loading.
+            // Invalidate both pending work and queued cache deliveries from the previous track.
+            visualEffectsController.cancelPalette()
             paletteController.clearArtworkThemeColors()
         }
         latestPublication = publication
@@ -372,7 +373,8 @@ class HomeAlbumArtController(
                 key = key,
                 token = token,
                 setBitmap = false,
-                isRealArtwork = true
+                isRealArtwork = true,
+                isNewTrack = isNewSong
             )
         } else {
             processArtwork(
@@ -381,7 +383,8 @@ class HomeAlbumArtController(
                 key = key,
                 token = token,
                 setBitmap = true,
-                isRealArtwork = true
+                isRealArtwork = true,
+                isNewTrack = isNewSong
             )
         }
         scheduleInactiveFallback(publication.state.playbackStatus)
@@ -484,7 +487,8 @@ class HomeAlbumArtController(
         key: AlbumArtSnapshotKey,
         token: HomeAlbumArtHandoffState.PublicationToken,
         setBitmap: Boolean = true,
-        isRealArtwork: Boolean = true
+        isRealArtwork: Boolean = true,
+        isNewTrack: Boolean = false
     ) {
         if (!handoffState.isCurrent(token)) return
         if (!isRealArtwork || !state.esCaratulaParaPalette) {
@@ -528,7 +532,7 @@ class HomeAlbumArtController(
                 backdropController.reapplyPresentation()
             }
         }
-        vinylController.onNewAlbumArt(hasBitmap = true)
+        vinylController.onNewAlbumArt(hasBitmap = true, isNewTrack = isNewTrack)
     }
 
     private fun loadSnapshot(key: AlbumArtSnapshotKey) {
@@ -615,7 +619,7 @@ class HomeAlbumArtController(
         )
         onApplyTheme()
         backdropController.onFallback()
-        vinylController.onNewAlbumArt(hasBitmap = false)
+        vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
     }
 
     private fun programarFallbackCaratula(restartDeadline: Boolean = false) {
@@ -624,7 +628,9 @@ class HomeAlbumArtController(
             return
         }
         val delayMs = fallbackLifecycle.nextDelay(
-            hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null,
+            hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null &&
+                (latestPublication.state.playbackStatus != PlaybackStatus.PAUSED ||
+                    hasCurrentTrackArtwork()),
             playbackStatus = latestPublication.state.playbackStatus,
             nowMs = SystemClock.elapsedRealtime(),
             restart = restartDeadline
@@ -636,8 +642,7 @@ class HomeAlbumArtController(
             delayMs = delayMs,
             canDeliver = {
                 val keepVisibleWhilePaused =
-                    hasVisibleAlbumArt &&
-                        views.imgAlbum?.drawable != null &&
+                    hasCurrentTrackArtwork() &&
                         latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
                 fallbackLifecycle.canDeliver &&
                     !isActivityDestroyed() &&
@@ -645,6 +650,11 @@ class HomeAlbumArtController(
             }
         ) { aplicarPlaceholderMusica() }
     }
+
+    private fun hasCurrentTrackArtwork(): Boolean =
+        hasVisibleAlbumArt && views.imgAlbum?.drawable != null &&
+            lastRenderedArtwork?.key == snapshotKeyFor(latestPublication) &&
+            acceptedArtworkTracks.belongsTo(latestPublication.source)
 
     private fun aplicarPlaceholderMusica() {
         albumTransition.cancel()
@@ -683,7 +693,7 @@ class HomeAlbumArtController(
         } else {
             backdropController.reapplyPresentation()
         }
-        vinylController.onNewAlbumArt(hasBitmap = false)
+        vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
     }
 
     private fun refreshBackdropPresentation() {
@@ -739,11 +749,15 @@ class HomeAlbumArtController(
 
     private fun aplicarFondoDinamico(bitmap: Bitmap) {
         if (!presentationLifecycle.allowsDecorativeWork) return
+        val key = snapshotKeyFor(latestPublication)
+        val track = latestPublication.source.trackIdentity()
         visualEffectsController.requestPalette(
             identity = artworkIdentity(bitmap),
             produce = { HomePaletteExtractor.extract(bitmap) },
             canDeliver = {
                 !isActivityDestroyed() &&
+                    snapshotKeyFor(latestPublication) == key &&
+                    latestPublication.source.trackIdentity() == track &&
                     latestPublication.state.esCaratulaParaPalette &&
                     presentationLifecycle.allowsDecorativeWork
             },

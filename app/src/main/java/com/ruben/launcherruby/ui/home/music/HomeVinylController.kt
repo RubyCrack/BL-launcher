@@ -74,7 +74,7 @@ class HomeVinylController(
     private var vinylCurrentSpeed = NORMAL_SPEED
     private var vinylTargetSpeed = NORMAL_SPEED
     private var vinylLastFrameMs = 0L
-    private var lastVinylSpinUpMs = 0L
+    private var lastVinylSpinUpMs: Long? = null
 
     fun onResume() {
         if (destroyed) return
@@ -116,9 +116,9 @@ class HomeVinylController(
         updateEffect(shouldSpin(state))
     }
 
-    fun onNewAlbumArt(hasBitmap: Boolean) {
+    fun onNewAlbumArt(hasBitmap: Boolean, isNewTrack: Boolean) {
         if (destroyed) return
-        if (hasBitmap && allowsAnimation()) maintainArtworkMomentum()
+        if (hasBitmap && isNewTrack && allowsAnimation()) maintainArtworkMomentum()
         val state = stateProvider()
         state?.let(::extendHoldAfterPause)
         updateEffect(state?.let(::shouldSpin) == true)
@@ -155,17 +155,17 @@ class HomeVinylController(
             port.card()?.setRectangularRadius()
             return
         }
-        if (!allowsAnimation()) {
-            stopMotion(clearHolds = true)
-            return
-        }
         val card = port.card()
-        if (card == null || !card.isRenderingVisible) {
+        if (card == null) {
             stopMotion(clearHolds = true)
             return
         }
         val radius = card.height.toFloat() / 2f
         if (radius > 0) card.radius = radius
+        if (!allowsAnimation() || !card.isRenderingVisible) {
+            stopMotion(clearHolds = true)
+            return
+        }
         if (shouldSpin) startSpin(card) else stopMotion(clearHolds = false)
     }
 
@@ -240,6 +240,7 @@ class HomeVinylController(
     private fun clearHolds() {
         vinylSpeedHoldUntilMs = 0L
         vinylEndHoldUntilMs = 0L
+        lastVinylSpinUpMs = null
     }
 
     private fun shouldSpin(state: MusicManager.MusicState): Boolean {
@@ -249,9 +250,10 @@ class HomeVinylController(
 
     private fun extendHoldAfterPause(state: MusicManager.MusicState) {
         if (state.reproduciendo) return
-        val now = nowMs()
-        if (now - lastVinylSpinUpMs > END_RECENT_SPIN_MS) return
-        val until = now + END_HOLD_MS
+        val lastSpinUp = lastVinylSpinUpMs ?: return
+        // Paused frames must not renew the tail on every tick.
+        val until = lastSpinUp + END_HOLD_MS
+        if (nowMs() >= until) return
         vinylEndHoldUntilMs = maxOf(vinylEndHoldUntilMs, until)
         vinylSpeedHoldUntilMs = maxOf(vinylSpeedHoldUntilMs, until)
         setTargetSpeed(vinylTargetSpeed.coerceAtLeast(HANDOFF_SPEED))
@@ -280,9 +282,10 @@ class HomeVinylController(
     }
 
     private fun maintainArtworkMomentum() {
+        val lastSpinUp = lastVinylSpinUpMs ?: return
         val now = nowMs()
         val active = activeSpinGeneration != null || now < vinylEndHoldUntilMs
-        if (!active || now - lastVinylSpinUpMs > HANDOFF_RECENT_MS) return
+        if (!active || now - lastSpinUp > HANDOFF_RECENT_MS) return
         vinylSpeedHoldUntilMs = now + HANDOFF_HOLD_MS
         setTargetSpeed(vinylTargetSpeed.coerceAtLeast(HANDOFF_SPEED))
         cancelHandoff()
@@ -319,7 +322,6 @@ class HomeVinylController(
         const val HANDOFF_RECENT_MS = 7_000L
         const val END_HOLD_ARM_MS = 1_500L
         const val END_HOLD_MS = 6_000L
-        const val END_RECENT_SPIN_MS = 7_000L
         const val MIN_FRAME_INTERVAL_MS = 50L
         const val FRAME_DELTA_MAX_MS = 2 * MIN_FRAME_INTERVAL_MS
     }
@@ -357,6 +359,7 @@ private class AndroidHomeVinylCard(
     val card: AlbumArtCardView,
     val artwork: ImageView
 ) : HomeVinylCard {
+    private val rectangularRadius = card.radius
     override val isRenderingVisible: Boolean
         get() = card.isAttachedToWindow && card.windowVisibility == View.VISIBLE && card.isShown
     override val height: Int
@@ -369,7 +372,7 @@ private class AndroidHomeVinylCard(
         set(value) {
             artwork.rotation = value
         }
-    override fun setRectangularRadius() { card.radius = 24f * card.resources.displayMetrics.density }
+    override fun setRectangularRadius() { card.radius = rectangularRadius }
 }
 
 private class JobHomeVinylWork(private val job: Job) : HomeVinylWork { override fun cancel() = job.cancel() }

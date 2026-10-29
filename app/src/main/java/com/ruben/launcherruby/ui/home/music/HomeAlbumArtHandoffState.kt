@@ -39,6 +39,8 @@ internal data class HomeAlbumArtTrackIdentity(
 internal class HomeAcceptedArtworkTrackState {
     private var acceptedTrack: HomeAlbumArtTrackIdentity? = null
 
+    fun belongsTo(source: MusicArtworkSource): Boolean = acceptedTrack == source.trackIdentity()
+
     fun onArtwork(source: MusicArtworkSource, acceptedRealArtwork: Boolean): Boolean {
         if (!acceptedRealArtwork) return false
         val nextTrack = source.trackIdentity()
@@ -262,7 +264,7 @@ internal class HomeAlbumArtHandoffState {
         trackIdentity() == other.trackIdentity()
 }
 
-private fun MusicArtworkSource.trackIdentity() = HomeAlbumArtTrackIdentity(
+internal fun MusicArtworkSource.trackIdentity() = HomeAlbumArtTrackIdentity(
     packageName = packageName,
     title = title,
     artist = artist,

@@ -1,0 +1,108 @@
+package com.ruben.launcherruby.ui.home.music
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
+import com.ruben.launcherruby.ui.views.AnimatedGradientView
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class, qualifiers = "w1024dp-h600dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HomeMusicPanelRenderingTest {
+    @Test fun renderRealMusicLayoutsWithLongMetadataAndEveryAvailableProgressStyle() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val source = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(25, 90, 120))
+            Canvas(this).drawCircle(75f, 70f, 55f, Paint().apply { color = Color.rgb(240, 165, 30) })
+        }
+        try {
+            for (dashboard in listOf("classic", "card", "performance")) {
+                val layout = when (dashboard) {
+                    "classic" -> R.layout.activity_home
+                    "card" -> R.layout.activity_home_card
+                    else -> R.layout.activity_home_performance
+                }
+                for (theme in listOf("Light", "Dark")) {
+                    val styles = if (dashboard == "performance") listOf("none") else listOf("line", "block", "ring")
+                    for (style in styles) {
+                        val root = LayoutInflater.from(context).inflate(layout, null)
+                        fun <T : View> find(id: Int): T? = root.findViewById(id)
+                        val performance = dashboard == "performance"
+                        val gradient = find<AnimatedGradientView>(if (performance) R.id.musicAnimatedBackgroundPerf else R.id.musicAnimatedBackground)!!
+                        gradient.setMusicPanelPresentation(true)
+                        gradient.setMaxColorChannel(76)
+                        gradient.setStaticPresentation(true)
+                        ThemeManager.applyTheme(theme, gradient)
+                        HomeGraphicsQualityStyler.apply(root, dashboard, "standard", ThemeManager.getThemeColors(theme).accent, allowEntryFeedback = false)
+                        val title = find<TextView>(if (performance) R.id.txtTitleCruise else R.id.txtSongName)!!
+                        title.text = "Canción muy larga · ¿Dónde estás? — 東京 / Edición especial"
+                        find<TextView>(if (performance) R.id.txtArtistCruise else R.id.txtArtistAndAlbum)!!.text =
+                            if (theme == "Light") "" else "Artista invitado · Álbum de prueba"
+                        find<ImageView>(if (performance) R.id.albumArtCruise else R.id.imgAlbum)!!.setImageBitmap(source)
+                        val panel = find<View>(when (dashboard) {
+                            "classic" -> R.id.classicMusicCard
+                            "card" -> R.id.musicWidget
+                            else -> R.id.cruiseMusicStripPerf
+                        })!!
+                        panel.visibility = View.VISIBLE
+                        if (performance) {
+                            find<View>(R.id.safeRouteViewPerformance)!!.visibility = View.VISIBLE
+                        } else {
+                            find<TextView>(R.id.txtTimeCurrent)!!.text = "1:10"
+                            find<TextView>(R.id.txtTimeTotal)!!.text = "4:17"
+                            val ui = HomeMusicUiController()
+                            ui.bindViews(HomeMusicUiController.MusicViews(find(R.id.musicProgress), find(R.id.musicProgressBlock),
+                                find(R.id.musicProgressRing), find(R.id.progressContainer), find(R.id.cardAlbum),
+                                find(R.id.txtTimeCurrent), find(R.id.txtTimeTotal), find(R.id.btnPlayPause),
+                                find(R.id.controlsLayout), find(R.id.btnPrev), find(R.id.btnNext), find(R.id.btnSelectorMusica)), dashboard == "card")
+                            ui.updateControls(false, false, true, style, 257_000L, true, false)
+                        }
+                        root.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY))
+                        root.layout(0, 0, 1024, 600)
+                        assertTrue("Empty panel $dashboard/$theme/$style", panel.width > 0 && panel.height > 0)
+                        assertTrue(title.width > 0 && title.height > 0)
+                        if (!performance) {
+                            for (id in listOf(R.id.txtTimeCurrent, R.id.txtTimeTotal)) {
+                                val time = find<TextView>(id)!!
+                                val needed = time.paint.measureText(time.text.toString())
+                                assertTrue("Clipped time $dashboard/$theme/$style: ${time.text}, width=${time.width}, needed=$needed",
+                                    time.width - time.compoundPaddingLeft - time.compoundPaddingRight >= needed)
+                                assertEquals("Wrapped time $dashboard/$theme/$style: ${time.text}, layoutWidth=${time.layout.width}",
+                                    1, time.lineCount)
+                            }
+                        }
+                        val image = Bitmap.createBitmap(panel.width, panel.height, Bitmap.Config.ARGB_8888)
+                        try {
+                            panel.draw(Canvas(image))
+                            // Capture a second static frame after the initial draw has settled.
+                            image.eraseColor(Color.TRANSPARENT)
+                            panel.draw(Canvas(image))
+                            val file = File("build/reports/music-panel/$dashboard-$theme-$style.png")
+                            requireNotNull(file.parentFile).mkdirs()
+                            file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                        } finally { image.recycle() }
+                    }
+                }
+            }
+        } finally { source.recycle() }
+    }
+}

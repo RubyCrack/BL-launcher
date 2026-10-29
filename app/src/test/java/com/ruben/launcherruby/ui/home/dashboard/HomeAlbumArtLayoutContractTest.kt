@@ -108,22 +108,17 @@ class HomeAlbumArtLayoutContractTest {
                     visualEffectsController.cancelPalette()
             """.trimIndent()
         )
-        assertKotlinContains(
-            dynamicBackground,
-            """
-                if (!presentationLifecycle.allowsDecorativeWork) return
-                visualEffectsController.requestPalette(
-                    identity = artworkIdentity(bitmap),
-                    produce = { HomePaletteExtractor.extract(bitmap) },
-                    canDeliver = {
-                        !isActivityDestroyed() &&
-                            latestPublication.state.esCaratulaParaPalette &&
-                            presentationLifecycle.allowsDecorativeWork
-                    },
-                    onReady = ::aplicarPaletteResult
-                )
-            """.trimIndent()
-        )
+        assertTrue(dynamicBackground.contains("if (!presentationLifecycle.allowsDecorativeWork) return"))
+        assertTrue(dynamicBackground.contains("visualEffectsController.requestPalette("))
+        assertKotlinContains(dynamicBackground, "identity = artworkIdentity(bitmap)")
+        assertKotlinContains(dynamicBackground, "produce = { HomePaletteExtractor.extract(bitmap) }")
+        assertKotlinContains(dynamicBackground, "onReady = ::aplicarPaletteResult")
+        val delivery = kotlinBlock(dynamicBackground, "canDeliver =")
+        listOf(
+            "!isActivityDestroyed()",
+            "latestPublication.state.esCaratulaParaPalette",
+            "presentationLifecycle.allowsDecorativeWork"
+        ).forEach { gate -> assertTrue("Missing palette delivery gate: $gate", delivery.contains(gate)) }
         assertKotlinContains(
             controller,
             """

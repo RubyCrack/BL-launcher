@@ -1,0 +1,207 @@
+package com.ruben.launcherruby.ui.home.music
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.widget.ImageView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.features.music.MusicArtworkPublication
+import com.ruben.launcherruby.features.music.MusicArtworkSource
+import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.ui.home.HomePrefsCache
+import com.ruben.launcherruby.ui.home.HomeViews
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class HomeAlbumArtPublicationTest {
+    private val scheduler = TestCoroutineScheduler()
+    private val dispatcher = StandardTestDispatcher(scheduler)
+    private lateinit var manager: MusicManager
+    private lateinit var controller: HomeAlbumArtController
+    private lateinit var vinyl: HomeVinylController
+    private lateinit var scope: LifecycleCoroutineScope
+    private lateinit var views: HomeViews
+    private lateinit var bitmap: Bitmap
+    private lateinit var prefs: ProfilePrefsManager
+    private lateinit var cache: HomePrefsCache
+    private val appliedColors = mutableListOf<Int>()
+    private val vinylPort = RecordingVinylPort()
+
+    @Before fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        val context = RuntimeEnvironment.getApplication()
+        prefs = ProfilePrefsManager(context)
+        prefs.setActiveProfile("RUBEN")
+        prefs.putString(Prefs.Key.MUSICA_PKG_PREF, "")
+        prefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_OFF)
+        cache = HomePrefsCache(prefs, context.getSharedPreferences("publication-test", Context.MODE_PRIVATE))
+        scope = TestOwner().lifecycleScope
+        views = HomeViews().apply { imgAlbum = ImageView(context) }
+        manager = MusicManager(context, prefs)
+        vinyl = HomeVinylController(vinylPort, { true },
+            { MusicManager.MusicState(reproduciendo = true, duracion = 10_000L) },
+            { 0L }, { true }, nowMs = { 9_500L })
+        controller = HomeAlbumArtController(context, scope, cache, prefs, views, manager, vinyl,
+            { false }, { false }, {}, {}, appliedColors::add, {}, { Color.WHITE },
+            decorativeEffectsAllowed = { false }, backdropTransitionAllowed = { false })
+        bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        controller.onResume()
+        controller.onMusicPublication(publication("A", 1, PlaybackStatus.PLAYING, bitmap))
+        assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+    }
+
+    @After fun tearDown() {
+        controller.onDestroy()
+        vinyl.onDestroy()
+        manager.liberar()
+        scope.coroutineContext[Job]?.cancel()
+        bitmap.recycle()
+        Dispatchers.resetMain()
+    }
+
+    @Test fun differentPausedTrackDoesNotKeepPreviousCoverIndefinitely() {
+        controller.onMusicPublication(publication("B", 2, PlaybackStatus.PAUSED))
+        scheduler.advanceTimeBy(8_001)
+        scheduler.runCurrent()
+        assertNotSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+    }
+
+    @Test fun pausingWhileWaitingForAnotherTrackDoesNotKeepPreviousCover() {
+        controller.onMusicPublication(publication("B", 2, PlaybackStatus.PLAYING))
+        scheduler.advanceTimeBy(500)
+        controller.onMusicPublication(publication("B", 2, PlaybackStatus.PAUSED))
+        scheduler.advanceTimeBy(8_001)
+        scheduler.runCurrent()
+        assertNotSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+    }
+
+    @Test fun samePausedTrackKeepsItsAcceptedCover() {
+        controller.onMusicPublication(publication("A", 2, PlaybackStatus.PAUSED))
+        scheduler.advanceTimeBy(10_000)
+        scheduler.runCurrent()
+        assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+    }
+
+    @Test fun queuedPaletteIsDeliveredForTheUnchangedTrack() {
+        queueCurrentPalette()
+        scheduler.runCurrent()
+        assertEquals(listOf(Color.RED), appliedColors)
+    }
+
+    @Test fun artworkRefreshOfSameTrackDoesNotTriggerAnotherVinylHandoff() {
+        vinyl.onResume()
+        vinylPort.frame!!()
+        val updated = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        try {
+            controller.onMusicPublication(publication("A", 2, PlaybackStatus.PLAYING, updated))
+            assertEquals(0, vinylPort.handoffs)
+
+            controller.onMusicPublication(publication("B", 3, PlaybackStatus.PLAYING, updated))
+            assertEquals(1, vinylPort.handoffs)
+        } finally {
+            controller.onDestroy()
+            updated.recycle()
+        }
+    }
+
+    @Test fun equivalentArtworkPublicationKeepsQueuedPaletteDelivery() {
+        queueCurrentPalette()
+        controller.onMusicPublication(publication("A", 2, PlaybackStatus.PAUSED, bitmap))
+        scheduler.runCurrent()
+        assertEquals(listOf(Color.RED), appliedColors)
+    }
+
+    @Test fun queuedPaletteIsRejectedWhenTrackChangesWithoutArtwork() {
+        queueCurrentPalette()
+        controller.onMusicPublication(publication("B", 2, PlaybackStatus.PLAYING))
+        scheduler.runCurrent()
+        assertEquals(emptyList<Int>(), appliedColors)
+    }
+
+    @Test fun queuedPaletteIsRejectedWhenProfileChangesWithoutArtwork() {
+        queueCurrentPalette()
+        prefs.setActiveProfile("PAPA")
+        controller.onMusicPublication(publication("A", 2, PlaybackStatus.PLAYING))
+        scheduler.runCurrent()
+        assertEquals(emptyList<Int>(), appliedColors)
+    }
+
+    private fun queueCurrentPalette() {
+        // Seed the existing cache so delivery can be held on Main without racing a real worker.
+        val effects = field(controller, "visualEffectsController") as HomeAlbumArtVisualEffectsController
+        effects.javaClass.getDeclaredField("deliveryDispatcher").apply {
+            isAccessible = true
+            set(effects, dispatcher)
+        }
+        val state = field(effects, "state") as HomeAlbumArtVisualEffectsState
+        val identity = ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId)
+        val request = state.beginPalette(identity) as HomeAlbumArtPaletteRequest.Start
+        state.completePalette(request.ticket, HomePaletteExtractor.Result(Color.RED, Color.RED, null))
+        prefs.putInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.BG_MODE_MUSIC)
+        cache.refresh()
+        controller.reaplicarFondoMusicalActual()
+    }
+
+    private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name)
+        .apply { isAccessible = true }.get(owner)
+
+    private fun publication(title: String, revision: Long, status: PlaybackStatus, art: Bitmap? = null) =
+        MusicArtworkPublication(
+            source = MusicArtworkSource(title = title, revision = revision),
+            state = MusicManager.MusicState(titulo = title, playbackStatus = status),
+            artwork = art
+        )
+
+    private class TestOwner : LifecycleOwner {
+        override val lifecycle: Lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.CREATED }
+    }
+
+    private class RecordingVinylPort : HomeVinylPort {
+        var handoffs = 0
+        var frame: (() -> Long?)? = null
+        private val work = object : HomeVinylWork { override fun cancel() = Unit }
+        private val card = object : HomeVinylCard {
+            override val height = 200
+            override val isRenderingVisible = true
+            override var radius = 0f
+            override var rotation = 0f
+            override fun setRectangularRadius() = Unit
+        }
+        override fun card() = card
+        override fun observeRenderingVisibility(onChanged: (Boolean) -> Unit) = work
+        override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork {
+            frame = onFrame
+            return work
+        }
+        override fun scheduleHandoff(delayMs: Long, onExpired: () -> Unit): HomeVinylWork {
+            handoffs++
+            return work
+        }
+    }
+}
