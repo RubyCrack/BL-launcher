@@ -5,7 +5,7 @@ versionCode: 57
 > [!NOTE]
 > **Canal Beta.** Novedades visuales en música y temas, junto con una nueva ronda de **estabilidad térmica y fiabilidad en el coche**: menos consumo de CPU y GPU, menos tráfico hacia los servicios del vehículo y mayor resistencia a cortes de contacto. Optimizada para el SoC MediaTek AC8257 con refrigeración pasiva.
 >
-> Validada con **2.686 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28) sobre autorradio real.
+> Validada con **2.699 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28) sobre autorradio real.
 
 ---
 
@@ -28,8 +28,8 @@ versionCode: 57
 ### 🎨 Temas sin parpadeo
 - **Cambio de tema o de modo Claro/Oscuro en caliente**, con fundido de 300 ms y sin recrear la pantalla de Ajustes (adiós a los destellos blancos).
 - **Selector de temas visuales centrado:** las tarjetas de muestra de temas (*Claro, Oscuro, Cristal celeste, Atardecer rosa...*) ahora alinean simétricamente texto e icono de confirmación (`Gravity.CENTER`), logrando una botonera equilibrada y de toque seguro.
-- **54 previsualizaciones** de salpicaderos (3 salpicaderos × 9 temas × 2 estilos) con un peso total de 656 KB.
-- **Selector de Estilo Visual (Normal / Estilizado)**, que sustituye al antiguo ajuste "Calidad gráfica" y se aplica al instante.
+- **54 previsualizaciones** de salpicaderos (3 salpicaderos × 9 temas × 2 estilos) con un peso total de 656 KB, ahora regeneradas directamente en JVM con Robolectric NATIVE graphics (`build/outputs/dashboard-previews/`).
+- **Selector de Estilo Visual (Normal / Estilizado)**, que sustituye al antiguo ajuste "Calidad gráfica" y se aplica al instante. El estilo estilizado evoluciona a un **acabado mate antirreflejos**, con bordes finos de 1 dp (`#30FFFFFF`), fondos oscuros con tinte sutil (3 % de color de acento) y supresión automática de brillos neón/metal en manómetros para conducción nocturna limpia.
 - **Modo oscuro independiente por perfil:** el cambio de un conductor ya no afecta al modo automático del otro.
 - **Wi-Fi con tema al vuelo:** la lista de redes Wi-Fi actualiza sus colores en caliente sin parpadeos ni necesidad de forzar un reescaneo al cambiar de tema.
 
@@ -84,7 +84,8 @@ versionCode: 57
 - **Volumen multimedia en segundo plano:** el control de volumen del salpicadero Clásico (barra y botones) y sus eventos de sistema se procesan en un hilo de trabajo dedicado (`home-volume`), eliminando llamadas IPC/Binder síncronas a `AudioManager` en el hilo de interfaz y evitando tirones durante el arrastre.
 - **Cancelación reactiva inmediata:** la optimización de memoria en segundo plano, el muestreo de diagnósticos (CPU y PSS) y la comprobación de iconos de estado se cancelan al instante al cambiar de pantalla o pestaña, abortando consultas intermedias sin consumir batería ni procesador.
 - **Concurrencia acotada por dominio (anti-starvation):** `DispatcherProvider` introduce pools de ejecución estrictamente acotados (`limitedParallelism`) para almacenamiento flash (1 hilo), cálculo y compresión (2 hilos), carátulas (1 hilo), red (2 hilos) y telemetría de vehículo (2 hilos), evitando que ráfagas de trabajo en segundo plano saturen los 4 núcleos del SoC y compitan con los 30 FPS del salpicadero y Maps.
-- **Tacómetro de Performance acoplado al ciclo de vida:** la aguja e interpolaciones del cuadro Performance detienen por completo su dibujado (0 FPS) al pausar o destruir la pantalla (`pause` / `destroy`), reanudándose limpiamente al volver a primer plano (`resume`) incluso si la vista permanece adjunta a la ventana.
+- **Tacómetro y manómetros de Performance acoplados al ciclo de vida:** la aguja del tacómetro y los 8 indicadores analógicos auxiliares (`CircularGaugeView`) detienen por completo su dibujado y calibración (0 FPS) al pausar o destruir la pantalla (`pause` / `destroy`), reanudándose de forma sincronizada al volver a primer plano (`resume`).
+- **Pausa inmediata de sensores y mapa en `onPause`:** `HomeActivity.onPause()` invoca `pauseSensorsAndMap()`, liberando de inmediato el rastreo GNSS, la brújula y el renderizado OpenGL sin demorarse hasta la detención completa de la ventana (`onStop`).
 - **Aislamiento de almacenamiento en importación de imágenes:** `FileUtils.guardarImagenLocal` procesa las lecturas de ContentProviders sobre `IsolatedBlockingCallExecutor` dedicado (`ImageImport`, 2 hilos), empleando `CancellationSignal` y cierre atómico de `InputStream` ante cancelaciones o timeouts, impidiendo que proveedores externos lentos o bloqueados secuestren el pool de almacenamiento flash.
 
 ## 🗺️ Mapas y navegación
@@ -146,6 +147,10 @@ versionCode: 57
 - **Ciclo de prueba de diagnóstico OBD finito:** la verificación de enlace en Ajustes > Conexiones (`ObdProbe`) finaliza y cierra de forma ordenada el transporte Bluetooth tras identificar el comando `ATI`, suprimiendo el bucle de lectura bloqueante indefinido posterior.
 - **Supresión de alertas falsas de Torque en el arranque y diagnósticos:** `LauncherDiagnostics` y `HomeStartupHealthController` condicionan las advertencias de ausencia o desconexión de Torque exclusivamente a perfiles donde la fuente de telemetría configurada sea explícitamente `torque`, evitando avisos erróneos cuando se utiliza el bus CAN nativo u OBD independiente.
 - **Sincronización instantánea de avatar al volver a Home:** `HomeStartupTasks.onResume` re-renderiza explícitamente el avatar del perfil activo en el dock (`profileSwitchController.renderAvatar`), reflejando al vuelo cualquier cambio de fotografía realizado en Ajustes o Administración sin necesidad de recrear la Activity.
+- **Preservación de exportación actual ante cuotas SAF y MediaStore:** `DiagnosticLogStorage` protege por identificador único (`preserveId`) el volcado recién generado contra la poda por cuota, evitando que fechas de modificación en 0 generadas por proveedores de almacenamiento del sistema borren el archivo actual.
+- **Poda defensiva de trazas ante fallos de exportación:** `DiagnosticLogStorage.pruneAuxiliaryLogs` limpia y poda volcados auxiliares (`diagnostic_` y `oem_logcat_`) incluso si la exportación a almacenamiento externo falla, protegiendo la memoria flash eMMC interna del dispositivo.
+- **Protección contra carreras en restablecimiento de fábrica:** `SettingsResetController` espera de forma cooperativa la cancelación de cualquier tarea activa de importación de fondos (`settingsImageController.cancelWallpaperImport()`) antes de borrar los ajustes del perfil, evitando que un fondo en tránsito reaparezca tras el reseteo.
+- **Tolerancia a fallos en selector de apps y buscador:** `HomeAppFallbackController` captura `ActivityNotFoundException` y `SecurityException` al abrir URLs de contingencia, informando al conductor mediante `AlertUtils` en lugar de detener la aplicación si el sistema carece de navegador web instalado.
 
 ---
 
@@ -222,12 +227,18 @@ versionCode: 57
 - Pérdida del radio de esquinas original de la tarjeta de carátula al alternar el modo vinilo.
 - Texto de accesibilidad estático o en inglés en los controles musicales de Classic, Card y Performance.
 - Avatar del perfil activo no actualizándose en el salpicadero tras cambiar de foto en Ajustes hasta recrear la pantalla.
+- Borrado accidental de volcados recién exportados en SAF o MediaStore cuando el proveedor del sistema informa fecha de modificación a 0.
+- Acumulación descontrolada de archivos de diagnóstico en almacenamiento interno cuando fallan las exportaciones a USB o descargas.
+- Animaciones de calibración o redibujado de agujas en los manómetros de Performance continuando en segundo plano.
+- Sondeo de sensores GPS continuando durante `onPause()` de Home en ventanas flotantes o multi-pantalla.
+- Carrera de persistencia al restablecer ajustes donde un fondo de pantalla en proceso de copia resucitaba tras el reseteo.
+- Cierre abrupto (*crash*) en Home al pulsar un acceso directo con URL externa sin tener un navegador web compatible instalado.
 
 ---
 
 ## 🧪 Validación
 
-- **2.686 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.699 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
 - Compilación limpia de la app debug y del APK de pruebas.
 - Pruebas instrumentadas en Android 9 (API 28) sobre autorradio real: ciclo de vida completo de `HomeActivity` en los tres salpicaderos, recuperación OTA, persistencia de perfiles, temas y previsualizaciones.
 
