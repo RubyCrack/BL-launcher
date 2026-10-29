@@ -29,9 +29,21 @@ class HomePerformanceDashboardController(
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
 
-    override fun resume() = binding.tachoViewPerformance.setMotionActive(true)
+    override fun resume() = setMotionActive(true)
 
-    override fun pause() = binding.tachoViewPerformance.setMotionActive(false)
+    override fun pause() = setMotionActive(false)
+
+    private fun setMotionActive(active: Boolean) {
+        binding.tachoViewPerformance.setMotionActive(active)
+        views.gaugeTurbo?.setMotionActive(active)
+        views.gaugeCoolant?.setMotionActive(active)
+        views.gaugeLoad?.setMotionActive(active)
+        views.gaugeIntake?.setMotionActive(active)
+        views.gaugeVoltage?.setMotionActive(active)
+        views.gaugeOil?.setMotionActive(active)
+        views.gaugeThrottle?.setMotionActive(active)
+        views.gaugeMap?.setMotionActive(active)
+    }
 
     override fun destroy() = pause()
 

@@ -90,9 +90,12 @@ class CircularGaugeView @JvmOverloads constructor(
     private var isUnknown = false
 
     // FIX-C (v11): timestamp del último frame para lerp frame-rate independent.
+    private var motionActive = true
+    private var motionVisible = false
+    private var calibrationStarted = false
     private var lastFrameTimeNs = 0L
     private val frameScheduler = ViewFrameScheduler(this, FRAME_INTERVAL_MS) {
-        isAttachedToWindow && isShown && windowVisibility == VISIBLE
+        canAnimate()
     }
 
     // ── PINTURAS INMUTABLES ────────────────────────────────────────────────
@@ -238,27 +241,44 @@ class CircularGaugeView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
 
+    fun setMotionActive(active: Boolean) {
+        motionActive = active
+        syncMotionVisibility()
+    }
+
+    private fun canAnimate(): Boolean =
+        motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
+
+    private fun syncMotionVisibility() {
+        val visible = canAnimate()
+        if (visible == motionVisible) return
+        stopMotion()
+        motionVisible = visible
+        needleValue = targetValue
+        lastFrameTimeNs = 0L
+        if (visible) {
+            frameScheduler.request()
+            if (!calibrationStarted) postDelayed(calibrationStartRunnable, 600)
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        postDelayed(calibrationStartRunnable, 600)
+        syncMotionVisibility()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) {
-            calibrationAnimator.resume()
-        } else {
-            frameScheduler.cancel()
-            calibrationAnimator.pause()
-        }
+        syncMotionVisibility()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (isAttachedToWindow && !isShown) frameScheduler.cancel()
+        if (isAttachedToWindow) syncMotionVisibility()
     }
 
     internal fun stopMotion() {
+        motionVisible = false
         removeCallbacks(calibrationStartRunnable)
         calibrationAnimator.cancel()
         frameScheduler.cancel()
@@ -301,7 +321,7 @@ class CircularGaugeView @JvmOverloads constructor(
 
     /**
      * Hot-path CAN: solo recibe el valor, sin reconfiguración.
-     * FIX-G (v11): dirty-check con threshold 0.5f para evitar invalidaciones en ralentí.
+     * Preserve fractional telemetry; the frame scheduler coalesces redraws.
      */
     fun updateValue(value: Float) {
         if (value.isNaN()) {
@@ -310,9 +330,9 @@ class CircularGaugeView @JvmOverloads constructor(
             return
         }
         if (isUnknown) { isUnknown = false; if (!isCalibrating) frameScheduler.request() }
-        val clamped = value.coerceIn(minValue, maxValue)
-        if (abs(clamped - targetValue) < 0.5f) return
-        targetValue = clamped
+        // Keep the reading intact; onDraw limits only the dial geometry.
+        if (value == targetValue) return
+        targetValue = value
         if (!isCalibrating) frameScheduler.request()
     }
 
@@ -378,7 +398,8 @@ class CircularGaugeView @JvmOverloads constructor(
      * y se pospone hasta que configure() la solicite explícitamente.
      */
     private fun runCalibration() {
-        if (!configureWasCalled) return   // FIX-N (v12.1): rango aún no establecido
+        if (!configureWasCalled || !canAnimate() || calibrationStarted) return
+        calibrationStarted = true
         isCalibrating   = true
         lastFrameTimeNs = 0L
         calibrationAnimator.cancel()
