@@ -149,7 +149,7 @@
                         android:id="@+id/imgAlbum"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:contentDescription="Carátula"
+                        android:contentDescription="@string/music_album_art"
                         android:scaleType="centerCrop"
                         tools:src="@drawable/ic_music_note" />
                 </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
@@ -158,7 +158,7 @@
                     android:layout_width="54dp"
                     android:layout_height="54dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Fuente de audio"
+                    android:contentDescription="@string/music_audio_source"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     app:tint="@color/classic_accent" />
@@ -179,7 +179,7 @@
                     android:layout_width="30dp"
                     android:layout_height="30dp"
                     android:layout_marginStart="12dp"
-                    android:contentDescription="Aplicación de audio"
+                    android:contentDescription="@string/music_audio_app"
                     app:layout_constraintStart_toEndOf="@id/cardAlbum"
                     app:layout_constraintTop_toTopOf="@id/cardAlbum"
                     tools:src="@drawable/ic_spotify" />
@@ -245,7 +245,7 @@
                         <com.ruben.launcherruby.ui.views.HorizontalFillProgressView android:id="@+id/musicProgressBlock"
                             android:layout_width="match_parent" android:layout_height="14dp" android:layout_gravity="top" android:layout_marginTop="6dp" android:visibility="gone" />
                         <View android:id="@+id/musicProgressTouch" android:layout_width="match_parent" android:layout_height="match_parent"
-                            android:background="@android:color/transparent" android:contentDescription="Posición de reproducción" />
+                            android:background="@android:color/transparent" android:contentDescription="@string/music_playback_position" />
                     </FrameLayout>
                     <TextView android:id="@+id/txtTimeCurrent" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_gravity="bottom|start" android:text="0:00" android:textColor="@color/classic_music_text_secondary" android:textSize="13.5sp" />
@@ -259,7 +259,7 @@
                     android:layout_width="52dp"
                     android:layout_height="52dp"
                     android:background="@drawable/bg_music_mode_button"
-                    android:contentDescription="Aleatorio"
+                    android:contentDescription="@string/music_shuffle"
                     android:padding="12dp"
                     android:src="@drawable/ic_classic_shuffle"
                     app:tint="@color/classic_text_secondary"
@@ -298,7 +298,7 @@
                         android:layout_width="52dp"
                         android:layout_height="52dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Anterior"
+                        android:contentDescription="@string/music_previous"
                         android:padding="10dp"
                         android:src="@drawable/ic_radio_prev"
                         app:tint="@color/classic_text_primary"
@@ -313,7 +313,7 @@
                         android:layout_width="64dp"
                         android:layout_height="64dp"
                         android:background="@drawable/bg_classic_dock_button"
-                        android:contentDescription="Reproducir o pausar"
+                        android:contentDescription="@string/music_play_pause"
                         android:padding="14dp"
                         android:src="@drawable/ic_media_play"
                         app:tint="@color/classic_accent"
@@ -327,7 +327,7 @@
                         android:layout_width="52dp"
                         android:layout_height="52dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Siguiente"
+                        android:contentDescription="@string/music_next"
                         android:padding="10dp"
                         android:src="@drawable/ic_radio_next"
                         app:tint="@color/classic_text_primary"
@@ -343,7 +343,7 @@
                     android:layout_width="52dp"
                     android:layout_height="52dp"
                     android:background="@drawable/bg_music_mode_button"
-                    android:contentDescription="Repetir"
+                    android:contentDescription="@string/music_repeat"
                     android:padding="12dp"
                     android:src="@drawable/ic_classic_repeat"
                     app:tint="@color/classic_text_secondary"

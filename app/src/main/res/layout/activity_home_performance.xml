@@ -207,7 +207,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
-                android:contentDescription="Carátula" />
+                android:contentDescription="@string/music_album_art" />
         </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
 
         <ImageButton
@@ -217,7 +217,7 @@
             android:background="@android:color/transparent"
             android:src="@android:drawable/ic_media_next"
             app:tint="#FFFFFF"
-            android:contentDescription="Siguiente"
+            android:contentDescription="@string/music_next"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
@@ -230,7 +230,7 @@
             android:background="@android:color/transparent"
             android:src="@android:drawable/ic_media_previous"
             app:tint="#FFFFFF"
-            android:contentDescription="Anterior"
+            android:contentDescription="@string/music_previous"
             app:layout_constraintEnd_toStartOf="@id/btnNextCruise"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
@@ -259,7 +259,7 @@
                 android:background="@android:color/transparent"
                 android:src="@drawable/ic_shuffle"
                 app:tint="#B3FFFFFF"
-                android:contentDescription="Aleatorio" />
+                android:contentDescription="@string/music_shuffle" />
 
             <ImageButton
                 android:id="@+id/btnRepeatCruise"
@@ -270,7 +270,7 @@
                 android:background="@android:color/transparent"
                 android:src="@drawable/ic_repeat"
                 app:tint="#B3FFFFFF"
-                android:contentDescription="Repetir" />
+                android:contentDescription="@string/music_repeat" />
         </LinearLayout>
 
         <TextView

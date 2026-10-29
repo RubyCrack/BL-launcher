@@ -103,6 +103,12 @@
     <string name="music_source_playing">Cambiar fuente de audio, reproduciendo</string>
     <string name="music_source_paused">Cambiar fuente de audio, en pausa</string>
     <string name="music_play_pause">Reproducir o pausar</string>
+    <string name="music_play">Reproducir</string>
+    <string name="music_pause">Pausar</string>
+    <string name="music_album_art">Carátula</string>
+    <string name="music_audio_source">Fuente de audio</string>
+    <string name="music_audio_app">Aplicación de audio</string>
+    <string name="music_playback_position">Posición de reproducción</string>
     <string name="music_previous">Anterior</string>
     <string name="music_next">Siguiente</string>
     <string name="music_shuffle_on">Aleatorio activado</string>

@@ -234,6 +234,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
         activity.telemetryCoordinator.thermalBudget.reaplicar()
         activity.dashboardCoordinator.themeMotionController.applyTheme(activity.prefsCache.uiTheme, onlyIfChanged = true)
         activity.mediaCoordinator.refreshIconTheme(activity.prefsCache.uiTheme)
+        activity.views.btnProfile?.let(activity.profileSwitchController::renderAvatar)
         activity.dashboardCoordinator.aplicarWowModeEfectos()
         val musicState = activity.mediaCoordinator.musicStateCoordinator.currentState ?: activity.dashboardCoordinator.musicManager.state.value
         // INSTRUMENTACIÓN BUG #2/#3: marca el momento del refresco SÍNCRONO de controles en onResume,

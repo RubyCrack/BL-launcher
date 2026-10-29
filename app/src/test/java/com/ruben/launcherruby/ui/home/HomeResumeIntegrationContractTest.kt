@@ -8,6 +8,13 @@ import org.junit.Test
 /** Compiled wiring checks complement the coordinator's behavioral sequence tests. */
 class HomeResumeIntegrationContractTest {
     @Test
+    fun warmResumeRefreshesTheProfileAvatarWithoutRebindingItsControls() {
+        val warmResume = JavapBytecode.homePresentationMethod("private final void applyWarmResumeState();")
+        assertTrue(warmResume.contains("HomeProfileSwitchController.renderAvatar:"))
+        assertFalse(warmResume.contains("HomeProfileSwitchController.bind:"))
+    }
+
+    @Test
     fun albumResumeDoesNotOverwriteThePreservedArtworkAccent() {
         val resumeAlbum = JavapBytecode.method(PORT, "public void resumeAlbum();")
         assertTrue(resumeAlbum.contains("HomeAlbumArtController.onResume:"))

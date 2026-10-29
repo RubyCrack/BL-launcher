@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
 import com.ruben.launcherruby.ui.views.MiniEqualizerView
 import com.ruben.launcherruby.ui.views.PillProgressView
@@ -89,6 +90,9 @@ class HomeMusicUiController {
 
         val playIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         (btnPlayPause as? ImageView)?.setImageResource(playIcon)
+        btnPlayPause?.let { button ->
+            button.contentDescription = button.context.getString(if (playing) R.string.music_pause else R.string.music_play)
+        }
         (btnSelectorMusica as? MiniEqualizerView)?.setPlaying(playing, animate = !isRadio)
 
         val showControls = MusicControlsVisibilityPolicy.shouldShow(
