@@ -10,8 +10,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -32,19 +30,20 @@ import java.io.File
 import java.util.Locale
 
 /** Regenerate packaged examples from real layouts; no MapView, telemetry or app sessions. */
-@RunWith(AndroidJUnit4::class)
+@RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [28], application = android.app.Application::class, qualifiers = "w1280dp-h720dp-mdpi")
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class DashboardPreviewCaptureTest {
     private class Owner : LifecycleOwner {
         override val lifecycle = LifecycleRegistry(this)
     }
 
     @Test fun exportAllDashboardThemeAndStyleExamples() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val output = File(instrumentation.targetContext.getExternalFilesDir(null), "dashboard-previews")
+        val output = File("build/outputs/dashboard-previews")
         val themes = ThemeManager.themeNames
         for (dashboard in listOf("classic", "card", "performance")) for (theme in themes) {
-            for (quality in listOf("standard", "enhanced")) instrumentation.runOnMainSync {
-                val base = instrumentation.targetContext
+            for (quality in listOf("standard", "enhanced")) run {
+                val base = org.robolectric.RuntimeEnvironment.getApplication()
                 val config = android.content.res.Configuration(base.resources.configuration).apply {
                     densityDpi = 160
                     fontScale = 1f
@@ -82,6 +81,8 @@ class DashboardPreviewCaptureTest {
                     root.findViewById<TextView>(R.id.txtArtistCruise)?.text = "Artista · Álbum"
                     views.musicAnimatedBackground?.setColores(colors.primary, colors.secondary)
                     HomeGraphicsQualityStyler.apply(root, dashboard, quality, colors.accent, allowEntryFeedback = false)
+                    views.tachoViewCard?.isNeonGlowEnabled = quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
+                    (controller as? HomePerformanceDashboardController)?.setMetalGlow(quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON)
                     root.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
                     root.layout(0, 0, 1280, 720)

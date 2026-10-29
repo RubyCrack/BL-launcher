@@ -48,7 +48,7 @@ Inspección visual de vistas reales a 1280 × 720, incluyendo Light, Dark, selec
 - [Light, Normal](temas-previews-2026-10-22/preview-card-light-normal.png)
 - [Selector de dashboards](temas-previews-2026-10-22/preview-selector-cyber-purple.png)
 
-`DashboardPreviewCaptureTest` permite regenerar las 54 imágenes desde las vistas reales, con densidad mdpi y fuente 1.0 fijadas. Exporta a `getExternalFilesDir()/dashboard-previews`. Para recuperar los archivos hay que ejecutar la instrumentación directamente o copiarlos antes de que Gradle desinstale el paquete de pruebas.
+`DashboardPreviewCaptureTest` permite regenerar las 54 imágenes desde las vistas reales, con densidad mdpi y fuente 1.0 fijadas. La captura se ejecuta ahora en JVM con renderizado nativo de Robolectric (API 28) y exporta a `app/build/outputs/dashboard-previews/`.
 
 ## Revisión Thermo-Nuclear
 
@@ -61,3 +61,6 @@ Graphify actualizado mediante AST: **13.010 nodos**. Persisten los 11 avisos pre
 ## Límites
 
 No se ha probado en la radio AC8257 ni medido FPS, temperatura o consumo. La duración configurada es de 300 ms; su fluidez en el hardware real sigue pendiente. El cierre de Performance observado previamente en la radio no se considera resuelto por estas pruebas de emulador.
+
+
+Actualización 2026-10-29: la captura se ejecuta ahora como prueba JVM con renderizado nativo de Robolectric (API28), sin radio conectada: `./gradlew testDebugUnitTest --tests "*DashboardPreviewCaptureTest"`. Genera las 54 imágenes en `app/build/outputs/dashboard-previews/`; copiar el contenido a `app/src/main/assets/dashboard-previews/` después de revisar el resultado.
