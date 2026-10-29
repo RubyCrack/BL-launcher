@@ -5,7 +5,7 @@ versionCode: 57
 > [!NOTE]
 > **Canal Beta.** Novedades visuales en música y temas, junto con una nueva ronda de **estabilidad térmica y fiabilidad en el coche**: menos consumo de CPU y GPU, menos tráfico hacia los servicios del vehículo y mayor resistencia a cortes de contacto. Optimizada para el SoC MediaTek AC8257 con refrigeración pasiva.
 >
-> Validada con **2.660 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28) sobre autorradio real.
+> Validada con **2.686 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28) sobre autorradio real.
 
 ---
 
@@ -85,6 +85,7 @@ versionCode: 57
 - **Cancelación reactiva inmediata:** la optimización de memoria en segundo plano, el muestreo de diagnósticos (CPU y PSS) y la comprobación de iconos de estado se cancelan al instante al cambiar de pantalla o pestaña, abortando consultas intermedias sin consumir batería ni procesador.
 - **Concurrencia acotada por dominio (anti-starvation):** `DispatcherProvider` introduce pools de ejecución estrictamente acotados (`limitedParallelism`) para almacenamiento flash (1 hilo), cálculo y compresión (2 hilos), carátulas (1 hilo), red (2 hilos) y telemetría de vehículo (2 hilos), evitando que ráfagas de trabajo en segundo plano saturen los 4 núcleos del SoC y compitan con los 30 FPS del salpicadero y Maps.
 - **Tacómetro de Performance acoplado al ciclo de vida:** la aguja e interpolaciones del cuadro Performance detienen por completo su dibujado (0 FPS) al pausar o destruir la pantalla (`pause` / `destroy`), reanudándose limpiamente al volver a primer plano (`resume`) incluso si la vista permanece adjunta a la ventana.
+- **Aislamiento de almacenamiento en importación de imágenes:** `FileUtils.guardarImagenLocal` procesa las lecturas de ContentProviders sobre `IsolatedBlockingCallExecutor` dedicado (`ImageImport`, 2 hilos), empleando `CancellationSignal` y cierre atómico de `InputStream` ante cancelaciones o timeouts, impidiendo que proveedores externos lentos o bloqueados secuestren el pool de almacenamiento flash.
 
 ## 🗺️ Mapas y navegación
 
@@ -104,6 +105,7 @@ versionCode: 57
 - **Protección contra saltos de velocidad por desplazamiento tras cortes de señal:** `MapPositionController` limita estrictamente el intervalo admisible para inferir velocidad entre posiciones consecutivas a un máximo de 5 segundos (`MAX_INFERENCE_INTERVAL_MS`), e invalida el acumulador histórico al pausar o reanudar el mapa, evitando que un salto de posición tras recuperar cobertura en un túnel infle la velocidad o alargue indebidamente la animación del marcador.
 - **Admisión atómica de fixes GPS sin desincronización:** `LauncherEventBus.updateGps` adopta un bucle de comparación y reemplazo atómico (`compareAndSet`) que valida rigurosamente la monotonicidad temporal de cada muestra, garantizando que callbacks rezagados u obsoletos no lleguen al mapa ni desencadenen consultas desfasadas al servicio meteorológico.
 - **Filtro estricto de límites de velocidad en radares:** `RadarRepository` valida que las etiquetas de velocidad máxima sean números finitos y positivos dentro de rangos métricos admisibles, descartando valores espurios (`NaN`, `Infinity`, números negativos o límites ficticios) para preservar la integridad visual de las alertas.
+- **Caducidad programada de frescura en radares:** `HomeTelemetryCoordinator` programa automáticamente la invalidación de la posición del radar (`scheduleRadarPositionExpiry`) según la vida útil restante del último fix GPS aceptado (`MAX_FIX_AGE_MS - edad`), revocando de inmediato la frescura (`radarPositionFresh = false`) si cesa la señal o al detener los sensores en `stopSensors()`.
 
 ## 🎵 Música
 
@@ -115,6 +117,10 @@ versionCode: 57
 - **Liberación inmediata de carátulas canceladas:** reciclado garantizado de bitmaps decodificados en memoria nativa si la coroutine de carga se cancela antes de pintarse en pantalla.
 - **Gestos de progreso musical robustos y multitáctiles:** delegación del filtro geométrico directamente a `PillProgressView.dispatchTouchEvent` en `ACTION_DOWN`, asegurando que levantar el dedo en el centro del dial o fuera del track perimetral complete o cancele limpiamente el seek sin congelar el progreso. Cualquier toque secundario (`ACTION_POINTER_DOWN`) cancela de inmediato el arrastre impidiendo saltos accidentales de posición.
 - **Desacople limpio del controlador de progreso:** `HomeMusicProgressController` desacopla la dependencia de transporte recibiendo únicamente la función `seekTo`, simplificando la arquitectura y permitiendo pruebas de comportamiento directas sin mocks pesados.
+- **Cancelación de paleta residual entre canciones:** `HomeAlbumArtController` cancela de forma inmediata los trabajos de extracción de color pendientes (`visualEffectsController.cancelPalette()`) al detectar un cambio de pista, garantizando que carátulas lentas en decodificarse no sobreescriban los colores de la canción entrante.
+- **Retención acotada del vinilo tras pausa:** `HomeVinylController` calcula el límite temporal de deceleración de forma fija (`lastSpinUp + END_HOLD_MS`), evitando que sucesivos fotogramas de estado en pausa prolonguen el giro residual indefinidamente.
+- **Fidelidad geométrica en esquinas de carátula:** `AndroidHomeVinylCard` preserva y restaura el radio de curvatura nativo definido en el layout al conmutar entre el modo vinilo y el modo rectangular, eliminando desajustes visuales fijos a 24 dp.
+- **Accesibilidad y localización exhaustiva en controles musicales:** vinculación de descripciones de voz dinámicas en el botón Play/Pause (`music_play` / `music_pause`) y cadenas localizadas en los salpicaderos Clásico, Card y Performance para carátula, posición de reproducción, app y fuente de audio.
 
 ## 🚗 Telemetría y fiabilidad
 
@@ -139,6 +145,7 @@ versionCode: 57
 - **Aislamiento de relojes de señal por variable OBD:** actualización granular de las marcas de tiempo (`lastObdSignalTimes`, `lastObdSpeedEventMs`, `lastObdRpmEventMs`) ante cada muestra válida recibida, manteniendo la frescura de conexión sin forzar emisiones redundantes de cambio de estado en la interfaz cuando los valores numéricos se mantienen constantes.
 - **Ciclo de prueba de diagnóstico OBD finito:** la verificación de enlace en Ajustes > Conexiones (`ObdProbe`) finaliza y cierra de forma ordenada el transporte Bluetooth tras identificar el comando `ATI`, suprimiendo el bucle de lectura bloqueante indefinido posterior.
 - **Supresión de alertas falsas de Torque en el arranque y diagnósticos:** `LauncherDiagnostics` y `HomeStartupHealthController` condicionan las advertencias de ausencia o desconexión de Torque exclusivamente a perfiles donde la fuente de telemetría configurada sea explícitamente `torque`, evitando avisos erróneos cuando se utiliza el bus CAN nativo u OBD independiente.
+- **Sincronización instantánea de avatar al volver a Home:** `HomeStartupTasks.onResume` re-renderiza explícitamente el avatar del perfil activo en el dock (`profileSwitchController.renderAvatar`), reflejando al vuelo cualquier cambio de fotografía realizado en Ajustes o Administración sin necesidad de recrear la Activity.
 
 ---
 
@@ -208,12 +215,19 @@ versionCode: 57
 - Bloqueo del puerto de comunicación en Ajustes > Conexiones durante la prueba de adaptadores ELM327 Bluetooth por lectura indefinida tras la identificación.
 - Aguja del tacómetro en el salpicadero Performance continuando su animación en segundo plano con la actividad en pausa.
 - Valores espurios o arrays asimétricos de PIDs de Torque mutando el estado de telemetría o alterando las marcas de frescura del vehículo.
+- Bloqueo del hilo de almacenamiento flash al cancelar la importación de imágenes desde proveedores de contenido lentos o colgados.
+- Persistencia errónea de posición fresca en radares tras una pérdida súbita de señal GPS.
+- Paleta de colores de la canción anterior sobreescribiendo la nueva portada tras una transición rápida de pista.
+- Deceleración del vinilo posponiéndose indefinidamente ante sucesivos fotogramas en pausa.
+- Pérdida del radio de esquinas original de la tarjeta de carátula al alternar el modo vinilo.
+- Texto de accesibilidad estático o en inglés en los controles musicales de Classic, Card y Performance.
+- Avatar del perfil activo no actualizándose en el salpicadero tras cambiar de foto en Ajustes hasta recrear la pantalla.
 
 ---
 
 ## 🧪 Validación
 
-- **2.660 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.686 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
 - Compilación limpia de la app debug y del APK de pruebas.
 - Pruebas instrumentadas en Android 9 (API 28) sobre autorradio real: ciclo de vida completo de `HomeActivity` en los tres salpicaderos, recuperación OTA, persistencia de perfiles, temas y previsualizaciones.
 
@@ -307,8 +321,12 @@ versionCode: 57
 - `MapCameraController`: invocación defensiva de `positionController.reset()`, `headingReliabilityLatch.reset()`, `ultimoBearingEsFiable = false` y `ultimaVelocidadMps = 0f` en `pause()` y `resume()`.
 - `LauncherEventBus.updateGps`: implementación de retorno booleano respaldado por bucle CAS atómico sobre `_health`, asegurando que `HomeLocationStatusController` descarte de raíz fixes no monotónicos.
 - `RadarRepository.parseMaxspeedTitle`: validación defensiva de rango `converted.isFinite() && converted in 1.0..Int.MAX_VALUE.toDouble()`.
+- `HomeTelemetryCoordinator`: temporizador defensivo `scheduleRadarPositionExpiry` con cancelación en `stopSensors()` y expiración basada en `GpsFixAdmissionGate.MAX_FIX_AGE_MS`.
 
 ### Música y OEM
+- `HomeAlbumArtController`: invalidación preventiva con `visualEffectsController.cancelPalette()` en transiciones de pista y validación estricta de pertenencia con `hasCurrentTrackArtwork()`.
+- `HomeVinylController`: limitación determinista del giro remanente mediante `lastVinylSpinUpMs` nullable y restauración del radio de curvatura real del layout (`rectangularRadius`) en `AndroidHomeVinylCard`.
+- `HomeMusicUiController` y layouts: vinculación semántica de `contentDescription` accesible para controles musicales y posición de reproducción.
 - `SessionArtworkLoader` y `SessionArtworkUriPolicy`: resolución segura de carátulas para sesiones activas con validación estricta de esquemas (`content:`, `android.resource:`) y dominios HTTPS oficiales de Spotify, con soporte de cancelación cooperativa.
 - `MusicSessionConnectionController` (3 reintentos a 1.000 ms), `MusicSessionCallbackLeaseGate.leaseFor(owner)`, filtro `mediaCallback === this`.
 - `AndroidMusicTransportBackend.seekTo` devuelve `Boolean`; `MusicPlaybackIdentity` en `HomeMusicProgressController`.
@@ -338,6 +356,7 @@ versionCode: 57
 - `LauncherDiagnostics` y `HomeStartupHealthController`: evaluación de `telemetrySource == CarTelemetryManager.SOURCE_TORQUE` antes de emitir alertas de ausencia de Torque Pro.
 
 ### Almacenamiento y persistencia
+- `FileUtils.guardarImagenLocal`: desacoplamiento de llamadas bloqueantes en `IsolatedBlockingCallExecutor("ImageImport", threads = 2)`, cancelación activa con `CancellationSignal` y cierre atómico de `stream.getAndSet(null)?.close()` con borrado garantizado de archivos temporales en bloque `finally`.
 - `FileUtils.sync` (`output.fd.sync()`), `DurableStringPreferences.replaceStringsSync`, `ProfilePrefsManager.setActiveProfileAndSession` (transacción única con reversión).
 - `PerformanceRuntimeJournal` / `PerformanceRuntimeRetention` (máx. 10 grupos de sesión), `DiagnosticLogStorage.pruneAuxiliaryLogs`, `ensureCanCapacity`, `markVerifiedExport`.
 - `OtaUpdater`: `GET_SIGNING_CERTIFICATES or GET_SIGNATURES`, promoción de `.part` completo, recuperación de `.json.tmp` y `Os.fsync(directory)`.
@@ -357,11 +376,11 @@ versionCode: 57
 - `SettingsUserController`: `DrivingActionGuard` y cancelación al `onPause` / `onDestroy`.
 
 ### Pruebas añadidas
-- **Música y Spotify:** `SpotifyArtworkLoaderTest`, `SpotifyApiClientTest`, `SpotifyPopupGeometryTest`, `SpotifyBrowserAdapterRuntimeTest`, `HomeSpotifyLibraryRenderingTest`, `MusicStateAssemblerTest`, `MusicOptimisticPlaybackCoordinatorTest`, `MusicUpdateCoalescerTest`, `MusicSessionHandoffTest`, `AlbumArtSnapshotCancellationTest`, `AlbumArtAsyncProcessingTest`, `MusicBackdropScrimTest`, `AnimatedGradientRuntimeTest`, `AnimatedGradientFrameBudgetTest`, `SessionArtworkIsolationTest`, `SessionSelectorTest`, `HomeMusicAppIconControllerTest`.
+- **Música y Spotify:** `SpotifyArtworkLoaderTest`, `SpotifyApiClientTest`, `SpotifyPopupGeometryTest`, `SpotifyBrowserAdapterRuntimeTest`, `HomeSpotifyLibraryRenderingTest`, `MusicStateAssemblerTest`, `MusicOptimisticPlaybackCoordinatorTest`, `MusicUpdateCoalescerTest`, `MusicSessionHandoffTest`, `AlbumArtSnapshotCancellationTest`, `AlbumArtAsyncProcessingTest`, `MusicBackdropScrimTest`, `AnimatedGradientRuntimeTest`, `AnimatedGradientFrameBudgetTest`, `SessionArtworkIsolationTest`, `SessionSelectorTest`, `HomeMusicAppIconControllerTest`, `AndroidHomeVinylPortTest`, `HomeAlbumArtPublicationTest`, `HomeMusicPanelRenderingTest`, `HomeMusicUiAccessibilityTest`, `MusicBackdropRenderingTest`.
 - **Temas y Ajustes:** `SettingsActivityLayoutContractTest`, `SettingsXmlHierarchyContractTest`, `AdminLayoutContractTest`, `SettingsThemePreviewRuntimeTest`, `DashboardPreviewCaptureTest`, `SettingsAutomaticThemeEntryTest`, `SettingsGpsLocationRuntimeTest`, `SettingsWifiRuntimeTest`, `SettingsWifiThemeRuntimeTest`, `SettingsResourceCancellationTest`, `SettingsMapActionRuntimeTest`, `SettingsSidebarRuntimeTest`, `SettingsConnectionsStateTest`, `SettingsOperationalNoticeResolverTest`, `SettingsObdLayoutContractTest`.
 - **OEM y telemetría:** `OemConnectionGenerationTest`, `JancarCarServiceLifecycleTest`, `JancarBluetoothGenerationTest`, `TelemetrySourceSelectionTest`, `CarTelemetryStateReducerTest`, `CanBinderValidationTest`, `CarTelemetryFreshnessTest`, `CanCallbackGenerationTest`, `CanBroadcastTelemetryReducerTest`, `HomeAutoLaunchPowerTest`, `McuPowerLifecycleTest`, `JancarCanBusConnectionRecoveryTest`, `JancarMcuEventMonitorTest`, `AverageConsumptionHistoryTest`, `CanObdAdmissionTest`, `TorqueAdmissionTest`, `TorqueAdmissionIntegrationTest`, `LauncherDiagnosticsObdTest`, `HomeStartupObdWarningPolicyTest`.
-- **Persistencia y OTA:** `OtaRecoveryTest`, `ProfilePersistenceRegressionTest`, `AdminPersistenceTest`, `DurableStringPreferencesTest`, `HomeProfileAvatarRuntimeTest`, `DispatcherProviderTest`, `PrefsScopeTest`.
-- **Home y mapas:** `HomeActivityLifecycleRuntimeTest`, `HomeMapStartupFailureTest`, `HomeStatusIconsRuntimeTest`, `HomeMediaVolumeRuntimeTest`, `ClassicRuntimeRegressionTest`, `GpsFixAdmissionGateTest`, `HomeMapFusionControllerTickerTest`, `MapCameraControllerContractTest`, `MapPositionControllerTest`, `RadarSpeedTitleTest`, `ReplacementGpsPublicationTest`, `HomePerformanceDashboardLifecycleTest`, `RadarCacheFileRuntimeTest`, `MapDiagnosticsStateTest`, `MapMarkerAnimatorRuntimeTest`, `MapSurfaceLifecycleRuntimeTest`, `MapSurfaceRuntimeTest`, `HomeMapEnvironmentRuntimeTest`, `ClassicGpsValidityTest`, `ClassicCompassTapeResolverTest`, `ClassicConnectivityStateTest`, `ClassicCompactTouchTest`, `ClassicCompassContrastTest`, `ClassicSpeedometerTextSizesTest`, `ClassicInstrumentReadabilityTest`, `ViewFrameSchedulerTest`, `ClassicFrameBudgetTest`, `HomeNeedleSweepControllerTest`, `HomeAutoLaunchFocusTest`, `HomeNeedleSweepRuntimeTest`, `ClassicBearingFrameTest`, `ClassicVolumeReadabilityTest`, `HomeClassicLayoutContractTest`.
+- **Persistencia y OTA:** `OtaRecoveryTest`, `ProfilePersistenceRegressionTest`, `AdminPersistenceTest`, `DurableStringPreferencesTest`, `HomeProfileAvatarRuntimeTest`, `FileUtilsCancellationTest`, `HomeProfileAvatarRefreshTest`, `DispatcherProviderTest`, `PrefsScopeTest`.
+- **Home y mapas:** `HomeActivityLifecycleRuntimeTest`, `HomeMapStartupFailureTest`, `HomeStatusIconsRuntimeTest`, `HomeMediaVolumeRuntimeTest`, `ClassicRuntimeRegressionTest`, `GpsFixAdmissionGateTest`, `HomeMapFusionControllerTickerTest`, `MapCameraControllerContractTest`, `MapPositionControllerTest`, `RadarSpeedTitleTest`, `ReplacementGpsPublicationTest`, `HomePerformanceDashboardLifecycleTest`, `HomeRadarPositionFreshnessTest`, `RadarCacheFileRuntimeTest`, `MapDiagnosticsStateTest`, `MapMarkerAnimatorRuntimeTest`, `MapSurfaceLifecycleRuntimeTest`, `MapSurfaceRuntimeTest`, `HomeMapEnvironmentRuntimeTest`, `ClassicGpsValidityTest`, `ClassicCompassTapeResolverTest`, `ClassicConnectivityStateTest`, `ClassicCompactTouchTest`, `ClassicCompassContrastTest`, `ClassicSpeedometerTextSizesTest`, `ClassicInstrumentReadabilityTest`, `ViewFrameSchedulerTest`, `ClassicFrameBudgetTest`, `HomeNeedleSweepControllerTest`, `HomeAutoLaunchFocusTest`, `HomeNeedleSweepRuntimeTest`, `ClassicBearingFrameTest`, `ClassicVolumeReadabilityTest`, `HomeClassicLayoutContractTest`.
 - **Apps y clima:** `AppsActivityLayoutContractTest`, `AppsEmptyStateContractTest`, `AppsInventoryLifecycleTest`, `AutoResumeOverlayServiceTest`, `WeatherRecoveryTest`, `HomeMemoryOptimizerTest`, `LeakTraceStoreTest`, `NavigationPayloadTextBoundaryTest`, `WeatherBlockingCallExecutorTest`, `WeatherCacheDecoderTest`, `WeatherResponseParserTest`.
 
 </details>
