@@ -77,6 +77,55 @@ class NativeRadioContinuityGateTest {
         assertNull(gate.evaluate(homeForeground = true, radioActive = false, noMediaActive = true, nowMs = 3_000L))
     }
 
+    @Test fun aSecondOemClosureCanRecoverButNeverLoopsIndefinitely() {
+        val gate = armedGate()
+        gate.evaluate(false, true, false, 2_000L)
+        val first = requireNotNull(gate.evaluate(true, false, true, 3_000L))
+        gate.completed(first, true, 3_100L)
+        gate.evaluate(true, true, false, 4_000L)
+        val second = requireNotNull(gate.evaluate(true, false, true, 5_000L))
+        assertEquals(2, second.attempt)
+        gate.completed(second, true, 5_100L)
+        gate.evaluate(true, true, false, 6_000L)
+        assertNull(gate.evaluate(true, false, true, 7_000L))
+    }
+
+    @Test fun failedBinderRecoveryRetriesOnlyAfterCooldownAndAtMostTwice() {
+        val gate = armedGate()
+        gate.evaluate(false, true, false, 2_000L)
+        val first = requireNotNull(gate.evaluate(true, false, true, 3_000L))
+        assertNull(gate.evaluate(true, false, true, 3_010L))
+        assertEquals(500L, gate.completed(first, false, 3_100L))
+        assertNull(gate.evaluate(true, false, true, 3_599L))
+        val retry = requireNotNull(gate.evaluate(true, false, true, 3_600L))
+        assertEquals(2, retry.attempt)
+        assertNull(gate.completed(retry, false, 3_700L))
+        assertNull(gate.evaluate(true, false, true, 5_000L))
+    }
+
+    @Test fun successfulBinderWithoutSourceRecoveryGetsOneDelayedRecheck() {
+        val gate = armedGate()
+        gate.evaluate(false, true, false, 2_000L)
+        val first = requireNotNull(gate.evaluate(true, false, true, 3_000L))
+        assertEquals(1_500L, gate.completed(first, true, 3_100L))
+        assertNull(gate.evaluate(true, false, true, 4_599L))
+        assertEquals(2, requireNotNull(gate.evaluate(true, false, true, 4_600L)).attempt)
+    }
+
+    @Test fun oldBinderResultCannotChangeNewLaunchOrUserSourceSelection() {
+        val gate = armedGate()
+        gate.evaluate(false, true, false, 2_000L)
+        val old = requireNotNull(gate.evaluate(true, false, true, 3_000L))
+        gate.arm("com.jancar.radio_v2", true, 3_100L)
+        assertNull(gate.completed(old, false, 3_200L))
+        assertFalse(gate.isCurrent(old))
+        gate.evaluate(false, true, false, 3_300L)
+        val current = requireNotNull(gate.evaluate(true, false, true, 3_400L))
+        gate.evaluate(true, false, false, 3_500L)
+        assertNull(gate.completed(current, false, 3_600L))
+        assertNull(gate.evaluate(true, false, true, 5_000L))
+    }
+
     private fun armedGate(): NativeRadioContinuityGate =
         NativeRadioContinuityGate(windowMs = 10_000L).also {
             assertTrue(it.arm("com.jancar.radio", isNativeRadio = true, nowMs = 1_000L))

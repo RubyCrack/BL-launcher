@@ -47,4 +47,12 @@ class NativeRadioContinuityCoordinatorTest {
         assertFalse(coordinator.recordLaunch("com.jancar.radio", true, launched = false, nowMs = 1_000L))
         assertFalse(coordinator.recordLaunch("com.spotify.music", false, launched = true, nowMs = 2_000L))
     }
+    @Test fun choosingAnotherAppCancelsPendingRadioContinuity() {
+        val coordinator = NativeRadioContinuityCoordinator(10_000L)
+        coordinator.recordLaunch("com.jancar.radio", true, true, 1_000L)
+        coordinator.evaluate(false, true, false, 2_000L)
+        coordinator.recordLaunch("com.spotify.music", false, true, 2_500L)
+        assertNull(coordinator.evaluate(true, false, true, 3_000L))
+    }
+
 }

@@ -13,7 +13,24 @@ internal class NativeRadioContinuityCoordinator(windowMs: Long) {
         isNativeRadio: Boolean,
         launched: Boolean,
         nowMs: Long
-    ): Boolean = launched && gate.arm(packageName, isNativeRadio, nowMs)
+    ): Boolean {
+        if (!launched) return false
+        if (!isNativeRadio) {
+            gate.clear()
+            return false
+        }
+        return gate.arm(packageName, true, nowMs)
+    }
+
+    @Synchronized
+    fun recheckDelayMs(nowMs: Long): Long? = gate.recheckDelayMs(nowMs)
+
+    @Synchronized
+    fun isCurrent(recovery: NativeRadioContinuityGate.Recovery): Boolean = gate.isCurrent(recovery)
+
+    @Synchronized
+    fun completed(recovery: NativeRadioContinuityGate.Recovery, reopened: Boolean, nowMs: Long): Long? =
+        gate.completed(recovery, reopened, nowMs)
 
     @Synchronized
     fun evaluate(
@@ -52,6 +69,13 @@ internal object NativeRadioContinuityProcess {
         }
         return armed
     }
+
+    fun recheckDelayMs(nowMs: Long): Long? = coordinator.recheckDelayMs(nowMs)
+
+    fun isCurrent(recovery: NativeRadioContinuityGate.Recovery): Boolean = coordinator.isCurrent(recovery)
+
+    fun completed(recovery: NativeRadioContinuityGate.Recovery, reopened: Boolean, nowMs: Long): Long? =
+        coordinator.completed(recovery, reopened, nowMs)
 
     fun evaluate(
         homeForeground: Boolean,

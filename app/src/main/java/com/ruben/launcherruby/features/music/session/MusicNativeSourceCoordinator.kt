@@ -7,6 +7,8 @@ import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -37,12 +39,15 @@ internal class MusicNativeSourceCoordinator(
     private var radioJob: Job? = null
     private var bluetoothJob: Job? = null
     private var metadataJob: Job? = null
+    private var continuityJob: Job? = null
+    private var observerGeneration: Long? = null
     private var homeForeground = false
     private var lastSource: Int? = null
     private var lastRadioSnapshot: JancarRadioClient.RadioSnapshot? = null
 
     fun start(generation: Long) {
         stopCollectors()
+        observerGeneration = generation
         sourceJob = scopeProvider().launch(DispatcherProvider.main) {
             mediaSource.collect { source -> onMediaSourceChanged(generation, source) }
         }
@@ -81,6 +86,7 @@ internal class MusicNativeSourceCoordinator(
 
     fun onHomeForegroundChanged(foreground: Boolean) {
         homeForeground = foreground
+        if (!foreground) continuityJob?.cancel()
         if (foreground) evaluateContinuity(mediaSource.value)
     }
 
@@ -111,6 +117,7 @@ internal class MusicNativeSourceCoordinator(
         if (!isCurrentGeneration(generation) || lastSource == source) return
         lastSource = source
         onSourceChanged(source)
+        if (!isRadioSource(source) && !isNoMediaSource(source)) continuityJob?.cancel()
         evaluateContinuity(source)
         onStateRefreshRequested()
     }
@@ -160,28 +167,61 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun evaluateContinuity(source: Int) {
+        val generation = observerGeneration ?: return
+        if (!isCurrentGeneration(generation)) return
         val nowMs = nowMs()
         val recovery = NativeRadioContinuityProcess.evaluate(
             homeForeground = homeForeground,
             radioActive = isRadioSource(source),
             noMediaActive = isNoMediaSource(source),
             nowMs = nowMs
-        ) ?: return
+        ) ?: run {
+            if (homeForeground && isNoMediaSource(source) && continuityJob?.isActive != true) {
+                NativeRadioContinuityProcess.recheckDelayMs(nowMs)?.let { scheduleContinuityRecheck(generation, it) }
+            }
+            return
+        }
         val frequency = radioSnapshot.value.freqRaw
         onDiagnostic(
             "IRADIO_CONTINUITY_TRIGGER package=${recovery.packageName} freq=$frequency " +
-                "ageMs=${recovery.ageMs} elapsedMs=$nowMs"
+                "ageMs=${recovery.ageMs} attempt=${recovery.attempt} elapsedMs=$nowMs"
         )
         // El backend OEM cambia a IO internamente; volver a Main antes de refrescar
         // la caché de perfil mantiene el mismo hilo que las callbacks MediaSession.
-        scopeProvider().launch(DispatcherProvider.main) {
-            val reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
-            onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened")
-            if (reopened) onStateRefreshRequested()
+        continuityJob = scopeProvider().launch(DispatcherProvider.main) {
+            var reopened = false
+            try {
+                if (!homeForeground || !isCurrentGeneration(generation) ||
+                    !isNoMediaSource(mediaSource.value) || !NativeRadioContinuityProcess.isCurrent(recovery)) return@launch
+                reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
+                onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened attempt=${recovery.attempt}")
+                if (reopened && isCurrentGeneration(generation)) onStateRefreshRequested()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                onDiagnostic("IRADIO_CONTINUITY_FAILURE type=${error.javaClass.simpleName} attempt=${recovery.attempt}")
+            } finally {
+                NativeRadioContinuityProcess.completed(recovery, reopened, this@MusicNativeSourceCoordinator.nowMs())?.let {
+                    if (homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
+                        isNoMediaSource(mediaSource.value)) scheduleContinuityRecheck(generation, it)
+                }
+            }
+        }
+    }
+
+    private fun scheduleContinuityRecheck(generation: Long, delayMs: Long) {
+        continuityJob = scopeProvider().launch(DispatcherProvider.main) {
+            delay(delayMs)
+            if (homeForeground && observerGeneration == generation && isCurrentGeneration(generation)) {
+                evaluateContinuity(mediaSource.value)
+            }
         }
     }
 
     private fun stopCollectors() {
+        observerGeneration = null
+        continuityJob?.cancel()
+        continuityJob = null
         lastSource = null
         lastRadioSnapshot = null
         sourceJob?.cancel()
