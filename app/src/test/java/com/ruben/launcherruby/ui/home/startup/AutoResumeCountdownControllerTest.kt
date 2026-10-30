@@ -59,6 +59,24 @@ class AutoResumeCountdownControllerTest {
         assertEquals(listOf(Event.RETURN), events)
     }
 
+    @Test fun returnNowLeavesImmediatelyAndIgnoresLateTimerCallbacks() {
+        val session = controller.start(30_000L)
+        controller.returnNow()
+        controller.tick(session, 29_000L)
+        controller.finish(session)
+        controller.returnNow()
+        controller.destroy()
+        assertEquals(Phase.FINISHED, controller.state.phase)
+        assertEquals(listOf(Event.MANUAL, Event.RETURN), events)
+    }
+
+    @Test fun returnNowWorksAfterChoosingToStay() {
+        controller.start(60_000L)
+        controller.click()
+        controller.returnNow()
+        assertEquals(listOf(Event.MANUAL, Event.RETURN), events)
+    }
+
     @Test fun stayCancelsAutomaticReturnAndSecondTapReturnsManually() {
         val session = controller.start()
         controller.click()

@@ -82,7 +82,7 @@ class AutoResumeOverlayService : Service() {
 
     private fun createOverlayView() {
         val layoutParams = WindowManager.LayoutParams(
-            (460 * resources.displayMetrics.density).toInt().coerceAtMost(
+            (600 * resources.displayMetrics.density).toInt().coerceAtMost(
                 resources.displayMetrics.widthPixels - (32 * resources.displayMetrics.density).toInt()
             ).coerceAtLeast(1),
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -98,11 +98,15 @@ class AutoResumeOverlayService : Service() {
         val themedContext = android.view.ContextThemeWrapper(this, R.style.Theme_LauncherRuby)
         val view = LayoutInflater.from(themedContext).inflate(R.layout.layout_auto_resume_overlay, null)
         overlayView = view
-        presentation = AutoResumeOverlayPresentation(view) {
+        presentation = AutoResumeOverlayPresentation(view, onClick = {
             countdown.click()
             countDownTimer?.cancel()
             if (countdown.state.phase == AutoResumeCountdownController.Phase.FINISHED) stopSelf()
-        }
+        }, onReturnNow = {
+            countdown.returnNow()
+            countDownTimer?.cancel()
+            stopSelf()
+        })
         windowManager.addView(view, layoutParams)
     }
 

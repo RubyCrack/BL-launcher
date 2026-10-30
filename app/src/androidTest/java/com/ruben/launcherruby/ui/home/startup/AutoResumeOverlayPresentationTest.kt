@@ -35,7 +35,7 @@ class AutoResumeOverlayPresentationTest {
                 for (theme in themes) for (widthDp in listOf(288, 460)) {
                     val view = LayoutInflater.from(context).inflate(R.layout.layout_auto_resume_overlay, null)
                     lateinit var controller: AutoResumeCountdownController
-                    val renderer = AutoResumeOverlayPresentation(view) { controller.click() }
+                    val renderer = AutoResumeOverlayPresentation(view, { controller.click() }, { controller.returnNow() })
                     val events = mutableListOf<AutoResumeOverlayReturnController.Event>()
                     controller = AutoResumeCountdownController(renderer::render, events::add)
                     renderer.applyTheme(theme)
@@ -74,7 +74,7 @@ class AutoResumeOverlayPresentationTest {
             val cards = mutableListOf<Pair<String, Bitmap>>()
             for (theme in themes) for (manual in listOf(false, true)) {
                 val view = LayoutInflater.from(context).inflate(R.layout.layout_auto_resume_overlay, null)
-                val renderer = AutoResumeOverlayPresentation(view) {}
+                val renderer = AutoResumeOverlayPresentation(view, {}, {})
                 renderer.applyTheme(theme)
                 renderer.render(AutoResumeCountdownController.State(if (manual) AutoResumeCountdownController.Phase.MANUAL else AutoResumeCountdownController.Phase.COUNTING))
                 layout(view, 460)

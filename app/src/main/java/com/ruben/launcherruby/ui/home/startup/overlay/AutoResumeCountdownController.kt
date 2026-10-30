@@ -42,6 +42,15 @@ internal class AutoResumeCountdownController(
         }
     }
 
+    fun returnNow() {
+        if (state.phase != Phase.COUNTING && state.phase != Phase.MANUAL) return
+        if (state.phase == Phase.COUNTING) {
+            update(state.copy(phase = Phase.MANUAL))
+            send(Event.MANUAL)
+        }
+        terminate(Event.RETURN)
+    }
+
     fun cancel() = terminate(Event.CANCELLED)
     fun unavailable() = terminate(Event.UNAVAILABLE)
     fun destroy() {

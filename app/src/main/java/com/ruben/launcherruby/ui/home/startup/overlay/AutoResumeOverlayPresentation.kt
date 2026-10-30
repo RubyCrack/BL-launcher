@@ -12,15 +12,19 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.ThemeManager
 
 /** Cached views and one-time theme styling; no window ownership or return decisions. */
-internal class AutoResumeOverlayPresentation(private val root: View, onClick: () -> Unit) {
+internal class AutoResumeOverlayPresentation(private val root: View, onClick: () -> Unit, onReturnNow: () -> Unit) {
     private val content = root.findViewById<View>(R.id.contentContainer)
+    private val home = root.findViewById<TextView>(R.id.btnReturnHome)
     private val title = root.findViewById<TextView>(R.id.tvMessage)
     private val action = root.findViewById<TextView>(R.id.btnAction)
     private val countdown = root.findViewById<TextView>(R.id.tvCountdown)
     private val progress = root.findViewById<ProgressBar>(R.id.progressBar)
     private var lastState: AutoResumeCountdownController.State? = null
 
-    init { content.setOnClickListener { onClick() } }
+    init {
+        content.setOnClickListener { onClick() }
+        home.setOnClickListener { onReturnNow() }
+    }
 
     fun applyTheme(themeName: String) {
         val theme = ThemeManager.getThemeColors(themeName)
@@ -44,6 +48,9 @@ internal class AutoResumeOverlayPresentation(private val root: View, onClick: ()
         }
         content.background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 38)),
             null, shape(Color.WHITE, 12f))
+        home.setTextColor(primary)
+        home.background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 38)),
+            shape(ColorUtils.blendARGB(surface, accent, 0.15f), 12f), null)
         title.setTextColor(primary)
         action.setTextColor(accent)
         countdown.setTextColor(primary)
@@ -56,9 +63,11 @@ internal class AutoResumeOverlayPresentation(private val root: View, onClick: ()
         if (state == lastState) return
         lastState = state
         if (state.phase == AutoResumeCountdownController.Phase.FINISHED) {
+            home.isEnabled = false
             content.isEnabled = false
             return
         }
+        home.isEnabled = state.phase == AutoResumeCountdownController.Phase.COUNTING || state.phase == AutoResumeCountdownController.Phase.MANUAL
         val manual = state.phase == AutoResumeCountdownController.Phase.MANUAL
         title.setText(if (manual) R.string.auto_resume_paused else R.string.auto_resume_title)
         action.setText(if (manual) R.string.auto_resume_return_action else R.string.auto_resume_stay)
