@@ -234,14 +234,21 @@ object JancarRadioClient {
     }
 
     /** Recupera la fuente FM que la Activity OEM apaga al destruirse. */
-    suspend fun reopenForContinuity(packageName: String, frequency: Int): Boolean =
-        withContext(DispatcherProvider.telemetry) {
+    suspend fun reopenForContinuity(packageName: String, frequency: Int): Boolean {
+        val power = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value
+        if (!power.powerAwake) return false
+        return withContext(DispatcherProvider.telemetry) {
+            fun powerStillCurrent(): Boolean = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.let {
+                it.powerAwake && it.powerRevision == power.powerRevision
+            }
+            if (!powerStillCurrent()) return@withContext false
             val currentBinder = binder ?: return@withContext false
             if (packageName.isBlank()) return@withContext false
             val opened = transactUnit(currentBinder, TRANSACTION_OPEN) { data ->
                 data.writeStrongBinder(continuityCallback)
                 data.writeString(packageName)
             }
+            if (!powerStillCurrent()) return@withContext false
             val frequencyRestored = if (opened && frequency != UNKNOWN_INT) {
                 transactUnit(currentBinder, TRANSACTION_SET_FREQ) { data -> data.writeInt(frequency) }
             } else {
@@ -254,6 +261,7 @@ object JancarRadioClient {
             if (opened) readRadio()
             opened && frequencyRestored
         }
+    }
 
     /** Solicita búsqueda de emisora en el servicio OEM; el FmService queda como fallback externo. */
     fun requestSeek(forward: Boolean, onFailure: () -> Unit = {}): Boolean {

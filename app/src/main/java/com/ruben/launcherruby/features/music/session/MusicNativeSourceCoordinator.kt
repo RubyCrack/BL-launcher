@@ -5,6 +5,8 @@ import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -32,9 +34,13 @@ internal class MusicNativeSourceCoordinator(
     private val onNativeRadioContinuityRequired: suspend (String, Int) -> Boolean,
     private val onDiagnostic: (String) -> Unit,
     private val onSourceChanged: (Int) -> Unit = {},
-    private val nowMs: () -> Long = android.os.SystemClock::elapsedRealtime
+    private val nowMs: () -> Long = android.os.SystemClock::elapsedRealtime,
+    private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state,
+    private val onPowerSessionInvalidated: () -> Unit = {}
 ) {
     private val autoReturnGate = NativeRadioAutoReturnGate(AUTO_RETURN_WINDOW_MS)
+    private var powerJob: Job? = null
+    private var observedPower = powerState.value
     private var sourceJob: Job? = null
     private var radioJob: Job? = null
     private var bluetoothJob: Job? = null
@@ -48,6 +54,10 @@ internal class MusicNativeSourceCoordinator(
     fun start(generation: Long) {
         stopCollectors()
         observerGeneration = generation
+        powerSessionRevision()
+        powerJob = scopeProvider().launch(DispatcherProvider.main) {
+            powerState.collect { if (isCurrentGeneration(generation)) powerSessionRevision() }
+        }
         sourceJob = scopeProvider().launch(DispatcherProvider.main) {
             mediaSource.collect { source -> onMediaSourceChanged(generation, source) }
         }
@@ -84,6 +94,21 @@ internal class MusicNativeSourceCoordinator(
         homeForeground = false
     }
 
+    /** Read live state too: StateFlow may conflate a complete OFF/ON cycle. */
+    fun powerSessionRevision(): Long? {
+        val current = powerState.value
+        val invalidated = current.powerRevision != observedPower.powerRevision ||
+            (!current.powerAwake && observedPower.powerAwake)
+        observedPower = current
+        if (invalidated) {
+            continuityJob?.cancel()
+            autoReturnGate.clear()
+            NativeRadioContinuityProcess.clear()
+            onPowerSessionInvalidated()
+        }
+        return current.powerRevision.takeIf { current.powerAwake }
+    }
+
     fun onHomeForegroundChanged(foreground: Boolean) {
         homeForeground = foreground
         if (!foreground) continuityJob?.cancel()
@@ -91,6 +116,7 @@ internal class MusicNativeSourceCoordinator(
     }
 
     fun recordNativeRadioLaunch(packageName: String, nowMs: Long) {
+        if (powerSessionRevision() == null) return
         if (!NativeRadioContinuityProcess.recordLaunch(
                 packageName = packageName,
                 launched = true,
@@ -102,6 +128,7 @@ internal class MusicNativeSourceCoordinator(
     }
 
     fun armNativeRadioAutoReturn(packageName: String, nowMs: Long): Boolean {
+        if (powerSessionRevision() == null) return false
         val armed = autoReturnGate.arm(packageName, isNativeRadioPackage(packageName), nowMs)
         if (!armed) return false
         onDiagnostic("RADIO_AUTO_RETURN_ARMED package=$packageName elapsedMs=$nowMs")
@@ -152,6 +179,7 @@ internal class MusicNativeSourceCoordinator(
         snapshot: JancarRadioClient.RadioSnapshot,
         nowMs: Long
     ) {
+        if (powerSessionRevision() == null) return
         autoReturnGate.consumeIfReady(
             radioSourceActive = isRadioSource(source),
             frequencyKnown = snapshot.hasKnownFrequency,
@@ -167,6 +195,7 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun evaluateContinuity(source: Int) {
+        val powerRevision = powerSessionRevision() ?: return
         val generation = observerGeneration ?: return
         if (!isCurrentGeneration(generation)) return
         val nowMs = nowMs()
@@ -191,18 +220,18 @@ internal class MusicNativeSourceCoordinator(
         continuityJob = scopeProvider().launch(DispatcherProvider.main) {
             var reopened = false
             try {
-                if (!homeForeground || !isCurrentGeneration(generation) ||
+                if (powerSessionRevision() != powerRevision || !homeForeground || !isCurrentGeneration(generation) ||
                     !isNoMediaSource(mediaSource.value) || !NativeRadioContinuityProcess.isCurrent(recovery)) return@launch
                 reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
                 onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened attempt=${recovery.attempt}")
-                if (reopened && isCurrentGeneration(generation)) onStateRefreshRequested()
+                if (reopened && powerSessionRevision() == powerRevision && isCurrentGeneration(generation)) onStateRefreshRequested()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 onDiagnostic("IRADIO_CONTINUITY_FAILURE type=${error.javaClass.simpleName} attempt=${recovery.attempt}")
             } finally {
                 NativeRadioContinuityProcess.completed(recovery, reopened, this@MusicNativeSourceCoordinator.nowMs())?.let {
-                    if (homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
+                    if (powerSessionRevision() == powerRevision && homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
                         isNoMediaSource(mediaSource.value)) scheduleContinuityRecheck(generation, it)
                 }
             }
@@ -219,6 +248,8 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun stopCollectors() {
+        powerJob?.cancel()
+        powerJob = null
         observerGeneration = null
         continuityJob?.cancel()
         continuityJob = null

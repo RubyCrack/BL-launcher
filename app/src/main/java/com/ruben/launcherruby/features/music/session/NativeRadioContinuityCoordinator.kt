@@ -23,6 +23,9 @@ internal class NativeRadioContinuityCoordinator(windowMs: Long) {
     }
 
     @Synchronized
+    fun clear() = gate.clear()
+
+    @Synchronized
     fun recheckDelayMs(nowMs: Long): Long? = gate.recheckDelayMs(nowMs)
 
     @Synchronized
@@ -49,6 +52,17 @@ internal class NativeRadioContinuityCoordinator(windowMs: Long) {
 internal object NativeRadioContinuityProcess {
     private const val WINDOW_MS = 12L * 60L * 60L * 1_000L
     private val coordinator = NativeRadioContinuityCoordinator(WINDOW_MS)
+    private var powerRevision = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerRevision
+
+    @Synchronized
+    private fun powerAllowsRecovery(): Boolean {
+        val power = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value
+        if (!power.powerAwake || power.powerRevision != powerRevision) coordinator.clear()
+        powerRevision = power.powerRevision
+        return power.powerAwake
+    }
+
+    fun clear() = coordinator.clear()
 
     fun recordLaunch(
         packageName: String,
@@ -56,6 +70,7 @@ internal object NativeRadioContinuityProcess {
         route: String,
         nowMs: Long = SystemClock.elapsedRealtime()
     ): Boolean {
+        if (!powerAllowsRecovery()) return false
         val armed = coordinator.recordLaunch(
             packageName = packageName,
             isNativeRadio = JancarAppCatalog.isNativeRadioPackage(packageName),
@@ -70,19 +85,19 @@ internal object NativeRadioContinuityProcess {
         return armed
     }
 
-    fun recheckDelayMs(nowMs: Long): Long? = coordinator.recheckDelayMs(nowMs)
+    fun recheckDelayMs(nowMs: Long): Long? = if (powerAllowsRecovery()) coordinator.recheckDelayMs(nowMs) else null
 
-    fun isCurrent(recovery: NativeRadioContinuityGate.Recovery): Boolean = coordinator.isCurrent(recovery)
+    fun isCurrent(recovery: NativeRadioContinuityGate.Recovery): Boolean = powerAllowsRecovery() && coordinator.isCurrent(recovery)
 
     fun completed(recovery: NativeRadioContinuityGate.Recovery, reopened: Boolean, nowMs: Long): Long? =
-        coordinator.completed(recovery, reopened, nowMs)
+        if (powerAllowsRecovery()) coordinator.completed(recovery, reopened, nowMs) else null
 
     fun evaluate(
         homeForeground: Boolean,
         radioActive: Boolean,
         noMediaActive: Boolean,
         nowMs: Long
-    ): NativeRadioContinuityGate.Recovery? = coordinator.evaluate(
+    ): NativeRadioContinuityGate.Recovery? = if (!powerAllowsRecovery()) null else coordinator.evaluate(
         homeForeground = homeForeground,
         radioActive = radioActive,
         noMediaActive = noMediaActive,

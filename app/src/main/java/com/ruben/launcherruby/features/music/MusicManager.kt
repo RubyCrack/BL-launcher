@@ -346,7 +346,11 @@ class MusicManager(
             consumeAutoResumeReturn(packageName)
         },
         onNativeRadioContinuityRequired = JancarRadioClient::reopenForContinuity,
-        onDiagnostic = CanBusDiagnosticLogger::log
+        onDiagnostic = CanBusDiagnosticLogger::log,
+        onPowerSessionInvalidated = {
+            autoResumeWaitController.clear()
+            pendingAutoResumeReturnPackage = null
+        }
     )
     private val appLaunchCoordinator = MusicAppLaunchCoordinator(
         selectPackage = { packageName ->
@@ -507,6 +511,7 @@ class MusicManager(
     }
 
     fun markAutoResumeLaunch(packageName: String) {
+        if (nativeSourceCoordinator.powerSessionRevision() == null) return
         cancelAutoResumeReturn()
         pendingAutoResumeReturnPackage = packageName
         val nowMs = SystemClock.elapsedRealtime()
@@ -530,6 +535,7 @@ class MusicManager(
     }
 
     fun markStartupAutoLaunch(packageName: String) {
+        if (nativeSourceCoordinator.powerSessionRevision() == null) return
         val nowMs = SystemClock.elapsedRealtime()
         nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
         // Startup owns its return mode and second app; playback readiness must not return early.
@@ -541,12 +547,14 @@ class MusicManager(
     }
 
     fun tryResumePackageInBackground(packageName: String): Boolean {
+        val powerRevision = nativeSourceCoordinator.powerSessionRevision() ?: return false
         val ctrl = controladorActivo ?: return false
         if (ctrl.packageName != packageName) return false
         if (isSesionActiva(ctrl)) return true
         val actions = ctrl.playbackState?.actions ?: return false
         if (!BackgroundMusicResumePolicy.allowsPlayAction(actions)) return false
         return runCatching {
+            if (nativeSourceCoordinator.powerSessionRevision() != powerRevision) return false
             ctrl.transportControls.play()
             // play() no confirma reproducción; Home comprueba la sesión tras un plazo breve.
             true
@@ -702,6 +710,7 @@ class MusicManager(
 
     private fun autoResumeSession(ctrl: MediaController?): MusicAutoResumeSession? {
         ctrl ?: return null
+        val powerRevision = nativeSourceCoordinator.powerSessionRevision() ?: return null
         val isPlayingOrBuffering = isSesionActiva(ctrl)
         val isNativeRadio = fuenteEsRadioNativa(ctrl.packageName) ||
             JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
@@ -717,7 +726,9 @@ class MusicManager(
             playingOrBuffering = isPlayingOrBuffering,
             playAllowed = playAllowed,
             radioActive = esRadioActiva(),
-            requestPlay = { ctrl.transportControls.play() }
+            requestPlay = {
+                if (nativeSourceCoordinator.powerSessionRevision() == powerRevision) ctrl.transportControls.play()
+            }
         )
     }
 
