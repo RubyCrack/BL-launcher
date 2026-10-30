@@ -25,9 +25,8 @@ interface HomeVinylPort {
 }
 
 interface HomeVinylCard {
-    val height: Int
     val isRenderingVisible: Boolean
-    var radius: Float
+    fun setCircularRadius()
     var rotation: Float
     fun setRectangularRadius()
 }
@@ -160,8 +159,7 @@ class HomeVinylController(
             stopMotion(clearHolds = true)
             return
         }
-        val radius = card.height.toFloat() / 2f
-        if (radius > 0) card.radius = radius
+        card.setCircularRadius()
         if (!allowsAnimation() || !card.isRenderingVisible) {
             stopMotion(clearHolds = true)
             return
@@ -359,20 +357,15 @@ private class AndroidHomeVinylCard(
     val card: AlbumArtCardView,
     val artwork: ImageView
 ) : HomeVinylCard {
-    private val rectangularRadius = card.radius
     override val isRenderingVisible: Boolean
         get() = card.isAttachedToWindow && card.windowVisibility == View.VISIBLE && card.isShown
-    override val height: Int
-        get() = card.height
-    override var radius: Float
-        get() = card.radius
-        set(value) { card.radius = value }
+    override fun setCircularRadius() { card.setVinylShape(true) }
     override var rotation: Float
         get() = artwork.rotation
         set(value) {
             artwork.rotation = value
         }
-    override fun setRectangularRadius() { card.radius = rectangularRadius }
+    override fun setRectangularRadius() { card.setVinylShape(false) }
 }
 
 private class JobHomeVinylWork(private val job: Job) : HomeVinylWork { override fun cancel() = job.cancel() }

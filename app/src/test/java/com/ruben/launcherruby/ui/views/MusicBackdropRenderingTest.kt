@@ -61,6 +61,24 @@ class MusicBackdropRenderingTest {
         } finally { sheet.recycle() }
     }
 
+    @Test fun cardKeepsArtworkVisibleAtEdgesWithinTheSameContrastBudget() {
+        val source = fixture("light")
+        val outputs = HomeMusicBackdropProfile.entries.associateWith { profile ->
+            requireNotNull(BlurUtils.createMusicBackdrop(source, HomeMusicBackdropGeometry(profile, 640, 360)))
+        }
+        try {
+            val card = outputs.getValue(HomeMusicBackdropProfile.CARD)
+            val classic = outputs.getValue(HomeMusicBackdropProfile.CLASSIC)
+            val performance = outputs.getValue(HomeMusicBackdropProfile.PERFORMANCE)
+            assertTrue(Color.red(card.getPixel(0, card.height / 2)) >= 45)
+            assertTrue(Color.red(card.getPixel(0, 0)) >= 30)
+            assertEquals(classic.getPixel(0, 0), performance.getPixel(0, 0))
+            assertTrue(Color.red(classic.getPixel(0, classic.height / 2)) <= 15)
+            assertEquals(classic.getPixel(classic.width / 2, classic.height / 2),
+                card.getPixel(card.width / 2, card.height / 2))
+        } finally { outputs.values.forEach(Bitmap::recycle); source.recycle() }
+    }
+
     private fun fixture(name: String): Bitmap {
         val width = if (name == "wide") 640 else 160
         val height = if (name == "tall") 640 else 160

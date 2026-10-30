@@ -68,7 +68,7 @@ object BlurUtils {
             canvas.drawBitmap(original, sourceRect, bounds, artworkPaint)
             // Bound every channel to 76, including white artwork under moving metadata/controls.
             canvas.drawColor(SCRIM_COLOR)
-            drawScrim(canvas, size.width.toFloat(), size.height.toFloat())
+            drawScrim(canvas, size.width.toFloat(), size.height.toFloat(), geometry)
 
             copyOutput(renderingBitmap)
         } catch (error: OutOfMemoryError) {
@@ -82,11 +82,13 @@ object BlurUtils {
         }
     }
 
-    private fun drawScrim(canvas: Canvas, width: Float, height: Float) {
-        val edge = HomeMusicBackdropRenderingPolicy.EDGE_FADE_FRACTION
+    private fun drawScrim(canvas: Canvas, width: Float, height: Float, geometry: HomeMusicBackdropGeometry) {
+        val edge = HomeMusicBackdropRenderingPolicy.edgeFadeFraction(geometry.profile)
+        val edgeColor = (HomeMusicBackdropRenderingPolicy.edgeFadeAlpha(geometry.profile) shl 24) or
+            (BACKDROP_BASE_COLOR and 0x00FFFFFF)
         val positions = floatArrayOf(0f, edge, 1f - edge, 1f)
-        val colors = intArrayOf(BACKDROP_BASE_COLOR, BACKDROP_BASE_COLOR and 0x00FFFFFF,
-            BACKDROP_BASE_COLOR and 0x00FFFFFF, BACKDROP_BASE_COLOR)
+        val colors = intArrayOf(edgeColor, BACKDROP_BASE_COLOR and 0x00FFFFFF,
+            BACKDROP_BASE_COLOR and 0x00FFFFFF, edgeColor)
         val paint = Paint().apply {
             shader = LinearGradient(0f, 0f, width, 0f, colors, positions, Shader.TileMode.CLAMP)
         }

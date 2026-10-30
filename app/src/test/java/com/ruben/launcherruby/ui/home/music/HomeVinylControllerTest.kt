@@ -536,8 +536,8 @@ class HomeVinylControllerTest {
 
     private class FakeCard : HomeVinylCard {
         override var isRenderingVisible: Boolean = true
-        override val height: Int = 200
-        override var radius: Float = 0f
+        var radius: Float = 0f
+        override fun setCircularRadius() { radius = 100f }
         override var rotation: Float = 0f
         override fun setRectangularRadius() {
             radius = 24f

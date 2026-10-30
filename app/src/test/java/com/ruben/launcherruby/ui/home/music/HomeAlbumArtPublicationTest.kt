@@ -187,9 +187,8 @@ class HomeAlbumArtPublicationTest {
         var frame: (() -> Long?)? = null
         private val work = object : HomeVinylWork { override fun cancel() = Unit }
         private val card = object : HomeVinylCard {
-            override val height = 200
             override val isRenderingVisible = true
-            override var radius = 0f
+            override fun setCircularRadius() = Unit
             override var rotation = 0f
             override fun setRectangularRadius() = Unit
         }

@@ -30,6 +30,12 @@ internal object HomeMusicBackdropRenderingPolicy {
     const val MIN_SCRIM_ALPHA = 0xB3
     const val EDGE_FADE_FRACTION = 0.16f
 
+    fun edgeFadeFraction(profile: HomeMusicBackdropProfile): Float =
+        if (profile == HomeMusicBackdropProfile.CARD) 0.08f else EDGE_FADE_FRACTION
+
+    fun edgeFadeAlpha(profile: HomeMusicBackdropProfile): Int =
+        if (profile == HomeMusicBackdropProfile.CARD) 0x60 else 0xFF
+
     fun outputSize(viewWidth: Int, viewHeight: Int): HomeMusicBackdropOutputSize {
         require(viewWidth > 0 && viewHeight > 0)
         val scale = minOf(1f, MAX_EDGE_PX.toFloat() / maxOf(viewWidth, viewHeight))
