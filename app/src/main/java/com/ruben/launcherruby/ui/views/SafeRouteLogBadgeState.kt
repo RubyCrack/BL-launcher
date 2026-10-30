@@ -50,7 +50,7 @@ internal data class SafeRouteLogBadgeState(
             else -> SafeRouteLogBadgeState(
                 label = "LOG OFF",
                 description = "registros apagados",
-                actionDescription = "iniciar el registro de rendimiento",
+                actionDescription = "iniciar el registro CAN",
                 tone = Tone.Idle
             )
         }

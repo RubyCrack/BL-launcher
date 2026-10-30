@@ -51,6 +51,7 @@ internal object DiagnosticRecordingTransitions {
             if (CombinedDiagnosticRecording.ownsSession) {
                 CombinedDiagnosticRecording.stop()
             } else {
+                PerfProbe.mark("STOP_REQUEST origin=recording_transition_stop_all")
                 PerfProbe.stop(application)
                 FrameMetricsLogger.stop(application)
                 CanBusDiagnosticLogger.stopSession(reason = "user_stop")
@@ -105,8 +106,7 @@ internal object DiagnosticRecordingTransitions {
 
     fun stopPerformance(context: Context) {
         val application = context.applicationContext
-        PerfProbe.stop(application) { saved ->
-            AlertUtils.show(application, if (saved) "Performance guardado" else "No se pudo guardar Performance")
-        }
+        PerfProbe.mark("STOP_REQUEST origin=home_log_badge")
+        PerfProbe.stop(application)
     }
 }

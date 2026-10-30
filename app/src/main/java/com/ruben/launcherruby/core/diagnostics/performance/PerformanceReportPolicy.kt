@@ -8,6 +8,12 @@ internal object PerformanceReportPolicy {
 
     fun isTooShort(durationMs: Long): Boolean = durationMs < MIN_USEFUL_SESSION_MS
 
+    fun exportFeedback(saved: Boolean, status: String, durationMs: Long): String {
+        val result = if (saved) "Performance guardado" else "Performance no guardado"
+        val warning = if (isTooShort(durationMs)) "; captura corta: graba al menos 60 s" else ""
+        return "$result (${durationMs / 1000L} s): $status$warning"
+    }
+
     fun shouldCaptureFrame(
         perfActive: Boolean,
         fpsActive: Boolean,

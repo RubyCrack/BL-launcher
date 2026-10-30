@@ -613,7 +613,7 @@ object PerfProbe {
                 cleanupWarning,
                 pruneWarning
             ).joinToString("; ")
-            finishExport(snap, saved, status, onResult, app)
+            finishExport(snap, saved, PerformanceReportPolicy.exportFeedback(saved, status, durationMs), onResult, app)
         }, "perfprobe-export").apply { isDaemon = true }.start()
     }
 
@@ -629,7 +629,7 @@ object PerfProbe {
         exporting.value = false
         Handler(android.os.Looper.getMainLooper()).post {
             if (onResult != null) onResult(saved)
-            else AlertUtils.show(app, if (saved) "Registro terminado" else "No se pudo guardar el registro")
+            else AlertUtils.show(app, status)
         }
     }
 

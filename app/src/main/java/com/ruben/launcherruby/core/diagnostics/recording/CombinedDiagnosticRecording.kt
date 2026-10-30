@@ -31,7 +31,10 @@ internal object CombinedDiagnosticRecording {
                 recording = session, onStarted = ready, onFailure = { onCanFailure(session.id) })
         },
         stopPerformance = { session, result ->
-            if (PerfProbe.activeRecordingContext?.id == session.id) PerfProbe.stop(requireNotNull(appContext), result)
+            if (PerfProbe.activeRecordingContext?.id == session.id) {
+                PerfProbe.mark("STOP_REQUEST origin=combined_recording")
+                PerfProbe.stop(requireNotNull(appContext), result)
+            }
             else result(false)
         },
         stopCan = { session, result ->

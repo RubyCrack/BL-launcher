@@ -7,6 +7,16 @@ import org.junit.Test
 
 class PerformanceReportPolicyTest {
 
+    @Test fun exportFeedbackRetainsFallbackDestinationAndWarnsAboutShortCapture() {
+        val feedback = PerformanceReportPolicy.exportFeedback(true, "USB no disponible; guardado en Descargas/BlackBird/CanBusLogs", 1079L)
+        assertTrue(feedback.contains("Performance guardado (1 s)"))
+        assertTrue(feedback.contains("USB no disponible"))
+        assertTrue(feedback.contains("Descargas/BlackBird/CanBusLogs"))
+        assertTrue(feedback.contains("captura corta"))
+        assertFalse(PerformanceReportPolicy.exportFeedback(true, "carpeta elegida", 60_000L).contains("captura corta"))
+        assertTrue(PerformanceReportPolicy.exportFeedback(false, "sin espacio", 65_000L).contains("Performance no guardado"))
+    }
+
     @Test fun thirtyHertzUsesThirtyThreeMillisecondBudget() {
         assertEquals(33_333_333L, PerformanceReportPolicy.frameBudgetNanos(30f))
     }
