@@ -26,7 +26,8 @@ class MapManagerCameraIntegrationContractTest {
         assertTrue(
             source.contains("onGesture = { cameraController.pauseAutoCenter(SystemClock.elapsedRealtime()) }")
         )
-        assertTrue(cameraSource.contains("shouldFollowCamera = { false }"))
+        assertTrue(cameraSource.contains("shouldFollowCamera = { !paused && !isAutoCenterPaused() }"))
+        assertTrue(cameraSource.contains("moverCamaraSiNecesario(position, bearing, settled)"))
         val locationFollow = cameraSource.substringAfter("private fun moverCamaraSiNecesario(")
             .substringBefore("val now =")
         assertTrue(locationFollow.contains("if (released.get() || paused || isAutoCenterPaused()) return"))

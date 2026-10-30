@@ -122,7 +122,7 @@ internal class MapMarkerMotionController(
     private val positionController: MapPositionController,
     private val shouldFollowCamera: () -> Boolean,
     private val onInitialPosition: (LatLng, Float) -> Boolean,
-    private val onCameraFrame: (LatLng, Float) -> Unit,
+    private val onCameraFrame: (LatLng, Float, Boolean) -> Unit,
     private val movingSpeedThresholdMps: Float,
     defaultAnimationDurationMs: Long,
     rotationThresholdDegrees: Float = 2f,
@@ -190,7 +190,7 @@ internal class MapMarkerMotionController(
         lastRenderedBearing = targetBearing
         if (shouldFollowCamera()) {
             if (existing == null) onInitialPosition(destination, targetBearing)
-            else onCameraFrame(destination, targetBearing)
+            else onCameraFrame(destination, targetBearing, true)
         }
     }
 
@@ -362,7 +362,7 @@ internal class MapMarkerMotionController(
             currentMarker.position = position
             work?.record(MapWorkEvent.MARKER_POSITION)
             lastRenderedPosition = position
-            if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing)
+            if (shouldFollowCamera()) onCameraFrame(position, reusableFrame.bearing, finalFrame)
         }
     }
 

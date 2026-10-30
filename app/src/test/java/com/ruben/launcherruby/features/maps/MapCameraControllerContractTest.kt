@@ -13,29 +13,29 @@ class MapCameraControllerContractTest {
     @Test
     fun cameraCadenceIsIndependentOfMarkerPublicationCadence() {
         val text = source.readText()
-        assertTrue(text.contains("CAMERA_FOLLOW_MIN_FRAME_MS = 500L"))
+        assertTrue(text.contains("CAMERA_FOLLOW_MIN_FRAME_MS = 100L"))
         assertTrue(text.contains("CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 500L"))
-        assertTrue(text.contains("MARKER_MIN_FRAME_MS = 200L"))
+        assertTrue(text.contains("MARKER_MIN_FRAME_MS = 50L"))
         assertTrue(text.contains("MARKER_MIN_FRAME_CALMADO_MS = 200L"))
         assertTrue(text.contains("publicationIntervalMs = {"))
         assertFalse(text.contains("publicationIntervalMs = { positionController.publicationIntervalMs("))
     }
 
     @Test
-    fun acceptedLocationDrivesCameraFollowWithoutMarkerFrameOwnership() {
+    fun acceptedLocationDefersFollowToInterpolatedMarkerFrames() {
         val text = source.readText()
         val marker = text.substringAfter("private val markerMotionController = MapMarkerMotionController(")
             .substringBefore("private val gpsUpdateCoordinator")
-        assertTrue(marker.contains("shouldFollowCamera = { false }"))
-        assertTrue(marker.contains("onCameraFrame = { _, _ -> }"))
+        assertTrue(marker.contains("shouldFollowCamera = { !paused && !isAutoCenterPaused() }"))
+        assertTrue(marker.contains("onCameraFrame = { position, bearing, settled -> moverCamaraSiNecesario(position, bearing, settled) }"))
         val tick = text.substringAfter("private fun procesarTickGpsEnMain(")
             .substringBefore("private fun calcularDistanciaDesdeUltimaPosicion")
         assertTrue(tick.contains("val revisionBeforeLocationUpdate = cameraMoveRevision"))
         assertTrue(tick.contains("moverCamaraSiNecesario(nuevaPosicion, ultimoBearing)"))
         assertTrue(tick.indexOf("if (paused) return") <
             tick.indexOf("moverCamaraSiNecesario(nuevaPosicion, ultimoBearing)"))
-        assertTrue(tick.contains("cameraFrameHandledOrPending = cameraMoveRevision != revisionBeforeLocationUpdate"))
-        assertFalse(tick.contains("markerUpdate.cameraFrameHandledOrPending"))
+        assertTrue(tick.contains("cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending"))
+        assertTrue(tick.contains("if (!markerUpdate.cameraFrameHandledOrPending &&"))
     }
 
     @Test

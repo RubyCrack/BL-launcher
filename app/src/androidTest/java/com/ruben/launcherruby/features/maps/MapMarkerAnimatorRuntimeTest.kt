@@ -95,7 +95,7 @@ class MapMarkerAnimatorRuntimeTest {
                     positionController = MapPositionController(80f, 1f, 2f, 2f, 6f, 5f,
                         250L, 500L, 100L, 2_000L),
                     shouldFollowCamera = { false }, onInitialPosition = { _, _ -> false },
-                    onCameraFrame = { _, _ -> }, movingSpeedThresholdMps = 1f,
+                    onCameraFrame = { _, _, _ -> }, movingSpeedThresholdMps = 1f,
                     defaultAnimationDurationMs = 950L, publicationIntervalMs = { intervalMs })
                 controller.update(ORIGIN, 0f, 10f, 950L)
                 val owner = controller.javaClass.getDeclaredField("animator").apply { isAccessible = true }.get(controller)

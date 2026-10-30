@@ -611,11 +611,55 @@ class MapMarkerMotionControllerTest {
         assertEquals(1f, h.markers.single().rotation, 0f)
     }
 
-    private class MotionHarness(work: MapWorkHandle? = null) {
+    @Test fun oneHertzFixesPublishIntermediateCameraPosesWithoutExtrapolating() {
+        val h = MotionHarness()
+        val first = LatLng(POSITION.latitude + 0.001, POSITION.longitude)
+        h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 1_000L)
+        assertTrue(h.controller.update(first, 90f, MOVING_SPEED_MPS, 1_000L).cameraFrameHandledOrPending)
+        assertTrue(h.cameraFrames.isEmpty())
+        for (timeMs in 50L..1_000L step 50L) h.animator.renderAt(0f, timeMs)
+        assertEquals(20, h.cameraFrames.size)
+        assertTrue(h.cameraFrames.first().latitude > POSITION.latitude)
+        assertTrue(h.cameraFrames.first().latitude < first.latitude)
+        assertEquals(first, h.cameraFrames.last())
+        h.animator.renderAt(0f, 2_000L)
+        assertEquals(20, h.cameraFrames.size)
+        val second = LatLng(first.latitude + 0.001, first.longitude)
+        h.controller.update(second, 100f, MOVING_SPEED_MPS, 1_000L)
+        h.followCamera = false // A map gesture gives the user camera ownership.
+        h.animator.renderAt(0f, 2_500L)
+        assertEquals(20, h.cameraFrames.size)
+        h.controller.pause()
+        val position = h.markers.single().position
+        h.animator.renderAt(0f, 3_000L)
+        assertEquals(position, h.markers.single().position)
+    }
+
+    @Test fun cameraUsesItsOwnBudgetAndAlwaysSettlesOnTheFinalAcceptedFix() {
+        for (calm in listOf(false, true)) {
+            val h = MotionHarness(gateCamera = true)
+            h.calm = calm
+            val destination = LatLng(POSITION.latitude + 0.001, POSITION.longitude)
+            h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 1_000L)
+            h.controller.update(destination, 90f, MOVING_SPEED_MPS, 1_000L)
+            for (timeMs in 50L..1_200L step 50L) h.animator.renderAt(0f, timeMs)
+            assertEquals(destination, h.cameraFrames.last())
+            val intermediateTimes = h.cameraFrameTimes.dropLast(1)
+            assertTrue(intermediateTimes.zipWithNext().all { (a, b) -> b - a >= if (calm) 500L else 100L })
+            assertTrue(h.cameraFrames.size in if (calm) 2..4 else 9..12)
+            val count = h.cameraFrames.size
+            h.animator.renderAt(0f, 5_000L)
+            assertEquals(count, h.cameraFrames.size)
+        }
+    }
+
+    private class MotionHarness(work: MapWorkHandle? = null, gateCamera: Boolean = false) {
         var calm = false
         var followCamera = true
         var cameraFrameRendered = false
         val cameraFrames = mutableListOf<LatLng>()
+        val cameraFrameTimes = mutableListOf<Long>()
+        val cameraGate = MapPositionController(80f, 1f, 2f, 2f, 6f, 5f, 100L, 500L, 100L, 2_000L)
         val initialPositions = mutableListOf<LatLng>()
         val animator = FakeMarkerAnimator()
         val markers = mutableListOf<FakeMarkerHandle>()
@@ -634,9 +678,13 @@ class MapMarkerMotionControllerTest {
                 initialPositions += position
                 followCamera
             },
-            onCameraFrame = { position, _ ->
-                cameraFrameRendered = true
-                cameraFrames += position
+            onCameraFrame = { position, _, settled ->
+                if (!gateCamera || settled || cameraGate.shouldFollowMovingCamera(animator.nowMs, calm, cameraFrames.isNotEmpty())) {
+                    if (settled) cameraGate.recordCameraFollowFrame(animator.nowMs)
+                    cameraFrameRendered = true
+                    cameraFrames += position
+                    cameraFrameTimes += animator.nowMs
+                }
             },
             movingSpeedThresholdMps = 1.5f,
             defaultAnimationDurationMs = 950L,
