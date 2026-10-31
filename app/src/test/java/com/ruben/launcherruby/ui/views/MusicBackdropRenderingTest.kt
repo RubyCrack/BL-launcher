@@ -90,7 +90,7 @@ class MusicBackdropRenderingTest {
                     val center = Color.red(output.getPixel(output.width / 2, output.height / 2))
                     val edges = listOf(output.getPixel(0, output.height / 2), output.getPixel(output.width - 1, output.height / 2),
                         output.getPixel(output.width / 2, 0), output.getPixel(output.width / 2, output.height - 1)).map(Color::red)
-                    assertTrue("$profile perimeter is too heavy or absent: $edges", edges.all { center - it in 5..16 })
+                    assertTrue("$profile perimeter is too heavy or absent: $edges", edges.all { center - it in 20..40 })
                     assertTrue("$profile perimeter is uneven: $edges", edges.max() - edges.min() <= 2)
                 } finally { output.recycle() }
             }
@@ -109,7 +109,7 @@ class MusicBackdropRenderingTest {
             assertTrue(Color.red(card.getPixel(0, card.height / 2)) >= 45)
             assertTrue(Color.red(card.getPixel(0, 0)) >= 30)
             assertEquals(classic.getPixel(0, 0), performance.getPixel(0, 0))
-            assertTrue(Color.red(classic.getPixel(0, classic.height / 2)) in 60..70)
+            assertTrue(Color.red(classic.getPixel(0, classic.height / 2)) in 40..55)
             assertEquals(classic.getPixel(classic.width / 2, classic.height / 2),
                 card.getPixel(card.width / 2, card.height / 2))
         } finally { outputs.values.forEach(Bitmap::recycle); source.recycle() }

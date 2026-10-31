@@ -29,7 +29,7 @@ internal object HomeMusicBackdropRenderingPolicy {
     const val MAX_EDGE_PX = 384
     const val MIN_SCRIM_ALPHA = 0xB3
     fun edgeFadeAlpha(profile: HomeMusicBackdropProfile): Int =
-        if (profile == HomeMusicBackdropProfile.CARD) 0x24 else 0x30
+        if (profile == HomeMusicBackdropProfile.CARD) 0x78 else 0x88
 
     fun outputSize(viewWidth: Int, viewHeight: Int): HomeMusicBackdropOutputSize {
         require(viewWidth > 0 && viewHeight > 0)
