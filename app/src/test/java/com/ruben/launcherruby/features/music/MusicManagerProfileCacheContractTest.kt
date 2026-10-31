@@ -17,7 +17,7 @@ class MusicManagerProfileCacheContractTest {
         assertTrue(source.split("invalidatePerfilCache()").size >= 6)
         assertFalse(source.contains("private var perfilCache"))
         val sessionCallback = source.substringAfter("private fun onSessionControllerChanged")
-            .substringBefore("private fun publishNextTrack")
+            .substringBefore("private fun resolveNextTrack")
         assertTrue(sessionCallback.contains("invalidatePerfilCache()"))
     }
 

@@ -10,15 +10,15 @@ class MusicManagerNextTrackContractTest {
     ).readText()
 
     @Test
-    fun managerPublishesNextTrackInASeparateStateFlow() {
-        assertTrue(source.contains("private val _nextTrack = MutableStateFlow<NextTrack?>(null)"))
-        assertTrue(source.contains("val nextTrack: StateFlow<NextTrack?> = _nextTrack.asStateFlow()"))
-        assertTrue(source.contains("onQueueChanged = { controller -> publishNextTrack(controller, queueChanged = true) }"))
+    fun managerPublishesNextTrackInTheCurrentState() {
+        assertTrue(source.contains("val nextTrack: NextTrack? = null"))
+        assertTrue(source.contains("nextTrack = nextTrack"))
+        assertTrue(source.contains("onQueueChanged = { nextTrackPublicationCache.clear(); requestUpdate() }"))
     }
 
     @Test
     fun managerMapsPlatformQueueAndActiveItemIntoResolver() {
-        val publisher = source.substringAfter("private fun publishNextTrack")
+        val publisher = source.substringAfter("private fun resolveNextTrack")
             .substringBefore("private fun intentarAutoResume")
 
         assertTrue(publisher.contains("activeQueueItemId"))
@@ -27,20 +27,18 @@ class MusicManagerNextTrackContractTest {
         assertTrue(publisher.contains("nextTrackPublicationCache.resolve("))
         assertTrue(publisher.indexOf("nextTrackPublicationCache.resolve(") < publisher.indexOf("controller.queue"))
         assertTrue(publisher.contains("sessionToken = controller.sessionToken"))
-        assertTrue(publisher.contains("queueChanged = queueChanged"))
+        assertTrue(source.contains("resolveNextTrack(ctrl, meta, playbackState)"))
     }
 
     @Test
     fun nextTrackIsClearedForSessionChangesRadioAndRelease() {
         val sessionChange = source.substringAfter("private fun onSessionControllerChanged")
-            .substringBefore("private fun publishNextTrack")
+            .substringBefore("private fun resolveNextTrack")
         val release = source.substringAfter("fun liberar()")
             .substringBefore("fun togglePlayPause")
 
-        assertTrue(sessionChange.contains("_nextTrack.value = null"))
         assertTrue(sessionChange.contains("nextTrackPublicationCache.clear()"))
         assertTrue(source.contains("if (esRadioActiva())"))
-        assertTrue(release.contains("_nextTrack.value = null"))
         assertTrue(release.contains("nextTrackPublicationCache.clear()"))
     }
 }

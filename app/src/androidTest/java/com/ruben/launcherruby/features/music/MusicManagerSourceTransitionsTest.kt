@@ -346,17 +346,17 @@ class MusicManagerSourceTransitionsTest {
             ))
             val publish = manager.javaClass.getDeclaredMethod("publicarEstadoControlador", Long::class.javaPrimitiveType,
                 MediaController::class.java, MusicAppProfile::class.java, MusicPlaybackSnapshotResolver.Snapshot::class.java,
-                Bitmap::class.java, String::class.java).apply { isAccessible = true }
+                Bitmap::class.java, String::class.java, NextTrack::class.java).apply { isAccessible = true }
             val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
             val firstSnapshot = snapshot("A")
             assertEquals(MetadataOrigin.OEM_BLUETOOTH, firstSnapshot.metadataOrigin)
-            publish.invoke(manager, generation, controller, null, firstSnapshot, null, "stale-controller-id")
+            publish.invoke(manager, generation, controller, null, firstSnapshot, null, "stale-controller-id", null)
             val first = manager.state.value
             assertEquals("", first.mediaId)
-            publish.invoke(manager, generation, controller, null, snapshot("B"), null, "stale-controller-id")
+            publish.invoke(manager, generation, controller, null, snapshot("B"), null, "stale-controller-id", null)
             assertNotEquals(first.playbackIdentity(), manager.state.value.playbackIdentity())
             publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.MEDIA_SESSION),
-                null, "captured-track-id")
+                null, "captured-track-id", null)
             assertEquals("captured-track-id", manager.state.value.mediaId)
         } finally { session.release() }
     }
@@ -453,6 +453,38 @@ class MusicManagerSourceTransitionsTest {
         } finally { processor.reset(); raw.recycle() }
     }
 
+    @Test fun sampledCurrentAndNextStayCoherentAcrossBothCallbackOrders() = onMain {
+        source.value = MediaSourceCatalog.SOURCE_NONE
+        val session = MediaSession(instrumentation.targetContext, "coherent-next")
+        try {
+            val controller = MediaController(instrumentation.targetContext, session.sessionToken)
+            val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+            setField(connection, "activeController", controller)
+            setField(manager, "activeProfileLookup", { MusicAppProfile(estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING)) })
+            session.setQueue(listOf("A", "B", "C").mapIndexed { index, title ->
+                MediaSession.QueueItem(android.media.MediaDescription.Builder().setMediaId(title).setTitle(title).build(), index + 1L)
+            })
+            val publish = MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
+            fun metadata(title: String) = session.setMetadata(MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, title)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 60_000L).build())
+            fun playback(id: Long) = session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f)
+                .setActiveQueueItemId(id).build())
+            fun check(title: String, next: String?) {
+                publish.invoke(manager, generation)
+                assertEquals(title, manager.state.value.titulo)
+                assertEquals(next, manager.state.value.nextTrack?.title)
+            }
+            metadata("A"); playback(1); check("A", "B")
+            metadata("B"); check("B", null)
+            playback(2); check("B", "C")
+            playback(3); check("B", null)
+            metadata("C"); check("C", null)
+        } finally { session.release() }
+    }
+
     @Suppress("UNCHECKED_CAST")
     @Test fun sameTokenSourceChangeRefreshesNextTrack() = onMain {
         val session = MediaSession(instrumentation.targetContext, "same-token-source")
@@ -467,13 +499,16 @@ class MusicManagerSourceTransitionsTest {
                     esRadioNativa = source.value == MediaSourceCatalog.SOURCE_RADIO,
                     estadosReproduciendo = emptySet())
             })
-            (field(manager, "_nextTrack") as MutableStateFlow<NextTrack?>).value = NextTrack("Old queue", "Artist")
+            (field(manager, "_state") as MutableStateFlow<MusicManager.MusicState>).value =
+                MusicManager.MusicState(nextTrack = NextTrack("Old queue", "Artist"))
             source.value = MediaSourceCatalog.SOURCE_RADIO
             val generation = field(manager, "lifecycleGeneration") as AtomicLong
             (field(manager, "nativeSourceCoordinator") as MusicNativeSourceCoordinator)
                 .onMediaSourceChanged(generation.get(), source.value)
             assertSame(controller, field(connection, "activeController"))
-            assertNull(manager.nextTrack.value)
+            MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(manager, generation.get())
+            assertNull(manager.state.value.nextTrack)
         } finally { session.release() }
     }
 

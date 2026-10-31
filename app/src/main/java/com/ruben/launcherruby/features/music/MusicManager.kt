@@ -87,7 +87,8 @@ class MusicManager(
         val esRadio: Boolean = false,
         val radioUsesSkip: Boolean = false,
         val playbackContextRevision: Long = 0L,
-        val mediaId: String = ""
+        val mediaId: String = "",
+        val nextTrack: NextTrack? = null
     )
 
     companion object {
@@ -193,8 +194,6 @@ class MusicManager(
     val artworkPublicationFlow: StateFlow<MusicArtworkPublication> =
         _artworkPublication.asStateFlow()
 
-    private val _nextTrack = MutableStateFlow<NextTrack?>(null)
-    val nextTrack: StateFlow<NextTrack?> = _nextTrack.asStateFlow()
     private val nextTrackPublicationCache = MusicNextTrackPublicationCache()
 
     private var scope = CoroutineScope(SupervisorJob() + DispatcherProvider.computation)
@@ -242,16 +241,14 @@ class MusicManager(
                 resetSessionArtwork()
                 invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
-                publishNextTrack(controller)
                 requestUpdate()
             },
             onPlaybackChanged = { controller ->
                 invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
-                publishNextTrack(controller)
                 requestUpdate()
             },
-            onQueueChanged = { controller -> publishNextTrack(controller, queueChanged = true) },
+            onQueueChanged = { nextTrackPublicationCache.clear(); requestUpdate() },
             onShuffleChanged = ::requestUpdate,
             onRepeatChanged = ::requestUpdate
         )
@@ -335,7 +332,8 @@ class MusicManager(
             synchronizePlaybackContext()
             invalidatePerfilCache()
             sessionConnectionController.refreshSelection()
-            publishNextTrack(controladorActivo)
+            nextTrackPublicationCache.clear()
+            requestUpdate()
         },
         onStateRefreshRequested = {
             invalidatePerfilCache()
@@ -429,7 +427,6 @@ class MusicManager(
         onMusicAppOpening = null
         pendingAutoResumeReturnPackage = null
         nextTrackPublicationCache.clear()
-        _nextTrack.value = null
 
         sessionConnectionController.stop()
 
@@ -643,7 +640,6 @@ class MusicManager(
             resetSessionArtwork()
         }
         nextTrackPublicationCache.clear()
-        _nextTrack.value = null
         invalidatePerfilCache()
         stateBuilder.reset()
         playbackSnapshotResolver.reset()
@@ -671,20 +667,12 @@ class MusicManager(
         requestUpdate()
     }
 
-    private fun publishNextTrack(controller: MediaController?, queueChanged: Boolean = false) {
-        if (controller == null) {
-            nextTrackPublicationCache.clear()
-            _nextTrack.value = null
-            return
-        }
+    private fun resolveNextTrack(controller: MediaController, metadata: MediaMetadata?, playbackState: PlaybackState?): NextTrack? {
         if (esRadioActiva()) {
             nextTrackPublicationCache.clear()
-            _nextTrack.value = null
-            return
+            return null
         }
 
-        val metadata = controller.metadata
-        val playbackState = controller.playbackState
         val current = CurrentTrack(
             activeQueueItemId = playbackState?.activeQueueItemId?.takeIf { it >= 0L },
             mediaId = metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty(),
@@ -692,10 +680,9 @@ class MusicManager(
             artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
         )
-        _nextTrack.value = nextTrackPublicationCache.resolve(
+        return nextTrackPublicationCache.resolve(
             sessionToken = controller.sessionToken,
-            current = current,
-            queueChanged = queueChanged
+            current = current
         ) {
             controller.queue.orEmpty().map { item ->
                 QueueTrack(
@@ -817,7 +804,8 @@ class MusicManager(
         synchronized(publicationLock) {
             if (generation != lifecycleGeneration.get()) return
             publicarEstadoControlador(generation, ctrl, perfil, snapshot, caratulaRaw,
-                meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty())
+                meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty(),
+                if (snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION) resolveNextTrack(ctrl, meta, playbackState) else null)
         }
     }
 
@@ -911,7 +899,8 @@ class MusicManager(
         perfil: MusicAppProfile?,
         snapshot: MusicPlaybackSnapshotResolver.Snapshot,
         caratulaRaw: Bitmap?,
-        mediaId: String
+        mediaId: String,
+        nextTrack: NextTrack?
     ) {
         val profileId = profilePrefs.activeProfile
         val revision = playbackContextRevision
@@ -937,7 +926,7 @@ class MusicManager(
             generation = generation,
             packageName = pkg,
             state = result.state.copy(playbackContextRevision = playbackContextRevision,
-                mediaId = mediaId.takeIf { snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION }.orEmpty()),
+                mediaId = mediaId.takeIf { snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION }.orEmpty(), nextTrack = nextTrack),
             artwork = result.caratula
         )
     }

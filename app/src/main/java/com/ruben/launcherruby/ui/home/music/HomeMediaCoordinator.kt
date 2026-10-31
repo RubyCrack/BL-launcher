@@ -61,7 +61,6 @@ internal class HomeMediaCoordinator {
     private val musicManager get() = host.viewModel.musicManager
     var hostResumed = false
     private var musicObserver: Job? = null
-    private var nextTrackObserver: Job? = null
     private var artworkObserver: Job? = null
     private var callbackManager: MusicManager? = null
     private var autoResumeCallback: ((String) -> Unit)? = null
@@ -110,12 +109,6 @@ internal class HomeMediaCoordinator {
         musicObserver = scope.launch { state.collectLatest { if (!detached) onMusicStateChanged(it) } }
     }
 
-    fun observeNextTrack(scope: CoroutineScope) {
-        if (nextTrackObserver?.isActive == true) return
-        val state = musicManager.nextTrack
-        nextTrackObserver = scope.launch { state.collectLatest { if (!detached) onNextTrackChanged(it) } }
-    }
-
     fun observeArtwork(scope: CoroutineScope) {
         if (artworkObserver?.isActive == true) return
         val state = musicManager.artworkPublicationFlow
@@ -147,7 +140,7 @@ internal class HomeMediaCoordinator {
             ),
             output?.dashboardType?.invoke() == "card"
         )
-        musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum)
+        musicTextController.bindViews(views.txtSongName, views.txtArtistAndAlbum, views.txtNextTrack)
     }
 
     fun bindControls() {
@@ -307,7 +300,10 @@ internal class HomeMediaCoordinator {
     val musicStateCoordinator: HomeMusicStateCoordinator
         get() = musicStateCoordinatorRef ?: HomeMusicStateCoordinator(
             HomeMusicStateCoordinator.Output(
-                updateText = { onMusicUiStateChanged(host.viewModel.musicPresentation(it)) },
+                updateText = {
+                    onMusicUiStateChanged(host.viewModel.musicPresentation(it))
+                    musicTextController.setNextTrack(it.nextTrack)
+                },
                 updateControls = ::actualizarVisibilidadControles,
                 updateNativeRadio = nativeRadioPresentationController::render,
                 manageRadioWave = { radioWaveController.gestionar(it) },
@@ -408,14 +404,6 @@ internal class HomeMediaCoordinator {
         )
     }
 
-    fun onNextTrackChanged(nextTrack: com.ruben.launcherruby.features.music.queue.NextTrack?) {
-        if (detached) return
-        val view = views.txtNextTrack ?: return
-        val text = NextTrackTextFormatter.format(nextTrack)
-        view.text = text.orEmpty()
-        view.visibility = if (text != null) View.VISIBLE else View.GONE
-    }
-
     fun registrarPosicionControles(state: MusicManager.MusicState) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val controles = views.controlsLayout ?: return
@@ -506,13 +494,10 @@ internal class HomeMediaCoordinator {
         output = null
         activity = null
         val music = musicObserver
-        val next = nextTrackObserver
         val artwork = artworkObserver
         musicObserver = null
-        nextTrackObserver = null
         artworkObserver = null
         music?.cancel()
-        next?.cancel()
         artwork?.cancel()
         layoutCallbacks.forEach { controlsLayoutView?.removeCallbacks(it) }
         layoutCallbacks.clear()

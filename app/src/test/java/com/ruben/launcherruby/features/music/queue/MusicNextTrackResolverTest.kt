@@ -81,6 +81,13 @@ class MusicNextTrackResolverTest {
         assertNull(MusicNextTrackResolver.resolve(current, listOf(track(10L), track(20L))))
     }
 
+    @Test fun contradictoryQueueAndMediaIdsDoNotPredictTheCurrentTrack() {
+        val queue = listOf(track(1, "A", "A"), track(2, "B", "B"), track(3, "C", "C"))
+        assertNull(MusicNextTrackResolver.resolve(CurrentTrack(1, "B", "B"), queue))
+        assertNull(MusicNextTrackResolver.resolve(CurrentTrack(2, "A", "A"), queue))
+        assertEquals(NextTrack("C", ""), MusicNextTrackResolver.resolve(CurrentTrack(2, "B", "B"), queue))
+    }
+
     private fun track(
         queueId: Long,
         mediaId: String = "",

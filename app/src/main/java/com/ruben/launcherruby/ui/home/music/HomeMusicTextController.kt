@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.widget.TextView
+import android.view.View
+import com.ruben.launcherruby.features.music.queue.NextTrack
 
 internal class HomeMusicTextController(
     private val state: HomeMusicTextState = HomeMusicTextState()
@@ -8,10 +10,14 @@ internal class HomeMusicTextController(
     private var titleView: TextView? = null
     private var subtitleView: TextView? = null
 
-    fun bindViews(titleView: TextView?, subtitleView: TextView?) {
+    private var nextView: TextView? = null
+    private var nextText: String? = null
+
+    fun bindViews(titleView: TextView?, subtitleView: TextView?, nextView: TextView? = null) {
         onStop()
         this.titleView = titleView
         this.subtitleView = subtitleView
+        this.nextView = nextView
         applyCurrentText()
     }
 
@@ -31,6 +37,18 @@ internal class HomeMusicTextController(
         applySubtitle(transition.subtitle)
     }
 
+    fun setNextTrack(next: NextTrack?) {
+        nextText = NextTrackTextFormatter.format(next)
+        applyNextText()
+    }
+
+    private fun applyNextText() {
+        val ready = (titleView == null || titleView?.text?.toString() == state.currentTitle) &&
+            (subtitleView == null || subtitleView?.text?.toString() == state.currentSubtitle)
+        nextView?.text = if (ready) nextText.orEmpty() else ""
+        nextView?.visibility = if (ready && nextText != null) View.VISIBLE else View.GONE
+    }
+
     fun onStop() {
         state.invalidateAnimations()
         normalize(titleView)
@@ -42,6 +60,8 @@ internal class HomeMusicTextController(
         onStop()
         titleView = null
         subtitleView = null
+        nextView = null
+        nextText = null
     }
 
     private fun applyTitle(update: MusicTextFieldUpdate) {
@@ -49,7 +69,7 @@ internal class HomeMusicTextController(
             view = titleView,
             update = update,
             isCurrent = state::isTitleGenerationCurrent,
-            applyText = { view, text -> view.text = text }
+            applyText = { view, text -> view.text = text; applyNextText() }
         )
     }
 
@@ -116,12 +136,14 @@ internal class HomeMusicTextController(
         state.currentSubtitle?.let { subtitle ->
             subtitleView?.let { view -> applySubtitleText(view, subtitle) }
         }
+        applyNextText()
     }
 
     private fun applySubtitleText(view: TextView, text: String) {
         val wasEmpty = view.text.isNullOrBlank()
         view.text = text
         if (wasEmpty != text.isBlank()) view.requestLayout()
+        applyNextText()
     }
 
     private fun normalize(view: TextView?) {

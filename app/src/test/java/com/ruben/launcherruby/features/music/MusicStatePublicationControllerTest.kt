@@ -25,6 +25,18 @@ class MusicStatePublicationControllerTest {
         }
     )
 
+    @Test fun nextTrackIsPublishedWithItsCurrentSongAndClearedWithIt() {
+        val next = com.ruben.launcherruby.features.music.queue.NextTrack("C", "Artist C")
+        publisher.publish(7L, MusicManager.MusicState(titulo = "B", nextTrack = next), "com.spotify.music")
+        assertEquals("optimistic:B", stateFlow.value.titulo)
+        assertEquals(next, stateFlow.value.nextTrack)
+        assertEquals(stateFlow.value, publicationFlow.value.state)
+        publisher.publish(6L, MusicManager.MusicState(titulo = "old", nextTrack = null), "com.spotify.music")
+        assertEquals(next, stateFlow.value.nextTrack)
+        publisher.clear()
+        assertNull(stateFlow.value.nextTrack)
+    }
+
     @Test fun staleGeneration_doesNotPublishStateArtworkOrLogs() {
         val originalState = MusicManager.MusicState(titulo = "old")
         val originalPublication = publicationFlow.value

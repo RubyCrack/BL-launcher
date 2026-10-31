@@ -406,9 +406,6 @@ class HomeActivity : AppCompatActivity() {
         observersJob = homeScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 mediaCoordinator.observeMusic(this)
-                if (views.txtNextTrack != null) {
-                    mediaCoordinator.observeNextTrack(this)
-                }
                 launch { viewModel.weatherUiState.collectLatest { dashboardCoordinator.onWeatherUiStateChanged(it) } }
                 telemetryCoordinator.observeTelemetry(this)
                 mediaCoordinator.observeArtwork(this)

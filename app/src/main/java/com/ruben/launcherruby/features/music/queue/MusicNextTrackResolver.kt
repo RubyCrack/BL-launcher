@@ -22,9 +22,12 @@ object MusicNextTrackResolver {
     fun resolve(current: CurrentTrack, queue: List<QueueTrack>): NextTrack? {
         if (queue.size < 2) return null
 
-        val currentIndex = uniqueIndex(queue) { item ->
+        val queueIndex = uniqueIndex(queue) { item ->
             current.activeQueueItemId != null && item.queueId == current.activeQueueItemId
-        } ?: uniqueIndex(queue) { item ->
+        }
+        if (queueIndex != null && current.mediaId.isNotBlank() && queue[queueIndex].mediaId.isNotBlank() &&
+            queue[queueIndex].mediaId != current.mediaId) return null
+        val currentIndex = queueIndex ?: uniqueIndex(queue) { item ->
             current.mediaId.isNotBlank() && item.mediaId == current.mediaId
         } ?: metadataIndex(current, queue)
 

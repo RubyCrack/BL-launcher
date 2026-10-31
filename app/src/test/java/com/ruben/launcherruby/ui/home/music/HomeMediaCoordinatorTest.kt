@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.home.music
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
-import com.ruben.launcherruby.features.music.queue.NextTrack
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -73,24 +72,21 @@ class HomeMediaCoordinatorTest {
         val parentJob = Job()
         val scope = CoroutineScope(parentJob + Dispatchers.Unconfined)
         val music = TrackedState(MusicManager.MusicState())
-        val next = TrackedState<NextTrack?>(null)
         val artwork = TrackedState(MusicArtworkPublication())
         setField(fixture.manager, "state", music)
-        setField(fixture.manager, "nextTrack", next)
         setField(fixture.manager, "artworkPublicationFlow", artwork)
         val coordinator = HomeMediaCoordinator().apply { attach(fixture.home) }
         try {
             repeat(2) {
                 coordinator.observeMusic(scope)
-                coordinator.observeNextTrack(scope)
                 coordinator.observeArtwork(scope)
             }
-            assertEquals(listOf(1, 1, 1), listOf(music.subscribers, next.subscribers, artwork.subscribers))
+            assertEquals(listOf(1, 1), listOf(music.subscribers, artwork.subscribers))
             val jobs = observerFields.map { field(coordinator, it) as Job }
             jobs.forEach { it.invokeOnCompletion { assertNull(field(coordinator, "activity")) } }
 
             coordinator.detach()
-            assertEquals(listOf(0, 0, 0), listOf(music.subscribers, next.subscribers, artwork.subscribers))
+            assertEquals(listOf(0, 0), listOf(music.subscribers, artwork.subscribers))
             jobs.forEach { assertTrue(it.isCancelled) }
             assertTrue(parentJob.isActive)
             assertTrue(fixture.managerScope.isActive)
@@ -135,7 +131,6 @@ class HomeMediaCoordinatorTest {
         val coordinator = HomeMediaCoordinator()
         coordinator.detach()
         coordinator.onMusicStateChanged(MusicManager.MusicState())
-        coordinator.onNextTrackChanged(null)
         coordinator.updateMiniEqualizerMotion()
         coordinator.detach()
         assertDetached(coordinator)
@@ -198,7 +193,7 @@ class HomeMediaCoordinatorTest {
     private inline fun <reified T> allocate(): T = unsafe.allocateInstance(T::class.java) as T
 
     private companion object {
-        val observerFields = listOf("musicObserver", "nextTrackObserver", "artworkObserver")
+        val observerFields = listOf("musicObserver", "artworkObserver")
         val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let {
             it.isAccessible = true
             it.get(null) as Unsafe
