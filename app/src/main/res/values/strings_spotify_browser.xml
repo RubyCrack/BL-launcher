@@ -8,4 +8,5 @@
     <string name="spotify_track_unavailable">Canción no disponible</string>
     <string name="spotify_track_accessibility">%1$d. %2$s · %3$s · %4$s</string>
     <string name="spotify_track_playing">Reproduciendo · %1$s</string>
+    <string name="spotify_command_destination">Destino: %1$s</string>
 </resources>

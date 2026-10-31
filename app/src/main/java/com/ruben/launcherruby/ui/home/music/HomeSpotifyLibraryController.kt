@@ -270,9 +270,12 @@ internal class HomeSpotifyLibraryController(
         val isQueue=state.tab==SpotifyLibraryTab.QUEUE
         val current=state.queue?.current
         val detail=state.selectedPlaylist!=null
-        ui.spotifyPlaylistContext.text=if(isQueue) current?.title ?: activity.getString(R.string.spotify_queue_title) else state.contextLabel
-        ui.spotifyCurrentLabel.isVisible=isQueue && current!=null
-        ui.spotifyCurrentLabel.setText(if(state.showPreviousData) R.string.spotify_queue_previous_label else R.string.spotify_queue_current_label)
+        val destination = state.deviceName?.let { activity.getString(R.string.spotify_command_destination, it) }
+        ui.spotifyPlaylistContext.text=if(isQueue) current?.title ?: activity.getString(R.string.spotify_queue_title)
+            else listOfNotNull(destination, state.contextLabel).joinToString(" · ")
+        ui.spotifyCurrentLabel.isVisible=isQueue && (current!=null || destination!=null)
+        val currentLabel = activity.getString(if(state.showPreviousData) R.string.spotify_queue_previous_label else R.string.spotify_queue_current_label)
+        ui.spotifyCurrentLabel.text = listOfNotNull(currentLabel.takeIf { current != null }, destination).joinToString(" · ")
         ui.spotifyQueueArtist.text=if(isQueue) current?.subtitle.orEmpty() else ""
         ui.spotifyQueueArtist.isVisible=isQueue && current!=null
         val message=when {
@@ -293,7 +296,8 @@ internal class HomeSpotifyLibraryController(
             state.nextOffset!=null -> activity.getString(R.string.spotify_playlist_count,state.rows.size,state.total)
             else -> activity.getString(R.string.spotify_playlist_count_complete,state.rows.size)
         }
-        ui.spotifyPlaylistStatus.text=if(state.showPreviousData) activity.getString(R.string.spotify_playlist_old,message) else message
+        val status = if (detail && state.failure == null) listOfNotNull(destination, message).joinToString(" · ") else message
+        ui.spotifyPlaylistStatus.text=if(state.showPreviousData) activity.getString(R.string.spotify_playlist_old,status) else status
         // The library uses one status/context line so a complete square card row fits Classic.
         val importantStatus=state.loading || state.sending || state.failure!=null || state.rows.isEmpty() || state.showPreviousData
         ui.spotifyBrowserHeader.isVisible=!detail && (isQueue || !importantStatus)

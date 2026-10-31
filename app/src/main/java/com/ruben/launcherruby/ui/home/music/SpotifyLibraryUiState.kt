@@ -13,7 +13,7 @@ internal data class SpotifyLibraryUiState(
     val nextOffset: Int? = null, val total: Int = 0, val rows: List<SpotifyPlaylist?> = emptyList(),
     val selectedPlaylist: SpotifyPlaylist? = null, val tracks: List<SpotifyTrackItem?> = emptyList(),
     val trackTotal: Int = 0, val nextTrackOffset: Int? = null, val loadingTracks: Boolean = false,
-    val detailFailure: SpotifyFailure? = null, val currentTrackId: String? = null,
+    val detailFailure: SpotifyFailure? = null, val currentTrackId: String? = null, val deviceName: String? = null,
     val contextLabel: String = "Playlist actual", val currentPlaylistId: String? = null, val canPlay: Boolean = false,
     val failure: SpotifyFailure? = null, val showAccountAction: Boolean = false,
     val showPreviousData: Boolean = false

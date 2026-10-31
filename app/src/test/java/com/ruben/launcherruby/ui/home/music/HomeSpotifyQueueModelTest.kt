@@ -8,6 +8,19 @@ import org.junit.Test
 
 class HomeSpotifyQueueModelTest {
     private suspend fun settle() { repeat(20) { yield() } }
+    @Test fun queueExposesTheRemoteCommandDestination() = runBlocking {
+        val fixtures = SpotifyLibraryRepositoryTest()
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
+            context = SpotifyPlaybackContext(true, true, null, deviceName = "Móvil")
+        }
+        val accounts = fixtures.accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA", SpotifyLibraryTab.QUEUE); settle()
+        assertEquals("Móvil", model.state.value.deviceName)
+        model.close()
+        assertNull(model.state.value.deviceName)
+    }
+
     @Test fun queueIsLoadedOnlyWhenSelectedAndDoesNotPoll() = runBlocking {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)

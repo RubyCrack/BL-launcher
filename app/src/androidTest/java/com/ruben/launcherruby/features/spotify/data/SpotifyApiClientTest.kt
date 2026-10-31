@@ -49,11 +49,12 @@ class SpotifyApiClientTest {
         assertEquals(2,t.requests.size)
     }
     @Test fun contextSupportsPlaylistAlbumIdleAndRestrictedDevices() = runBlocking {
-        val t=Transport(body="""{"device":{"is_active":true,"is_restricted":false},"context":{"type":"playlist","uri":"spotify:playlist:1111111111111111111111"}}""")
+        val t=Transport(body="""{"device":{"is_active":true,"is_restricted":false,"name":" Móvil "},"context":{"type":"playlist","uri":"spotify:playlist:1111111111111111111111"}}""")
         val client=SpotifyApiClient(SpotifyHttpClient(t)); val playlist=client.playback("fake")
         assertTrue(playlist.controllable); assertEquals("1111111111111111111111",playlist.playlistId)
+        assertEquals("Móvil", playlist.deviceName)
         t.body="""{"device":{"is_active":true,"is_restricted":true},"context":{"type":"album","uri":"spotify:album:1111111111111111111111"}}"""
-        val album=client.playback("fake"); assertFalse(album.controllable); assertNull(album.playlistId)
+        val album=client.playback("fake"); assertFalse(album.controllable); assertNull(album.playlistId); assertNull(album.deviceName)
         t.code=204; assertFalse(client.playback("fake").available)
     }
     @Test fun errorAndMalformedPayloadDoNotBecomeEmptyLists() = runBlocking {

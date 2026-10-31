@@ -91,6 +91,7 @@ internal class HomeSpotifyLibraryModel(
                 mutable.value = availableState.copy(loading = false, contextLabel = label,
                     currentTrackId = if (readPlayback) playbackValue?.trackId else previous.currentTrackId,
                     currentPlaylistId = if (readPlayback) playbackValue?.playlistId else previous.currentPlaylistId,
+                    deviceName = if (readPlayback) playbackValue?.deviceName else previous.deviceName,
                     canPlay = canControl && (playbackValue?.controllable ?: previous.canPlay),
                     failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED else if (playbackValue != null && !playbackValue.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else if (playbackValue == null) previous.failure else null,
                     showAccountAction = !canControl, showPreviousData = if (readPlayback) false else previous.showPreviousData)
@@ -148,7 +149,7 @@ internal class HomeSpotifyLibraryModel(
                 val canControl = accounts.canControlPlayback(selected)
                 val playback = repository.playback(selected, true)
                 if (valid(request, selected)) mutable.value = state.value.copy(loading = false,
-                    currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId,
+                    currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId, deviceName = playback.deviceName,
                     canPlay = canControl && playback.controllable, showAccountAction = !canControl,
                     failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED
                         else if (!playback.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else null)
@@ -176,7 +177,7 @@ internal class HomeSpotifyLibraryModel(
                 // Confirm once after ACK; the command is never retried on a read failure.
                 val playback = repository.playback(selected, true)
                 if (valid(request, selected)) mutable.value = state.value.copy(sending = false,
-                    currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId,
+                    currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId, deviceName = playback.deviceName,
                     canPlay = playback.controllable,
                     failure = if (playback.controllable) null else SpotifyFailure.NO_ACTIVE_DEVICE)
             } catch (e: CancellationException) { throw e }
@@ -201,11 +202,23 @@ internal class HomeSpotifyLibraryModel(
                 failure=SpotifyFailure.RECONNECT_REQUIRED,showAccountAction=true,showPreviousData=previous.queue!=null)
             return
         }
-        val queue=repository.queue(selected,force)
+        val (queue, playbackResult) = coroutineScope {
+            val queue = async { repository.queue(selected, force) }
+            val playback = async {
+                try { Result.success(repository.playback(selected, force)) }
+                catch (e: CancellationException) { throw e }
+                catch (e: SpotifyRequestException) { Result.failure<SpotifyPlaybackContext>(e) }
+            }
+            queue.await() to playback.await()
+        }
+        val playback = playbackResult.getOrNull()
         val canControl=accounts.canControlPlayback(selected)
         if(valid(request,selected)) mutable.value=previous.copy(queue=queue,loading=false,sending=false,
-            canPlay=canControl && queue.current!=null && queue.upcoming.isNotEmpty(),
-            failure=if(canControl) null else SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED,
+            deviceName = playback?.deviceName,
+            canPlay=canControl && playback?.controllable == true && queue.current!=null && queue.upcoming.isNotEmpty(),
+            failure=if(!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED
+                else (playbackResult.exceptionOrNull() as? SpotifyRequestException)?.failure
+                    ?: if (queue.current != null && playback?.controllable != true) SpotifyFailure.NO_ACTIVE_DEVICE else null,
             showAccountAction=!canControl,showPreviousData=false)
     }
     fun skipNext() {

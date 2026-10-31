@@ -45,7 +45,8 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             } else null
             val track=json.optJSONObject("item")?.takeIf { it.optString("type")=="track" }?.opt("id") as? String
             SpotifyPlaybackContext(true, device?.optBoolean("is_active") == true && !device.optBoolean("is_restricted", true), playlistId,
-                track?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) })
+                track?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) },
+                (device?.opt("name") as? String)?.let(::cleanText)?.trim()?.take(200)?.takeIf(String::isNotBlank))
         }
     }
     override suspend fun playlistName(accessToken: String, playlistId: String): String = withContext(DispatcherProvider.network) {

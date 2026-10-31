@@ -24,6 +24,7 @@ class HomeSpotifyLibraryRenderingTest {
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private class Gateway : SpotifyLibraryGateway {
         var reads=0; var plays=0
+        var deviceName: String? = null
         var trackReads=0; val trackPlays=mutableListOf<Int>()
         var imageUrl:String?=null
         val offsets=mutableListOf<Int>()
@@ -38,7 +39,7 @@ class HomeSpotifyLibraryRenderingTest {
                 if(it==1) null else SpotifyPlaylist(it.toString().padStart(22,'0'),"Playlist $it · Un nombre muy largo para comprobar la lectura y el ajuste",imageUrl,"Una selección para conducir")
             },offset+20<43)
         }
-        override suspend fun playback(accessToken:String):SpotifyPlaybackContext { reads++; return SpotifyPlaybackContext(true,true,"0000000000000000000000") }
+        override suspend fun playback(accessToken:String):SpotifyPlaybackContext { reads++; return SpotifyPlaybackContext(true,true,"0000000000000000000000", deviceName = deviceName) }
         override suspend fun playlistName(accessToken:String,playlistId:String):String { reads++; return "Mi playlist actual" }
         override suspend fun play(accessToken:String,playlistId:String) { plays++ }
         override suspend fun tracks(accessToken:String,playlistId:String,offset:Int):SpotifyTrackPage {
