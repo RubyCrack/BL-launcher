@@ -103,7 +103,6 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             (hasBearing && bearingDeg?.isFinite() != true) ||
             !gpsAdmissionGate.accepts(sampledAtMs, nowMs)
         ) return hold(nowMs)
-        val dtS = deltaSeconds(nowMs)
         val gpsDtS = (sampledAtMs - lastGpsSampleAtMs) / 1000.0
         lastNowMs = nowMs
 
@@ -149,8 +148,8 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val jumpM = distanceM(this.lat, this.lng, lat, lng)
         var trust = 1f
         val speedForVeto = vehicleSpeedMps
-        if (speedForVeto != null && dtS > 0.0) {
-            val plausibleM = (speedForVeto * dtS * 1.5) + accuracyM + cfg.vetoSpeedMarginMps * dtS
+        if (speedForVeto != null && gpsDtS > 0.0) {
+            val plausibleM = (speedForVeto * gpsDtS * 1.5) + accuracyM + cfg.vetoSpeedMarginMps * gpsDtS
             if (jumpM > plausibleM) {
                 // Down-weight duro, no drop: un vehículo realmente reubicado
                 // re-engancha tras unos pocos fixes.
