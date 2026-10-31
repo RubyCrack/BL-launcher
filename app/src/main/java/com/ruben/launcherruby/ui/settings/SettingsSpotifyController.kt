@@ -14,6 +14,8 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.databinding.TabFunctionsMusicPlaybackBinding
 import com.ruben.launcherruby.features.spotify.auth.*
+import com.ruben.launcherruby.features.spotify.SpotifyServices
+import kotlinx.coroutines.flow.collectLatest
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.common.SpotifyIconResolver
 import kotlinx.coroutines.Job
@@ -51,13 +53,24 @@ internal class SettingsSpotifyController(
         model.loadLocal(profiles.activeProfile)
         return scope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                // Return from browser only rechecks local state; it never probes Spotify.
+                // Profile identity may refresh on return; playback checks remain explicit.
                 model.loadLocal(profiles.activeProfile)
                 try {
-                    model.state.collect { state ->
+                    model.state.collectLatest { state ->
                         render(binding, state)
                         if (state is SpotifyConnectionState.AwaitingConsent) {
                             model.browserLaunchResult(state.request.generation, openBrowser(state.request.authorizationUrl))
+                        }
+                        val avatar = user(state)?.avatarUrl
+                        if (avatar != null) {
+                            val profile = profiles.activeProfile
+                            val services = SpotifyServices.get(activity)
+                            val generation = services.accounts.generation(profile)
+                            val size = (64 * activity.resources.displayMetrics.density).toInt()
+                            val image = services.artwork.load(profile, generation, avatar, size)
+                            if (profile == profiles.activeProfile && generation == services.accounts.generation(profile) && image != null) {
+                                binding.imgSpotifyAvatar.setImageBitmap(image)
+                            }
                         }
                     }
                 } finally { model.cancelProbe() }
@@ -76,12 +89,13 @@ internal class SettingsSpotifyController(
     private fun render(binding: TabFunctionsMusicPlaybackBinding, state: SpotifyConnectionState) {
         val text = when (state) {
             SpotifyConnectionState.LoadingLocal -> activity.getString(R.string.spotify_loading_local)
-            SpotifyConnectionState.Disconnected -> activity.getString(R.string.spotify_disconnected)
+            SpotifyConnectionState.Disconnected -> activity.getString(R.string.spotify_link_prompt)
             is SpotifyConnectionState.AwaitingConsent, SpotifyConnectionState.Authorizing -> activity.getString(R.string.spotify_authorizing)
-            SpotifyConnectionState.Connected -> activity.getString(R.string.spotify_connected)
+            is SpotifyConnectionState.Connected -> activity.getString(R.string.spotify_account_ready)
             SpotifyConnectionState.Checking -> activity.getString(R.string.spotify_checking)
-            is SpotifyConnectionState.Checked -> if (!state.probe.available) activity.getString(R.string.spotify_checked_idle)
-                else activity.getString(R.string.spotify_checked_device, state.probe.deviceName ?: activity.getString(R.string.spotify_unknown_device))
+            is SpotifyConnectionState.Checked -> if (!state.probe.available) activity.getString(R.string.spotify_player_waiting)
+                else activity.getString(if (state.probe.isPlaying) R.string.spotify_player_playing else R.string.spotify_player_paused,
+                    state.probe.deviceName ?: activity.getString(R.string.spotify_unknown_device))
             is SpotifyConnectionState.Failed -> activity.getString(when (state.reason) {
                 SpotifyFailure.NETWORK -> R.string.spotify_error_network
                 SpotifyFailure.INVALID_RESPONSE -> R.string.spotify_error_response
@@ -100,10 +114,27 @@ internal class SettingsSpotifyController(
         if (binding.txtSpotifyStatus.text.toString() != text) binding.txtSpotifyStatus.text = text
         val consent = state is SpotifyConnectionState.AwaitingConsent || state == SpotifyConnectionState.Authorizing
         val busy = consent || state == SpotifyConnectionState.Checking || state == SpotifyConnectionState.LoadingLocal
+        binding.spotifyProgress.visibility = if (busy) View.VISIBLE else View.GONE
+        val user = user(state)
+        binding.spotifyIdentity.visibility = if (user != null) View.VISIBLE else View.GONE
+        binding.imgSpotifyAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+        binding.txtSpotifyUserName.text = user?.displayName.orEmpty()
+        val product = when (user?.product) {
+            "premium" -> R.string.spotify_product_premium
+            "free", "open" -> R.string.spotify_product_free
+            else -> null
+        }
+        binding.txtSpotifyProduct.visibility = if (product != null) View.VISIBLE else View.GONE
+        binding.txtSpotifyProduct.text = product?.let(activity::getString).orEmpty()
         enabled(binding.btnSpotifyConnect, !busy)
         enabled(binding.btnSpotifyProbe, !busy && model.hasLocalAccount)
         enabled(binding.btnSpotifyDisconnect, !busy && (model.hasLocalAccount || state is SpotifyConnectionState.Failed))
         binding.btnSpotifyCancel.visibility = if (consent) View.VISIBLE else View.GONE
+    }
+    private fun user(state: SpotifyConnectionState): SpotifyUserProfile? = when (state) {
+        is SpotifyConnectionState.Connected -> state.user
+        is SpotifyConnectionState.Checked -> state.user
+        else -> null
     }
     private fun enabled(view: TextView, enabled: Boolean) {
         view.isEnabled = enabled

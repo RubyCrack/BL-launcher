@@ -26,6 +26,7 @@ class SpotifyAccountRepositoryTest {
             exchanges++; gate?.await(); return SpotifyCredentials("new", "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), 1_000_000)
         }
         override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials { refreshes++; gate?.await(); return SpotifyCredentials("renewed", previous.refreshToken, previous.grantedScopes, 1_000_000) }
+        override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
         override suspend fun probe(accessToken: String): SpotifyPlaybackProbe { probes++; error?.let { throw it }; return SpotifyPlaybackProbe("phone", "playlist", true, true) }
     }
     @Test fun readingLocalStateMakesNoRequest() = runBlocking {
@@ -33,7 +34,7 @@ class SpotifyAccountRepositoryTest {
         val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
         assertEquals(SpotifyConnectionState.Disconnected, repo.localState("PAPA"))
         store.values["PAPA"] = credentials()
-        assertEquals(SpotifyConnectionState.Connected, repo.localState("PAPA"))
+        assertEquals(SpotifyConnectionState.Connected(), repo.localState("PAPA"))
         assertEquals(0, gateway.probes + gateway.refreshes + gateway.exchanges)
     }
     @Test fun disconnectAndProfileInvalidationRejectLateExchange() = runBlocking {

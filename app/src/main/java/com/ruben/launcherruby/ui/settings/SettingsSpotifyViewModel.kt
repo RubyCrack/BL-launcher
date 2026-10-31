@@ -25,7 +25,7 @@ internal class SettingsSpotifyViewModel(
     private var operation: Job? = null
     private var localRead: Job? = null
     private var server: SpotifyLoopbackCallbackServer? = null
-    private var beforeProbe: SpotifyConnectionState = SpotifyConnectionState.Connected
+    private var beforeProbe: SpotifyConnectionState = SpotifyConnectionState.Connected()
     var hasLocalAccount: Boolean = false
         private set
 
@@ -61,7 +61,7 @@ internal class SettingsSpotifyViewModel(
                     }) {
                         is SpotifyCallbackResult.Accepted -> {
                             accounts.accept(callback)
-                            if (request == version.get()) { hasLocalAccount = true; mutableState.value = SpotifyConnectionState.Connected }
+                            publishLocal(profileId, request)
                         }
                         SpotifyCallbackResult.Expired -> throw SpotifyRequestException(SpotifyFailure.EXPIRED)
                         else -> publishLocal(profileId, request)
@@ -104,7 +104,11 @@ internal class SettingsSpotifyViewModel(
                     if (request == version.get() && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) hasLocalAccount = false
                     throw failure
                 }
-                if (request == version.get()) mutableState.value = SpotifyConnectionState.Checked(result)
+                if (request == version.get()) mutableState.value = SpotifyConnectionState.Checked(result, when (val previous = beforeProbe) {
+                    is SpotifyConnectionState.Connected -> previous.user
+                    is SpotifyConnectionState.Checked -> previous.user
+                    else -> null
+                })
             }
         }
     }
@@ -134,7 +138,7 @@ internal class SettingsSpotifyViewModel(
         try { block() } catch (cancel: CancellationException) { throw cancel }
         catch (failure: SpotifyRequestException) {
             if (request == version.get()) {
-                if (failure.failure == SpotifyFailure.STORAGE) hasLocalAccount = false
+                if (failure.failure == SpotifyFailure.STORAGE || failure.failure == SpotifyFailure.RECONNECT_REQUIRED) hasLocalAccount = false
                 mutableState.value = SpotifyConnectionState.Failed(failure.failure,
                     failure.retryAfterSeconds?.let { System.currentTimeMillis() + it * 1000 })
             }
@@ -142,7 +146,17 @@ internal class SettingsSpotifyViewModel(
     }
     private suspend fun publishLocal(profileId: String, request: Long) {
         val local = accounts.localState(profileId)
-        if (request == version.get()) { hasLocalAccount = local == SpotifyConnectionState.Connected; mutableState.value = local }
+        if (request != version.get()) return
+        hasLocalAccount = local is SpotifyConnectionState.Connected
+        mutableState.value = if (hasLocalAccount) SpotifyConnectionState.LoadingLocal else local
+        if (local is SpotifyConnectionState.Connected) {
+            val user = try { accounts.profile(profileId) }
+            catch (failure: SpotifyRequestException) {
+                if (failure.failure == SpotifyFailure.RECONNECT_REQUIRED || failure.failure == SpotifyFailure.STORAGE) throw failure
+                null
+            }
+            if (request == version.get()) mutableState.value = SpotifyConnectionState.Connected(user)
+        }
     }
     override fun onCleared() { cancelPending() }
 

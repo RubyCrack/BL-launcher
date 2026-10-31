@@ -60,6 +60,7 @@ class HomeSpotifyLibraryRenderingTest {
     },object : SpotifyAccountGateway {
         override suspend fun exchange(callback:SpotifyCallbackResult.Accepted):SpotifyCredentials=error("unexpected exchange")
         override suspend fun refresh(previous:SpotifyCredentials):SpotifyCredentials=error("unexpected refresh")
+        override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
         override suspend fun probe(accessToken:String):SpotifyPlaybackProbe=error("unexpected probe")
     })
     private fun assertActionContrast(action:android.widget.TextView) {

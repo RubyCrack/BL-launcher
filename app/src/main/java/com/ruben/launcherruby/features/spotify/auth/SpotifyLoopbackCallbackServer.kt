@@ -48,7 +48,7 @@ internal class SpotifyLoopbackCallbackServer(
                                 val candidate = if (validHttp)
                                     session.consume(hosts.single().substringAfter(':').trim(), line[1]) else SpotifyCallbackResult.Invalid
                                 // Losing the browser response must not lose an already validated code.
-                                runCatching { respond(it, candidate != SpotifyCallbackResult.Invalid,
+                                runCatching { respond(it, candidate,
                                     if (validHttp) session.lastRejection else null) }
                                 candidate
                             } } catch (_: IOException) { SpotifyCallbackResult.Invalid }
@@ -83,14 +83,40 @@ internal class SpotifyLoopbackCallbackServer(
         return emptyList()
     }
 
-    private fun respond(socket: Socket, accepted: Boolean, reason: SpotifyCallbackRejection?) {
+    private fun respond(socket: Socket, result: SpotifyCallbackResult, reason: SpotifyCallbackRejection?) {
         // Only fixed diagnostic text reaches the browser; never echo query values or headers.
-        val message = if (accepted) "Autorización recibida. Vuelve a Ajustes para comprobar el resultado."
-            else "Solicitud no válida. ${reason?.message ?: "El formato de la petición no es válido."}"
-        val body = "<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><title>Spotify</title><body><p>$message</p></body></html>".toByteArray()
-        socket.getOutputStream().write(("HTTP/1.1 ${if (accepted) "200 OK" else "400 Bad Request"}\r\n" +
+        val message = when (result) {
+            is SpotifyCallbackResult.Accepted -> "Autorización recibida. BlackBird está completando la conexión. Comprueba el resultado en Ajustes."
+            SpotifyCallbackResult.Denied -> "Autorización cancelada. Tu cuenta no se ha vinculado."
+            SpotifyCallbackResult.Expired -> "La autorización ha caducado. Vuelve a Ajustes para intentarlo de nuevo."
+            SpotifyCallbackResult.Invalid -> "Solicitud no válida. ${reason?.message ?: "El formato de la petición no es válido."}"
+        }
+        val nonce = java.util.UUID.randomUUID().toString()
+        val destination = "intent://spotify-return#Intent;scheme=launcherruby;package=com.ruben.launcherruby;component=com.ruben.launcherruby/.features.spotify.auth.SpotifyReturnActivity;end"
+        val body = """
+            <!doctype html><html lang="es"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackBird · Spotify</title>
+            <style nonce="$nonce">
+            *{box-sizing:border-box}body{margin:0;background:#121212;color:#fff;font:20px system-ui,sans-serif;
+            min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+            main{max-width:600px;width:100%;text-align:center;background:#202020;border-radius:24px;padding:32px}
+            svg{width:80px;height:64px;fill:#1ED760}h1{font-size:28px}p{line-height:1.5;color:#ddd}
+            a{display:flex;min-height:64px;align-items:center;justify-content:center;background:#1ED760;
+            color:#121212;border-radius:16px;padding:16px;text-decoration:none;font-weight:700}
+            a:focus{outline:3px solid white;outline-offset:4px}small{display:block;margin-top:20px;color:#ccc}
+            </style></head><body><main>
+            <svg viewBox="0 0 100 80" role="img" aria-label="BlackBird"><path d="M5 10 46 30 77 12 95 28 77 29 68 48 45 61 23 76 32 51Z"/></svg>
+            <h1>BlackBird · Spotify</h1><p>$message</p>
+            <a id="return" href="$destination">Volver a BlackBird Launcher</a>
+            <small>Si el navegador sigue abierto, pulsa el botón para volver.</small>
+            <script nonce="$nonce">
+            document.getElementById('return').addEventListener('click',function(){setTimeout(function(){window.close();},800);});
+            </script></main></body></html>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        socket.getOutputStream().write(("HTTP/1.1 ${if (result != SpotifyCallbackResult.Invalid) "200 OK" else "400 Bad Request"}\r\n" +
             "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
-            "Content-Security-Policy: default-src 'none'\r\nConnection: close\r\nContent-Length: ${body.size}\r\n\r\n").toByteArray())
+            "Content-Security-Policy: default-src 'none'; style-src 'nonce-$nonce'; script-src 'nonce-$nonce'; base-uri 'none'; frame-ancestors 'none'\r\n" +
+            "X-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: ${body.size}\r\n\r\n").toByteArray())
         socket.getOutputStream().write(body)
     }
 

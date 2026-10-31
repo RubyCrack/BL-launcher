@@ -34,7 +34,7 @@ internal class SpotifyAccountRepository(
     fun generation(profileId: String) = account(profileId).generation.get()
     fun invalidatePending(profileId: String): Long = account(profileId).generation.incrementAndGet().also { invalidated(profileId) }
     suspend fun localState(profileId: String): SpotifyConnectionState = account(profileId).writes.withLock {
-        if (store.read(profileId) == null) SpotifyConnectionState.Disconnected else SpotifyConnectionState.Connected
+        if (store.read(profileId) == null) SpotifyConnectionState.Disconnected else SpotifyConnectionState.Connected()
     }
     suspend fun accept(callback: SpotifyCallbackResult.Accepted) {
         val owner = account(callback.profileId)
@@ -52,6 +52,12 @@ internal class SpotifyAccountRepository(
     }
     suspend fun canControlPlayback(profileId: String): Boolean = account(profileId).writes.withLock {
         store.read(profileId)?.grantedScopes?.contains(SpotifyConfig.PLAYBACK_SCOPE) == true
+    }
+    suspend fun profile(profileId: String): SpotifyUserProfile? {
+        val scopes = account(profileId).writes.withLock { store.read(profileId)?.grantedScopes }
+        // Existing accounts retain playback access until the user chooses to reconnect.
+        if (scopes?.contains(SpotifyConfig.PROFILE_SCOPE) != true) return null
+        return withAccessToken(profileId, setOf(SpotifyConfig.PROFILE_SCOPE), gateway::profile)
     }
     suspend fun probe(profileId: String): SpotifyPlaybackProbe = withAccessToken(profileId, SpotifyConfig.READ_SCOPES.split(' ').toSet(), gateway::probe)
 

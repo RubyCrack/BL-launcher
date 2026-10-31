@@ -5,7 +5,8 @@ internal object SpotifyConfig {
     const val REDIRECT = "http://127.0.0.1:8888/callback"
     const val READ_SCOPES = "user-read-currently-playing user-read-playback-state playlist-read-private"
     const val PLAYBACK_SCOPE = "user-modify-playback-state"
-    const val SCOPES = "$READ_SCOPES $PLAYBACK_SCOPE"
+    const val PROFILE_SCOPE = "user-read-private"
+    const val SCOPES = "$READ_SCOPES $PLAYBACK_SCOPE $PROFILE_SCOPE"
     fun requireProfile(profileId: String) { require(profileId == "PAPA" || profileId == "RUBEN") }
 }
 
@@ -36,6 +37,10 @@ internal enum class SpotifyFailure {
 internal open class SpotifyRequestException(val failure: SpotifyFailure, val retryAfterSeconds: Long? = null) :
     Exception(failure.name)
 
+internal data class SpotifyUserProfile(val id: String, val displayName: String, val product: String?, val avatarUrl: String?) {
+    override fun toString() = "SpotifyUserProfile(redacted)"
+}
+
 internal data class SpotifyPlaybackProbe(val deviceName: String?, val contextType: String?, val isPlaying: Boolean, val available: Boolean)
 
 internal sealed interface SpotifyConnectionState {
@@ -43,8 +48,8 @@ internal sealed interface SpotifyConnectionState {
     data object Disconnected : SpotifyConnectionState
     class AwaitingConsent(val request: SpotifyAuthorizationRequest) : SpotifyConnectionState
     data object Authorizing : SpotifyConnectionState
-    data object Connected : SpotifyConnectionState
+    data class Connected(val user: SpotifyUserProfile? = null) : SpotifyConnectionState
     data object Checking : SpotifyConnectionState
-    data class Checked(val probe: SpotifyPlaybackProbe) : SpotifyConnectionState
+    data class Checked(val probe: SpotifyPlaybackProbe, val user: SpotifyUserProfile? = null) : SpotifyConnectionState
     data class Failed(val reason: SpotifyFailure, val retryAtEpochMs: Long? = null) : SpotifyConnectionState
 }

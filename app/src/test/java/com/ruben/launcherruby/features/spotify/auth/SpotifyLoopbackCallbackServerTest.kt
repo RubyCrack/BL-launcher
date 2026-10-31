@@ -65,11 +65,40 @@ class SpotifyLoopbackCallbackServerTest {
                     assertTrue(response.contains("otra solicitud de conexión"))
                 } else if (target.contains("scope=")) {
                     assertTrue(response.startsWith("HTTP/1.1 200"))
+                    assertTrue(response.contains("#121212"))
+                    assertTrue(response.contains("Volver a BlackBird Launcher"))
+                    assertTrue(response.contains("component=com.ruben.launcherruby/.features.spotify.auth.SpotifyReturnActivity"))
+                    assertTrue(response.contains("window.close()"))
+                    assertTrue(response.contains("Content-Security-Policy:"))
+                    assertFalse(response.contains("unsafe-inline"))
                 }
             }
         }
         assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)
         assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
+    }
+    @Test fun deniedAndExpiredCallbacksNeverClaimAuthorizationWasReceived() = runBlocking {
+        for (expired in listOf(false, true)) {
+            var elapsed = 1L
+            val session = SpotifyAuthSession(nowElapsedMs = { elapsed })
+            val request = session.prepare("PAPA", 1)
+            val state = URI(request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+            if (expired) elapsed += 300_000
+            val server = SpotifyLoopbackCallbackServer(session, port = 0)
+            val ready = CompletableDeferred<Int>()
+            val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+            val port = withTimeout(2000) { ready.await() }
+            val response = withContext(Dispatchers.IO) {
+                Socket("127.0.0.1", port).use { socket ->
+                    socket.soTimeout = 2000
+                    socket.getOutputStream().write("GET /callback?$state&error=access_denied HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                    socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                }
+            }
+            assertFalse(response.contains("Autorización recibida"))
+            assertTrue(response.contains(if (expired) "caducado" else "cancelada"))
+            assertEquals(if (expired) SpotifyCallbackResult.Expired else SpotifyCallbackResult.Denied, withTimeout(2000) { result.await() })
+        }
     }
     @Test fun occupiedPortAndDeadlineDoNotLeaveListener() = runBlocking {
         java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { occupied ->

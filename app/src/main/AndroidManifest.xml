@@ -132,6 +132,18 @@
             tools:ignore="LockedOrientationActivity" />
 
         <activity
+            android:name=".features.spotify.auth.SpotifyReturnActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="launcherruby" android:host="spotify-return" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".ui.activities.SettingsActivity"
             android:theme="@style/Theme.LauncherRuby.Translucent"
             android:screenOrientation="landscape"

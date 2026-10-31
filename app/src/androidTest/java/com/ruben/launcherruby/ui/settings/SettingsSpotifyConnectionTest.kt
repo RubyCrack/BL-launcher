@@ -105,6 +105,7 @@ class SettingsSpotifyConnectionTest {
         var calls = 0
         override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials = error("no callback expected")
         override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = error("no refresh expected")
+        override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
         override suspend fun probe(accessToken: String): SpotifyPlaybackProbe { calls++; return SpotifyPlaybackProbe(null, null, false, false) }
     }
     @Test fun bindingMusicControlsStartsNoNetwork() {
@@ -133,7 +134,7 @@ class SettingsSpotifyConnectionTest {
         val owner = ViewModelStore()
         onMain { owner.put("spotify", model); model.loadLocal("PAPA") }
         try {
-            withTimeout(2000) { model.state.first { it == SpotifyConnectionState.Connected } }
+            withTimeout(2000) { model.state.first { it is SpotifyConnectionState.Connected } }
             assertEquals(0, gateway.calls)
             onMain { model.probe("PAPA") }
             val result = withTimeout(2000) { model.state.first { it is SpotifyConnectionState.Checked } } as SpotifyConnectionState.Checked
@@ -231,6 +232,7 @@ class SettingsSpotifyConnectionTest {
                 return SpotifyCredentials("new-account", "fake-refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE)
             }
             override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = error("unexpected refresh")
+            override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
             override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = error("automatic probe forbidden")
         }
         var listener: SpotifyLoopbackCallbackServer? = null
@@ -250,7 +252,7 @@ class SettingsSpotifyConnectionTest {
                     assertFalse(it.getInputStream().readBytes().toString(Charsets.UTF_8).contains("fake-code"))
                 }
             }
-            withTimeout(3000) { model.state.first { it == SpotifyConnectionState.Connected } }
+            withTimeout(3000) { model.state.first { it is SpotifyConnectionState.Connected } }
             assertEquals("new-account", store.saved?.accessToken)
         } finally { onMain { owner.clear() } }
     }

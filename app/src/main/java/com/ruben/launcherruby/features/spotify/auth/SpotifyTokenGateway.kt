@@ -12,6 +12,7 @@ internal interface SpotifyAccountGateway {
     suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials
     suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials
     suspend fun probe(accessToken: String): SpotifyPlaybackProbe
+    suspend fun profile(accessToken: String): SpotifyUserProfile
 }
 
 internal class SpotifyTokenGateway(
@@ -33,6 +34,10 @@ internal class SpotifyTokenGateway(
             .header("Authorization", "Bearer $accessToken").header("Accept", "application/json").build())
         if (response.status == 204) SpotifyPlaybackProbe(null, null, false, false)
         else parsePlayback(successBody(response))
+    }
+    override suspend fun profile(accessToken: String): SpotifyUserProfile = withContext(DispatcherProvider.network) {
+        parseProfile(successBody(http.execute(Request.Builder().url("https://api.spotify.com/v1/me")
+            .header("Authorization", "Bearer $accessToken").header("Accept", "application/json").build())))
     }
     private suspend fun tokenRequest(body: FormBody) = successBody(http.execute(
         Request.Builder().url("https://accounts.spotify.com/api/token").post(body).build()))
@@ -61,6 +66,14 @@ internal class SpotifyTokenGateway(
                 else previous?.grantedScopes ?: emptySet()
             require(scopes.containsAll((if (previous == null) SpotifyConfig.SCOPES else SpotifyConfig.READ_SCOPES).split(' ')))
             SpotifyCredentials(access, refresh, scopes, Math.addExact(nowMs, expiry * 1000))
+        }
+        fun parseProfile(body: String): SpotifyUserProfile = parseSafely {
+            val json = JSONObject(body)
+            val id = (json.opt("id") as? String)?.takeIf { it.isNotBlank() && it.length <= 200 } ?: error("invalid user")
+            val name = (json.opt("display_name") as? String)?.takeIf(String::isNotBlank)?.take(200) ?: id
+            val product = (json.opt("product") as? String)?.takeIf { it in setOf("premium", "free", "open") }
+            val avatar = (json.optJSONArray("images")?.optJSONObject(0)?.opt("url") as? String)?.takeIf { it.length <= 2048 }
+            SpotifyUserProfile(id, name, product, avatar)
         }
         fun parsePlayback(body: String): SpotifyPlaybackProbe = parseSafely {
             val json = JSONObject(body)

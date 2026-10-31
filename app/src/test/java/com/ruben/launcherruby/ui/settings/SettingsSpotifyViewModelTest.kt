@@ -1,0 +1,84 @@
+package com.ruben.launcherruby.ui.settings
+
+import androidx.lifecycle.ViewModelStore
+import com.ruben.launcherruby.features.spotify.auth.*
+import io.mockk.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsSpotifyViewModelTest {
+    private val user = SpotifyUserProfile("driver", "Conductor", "premium", null)
+    private val store = mockk<SpotifyCredentialStore>()
+    private val gateway = mockk<SpotifyAccountGateway>()
+    private fun credentials(scopes: String = SpotifyConfig.SCOPES) = SpotifyCredentials("token", "refresh", scopes.split(' ').toSet(), Long.MAX_VALUE)
+
+    @Test fun localAccountLoadsIdentityAndExplicitProbeRetainsIt() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = ViewModelStore()
+        try {
+            coEvery { store.read(any()) } returns credentials()
+            coEvery { gateway.profile(any()) } returns user
+            val probe = SpotifyPlaybackProbe("AC8257", null, true, true)
+            coEvery { gateway.probe(any()) } returns probe
+            val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway))
+            owner.put("spotify", model)
+            model.loadLocal("PAPA"); advanceUntilIdle()
+            assertEquals(user, (model.state.value as SpotifyConnectionState.Connected).user)
+            coVerify(exactly = 0) { gateway.probe(any()) }
+            model.probe("PAPA"); advanceUntilIdle()
+            val checked = model.state.value as SpotifyConnectionState.Checked
+            assertEquals(probe, checked.probe); assertEquals(user, checked.user)
+        } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+    @Test fun identityFailurePreservesConnectionAndOldAccountsDoNotRequestNewPermission() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = ViewModelStore()
+        try {
+            for (scopes in listOf(SpotifyConfig.SCOPES, SpotifyConfig.READ_SCOPES)) {
+                coEvery { store.read(any()) } returns credentials(scopes)
+                coEvery { gateway.profile(any()) } throws SpotifyRequestException(SpotifyFailure.NETWORK)
+                val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway))
+                owner.put(scopes, model)
+                model.loadLocal("PAPA"); advanceUntilIdle()
+                assertTrue(model.state.value is SpotifyConnectionState.Connected)
+                assertTrue(model.hasLocalAccount)
+            }
+            coVerify(exactly = 1) { gateway.profile(any()) }
+        } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+    @Test fun slowProfileKeepsLoadingUntilActionsCanRun() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = ViewModelStore()
+        try {
+            val gate = CompletableDeferred<SpotifyUserProfile>()
+            coEvery { store.read(any()) } returns credentials()
+            coEvery { gateway.profile(any()) } coAnswers { gate.await() }
+            val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway))
+            owner.put("spotify", model)
+            model.loadLocal("PAPA"); runCurrent()
+            assertEquals(SpotifyConnectionState.LoadingLocal, model.state.value)
+            gate.complete(user); advanceUntilIdle()
+            assertEquals(user, (model.state.value as SpotifyConnectionState.Connected).user)
+        } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+    @Test fun lateIdentityCannotPublishOnAnotherProfile() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = ViewModelStore()
+        try {
+            val gate = CompletableDeferred<SpotifyUserProfile>()
+            coEvery { store.read("PAPA") } returns credentials()
+            coEvery { store.read("RUBEN") } returns null
+            coEvery { gateway.profile(any()) } coAnswers { withContext(NonCancellable) { gate.await() } }
+            val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway))
+            owner.put("spotify", model)
+            model.loadLocal("PAPA"); runCurrent()
+            model.loadLocal("RUBEN"); runCurrent()
+            gate.complete(user); advanceUntilIdle()
+            assertEquals(SpotifyConnectionState.Disconnected, model.state.value)
+            assertFalse(model.hasLocalAccount)
+        } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+}

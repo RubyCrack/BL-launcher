@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spotify_link_prompt">Vincula tu cuenta para controlar Spotify.</string>
+    <string name="spotify_account_ready">Cuenta vinculada · Pulsa Probar conexión para consultar el reproductor.</string>
+    <string name="spotify_player_waiting">Conexión correcta · Sin reproducción activa</string>
+    <string name="spotify_player_playing">Reproduciendo en: %1$s</string>
+    <string name="spotify_player_paused">En pausa en: %1$s</string>
+    <string name="spotify_product_premium">Premium</string>
+    <string name="spotify_product_free">Free</string>
+</resources>
