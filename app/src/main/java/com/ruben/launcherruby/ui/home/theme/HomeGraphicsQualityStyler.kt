@@ -81,7 +81,7 @@ internal object HomeGraphicsQualityStyler {
     ) {
         val mainSurface = root.findViewById<View>(R.id.classicMainSurface)
         if (enhanced) {
-            val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.03f)
+            val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.06f)
             val darkerAccent = PANEL_BOTTOM_BASE
             mainSurface?.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -136,6 +136,9 @@ internal object HomeGraphicsQualityStyler {
         hideGlassOverlays(root, CLASSIC_GLASS_OVERLAYS)
         // Music foregrounds assume a dark surface; a white glass layer breaks that budget.
         root.findViewById<View>(R.id.classicMusicGlassOverlay)?.visibility = View.GONE
+        val standardCardBg = ContextCompat.getColor(root.context, R.color.classic_card)
+        val standardSpeedBg = ContextCompat.getColor(root.context, R.color.classic_card_alt)
+        val enhancedCardBg = ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.04f)
         for (id in CLASSIC_CARDS) {
             val card = root.findViewById<MaterialCardView>(id) ?: continue
             card.strokeWidth = if (enhanced) dp(root, 1f) else 0
@@ -143,6 +146,13 @@ internal object HomeGraphicsQualityStyler {
                 ColorStateList.valueOf(
                     if (enhanced) withAlpha(Color.WHITE, CLASSIC_RIM_ALPHA) else Color.TRANSPARENT
                 )
+            )
+            card.setCardBackgroundColor(
+                if (enhanced) {
+                    enhancedCardBg
+                } else {
+                    if (id == R.id.classicSpeedCard) standardSpeedBg else standardCardBg
+                }
             )
         }
     }
@@ -180,7 +190,10 @@ internal object HomeGraphicsQualityStyler {
         )
         root.findViewById<MaterialCardView>(R.id.musicWidget)?.let { card ->
             styleCardRim(card, enhanced)
-            card.setCardBackgroundColor(ContextCompat.getColor(root.context, R.color.classic_card))
+            card.setCardBackgroundColor(
+                if (enhanced) ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.04f)
+                else ContextCompat.getColor(root.context, R.color.classic_card)
+            )
         }
         root.findViewById<View>(R.id.cardMusicGlassOverlay)?.visibility = View.GONE
         styleCardSurface(root.findViewById(R.id.phoneWidget), enhanced, accentColor)
@@ -254,14 +267,18 @@ internal object HomeGraphicsQualityStyler {
             dock.setBackgroundResource(R.drawable.bg_classic_dock_rail)
             return
         }
-        val top = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.03f)
-        val bottom = PANEL_BOTTOM_BASE
+        val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.06f)
+        val darkerAccent = PANEL_BOTTOM_BASE
         dock.background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(top, bottom)
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(darkAccent, darkerAccent)
         ).apply {
-            cornerRadii = floatArrayOf(0f, 0f, dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
-                dp(root, 24f).toFloat(), dp(root, 24f).toFloat(), 0f, 0f)
+            cornerRadii = floatArrayOf(
+                0f, 0f,
+                dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
+                dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
+                0f, 0f
+            )
             setStroke(dp(root, 1f), withAlpha(Color.WHITE, CLASSIC_RIM_ALPHA))
         }
     }
@@ -269,7 +286,7 @@ internal object HomeGraphicsQualityStyler {
     private fun styleBottomDock(root: View, enhanced: Boolean, accentColor: Int) {
         val dock = root.findViewById<MaterialCardView>(R.id.bottomDockSurface) ?: return
         if (enhanced) {
-            val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.03f)
+            val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.06f)
             dock.setCardBackgroundColor(
                 ColorStateList.valueOf(withAlpha(darkAccent, 0xFF))
             )
@@ -341,6 +358,7 @@ internal object HomeGraphicsQualityStyler {
     private const val CLOCK_LETTER_SPACING = 0.025f
     private const val ENTRY_START_ALPHA = 0.94f
     private const val CARD_STANDARD_STROKE_COLOR = 0x4DFFFFFF
+    private const val CLASSIC_CARD_ENHANCED_BASE = 0xFF23252A.toInt()
     private const val PANEL_TOP_BASE = 0xFF202023.toInt()
     private const val PANEL_BOTTOM_BASE = 0xFF10151D.toInt()
     private const val BOTTOM_DOCK_STANDARD_BACKGROUND = 0xCC111111.toInt()
