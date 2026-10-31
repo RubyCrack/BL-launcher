@@ -7,7 +7,10 @@
 
 <p align="center">
   <a href="../../releases/latest">
-    <img src="https://img.shields.io/badge/Release-v3.7.6-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.7.6" />
+    <img src="https://img.shields.io/badge/Release-v3.7.7-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.7.7" />
+  </a>
+  <a href="docs/release_notes_v3_8_0.md">
+    <img src="https://img.shields.io/badge/Pre--release-v3.8.0--beta-F59E0B?style=flat-square" alt="Pre-release 3.8.0 Beta" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 9.0+" />
   <img src="https://img.shields.io/badge/Target_Hardware-AC8257%20%2F%20Jancar-C23B22?style=flat-square" alt="Hardware Objetivo" />
@@ -64,12 +67,14 @@ BlackBird incorpora tres interfaces de instrumentos alternables en caliente seg�
 * **Independencia del Motor Gráfico:** La detección opera mediante un runtime desacoplado (`RadarRuntimeController`) unificado para todos los salpicaderos, procesando coordenadas, rumbo y relevancia angular sin requerir una vista de mapa activa ni consumir memoria de vídeo (VRAM).
 * **Semántica Estricta (`SafeRouteView`):** Máquina de estados tipada que distingue formalmente entre ausencia de datos (`UNAVAILABLE`), búsqueda activa (`SEARCHING`), datos en caché (`STALE_CACHE`) y zona despejada (`READY`), eliminando falsos positivos de vía libre.
 * **Optimización de Red y Particionado:** Consulta geográfica optimizada a nodos físicos de OpenStreetMap a 10 km con reducción del 70% en transferencia de datos y latencia inferior a 0,6 segundos, indexados mediante celdas espaciales de 0.01°.
+* **Parseo Plano en Streaming con Cota de Memoria (4 MB):** Analizador sintáctico no recursivo basado en `JsonReader` con fuente delimitada por bytes (`ForwardingSource`), protegiendo la memoria RAM contra respuestas masivas y eliminando riesgos de desbordamiento de pila (*StackOverflow*).
 * **Resiliencia en Ruta:** Retención automática de datos de zona ante pérdidas de cobertura, deduplicación atómica de entregas y aviso inmediato ante pérdida de señal GPS (>15s).
 
 ---
 
 ### 4. Integración Directa de Hardware Automotriz (OEM)
 * **Bus CAN Pasivo:** Monitorización pasiva y segura del estado del vehículo (nivel de combustible, odómetro, autonomía y velocidad satelital sincronizada).
+* **Aislamiento Transaccional de Energía MCU (`powerRevision`):** Sincronización estricta con el ciclo de alimentación de la placa base (`JancarMcuEventMonitor`). Ante un corte de contacto o entrada en reposo profundo (*deep sleep*), se abortan de forma inmediata llamadas Binder zombi de radio y órdenes de reproducción pendientes, erradicando auto-arranques fantasma de Spotify o radio al volver a encender el coche.
 * **Control Físico de Radio FM/AM:** Comunicación por IPC con el sintonizador analógico de la placa base (`JancarRadioClient`), prescindiendo de transmisiones de datos por red.
 * **Sincronización de Iluminación de Consola:** Control en tiempo real del bus de iluminación para sincronizar la tonalidad de la botonera física de la consola con la paleta activa.
 * **Prioridad Absoluta en Marcha Atrás:** Detección síncrona de marcha atrás en el microcontrolador (`JancarMcuEventMonitor`), suprimiendo el renderizado de mapas y efectos gráficos para priorizar la fluidez de la cámara de aparcamiento.
@@ -113,6 +118,7 @@ Por ello, la ingeniería de BlackBird Launcher prioriza la **estabilidad operati
 
 ### 6. Actualizaciones OTA Integradas en la App (`OtaUpdater`)
 * **Gestión Directa en Pantalla:** Comprobación, descarga reanudable con soporte de cabeceras HTTP `Range` e instalación guiada de nuevas versiones directamente desde **Ajustes ➔ Sistema ➔ Actualización** sin depender de memorias USB.
+* **Recuperación Fuera de Línea de Descargas Incompletas:** Persistencia anticipada de metadatos (`<sha256>.json`) con `fsync` antes de solicitar el primer byte. Si el vehículo entra en suspensión a mitad de descarga, el estado se restaura en frío como pausado al porcentaje real, permitiendo reanudar por rango sin requerir acceso a internet ni consultar GitHub al encender el coche en garajes subterráneos.
 * **Canales Seleccionables (Estable vs. Beta):** Selector táctil que permite optar por versiones definitivas oficiales o probar compilaciones preliminares de forma segura.
 * **Seguridad Criptográfica:** Verificación estricta de suma SHA-256 contrastada contra la API de GitHub Releases, comprobación de firma APK y coincidencia de `versionCode` antes de ofrecer la instalación.
 
@@ -174,7 +180,7 @@ BlackBird Launcher aplica políticas estrictas de privacidad por diseño en ento
 
 ## Entorno de Desarrollo y Verificación
 
-El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.290 pruebas automatizadas** más suites instrumentadas de ciclo de vida:
+El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.730 pruebas automatizadas (2.732 pruebas)** más suites instrumentadas de ciclo de vida:
 
 ```bash
 # Compilación de la variante de desarrollo
@@ -193,8 +199,9 @@ El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contra
 
 Para información detallada sobre la arquitectura interna, modelos de memoria, protocolos de bus CAN y directrices de ingeniería:
 * [Arquitectura y Guías Técnicas](docs/README.md)
-* [Notas Técnicas de la Versión v3.7.7 (Pre-release)](docs/release_notes_v3_7_7.md)
-* [Notas Técnicas de la Versión v3.7.6 "Jazz" (Oficial)](docs/release_notes_v3_7_6.md)
+* [Notas Técnicas de la Versión v3.8.0 (Beta)](docs/release_notes_v3_8_0.md)
+* [Notas Técnicas de la Versión v3.7.7 (Oficial)](docs/release_notes_v3_7_7.md)
+* [Notas Técnicas de la Versión v3.7.6 "Jazz"](docs/release_notes_v3_7_6.md)
 * [Notas Técnicas de la Versión v3.7.5](docs/release_notes_v3_7_5.md)
 * [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
 
