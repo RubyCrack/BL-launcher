@@ -12,7 +12,8 @@ Actualmente se proporciona soporte activo de correcciones de seguridad para las 
 
 | Versión | Compatible / Recibe parches |
 | :--- | :---: |
-| **v3.7.x** | Sí |
+| **v3.8.x** (Beta / Actual) | Sí |
+| **v3.7.x** (Estable) | Sí |
 | **< v3.7.0** | No (se recomienda actualizar a la última versión disponible) |
 
 ---
