@@ -56,7 +56,8 @@ object JancarBluetoothClient {
         val battery: Int = UNKNOWN_INT,
         val signal: Int = UNKNOWN_INT,
         val lastSampleAtMs: Long = 0L,
-        val lastEvent: String = "idle"
+        val lastEvent: String = "idle",
+        val powerOn: Boolean? = null
     ) {
         fun toDiagnosticLines(nowMs: Long = android.os.SystemClock.elapsedRealtime()): List<String> = listOf(
             "callStatus=${callStatus.orDash()}",
@@ -114,6 +115,11 @@ object JancarBluetoothClient {
             }
             return synchronized(snapshotLock) {
                 if (generation != callbackGeneration || serviceBinder !== owner) {
+                    reply?.writeNoException()
+                    return@synchronized true
+                }
+                if (code in CB_ON_CONNECT_STATUS until CB_ON_POWER_STATUS && _snapshot.value.powerOn == false) {
+                    data.enforceInterface(CALLBACK_DESCRIPTOR)
                     reply?.writeNoException()
                     return@synchronized true
                 }
@@ -187,7 +193,7 @@ object JancarBluetoothClient {
                     CB_ON_POWER_STATUS -> {
                         data.enforceInterface(CALLBACK_DESCRIPTOR)
                         val on = data.readInt() != 0
-                        update("onPowerStatus") { it }
+                        update("onPowerStatus") { if (on) it.copy(powerOn = true) else BtSnapshot(powerOn = false) }
                         log("BT_POWER_STATUS on=$on")
                         reply?.writeNoException(); true
                     }
