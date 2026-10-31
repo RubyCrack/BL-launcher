@@ -475,6 +475,7 @@ class HomeActivity : AppCompatActivity() {
             aplicarNivelesTermicos = { level ->
                 dashboardCoordinator.cancelNeedleSweepIfRestricted()
                 dashboardCoordinator.classicDashboard?.setThermalLevel(level)
+                dashboardCoordinator.perfDashboard?.setThermalLevel(level)
                 mediaCoordinator.vinylController.setThermalLevel(level)
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.setThermalLevel(level)

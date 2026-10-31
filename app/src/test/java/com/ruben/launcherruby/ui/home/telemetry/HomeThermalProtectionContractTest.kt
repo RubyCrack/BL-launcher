@@ -47,6 +47,7 @@ class HomeThermalProtectionContractTest {
         assertTrue(coordinator.contains("if (activity != null) thermalBudget.onThermalUpdate(level, tempC)"))
         assertTrue(host.contains("createThermalBudget = ::createTelemetryThermalBudget"))
         assertTrue(coordinator.contains("suspend fun checkThermalHealth() = hmiSafetyController.checkThermalHealth()"))
+        assertTrue(thermalBudget.contains("dashboardCoordinator.perfDashboard?.setThermalLevel(level)"))
         assertTrue(thermalBudget.contains("views.phoneAnimatedBackground?.pausarAnimador()"))
         assertTrue(thermalBudget.contains("dashboardCoordinator.phoneCardController.onMotionPolicyChanged()"))
         assertTrue(phoneController.contains("thermalLevelProvider: () -> ThermalLevel"))

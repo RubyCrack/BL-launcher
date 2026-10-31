@@ -9,6 +9,8 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import com.ruben.launcherruby.ui.common.ViewFrameScheduler
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -58,7 +60,6 @@ class AngularTachoView @JvmOverloads constructor(
     // FIX-I (v14.2): movidas a companion object. Son constantes del motor,
     // no estado de la vista. Se inicializan una sola vez a nivel de clase.
     companion object {
-        private const val FRAME_INTERVAL_MS = 33L
         private const val MAX_RPM     = 5000f
         private const val REDLINE_RPM = 4000f
         private const val YELLOW_RPM  = 3000f
@@ -87,7 +88,8 @@ class AngularTachoView @JvmOverloads constructor(
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
     private var lastFrameTimeNs = 0L
-    private val frameScheduler = ViewFrameScheduler(this, FRAME_INTERVAL_MS, ::canAnimate)
+    private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
+    private val frameScheduler = ViewFrameScheduler(this, frameIntervalMs, ::canRender)
 
     // FIX-E: alpha del peak precomputado, sólo se recalcula en setRpm.
     private var peakAlpha  = 0
@@ -286,12 +288,11 @@ class AngularTachoView @JvmOverloads constructor(
             calibrationAnimator.cancel()
         }
 
-        if (canAnimate()) {
-            frameScheduler.request()
-        } else {
+        if (!canAnimate()) {
             rpmDisplay = target
             fillPathDirty = true
         }
+        frameScheduler.request()
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -301,11 +302,21 @@ class AngularTachoView @JvmOverloads constructor(
     fun setMotionActive(active: Boolean) {
         motionActive = active
         syncMotionVisibility()
+        if (active && frameIntervalMs == null) frameScheduler.request()
     }
 
-    private fun canAnimate(): Boolean =
+    fun setThermalLevel(level: ThermalLevel) {
+        val interval = ThermalRenderBudget.intervalMs(level)
+        if (frameIntervalMs == interval) return
+        frameIntervalMs = interval
+        syncMotionVisibility()
+        frameScheduler.updateInterval(interval)
+    }
+
+    private fun canRender(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
+    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null
 
     private fun syncMotionVisibility() {
         val visible = canAnimate()

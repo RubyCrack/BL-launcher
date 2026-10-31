@@ -14,6 +14,16 @@ class InstantConsumptionPolicyTest {
                         nowMs: Long = 10_000L) =
         InstantConsumptionPolicy.resolve(nowMs, torqueEnabled, canEnabled, native)
 
+    @Test fun stoppingDoesNotConvertUnitsAndFreshZeroExpiresOnlyWhenCallbacksStop() {
+        val stopped = can(0f).copy(fuelValueChangedAtMs = 1L, repeatedFuelCallbacks = 1000)
+        assertEquals(0f, resolve(stopped, nowMs = 15000L).reading!!.litersPer100Km, 0f)
+        assertEquals(ConsumptionAvailability.STALE, resolve(stopped, nowMs = 15001L).canStatus)
+        assertNull(resolve(stopped, nowMs = 15001L).reading)
+        val resumed = stopped.copy(instantFuelSample = 6f, lastFuelSampleAtMs = 15002L)
+        assertEquals(6f, resolve(resumed, nowMs = 15002L).reading!!.litersPer100Km, 0f)
+        assertNull(resolve(resumed.copy(fuelUnit = "L/h"), nowMs = 15002L).reading)
+    }
+
     @Test fun unverifiedTorqueContractCannotDisplaceCanOrClaimPhysicalValidation() {
         val result = resolve()
         assertEquals(7f, result.reading!!.litersPer100Km, 0f)

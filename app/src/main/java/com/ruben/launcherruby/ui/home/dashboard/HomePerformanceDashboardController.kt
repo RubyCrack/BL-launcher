@@ -7,6 +7,8 @@ import com.ruben.launcherruby.ui.home.WeatherUiState
 import androidx.core.graphics.toColorInt
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
@@ -169,7 +171,8 @@ class HomePerformanceDashboardController(
     /** Integra la última muestra mientras Performance está visible. */
     fun onTripTick(speedKmh: Int?, sampledAtMs: Long?, nowMillis: Long) {
         renderInstantConsumption(nowMillis)
-        tripComputer.tick(speedKmh, sampledAtMs, nowMillis)
+        val power = JancarMcuEventMonitor.state.value
+        tripComputer.tick(speedKmh, sampledAtMs, nowMillis, power.powerAwake, power.powerRevision)
         renderTrip()
     }
 
@@ -187,6 +190,19 @@ class HomePerformanceDashboardController(
         views.gaugeOil = binding.gaugeOil
         views.gaugeThrottle = binding.gaugeThrottle
         views.gaugeMap = binding.gaugeMap
+        setThermalLevel(LauncherEventBus.health.value.thermalLevel)
+    }
+
+    fun setThermalLevel(level: ThermalLevel) {
+        binding.tachoViewPerformance.setThermalLevel(level)
+        binding.gaugeTurbo.setThermalLevel(level)
+        binding.gaugeCoolant.setThermalLevel(level)
+        binding.gaugeLoad.setThermalLevel(level)
+        binding.gaugeIntake.setThermalLevel(level)
+        binding.gaugeVoltage.setThermalLevel(level)
+        binding.gaugeOil.setThermalLevel(level)
+        binding.gaugeThrottle.setThermalLevel(level)
+        binding.gaugeMap.setThermalLevel(level)
     }
 
     fun setMetalGlow(metal: Boolean) {
