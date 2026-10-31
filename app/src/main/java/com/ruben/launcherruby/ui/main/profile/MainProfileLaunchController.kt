@@ -25,6 +25,7 @@ internal class MainProfileLaunchController(
     private val profilePrefs: ProfilePrefsManager
 ) {
     private var launchJob: Job? = null
+    val isLaunchPending: Boolean get() = launchJob?.isActive == true
 
     init {
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {

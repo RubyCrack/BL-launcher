@@ -521,4 +521,5 @@
     <string name="classic_average_empty">— L/100 km</string>
     <string name="classic_average_description">Media guardada: %1$s. Actualizada: %2$s. Estimación de tramos con señal, sin consumo al ralentí.</string>
     <string name="classic_average_unavailable">Consumo medio no disponible</string>
+    <string name="settings_permission_screen_unavailable">No se pueden abrir los ajustes de permisos en esta radio.</string>
 </resources>

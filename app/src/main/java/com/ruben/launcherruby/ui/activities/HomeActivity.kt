@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.core.theme.ScreenBrightnessPolicy
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -536,6 +537,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ScreenBrightnessPolicy.apply(window, profilePrefs)
         if (!dashboardCoordinator.isAttached) return
         if ((dashboardCoordinator.isAttached) && !isFinishing) {
             autoLaunchController.onHomeResumed()

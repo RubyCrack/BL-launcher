@@ -469,9 +469,9 @@ class SettingsDisplayDelegationContractTest {
 
         assertOrdered(
             bind,
-            "val storedLevel = SettingsBrightnessPolicy.normalizedLevel(",
+            "val storedLevel = ScreenBrightnessPolicy.normalizedLevel(",
             "profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)",
-            "binding.seekBrillo.progress = SettingsBrightnessPolicy.seekProgress(storedLevel)",
+            "binding.seekBrillo.progress = ScreenBrightnessPolicy.seekProgress(storedLevel)",
             "binding.txtBrilloValor.text = \"${'$'}storedLevel%\"",
             "binding.seekBrillo.setOnSeekBarChangeListener(",
             "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\", false)"
@@ -517,38 +517,27 @@ class SettingsDisplayDelegationContractTest {
         val progressChanged = KotlinSourceContract.methodBody(bind, "onProgressChanged")
         val stopTracking = KotlinSourceContract.methodBody(bind, "onStopTrackingTouch")
 
-        assertContainsOnce(progressChanged, "val level = SettingsBrightnessPolicy.levelFromSeek(progress)")
+        assertContainsOnce(progressChanged, "val level = ScreenBrightnessPolicy.levelFromSeek(progress)")
         assertContainsOnce(progressChanged, "binding.txtBrilloValor.text = \"${'$'}level%\"")
         assertContainsOnce(
             progressChanged,
-            "applyBrightness(SettingsBrightnessPolicy.windowBrightness(level))"
+            "applyBrightness(ScreenBrightnessPolicy.windowBrightness(level))"
         )
         assertEquals(0, KotlinSourceContract.occurrences(progressChanged, "profilePrefs.put"))
         assertContainsOnce(stopTracking, "profilePrefs.putInt(")
         assertContainsOnce(stopTracking, "Prefs.Key.BRILLO_VALOR")
         assertContainsOnce(
             stopTracking,
-            "SettingsBrightnessPolicy.levelFromSeek(seekBar?.progress ?: 60)"
+            "ScreenBrightnessPolicy.levelFromSeek(seekBar?.progress ?: 60)"
         )
         assertEquals(0, KotlinSourceContract.occurrences(stopTracking, "applyBrightness("))
     }
 
     @Test
-    fun storedBrightnessRestoresManualOrSystemOverrideAndNeverPersists() {
+    fun storedBrightnessUsesTheSharedWindowPolicyAndNeverPersists() {
         val storedApply = KotlinSourceContract.methodBody(brightnessController, "applyStoredBrightness")
-
         assertEquals(0, KotlinSourceContract.occurrences(storedApply, "profilePrefs.put"))
-        assertContainsOnce(
-            storedApply,
-            "if (profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\")"
-        )
-        assertContainsOnce(storedApply, "profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)")
-        assertContainsOnce(
-            storedApply,
-            "applyBrightness(SettingsBrightnessPolicy.windowBrightness(storedLevel))"
-        )
-        assertEquals(2, KotlinSourceContract.occurrences(storedApply, "applyBrightness("))
-        assertContainsOnce(storedApply, "applyBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)")
+        assertContainsOnce(storedApply, "applyBrightness(ScreenBrightnessPolicy.storedBrightness(profilePrefs))")
     }
 
     @Test

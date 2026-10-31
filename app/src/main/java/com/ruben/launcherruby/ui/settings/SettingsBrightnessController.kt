@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.theme.ScreenBrightnessPolicy
 import android.view.View
 import android.view.WindowManager
 import android.widget.SeekBar
@@ -28,17 +29,17 @@ internal class SettingsBrightnessController(
             }
         }
 
-        val storedLevel = SettingsBrightnessPolicy.normalizedLevel(
+        val storedLevel = ScreenBrightnessPolicy.normalizedLevel(
             profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)
         )
-        binding.seekBrillo.progress = SettingsBrightnessPolicy.seekProgress(storedLevel)
+        binding.seekBrillo.progress = ScreenBrightnessPolicy.seekProgress(storedLevel)
         binding.txtBrilloValor.text = "$storedLevel%"
 
         binding.seekBrillo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val level = SettingsBrightnessPolicy.levelFromSeek(progress)
+                val level = ScreenBrightnessPolicy.levelFromSeek(progress)
                 binding.txtBrilloValor.text = "$level%"
-                if (fromUser) applyBrightness(SettingsBrightnessPolicy.windowBrightness(level))
+                if (fromUser) applyBrightness(ScreenBrightnessPolicy.windowBrightness(level))
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -46,7 +47,7 @@ internal class SettingsBrightnessController(
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 profilePrefs.putInt(
                     Prefs.Key.BRILLO_VALOR,
-                    SettingsBrightnessPolicy.levelFromSeek(seekBar?.progress ?: 60)
+                    ScreenBrightnessPolicy.levelFromSeek(seekBar?.progress ?: 60)
                 )
             }
         })
@@ -57,23 +58,6 @@ internal class SettingsBrightnessController(
     }
 
     fun applyStoredBrightness() {
-        if (profilePrefs.getString(Prefs.Key.BRILLO_MODO, "manual") == "manual") {
-            val storedLevel = SettingsBrightnessPolicy.normalizedLevel(
-                profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)
-            )
-            applyBrightness(SettingsBrightnessPolicy.windowBrightness(storedLevel))
-        } else {
-            applyBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
-        }
+        applyBrightness(ScreenBrightnessPolicy.storedBrightness(profilePrefs))
     }
-}
-
-internal object SettingsBrightnessPolicy {
-    fun normalizedLevel(value: Int): Int = value.coerceIn(10, 100)
-
-    fun seekProgress(level: Int): Int = normalizedLevel(level) - 10
-
-    fun levelFromSeek(progress: Int): Int = (progress + 10).coerceIn(10, 100)
-
-    fun windowBrightness(value: Int): Float = normalizedLevel(value) / 100f
 }

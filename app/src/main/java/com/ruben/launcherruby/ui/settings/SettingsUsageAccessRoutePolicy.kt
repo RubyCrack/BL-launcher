@@ -16,10 +16,10 @@ internal object SettingsUsageAccessRoutePolicy {
         else -> SettingsUsageAccessRoute.SYSTEM_SETTINGS
     }
 
-    fun launch(
-        routes: List<SettingsUsageAccessRoute>,
-        start: (SettingsUsageAccessRoute) -> Unit
-    ): SettingsUsageAccessRoute? {
+    fun <T> launch(
+        routes: List<T>,
+        start: (T) -> Unit
+    ): T? {
         routes.forEach { route ->
             if (runCatching { start(route) }.isSuccess) return route
         }

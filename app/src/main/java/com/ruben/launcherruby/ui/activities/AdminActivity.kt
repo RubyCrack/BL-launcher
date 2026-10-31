@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.core.theme.ScreenBrightnessPolicy
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -99,6 +100,7 @@ class AdminActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ScreenBrightnessPolicy.apply(window, profilePrefs)
         window.ocultarBarrasSistema()
         aplicarTema()
     }

@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -202,7 +203,7 @@ class SettingsPermissionsController(
     }
 
     private fun openNotificationListenerSettings() {
-        activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        openPermissionSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -260,7 +261,7 @@ class SettingsPermissionsController(
 
     private fun openBatteryOptimizationSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            openPermissionSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         } else {
             openNativeSettings()
         }
@@ -280,14 +281,22 @@ class SettingsPermissionsController(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:${activity.packageName}")
             )
-            activity.startActivity(intent)
+            openPermissionSettings(intent)
         }
     }
 
     private fun openNativeSettings() {
-        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        openPermissionSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:${activity.packageName}")
         })
+    }
+
+    private fun openPermissionSettings(primary: Intent) {
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+        val routes = listOf(primary, details, Intent(Settings.ACTION_SETTINGS)).distinctBy { it.action }
+        if (SettingsUsageAccessRoutePolicy.launch(routes, activity::startActivity) == null) {
+            AlertUtils.show(activity, activity.getString(R.string.settings_permission_screen_unavailable))
+        }
     }
 
     private companion object {

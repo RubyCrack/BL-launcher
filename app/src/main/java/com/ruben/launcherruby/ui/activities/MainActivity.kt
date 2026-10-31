@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.core.theme.ScreenBrightnessPolicy
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Outline
@@ -131,7 +132,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!::binding.isInitialized) return
+        ScreenBrightnessPolicy.apply(window, profilePrefs)
+        if (!::binding.isInitialized) {
+            if (isFinishing || profileLaunchController.isLaunchPending) return
+            inflarUI()
+        }
         window.ocultarBarrasSistema()
         animando = false
 

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.core.theme.ScreenBrightnessPolicy
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.ui.common.AlertUtils
 import android.content.ComponentName
@@ -62,6 +63,7 @@ class AppsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ScreenBrightnessPolicy.apply(window, profilePrefs)
         launchInProgress = false
         window.ocultarBarrasSistema()
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
