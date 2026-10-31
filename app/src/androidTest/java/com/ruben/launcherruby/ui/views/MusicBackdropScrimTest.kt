@@ -22,9 +22,9 @@ class MusicBackdropScrimTest {
             HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CLASSIC, 320, 180)))
         try {
             assertTrue(Color.red(output.getPixel(159, 90)) > 0)
-            assertEquals(output.getPixel(100, 90), output.getPixel(159, 90))
+            assertTrue(Color.blue(output.getPixel(159, 90)) <= 2)
             assertTrue(Color.blue(output.getPixel(160, 90)) > 0)
-            assertEquals(output.getPixel(220, 90), output.getPixel(160, 90))
+            assertTrue(Color.red(output.getPixel(160, 90)) <= 2)
         } finally { output.recycle(); source.recycle() }
     }
 
@@ -44,7 +44,7 @@ class MusicBackdropScrimTest {
                     for (x in 1..40) {
                         val before = Color.red(output.getPixel(x - 1, 90))
                         val after = Color.red(output.getPixel(x, 90))
-                        assertTrue("Discontinuous fade at $x", after - before in 0..3)
+                        assertTrue("Discontinuous fade at $x", after - before in -1..3)
                     }
                 } finally { output.recycle() }
             }

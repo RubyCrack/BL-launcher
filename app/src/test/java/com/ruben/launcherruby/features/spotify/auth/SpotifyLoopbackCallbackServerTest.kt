@@ -66,6 +66,13 @@ class SpotifyLoopbackCallbackServerTest {
                 } else if (target.contains("scope=")) {
                     assertTrue(response.startsWith("HTTP/1.1 200"))
                     assertTrue(response.contains("#121212"))
+                    assertTrue(response.contains("id=\"seconds\">5</span>"))
+                    assertTrue(response.contains("Date.now() + 5000"))
+                    assertTrue(response.contains("window.location.assign(returnLink.href)"))
+                    java.io.File("build/reports/spotify-return/accepted.html").apply {
+                        requireNotNull(parentFile).mkdirs()
+                        writeText(response.substringAfter("\r\n\r\n"))
+                    }
                     assertTrue(response.contains("Volver a BlackBird Launcher"))
                     assertTrue(response.contains("component=com.ruben.launcherruby/.features.spotify.auth.SpotifyReturnActivity"))
                     assertTrue(response.contains("window.close()"))
@@ -96,6 +103,8 @@ class SpotifyLoopbackCallbackServerTest {
                 }
             }
             assertFalse(response.contains("Autorización recibida"))
+            assertFalse(response.contains("id=\"countdown\""))
+            assertFalse(response.contains("Date.now() + 5000"))
             assertTrue(response.contains(if (expired) "caducado" else "cancelada"))
             assertEquals(if (expired) SpotifyCallbackResult.Expired else SpotifyCallbackResult.Denied, withTimeout(2000) { result.await() })
         }

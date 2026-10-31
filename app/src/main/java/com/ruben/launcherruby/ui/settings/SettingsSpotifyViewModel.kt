@@ -2,6 +2,8 @@ package com.ruben.launcherruby.ui.settings
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import android.os.SystemClock
+import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -16,7 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 internal class SettingsSpotifyViewModel(
     private val accounts: SpotifyAccountRepository,
     private val sessionFactory: () -> SpotifyAuthSession = { SpotifyAuthSession(nowElapsedMs = SystemClock::elapsedRealtime) },
-    private val serverFactory: (SpotifyAuthSession) -> SpotifyLoopbackCallbackServer = ::SpotifyLoopbackCallbackServer
+    private val serverFactory: (SpotifyAuthSession) -> SpotifyLoopbackCallbackServer = ::SpotifyLoopbackCallbackServer,
+    private val returnToSettings: () -> Unit = {}
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<SpotifyConnectionState>(SpotifyConnectionState.LoadingLocal)
     val state: StateFlow<SpotifyConnectionState> = mutableState.asStateFlow()
@@ -24,6 +27,7 @@ internal class SettingsSpotifyViewModel(
     private var profile: String? = null
     private var operation: Job? = null
     private var localRead: Job? = null
+    private var automaticReturn: Job? = null
     private var server: SpotifyLoopbackCallbackServer? = null
     private var beforeProbe: SpotifyConnectionState = SpotifyConnectionState.Connected()
     var hasLocalAccount: Boolean = false
@@ -33,7 +37,8 @@ internal class SettingsSpotifyViewModel(
         selectProfile(profileId)
         if (operation?.isActive == true) return
         // Returning from consent must not erase its failure with a local snapshot.
-        if (state.value is SpotifyConnectionState.Failed) return
+        val failure = state.value as? SpotifyConnectionState.Failed
+        if (failure != null && failure.reason != SpotifyFailure.STORAGE) return
         localRead?.cancel()
         val request = version.incrementAndGet()
         localRead = viewModelScope.launch { runSafely(request) { publishLocal(profileId, request) } }
@@ -60,6 +65,12 @@ internal class SettingsSpotifyViewModel(
                         }
                     }) {
                         is SpotifyCallbackResult.Accepted -> {
+                            automaticReturn?.cancel()
+                            // API 28 can return natively even when Chrome blocks timer-driven intents.
+                            automaticReturn = viewModelScope.launch {
+                                delay(SpotifyConfig.RETURN_DELAY_MS)
+                                returnToSettings()
+                            }
                             accounts.accept(callback)
                             publishLocal(profileId, request)
                         }
@@ -75,6 +86,9 @@ internal class SettingsSpotifyViewModel(
         if (awaiting.request.generation != generation) return
         if (launched) mutableState.value = SpotifyConnectionState.Authorizing
         else { cancelPending(); mutableState.value = SpotifyConnectionState.Failed(SpotifyFailure.NO_BROWSER) }
+    }
+    fun onSettingsResumed() {
+        automaticReturn?.cancel(); automaticReturn = null
     }
     fun cancelAuthorization() {
         val selected = profile ?: return
@@ -128,6 +142,7 @@ internal class SettingsSpotifyViewModel(
         }
     }
     private fun cancelPending() {
+        onSettingsResumed()
         version.incrementAndGet()
         profile?.let(accounts::invalidatePending)
         localRead?.cancel(); localRead = null
@@ -160,10 +175,14 @@ internal class SettingsSpotifyViewModel(
     }
     override fun onCleared() { cancelPending() }
 
-    class Factory(private val accounts: SpotifyAccountRepository) : ViewModelProvider.Factory {
+    class Factory(private val accounts: SpotifyAccountRepository, context: Context) : ViewModelProvider.Factory {
+        private val application = context.applicationContext
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass == SettingsSpotifyViewModel::class.java)
-            @Suppress("UNCHECKED_CAST") return SettingsSpotifyViewModel(accounts) as T
+            @Suppress("UNCHECKED_CAST") return SettingsSpotifyViewModel(accounts, returnToSettings = {
+                application.startActivity(Intent(application, SpotifyReturnActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) as T
         }
     }
 }

@@ -64,6 +64,78 @@ class SettingsSpotifyViewModelTest {
             assertEquals(user, (model.state.value as SpotifyConnectionState.Connected).user)
         } finally { owner.clear(); Dispatchers.resetMain() }
     }
+    @Test fun acceptedConsentReturnsAfterFiveSecondsUnlessAlreadyResumedOrCancelled() = runBlocking {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            for (action in listOf("automatic", "resumed", "changed-profile", "cleared")) {
+                val owner = ViewModelStore()
+                var returns = 0
+                var listener: SpotifyLoopbackCallbackServer? = null
+                coEvery { store.read(any()) } returns credentials()
+                coEvery { store.write(any(), any()) } just Runs
+                coEvery { gateway.exchange(any()) } returns credentials()
+                coEvery { gateway.profile(any()) } returns user
+                val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway),
+                    sessionFactory = { SpotifyAuthSession(nowElapsedMs = { 1L }) },
+                    serverFactory = { session -> SpotifyLoopbackCallbackServer(session, port = 0).also { listener = it } },
+                    returnToSettings = { returns++ })
+                owner.put("spotify", model)
+                try {
+                    model.connect("PAPA")
+                    withTimeout(3000) {
+                        while (model.state.value !is SpotifyConnectionState.AwaitingConsent) {
+                            dispatcher.scheduler.runCurrent(); delay(5)
+                        }
+                    }
+                    val awaiting = model.state.value as SpotifyConnectionState.AwaitingConsent
+                    model.browserLaunchResult(awaiting.request.generation, true)
+                    val state = java.net.URI(awaiting.request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+                    withContext(Dispatchers.IO) {
+                        java.net.Socket("127.0.0.1", listener!!.boundPort).use {
+                            it.soTimeout = 2000
+                            it.getOutputStream().write("GET /callback?$state&code=test HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                            it.getInputStream().readBytes()
+                        }
+                    }
+                    withTimeout(3000) {
+                        while (model.state.value !is SpotifyConnectionState.Connected) {
+                            dispatcher.scheduler.runCurrent(); delay(5)
+                        }
+                    }
+                    dispatcher.scheduler.advanceTimeBy(4999); dispatcher.scheduler.runCurrent()
+                    assertEquals(0, returns)
+                    when (action) {
+                        "resumed" -> model.onSettingsResumed()
+                        "changed-profile" -> model.loadLocal("RUBEN")
+                        "cleared" -> owner.clear()
+                    }
+                    dispatcher.scheduler.advanceTimeBy(1); dispatcher.scheduler.runCurrent()
+                    assertEquals(action, if (action == "automatic") 1 else 0, returns)
+                    dispatcher.scheduler.advanceTimeBy(5000); dispatcher.scheduler.runCurrent()
+                    assertEquals(action, if (action == "automatic") 1 else 0, returns)
+                } finally { owner.clear() }
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+    @Test fun recoveredStorageReloadsTheSavedAccountWithoutAnotherConsent() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = ViewModelStore()
+        try {
+            coEvery { store.read(any()) } throws SpotifyRequestException(SpotifyFailure.STORAGE)
+            val model = SettingsSpotifyViewModel(SpotifyAccountRepository(store, gateway))
+            owner.put("spotify", model)
+            model.loadLocal("PAPA"); advanceUntilIdle()
+            assertEquals(SpotifyFailure.STORAGE, (model.state.value as SpotifyConnectionState.Failed).reason)
+            coEvery { store.read(any()) } returns credentials()
+            coEvery { gateway.profile(any()) } returns user
+            model.loadLocal("PAPA"); advanceUntilIdle()
+            assertEquals(user, (model.state.value as SpotifyConnectionState.Connected).user)
+            assertTrue(model.hasLocalAccount)
+            coVerify(exactly = 0) { gateway.exchange(any()) }
+        } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+
     @Test fun lateIdentityCannotPublishOnAnotherProfile() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owner = ViewModelStore()

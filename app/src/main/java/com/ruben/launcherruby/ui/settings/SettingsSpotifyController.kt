@@ -53,6 +53,7 @@ internal class SettingsSpotifyController(
         model.loadLocal(profiles.activeProfile)
         return scope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.onSettingsResumed()
                 // Profile identity may refresh on return; playback checks remain explicit.
                 model.loadLocal(profiles.activeProfile)
                 try {

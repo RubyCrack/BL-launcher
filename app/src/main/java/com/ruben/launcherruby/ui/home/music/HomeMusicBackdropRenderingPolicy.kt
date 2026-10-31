@@ -28,13 +28,8 @@ internal data class HomeMusicBackdropGeometry(
 internal object HomeMusicBackdropRenderingPolicy {
     const val MAX_EDGE_PX = 384
     const val MIN_SCRIM_ALPHA = 0xB3
-    const val EDGE_FADE_FRACTION = 0.16f
-
-    fun edgeFadeFraction(profile: HomeMusicBackdropProfile): Float =
-        if (profile == HomeMusicBackdropProfile.CARD) 0.08f else EDGE_FADE_FRACTION
-
     fun edgeFadeAlpha(profile: HomeMusicBackdropProfile): Int =
-        if (profile == HomeMusicBackdropProfile.CARD) 0x60 else 0xFF
+        if (profile == HomeMusicBackdropProfile.CARD) 0x24 else 0x30
 
     fun outputSize(viewWidth: Int, viewHeight: Int): HomeMusicBackdropOutputSize {
         require(viewWidth > 0 && viewHeight > 0)

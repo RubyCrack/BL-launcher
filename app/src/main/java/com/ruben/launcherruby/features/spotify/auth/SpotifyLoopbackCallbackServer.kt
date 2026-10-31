@@ -93,6 +93,21 @@ internal class SpotifyLoopbackCallbackServer(
         }
         val nonce = java.util.UUID.randomUUID().toString()
         val destination = "intent://spotify-return#Intent;scheme=launcherruby;package=com.ruben.launcherruby;component=com.ruben.launcherruby/.features.spotify.auth.SpotifyReturnActivity;end"
+        val countdown = if (result is SpotifyCallbackResult.Accepted)
+            """<small id="countdown" role="status" aria-live="polite">Volviendo a Ajustes · Spotify en <span id="seconds">5</span> segundos…</small>""" else ""
+        val autoReturn = if (result is SpotifyCallbackResult.Accepted) """
+            var deadline = Date.now() + ${SpotifyConfig.RETURN_DELAY_MS};
+            var seconds = document.getElementById('seconds');
+            returnTimer = setInterval(function(){
+                var remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+                if(seconds.textContent !== String(remaining)) seconds.textContent = String(remaining);
+                if(remaining === 0){
+                    clearInterval(returnTimer);
+                    document.getElementById('countdown').textContent = 'Abriendo Ajustes · Spotify…';
+                    window.location.assign(returnLink.href);
+                }
+            },250);
+        """.trimIndent() else ""
         val body = """
             <!doctype html><html lang="es"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1"><title>BlackBird · Spotify</title>
@@ -108,9 +123,13 @@ internal class SpotifyLoopbackCallbackServer(
             <svg viewBox="0 0 100 80" role="img" aria-label="BlackBird"><path d="M5 10 46 30 77 12 95 28 77 29 68 48 45 61 23 76 32 51Z"/></svg>
             <h1>BlackBird · Spotify</h1><p>$message</p>
             <a id="return" href="$destination">Volver a BlackBird Launcher</a>
+            $countdown
             <small>Si el navegador sigue abierto, pulsa el botón para volver.</small>
             <script nonce="$nonce">
-            document.getElementById('return').addEventListener('click',function(){setTimeout(function(){window.close();},800);});
+            var returnLink = document.getElementById('return');
+            var returnTimer;
+            returnLink.addEventListener('click',function(){clearInterval(returnTimer);setTimeout(function(){window.close();},800);});
+            $autoReturn
             </script></main></body></html>
         """.trimIndent().toByteArray(Charsets.UTF_8)
         socket.getOutputStream().write(("HTTP/1.1 ${if (result != SpotifyCallbackResult.Invalid) "200 OK" else "400 Bad Request"}\r\n" +

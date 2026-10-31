@@ -6,7 +6,8 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.util.Log
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -83,18 +84,18 @@ object BlurUtils {
     }
 
     private fun drawScrim(canvas: Canvas, width: Float, height: Float, geometry: HomeMusicBackdropGeometry) {
-        val edge = HomeMusicBackdropRenderingPolicy.edgeFadeFraction(geometry.profile)
         val edgeColor = (HomeMusicBackdropRenderingPolicy.edgeFadeAlpha(geometry.profile) shl 24) or
             (BACKDROP_BASE_COLOR and 0x00FFFFFF)
-        val positions = floatArrayOf(0f, edge, 1f - edge, 1f)
-        val colors = intArrayOf(edgeColor, BACKDROP_BASE_COLOR and 0x00FFFFFF,
-            BACKDROP_BASE_COLOR and 0x00FFFFFF, edgeColor)
-        val paint = Paint().apply {
-            shader = LinearGradient(0f, 0f, width, 0f, colors, positions, Shader.TileMode.CLAMP)
+        val clear = BACKDROP_BASE_COLOR and 0x00FFFFFF
+        // One broad ellipse avoids the rectangular window formed by intersecting edge strips.
+        val shade = RadialGradient(0f, 0f, 1f, intArrayOf(clear, clear, edgeColor),
+            floatArrayOf(0f, 0.2f, 1f), Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply {
+                setScale(width * 0.5f, height * 0.5f)
+                postTranslate(width * 0.5f, height * 0.5f)
+            })
         }
-        canvas.drawRect(0f, 0f, width, height, paint)
-        paint.shader = LinearGradient(0f, 0f, 0f, height, colors, positions, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width, height, paint)
+        canvas.drawRect(0f, 0f, width, height, Paint(Paint.DITHER_FLAG).apply { shader = shade })
     }
 
     private const val TAG = "BlurUtils"

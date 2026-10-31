@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.spotify.auth
 
 internal object SpotifyConfig {
     const val CLIENT_ID = "REDACTED_SPOTIFY_CLIENT_ID"
+    const val RETURN_DELAY_MS = 5_000L
     const val REDIRECT = "http://127.0.0.1:8888/callback"
     const val READ_SCOPES = "user-read-currently-playing user-read-playback-state playlist-read-private"
     const val PLAYBACK_SCOPE = "user-modify-playback-state"

@@ -124,7 +124,7 @@ class SettingsActivity : AppCompatActivity() {
     }
     private val settingsMusicController by settingsMusicControllerDelegate
     private val settingsSpotifyControllerDelegate = lazy {
-        val model = ViewModelProvider(this, SettingsSpotifyViewModel.Factory(SpotifyServices.get(applicationContext).accounts))
+        val model = ViewModelProvider(this, SettingsSpotifyViewModel.Factory(SpotifyServices.get(applicationContext).accounts, applicationContext))
             .get(SettingsSpotifyViewModel::class.java)
         SettingsSpotifyController(this, profilePrefs, lifecycleScope, model, drivingActionGuard)
     }

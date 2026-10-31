@@ -61,6 +61,42 @@ class MusicBackdropRenderingTest {
         } finally { sheet.recycle() }
     }
 
+    @Test fun vignetteShadesTheInteriorContinuouslyWithoutAFlatRectangularWindow() {
+        val source = fixture("light")
+        try {
+            for (profile in HomeMusicBackdropProfile.entries) {
+                val output = requireNotNull(BlurUtils.createMusicBackdrop(source, HomeMusicBackdropGeometry(profile, 640, 360)))
+                try {
+                    val center = Color.red(output.getPixel(output.width / 2, output.height / 2))
+                    val interior = Color.red(output.getPixel(output.width / 4, output.height / 2))
+                    assertTrue("$profile still has a large flat center", interior < center)
+                    assertTrue("$profile corners look like an opaque frame", Color.red(output.getPixel(0, 0)) >= 35)
+                    for (x in 1 until output.width / 2) {
+                        val before = Color.red(output.getPixel(x - 1, output.height / 2))
+                        val after = Color.red(output.getPixel(x, output.height / 2))
+                        assertTrue("$profile abrupt shading at $x", after - before in -1..2)
+                    }
+                } finally { output.recycle() }
+            }
+        } finally { source.recycle() }
+    }
+
+    @Test fun perimeterVignetteIsSubtleAndBalancedOnAllFourSides() {
+        val source = fixture("light")
+        try {
+            for (profile in HomeMusicBackdropProfile.entries) {
+                val output = requireNotNull(BlurUtils.createMusicBackdrop(source, HomeMusicBackdropGeometry(profile, 640, 360)))
+                try {
+                    val center = Color.red(output.getPixel(output.width / 2, output.height / 2))
+                    val edges = listOf(output.getPixel(0, output.height / 2), output.getPixel(output.width - 1, output.height / 2),
+                        output.getPixel(output.width / 2, 0), output.getPixel(output.width / 2, output.height - 1)).map(Color::red)
+                    assertTrue("$profile perimeter is too heavy or absent: $edges", edges.all { center - it in 5..16 })
+                    assertTrue("$profile perimeter is uneven: $edges", edges.max() - edges.min() <= 2)
+                } finally { output.recycle() }
+            }
+        } finally { source.recycle() }
+    }
+
     @Test fun cardKeepsArtworkVisibleAtEdgesWithinTheSameContrastBudget() {
         val source = fixture("light")
         val outputs = HomeMusicBackdropProfile.entries.associateWith { profile ->
@@ -73,7 +109,7 @@ class MusicBackdropRenderingTest {
             assertTrue(Color.red(card.getPixel(0, card.height / 2)) >= 45)
             assertTrue(Color.red(card.getPixel(0, 0)) >= 30)
             assertEquals(classic.getPixel(0, 0), performance.getPixel(0, 0))
-            assertTrue(Color.red(classic.getPixel(0, classic.height / 2)) <= 15)
+            assertTrue(Color.red(classic.getPixel(0, classic.height / 2)) in 60..70)
             assertEquals(classic.getPixel(classic.width / 2, classic.height / 2),
                 card.getPixel(card.width / 2, card.height / 2))
         } finally { outputs.values.forEach(Bitmap::recycle); source.recycle() }

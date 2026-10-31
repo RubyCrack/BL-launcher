@@ -256,5 +256,57 @@ class SettingsSpotifyConnectionTest {
             assertEquals("new-account", store.saved?.accessToken)
         } finally { onMain { owner.clear() } }
     }
+    @Test fun acceptedConsentReturnsFromBackgroundToSettingsAfterFiveSeconds(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = Store()
+        val gateway = object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted) =
+                SpotifyCredentials("test", "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE)
+            override suspend fun refresh(previous: SpotifyCredentials) = error("unexpected refresh")
+            override suspend fun profile(accessToken: String) = SpotifyUserProfile("driver", "Conductor", null, null)
+            override suspend fun probe(accessToken: String) = error("unexpected probe")
+        }
+        val owner = ViewModelStore()
+        lateinit var model: SettingsSpotifyViewModel
+        onMain {
+            model = SettingsSpotifyViewModel.Factory(SpotifyAccountRepository(store, gateway), context)
+                .create(SettingsSpotifyViewModel::class.java)
+            owner.put("return", model)
+        }
+        val settings = android.content.Intent(context, SettingsActivity::class.java)
+            .putExtra("settings_section", "functions").putExtra("settings_tab", "music")
+        ActivityScenario.launch<SettingsActivity>(settings).use { scenario ->
+            fun settingsResumed(): Boolean {
+                var resumed = false
+                onMain {
+                    resumed = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).any { it is SettingsActivity }
+                }
+                return resumed
+            }
+            try {
+                onMain { model.connect("RUBEN") }
+                val awaiting = withTimeout(3000) { model.state.first { it is SpotifyConnectionState.AwaitingConsent } }
+                    as SpotifyConnectionState.AwaitingConsent
+                onMain { model.browserLaunchResult(awaiting.request.generation, true) }
+                scenario.onActivity { it.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                withTimeout(3000) { while (settingsResumed()) delay(20) }
+                val state = java.net.URI(awaiting.request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+                val started = android.os.SystemClock.elapsedRealtime()
+                withContext(Dispatchers.IO) {
+                    java.net.Socket("127.0.0.1", 8888).use {
+                        it.soTimeout = 2000
+                        it.getOutputStream().write("GET /callback?$state&code=test HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                        it.getInputStream().readBytes()
+                    }
+                }
+                delay(1000)
+                assertFalse("Returned before the countdown", settingsResumed())
+                withTimeout(10_000) { while (!settingsResumed()) delay(50) }
+                assertTrue(android.os.SystemClock.elapsedRealtime() - started >= 4900)
+                scenario.onActivity { assertTrue(it.findViewById<android.view.View>(R.id.btnSpotifyConnect).isShown) }
+            } finally { onMain { owner.clear() } }
+        }
+    }
     private fun onMain(action: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(action)
 }
