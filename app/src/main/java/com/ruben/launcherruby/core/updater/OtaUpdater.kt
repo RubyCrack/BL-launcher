@@ -102,7 +102,10 @@ internal object OtaUpdater {
                         else -> null
                     }
                     currentCoroutineContext().ensureActive()
-                    if (verifiedFile == null) {
+                    val resumable = verifiedFile == null &&
+                        ((partial.isFile && partial.length() < release.size) ||
+                            (!partial.exists() && !apk.exists()))
+                    if (verifiedFile == null && !resumable) {
                         removeCachedRelease(context, release.sha256)
                         continue
                     }
@@ -113,7 +116,11 @@ internal object OtaUpdater {
                         if (!checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
                             selectedChannel == channel) {
                             mutableState.value = OtaState(
-                                OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release
+                                if (resumable) OtaState.Phase.PAUSED else OtaState.Phase.READY,
+                                if (resumable) "Descarga pausada. Puedes reanudarla."
+                                else "APK verificado. Listo para instalar.",
+                                if (resumable) (partial.length() * 100 / release.size).toInt() else 100,
+                                release
                             )
                         }
                     }
@@ -171,7 +178,7 @@ internal object OtaUpdater {
                 val ready = readyFile(context, release)
                 if (verifyApk(context, ready, release)) {
                     currentCoroutineContext().ensureActive()
-                    saveVerifiedMetadata(context, release)
+                    saveReleaseMetadata(context, release)
                     OtaState.Phase.READY
                 } else {
                     currentCoroutineContext().ensureActive()
@@ -280,6 +287,12 @@ internal object OtaUpdater {
                 require(partial.parentFile?.usableSpace ?: 0L >= release.size - offset + 32L * 1024L * 1024L) {
                     "Espacio libre insuficiente para descargar el APK"
                 }
+                cacheMutex.withLock {
+                    currentCoroutineContext().ensureActive()
+                    if (paused) error("Descarga pausada")
+                    // A new process must be able to resume without consulting the release catalog.
+                    saveReleaseMetadata(context, release)
+                }
                 var request = Request.Builder().url(release.apkUrl)
                     .header("User-Agent", "BL-LAUNCHER-Updater")
                     .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
@@ -359,7 +372,7 @@ internal object OtaUpdater {
         currentCoroutineContext().ensureActive()
         if (paused) error("Descarga pausada")
         // Persist recovery information before consuming the only verified payload.
-        saveVerifiedMetadata(context, release)
+        saveReleaseMetadata(context, release)
         currentCoroutineContext().ensureActive()
         if (paused) error("Descarga pausada")
         require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
@@ -402,7 +415,7 @@ internal object OtaUpdater {
 
     private fun updateDirectory(context: Context) = File(context.filesDir, "updates")
     private fun removeCachedRelease(context: Context, digest: String, keepPartial: Boolean = false) {
-        val extensions = if (keepPartial) listOf("apk", "json", "json.tmp")
+        val extensions = if (keepPartial) listOf("apk")
             else listOf("apk", "part", "json", "json.tmp")
         extensions.forEach { File(updateDirectory(context), "$digest.$it").delete() }
     }
@@ -461,7 +474,7 @@ internal object OtaUpdater {
             }
         }
     }
-    private fun saveVerifiedMetadata(context: Context, release: OtaRelease) {
+    private fun saveReleaseMetadata(context: Context, release: OtaRelease) {
         val file = File(updateDirectory(context), "${release.sha256}.json")
         val temp = File(updateDirectory(context), "${release.sha256}.json.tmp")
         val payload = JSONObject()

@@ -288,6 +288,33 @@ class OtaRecoveryTest {
         assertEquals(OtaState.Phase.ERROR, state.value.phase)
     }
 
+    @Test fun interruptedSignedDownloadRestoresOfflineAndResumesWithoutCatalog() = runBlocking {
+        val bytes = signedUpdate()
+        val release = release(bytes)
+        val offset = bytes.size / 2
+        metadata(release)
+        File(cache, "${release.sha256}.part").writeBytes(bytes.copyOf(offset))
+        var requests = 0
+        clientField.set(null, originalClient.newBuilder().addInterceptor { chain ->
+            requests++
+            assertEquals(release.apkUrl, chain.request().url.toString())
+            assertEquals("bytes=$offset-", chain.request().header("Range"))
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(206).message("fixture")
+                .header("Content-Range", "bytes $offset-${bytes.lastIndex}/${bytes.size}")
+                .body(bytes.copyOfRange(offset, bytes.size).toResponseBody()).build()
+        }.build())
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(0, requests)
+        assertNull(OtaUpdater.verifiedApk(context))
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(1, requests)
+        assertEquals(state.value.message, OtaState.Phase.READY, state.value.phase)
+        assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
     @Test fun pauseKeepsProgressAndResumeUsesTheSavedByteOffset() = runBlocking {
         val bytes = ByteArray(100_000) { it.toByte() }
         val release = release(bytes)

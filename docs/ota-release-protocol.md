@@ -24,14 +24,22 @@ archivo parcial mediante HTTP Range y comprueba tamaño, SHA-256, package name,
 oficial. La app no instala en segundo plano ni comprueba automáticamente al arrancar.
 
 Una comprobación conserva el APK anterior hasta que se verifica y guarda su reemplazo.
-Si quedó un APK sin metadatos o un archivo parcial `.part` 100% descargado por un corte de alimentación,
-una nueva comprobación o reapertura de la pestaña revalida también su integridad, tamaño, SHA-256,
-paquete y firma (usando `GET_SIGNING_CERTIFICATES or GET_SIGNATURES` para compatibilidad total con Android 9),
-promoviéndolo automáticamente a `.apk` verificado y reconstruyendo sus metadatos sin descargar nada repetido.
+Antes de la primera petición del APK se guardan los metadatos de la release en almacenamiento
+privado. Al reabrir la pestaña después de cerrar el proceso, una descarga con esos metadatos
+se restaura sin consultar GitHub: si está incompleta aparece **Pausada**, con su progreso, y
+**Reanudar** solicita solamente los bytes pendientes mediante HTTP Range. Si el corte ocurrió
+antes del primer byte, se restaura pausada al 0 %. Reanudar requiere conexión al servidor del
+APK; recuperar el estado local no requiere red.
+
+Si quedó un `.part` completo con metadatos, la reapertura revalida tamaño, SHA-256, paquete,
+versión y firma antes de promoverlo a `.apk` listo para instalar. Los parciales incompletos
+nunca se ofrecen al instalador. Los archivos antiguos sin metadatos necesitan una nueva
+comprobación en GitHub; un `.part` completo se verifica al pulsar **Descargar** y puede
+aprovecharse sin repetir su transferencia.
 Asimismo, cualquier archivo temporal de metadatos `.json.tmp` interrumpido se recupera como `.json`, y la
 escritura de metadatos fuerza la sincronización física del directorio padre en flash eMMC (`Os.fsync(directory)`).
-Al abrir la pestaña, se eliminan los archivos de versiones ya instaladas y los parciales,
-temporales y archivos sin metadatos abandonados durante más de 24 horas. Los archivos `.apk` y `.part` con
+Al abrir la pestaña, se eliminan los archivos de versiones ya instaladas y los archivos
+huérfanos sin metadatos válidos abandonados durante más de 24 horas. Los archivos `.apk` y `.part` con
 metadatos válidos de versiones posteriores se conservan intactos para su restauración local fuera de línea.
 
 Las releases anteriores sin `versionCode` solo se reconocen como antiguas cuando su
