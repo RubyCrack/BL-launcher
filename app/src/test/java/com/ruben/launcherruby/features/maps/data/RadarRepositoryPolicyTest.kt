@@ -1,5 +1,9 @@
 package com.ruben.launcherruby.features.maps.data
 
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.ruben.launcherruby.features.maps.GeoCoordinate
 import com.ruben.launcherruby.features.maps.radar.RadarCanonicalizer
 import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
@@ -9,7 +13,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
 class RadarRepositoryPolicyTest {
+
+    @Test fun invalidJsonInIgnoredFieldsCannotBeAcceptedAsAnEmptyZone() {
+        for (literal in listOf("+1", "1e", "01")) {
+            assertTrue(literal, runCatching {
+                RadarRepository().parseRadarResponse("{\"ignored\":$literal,\"elements\":[]}")
+            }.isFailure)
+        }
+    }
 
     @Test
     fun `runtime error fields reject empty and partial results in any root field order`() {

@@ -284,6 +284,7 @@ class RadarRuntimeControllerTest {
             assertEquals(listOf(record), harness.controller.state.value.records)
             assertNull(harness.controller.state.value.selection)
             assertEquals(1, harness.repository.queries.size)
+            assertEquals(record.latitude + 0.1, harness.repository.queries.single().latitude, 0.0)
         } finally { harness.controller.release() }
     }
 

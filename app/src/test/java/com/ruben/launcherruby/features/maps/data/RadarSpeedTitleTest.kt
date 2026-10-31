@@ -1,8 +1,14 @@
 package com.ruben.launcherruby.features.maps.data
 
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
 class RadarSpeedTitleTest {
     @Test fun validSpeedUnitsStillUseTheExistingConversions() {
         for ((speed, expected) in listOf("50" to 50, "20 mph" to 32, "10 knots" to 18)) {

@@ -4,11 +4,13 @@ import android.location.Location
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.GeoCoordinate
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,19 +114,25 @@ internal class RadarRuntimeController(
             return
         }
         cacheLookupJob = scope.launch(start = CoroutineStart.LAZY) {
-            val preparedHit = runCatching {
+            val preparedHit = try {
                 cacheStore.findNearest(
                     latitude = sample.latitude,
                     longitude = sample.longitude,
                     nowWallMs = wallClockMs()
                 )?.let { hit ->
                     val canonical = canonicalizer.canonicalize(hit.zone.records)
+                    ensureActive()
                     if (canonical != hit.zone.records) {
                         cacheStore.put(hit.zone.copy(records = canonical))
                     }
                     PreparedCacheHit(hit, canonical)
                 }
-            }.getOrNull()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            ensureActive()
             postToMain {
                 if (!accepts(generation)) return@postToMain
                 cacheLookupJob = null
@@ -136,8 +144,9 @@ internal class RadarRuntimeController(
                         preparedHit.hit.zone.anchorLongitude,
                     )
                 }
-                deliverCacheIfPresent(preparedHit, sample)
-                if (shouldRefreshNetwork) startNetwork(sample, generation)
+                val currentLocation = latestLocation ?: sample
+                deliverCacheIfPresent(preparedHit, currentLocation)
+                if (shouldRefreshNetwork(currentLocation)) startNetwork(currentLocation, generation)
             }
         }
         cacheLookupJob?.start()
@@ -177,6 +186,7 @@ internal class RadarRuntimeController(
             onResult = { records ->
                 scope.launch {
                     val canonical = canonicalizer.canonicalize(records)
+                    ensureActive()
                     postToMain {
                         if (!accepts(generation)) return@postToMain
                         networkRequestInFlight = false

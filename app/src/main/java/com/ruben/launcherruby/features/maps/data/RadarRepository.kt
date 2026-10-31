@@ -2,7 +2,11 @@ package com.ruben.launcherruby.features.maps.data
 
 import android.util.Log
 import android.os.SystemClock
-import com.google.android.gms.maps.model.LatLng
+import android.util.JsonReader
+import android.util.JsonToken
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import com.ruben.launcherruby.core.net.AndroidCertificateChainValidator
 import com.ruben.launcherruby.core.net.ClockTolerantTrustManager
 import com.ruben.launcherruby.core.time.ClockSanity
@@ -12,7 +16,6 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.Reader
@@ -70,14 +73,9 @@ class RadarRepository internal constructor(
     constructor() : this(clienteHttp, SystemClock::elapsedRealtime)
 
 
-    data class RadarInfo(
-        val id: Long,
-        val posicion: LatLng,
-        val titulo: String
-    )
-
     companion object {
         private const val TIMEOUT_CONSULTA_MS = 30_000L
+        private const val MAX_RESPONSE_BYTES = 4L * 1024 * 1024
         // Backoff exponencial: base 15s que dobla con cada fallo consecutivo (15→30→60→120→…)
         // hasta un techo de 5 min. Overpass es un servicio gratuito con cuota; martillearlo cada
         // 15s ante fallo/429 incumple su política de uso y arriesga un baneo temporal de la IP.
@@ -93,6 +91,7 @@ class RadarRepository internal constructor(
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
         private val clienteHttp: OkHttpClient = OkHttpClient.Builder()
+            .callTimeout(TIMEOUT_CONSULTA_MS, TimeUnit.MILLISECONDS)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
@@ -195,6 +194,10 @@ class RadarRepository internal constructor(
         onResultado: (List<RadarRecord>) -> Unit,
         onError: (String) -> Unit
     ) {
+        if (radarCoordinatesOrNull(lat, lng, true, true) == null) {
+            onError("invalid_coordinates")
+            return
+        }
         if (!puedeConsultar()) {
             Log.d(TAG, "consultar() ignorada: consulta activa o backoff")
             return
@@ -225,7 +228,7 @@ class RadarRepository internal constructor(
 
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (finalizarSolicitud(activeRequest, error = true) && !call.isCanceled()) {
+                if (finalizarSolicitud(activeRequest, error = true)) {
                     Log.e(TAG, "Error de red: $e")
                     onError("network_${e.javaClass.simpleName}")
                 }
@@ -246,13 +249,23 @@ class RadarRepository internal constructor(
                             if (finalizarSolicitud(activeRequest, error = true)) onError("empty_body")
                             return
                         }
-                        val radares = mutableListOf<RadarInfo>()
-                        InputStreamReader(body.byteStream(), Charsets.UTF_8).use { reader ->
+                        val radares = mutableListOf<RadarRecord>()
+                        var receivedBytes = 0L
+                        val boundedSource = object : ForwardingSource(body.source()) {
+                            override fun read(sink: Buffer, byteCount: Long): Long {
+                                if (call.isCanceled()) throw IOException("Canceled")
+                                val count = super.read(sink, byteCount)
+                                if (count > 0L) receivedBytes += count
+                                require(receivedBytes <= MAX_RESPONSE_BYTES) { "Overpass response too large" }
+                                return count
+                            }
+                        }.buffer()
+                        InputStreamReader(boundedSource.inputStream(), Charsets.UTF_8).use { reader ->
                             procesarStreamRadares(reader, radares)
                         }
                         if (finalizarSolicitud(activeRequest)) {
                             // En hilo OkHttp IO: el caller cambia a Main antes de tocar vistas.
-                            onResultado(radares.map(::toRadarRecord))
+                            onResultado(radares)
                         }
                     }
                 } catch (e: Exception) {
@@ -285,14 +298,14 @@ class RadarRepository internal constructor(
 
     /** Fixture seam that exercises the same streaming parser used by HTTP. */
     internal fun parseRadarResponse(json: String): List<RadarRecord> {
-        val radares = mutableListOf<RadarInfo>()
+        val radares = mutableListOf<RadarRecord>()
         StringReader(json).use { reader ->
             procesarStreamRadares(reader, radares)
         }
-        return radares.map(::toRadarRecord)
+        return radares
     }
 
-    private fun procesarStreamRadares(reader: Reader, lista: MutableList<RadarInfo>) {
+    private fun procesarStreamRadares(reader: Reader, lista: MutableList<RadarRecord>) {
         RadarResponseParser(reader).parse { element ->
             val coordinates = radarCoordinatesOrNull(
                 latitude = element.latitude,
@@ -301,21 +314,15 @@ class RadarRepository internal constructor(
                 hasLongitude = element.hasLongitude
             )
             if (element.id != 0L && coordinates != null) {
-                lista += RadarInfo(
+                lista += RadarRecord(
                     id = buildStableId(element.type, element.id),
-                    posicion = LatLng(coordinates.first, coordinates.second),
-                    titulo = buildTitulo(element.maxspeed)
+                    latitude = coordinates.first,
+                    longitude = coordinates.second,
+                    title = buildTitulo(element.maxspeed)
                 )
             }
         }
     }
-
-    private fun toRadarRecord(radar: RadarInfo): RadarRecord = RadarRecord(
-        id = radar.id,
-        latitude = radar.posicion.latitude,
-        longitude = radar.posicion.longitude,
-        title = radar.titulo
-    )
 
     private fun buildStableId(type: String, id: Long): Long = when (type) {
         "way" -> id + WAY_ID_OFFSET
@@ -375,300 +382,90 @@ private data class ParsedRadarElement(
  * it never materializes the complete response tree.
  */
 private class RadarResponseParser(reader: Reader) {
-    private val input = if (reader is BufferedReader) reader else BufferedReader(reader, 8 * 1024)
-    private var current = input.read()
+    private val input = JsonReader(reader)
 
     fun parse(emit: (ParsedRadarElement) -> Unit) {
-        parseRoot(emit)
-        skipWhitespace()
-        check(current == -1) { "Unexpected content after Overpass response" }
-    }
-
-    private fun parseRoot(emit: (ParsedRadarElement) -> Unit) {
         var elementsFound = false
-        expect('{')
-        check(!consume('}')) { "Missing Overpass elements array" }
-        while (true) {
-            when (readString()) {
+        input.beginObject()
+        while (input.hasNext()) {
+            when (input.nextName()) {
                 "elements" -> {
                     check(!elementsFound) { "Duplicate Overpass elements array" }
                     elementsFound = true
-                    expect(':')
-                    parseElements(emit)
+                    input.beginArray()
+                    while (input.hasNext()) emit(parseElement())
+                    input.endArray()
                 }
-                "remark", "error" -> {
-                    expect(':')
-                    check(readStringOrEmpty().isBlank()) { "Overpass returned an incomplete response" }
+                "remark", "error" -> check(readStringOrEmpty().isBlank()) {
+                    "Overpass returned an incomplete response"
                 }
-                else -> {
-                    expect(':')
-                    skipValue()
-                }
+                else -> input.skipValue()
             }
-            if (consume('}')) break
-            expect(',')
         }
+        input.endObject()
         check(elementsFound) { "Missing Overpass elements array" }
-    }
-
-    private fun parseElements(emit: (ParsedRadarElement) -> Unit) {
-        expect('[')
-        if (consume(']')) return
-        while (true) {
-            emit(parseElement())
-            if (consume(']')) return
-            expect(',')
-        }
+        check(input.peek() == JsonToken.END_DOCUMENT) { "Unexpected content after Overpass response" }
     }
 
     private fun parseElement(): ParsedRadarElement {
         var type = "node"
         var id = 0L
-        var latitude = 0.0
-        var longitude = 0.0
-        var hasLatitude = false
-        var hasLongitude = false
+        var latitude: Double? = null
+        var longitude: Double? = null
         var maxspeed = ""
-
-        expect('{')
-        if (!consume('}')) {
-            while (true) {
-                when (readString()) {
-                    "type" -> {
-                        expect(':')
-                        type = readStringOrEmpty()
-                    }
-                    "id" -> {
-                        expect(':')
-                        id = readLong()
-                    }
-                    "lat" -> {
-                        expect(':')
-                        readDoubleOrNull()?.let {
-                            latitude = it
-                            hasLatitude = true
-                        }
-                    }
-                    "lon" -> {
-                        expect(':')
-                        readDoubleOrNull()?.let {
-                            longitude = it
-                            hasLongitude = true
-                        }
-                    }
-                    "center" -> {
-                        expect(':')
-                        parseCenter()?.let { center ->
-                            latitude = center.first
-                            longitude = center.second
-                            hasLatitude = true
-                            hasLongitude = true
-                        }
-                    }
-                    "tags" -> {
-                        expect(':')
-                        maxspeed = parseTags()
-                    }
-                    else -> {
-                        expect(':')
-                        skipValue()
-                    }
-                }
-                if (consume('}')) break
-                expect(',')
+        input.beginObject()
+        while (input.hasNext()) {
+            when (input.nextName()) {
+                "type" -> type = readStringOrEmpty()
+                "id" -> id = input.nextLong()
+                "lat" -> latitude = readDoubleOrNull()
+                "lon" -> longitude = readDoubleOrNull()
+                "center" -> parseCenter()?.let { (lat, lon) -> latitude = lat; longitude = lon }
+                "tags" -> maxspeed = parseTags()
+                else -> input.skipValue()
             }
         }
-
-        return ParsedRadarElement(
-            type = type,
-            id = id,
-            latitude = latitude,
-            longitude = longitude,
-            hasLatitude = hasLatitude,
-            hasLongitude = hasLongitude,
-            maxspeed = maxspeed
-        )
+        input.endObject()
+        return ParsedRadarElement(type, id, latitude ?: 0.0, longitude ?: 0.0,
+            latitude != null, longitude != null, maxspeed)
     }
 
     private fun parseCenter(): Pair<Double, Double>? {
         var latitude: Double? = null
         var longitude: Double? = null
-        expect('{')
-        if (consume('}')) return null
-        while (true) {
-            when (readString()) {
-                "lat" -> {
-                    expect(':')
-                    latitude = readDoubleOrNull()
-                }
-                "lon" -> {
-                    expect(':')
-                    longitude = readDoubleOrNull()
-                }
-                else -> {
-                    expect(':')
-                    skipValue()
-                }
+        input.beginObject()
+        while (input.hasNext()) {
+            when (input.nextName()) {
+                "lat" -> latitude = readDoubleOrNull()
+                "lon" -> longitude = readDoubleOrNull()
+                else -> input.skipValue()
             }
-            if (consume('}')) break
-            expect(',')
         }
-        return if (latitude != null && longitude != null) latitude!! to longitude!! else null
+        input.endObject()
+        return latitude?.let { lat -> longitude?.let { lon -> lat to lon } }
     }
 
     private fun parseTags(): String {
         var maxspeed = ""
-        expect('{')
-        if (consume('}')) return maxspeed
-        while (true) {
-            when (readString()) {
-                "maxspeed" -> {
-                    expect(':')
-                    maxspeed = readStringOrEmpty()
-                }
-                else -> {
-                    expect(':')
-                    skipValue()
-                }
-            }
-            if (consume('}')) break
-            expect(',')
+        input.beginObject()
+        while (input.hasNext()) {
+            if (input.nextName() == "maxspeed") maxspeed = readStringOrEmpty() else input.skipValue()
         }
+        input.endObject()
         return maxspeed
     }
 
-    private fun readStringOrEmpty(): String {
-        skipWhitespace()
-        return if (consumeLiteral("null")) "" else readString()
+    private fun readStringOrEmpty(): String = if (input.peek() == JsonToken.NULL) {
+        input.nextNull(); ""
+    } else {
+        check(input.peek() == JsonToken.STRING) { "Expected JSON string" }
+        input.nextString()
     }
 
-    private fun readDoubleOrNull(): Double? {
-        skipWhitespace()
-        return if (consumeLiteral("null")) null else readNumberLiteral().toDouble()
-    }
-
-    private fun readLong(): Long = readNumberLiteral().toLong()
-
-    private fun readNumberLiteral(): String {
-        skipWhitespace()
-        val result = StringBuilder()
-        while (current >= 0 && current.toChar() in "-+0123456789.eE") {
-            result.append(current.toChar())
-            advance()
-        }
-        check(result.isNotEmpty()) { "Expected JSON number" }
-        return result.toString()
-    }
-
-    private fun readString(): String {
-        skipWhitespace()
-        check(current == '"'.code) { "Expected JSON string" }
-        advance()
-        val result = StringBuilder()
-        while (current >= 0) {
-            when (val character = current.toChar()) {
-                '"' -> {
-                    advance()
-                    return result.toString()
-                }
-                '\\' -> {
-                    advance()
-                    check(current >= 0) { "Unterminated JSON escape" }
-                    when (val escaped = current.toChar()) {
-                        '"', '\\', '/' -> result.append(escaped)
-                        'b' -> result.append('\b')
-                        'f' -> result.append('\u000C')
-                        'n' -> result.append('\n')
-                        'r' -> result.append('\r')
-                        't' -> result.append('\t')
-                        'u' -> {
-                            advance()
-                            val hex = buildString {
-                                repeat(4) {
-                                    check(current >= 0) { "Incomplete JSON unicode escape" }
-                                    append(current.toChar())
-                                    advance()
-                                }
-                            }
-                            result.append(hex.toInt(16).toChar())
-                            continue
-                        }
-                        else -> error("Unsupported JSON escape: $escaped")
-                    }
-                    advance()
-                }
-                else -> {
-                    result.append(character)
-                    advance()
-                }
-            }
-        }
-        error("Unterminated JSON string")
-    }
-
-    private fun skipValue() {
-        skipWhitespace()
-        when (current) {
-            '{'.code -> skipObject()
-            '['.code -> skipArray()
-            '"'.code -> readString()
-            't'.code -> consumeLiteral("true")
-            'f'.code -> consumeLiteral("false")
-            'n'.code -> consumeLiteral("null")
-            else -> readNumberLiteral()
-        }
-    }
-
-    private fun skipObject() {
-        expect('{')
-        if (consume('}')) return
-        while (true) {
-            readString()
-            expect(':')
-            skipValue()
-            if (consume('}')) return
-            expect(',')
-        }
-    }
-
-    private fun skipArray() {
-        expect('[')
-        if (consume(']')) return
-        while (true) {
-            skipValue()
-            if (consume(']')) return
-            expect(',')
-        }
-    }
-
-    private fun consumeLiteral(literal: String): Boolean {
-        skipWhitespace()
-        if (current != literal.firstOrNull()?.code) return false
-        literal.forEach { expected ->
-            check(current == expected.code) { "Invalid JSON literal" }
-            advance()
-        }
-        return true
-    }
-
-    private fun expect(character: Char) {
-        skipWhitespace()
-        check(current == character.code) { "Expected '$character'" }
-        advance()
-    }
-
-    private fun consume(character: Char): Boolean {
-        skipWhitespace()
-        if (current != character.code) return false
-        advance()
-        return true
-    }
-
-    private fun advance() {
-        current = input.read()
-    }
-
-    private fun skipWhitespace() {
-        while (current >= 0 && current.toChar().isWhitespace()) advance()
+    private fun readDoubleOrNull(): Double? = if (input.peek() == JsonToken.NULL) {
+        input.nextNull(); null
+    } else {
+        check(input.peek() == JsonToken.NUMBER) { "Expected JSON number" }
+        input.nextDouble()
     }
 }
