@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.weather
 
 import android.util.JsonReader
+import android.util.JsonToken
 import okhttp3.Response
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -31,10 +32,9 @@ internal object WeatherResponseParser {
     private fun extraerValoresClima(reader: JsonReader): WeatherReading? {
         // temp nullable: si la respuesta trae el objeto current_weather pero SIN campo
         // "temperature" (parcial/malformada), devolvemos null en vez de un 0 °C que se
-        // trataría como lectura válida y se cachearía. weathercode sí tolera ausencia (0 =
-        // despejado), porque open-meteo siempre lo incluye junto a la temperatura.
+        // trataría como lectura válida y se cachearía. Un código ausente queda desconocido.
         var temp: Int? = null
-        var code = 0
+        var code = -1
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
@@ -45,7 +45,11 @@ internal object WeatherResponseParser {
                     val value = reader.nextDouble()
                     if (isSupportedWeatherCelsius(value)) Math.round(value).toInt() else null
                 } catch (e: Exception) { null }
-                "weathercode" -> code = try { reader.nextInt() }            catch (e: Exception) { 0 }
+                "weathercode" -> code = when (reader.peek()) {
+                    JsonToken.NUMBER, JsonToken.STRING -> try { reader.nextInt() }
+                        catch (_: NumberFormatException) { reader.skipValue(); -1 }
+                    else -> { reader.skipValue(); -1 }
+                }
                 else          -> reader.skipValue()
             }
         }

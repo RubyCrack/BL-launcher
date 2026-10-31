@@ -22,13 +22,14 @@ class WeatherManager internal constructor(
     private val mainDispatcher: CoroutineDispatcher,
     private val apiClient: WeatherApiClient,
     cityResolver: WeatherCityResolver?,
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val elapsedNowMs: () -> Long = android.os.SystemClock::elapsedRealtime
 ) {
     constructor(
         context: Context,
         profilePrefs: ProfilePrefsManager,
         ioDispatcher: CoroutineDispatcher = DispatcherProvider.network,
-        mainDispatcher: CoroutineDispatcher = DispatcherProvider.main
+        mainDispatcher: CoroutineDispatcher = DispatcherProvider.mainImmediate
     ) : this(context, profilePrefs, ioDispatcher, mainDispatcher, WeatherApiClient(), null)
 
 
@@ -117,9 +118,6 @@ class WeatherManager internal constructor(
         private const val GPS_THROTTLE_MS = 300_000L
         private const val STALE_AFTER_MS   = 3_600_000L
 
-        // Delegado a WeatherFormat (pura/testeable); se mantiene aquí por compatibilidad de API.
-        fun emojiDeWeathercode(code: Int): String = WeatherFormat.emojiDeWeathercode(code)
-
         fun cachedSnapshot(context: Context): WeatherSnapshot {
             val prefs = context.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
             val record = WeatherCacheStore(prefs).load()
@@ -162,7 +160,12 @@ class WeatherManager internal constructor(
         if (liberado.get()) return
         val coordinates = WeatherLocationPolicy.Coordinates(location.latitude, location.longitude)
         if (!coordinates.isValid()) return
-        lastGpsFix = WeatherLocationPolicy.GpsFix(coordinates, location.elapsedRealtimeNanos / 1_000_000L)
+        val fix = WeatherLocationPolicy.GpsFix(coordinates, location.elapsedRealtimeNanos / 1_000_000L)
+        synchronized(weatherReducerLock) {
+            if (fix.recentCoordinates(elapsedNowMs()) == null ||
+                lastGpsFix?.let { fix.sampledAtElapsedMs <= it.sampledAtElapsedMs } == true) return
+            lastGpsFix = fix
+        }
         val previous = lastFetchCoordinates
         if (previous == null || WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)) {
             lanzarPeticion(ignorarThrottle = false, throttleMs = GPS_THROTTLE_MS) {
@@ -317,7 +320,7 @@ class WeatherManager internal constructor(
 
         val newState = WeatherStateFactory.fromApi(
             tempCelsius = rawData.tempCelsius,
-            emoji = emojiDeWeathercode(rawData.weatherCode),
+            emoji = WeatherFormat.emojiDeWeathercode(rawData.weatherCode),
             weathercode = rawData.weatherCode,
             cityName = cityResolver.cachedCity(lat, lon) ?: "--",
             fahrenheit = usarFahrenheit,

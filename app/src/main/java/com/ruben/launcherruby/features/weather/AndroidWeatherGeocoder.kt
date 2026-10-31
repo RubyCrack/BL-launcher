@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.weather
 import android.content.Context
 import android.location.Geocoder
 import android.util.Log
+import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
@@ -22,7 +23,7 @@ internal class AndroidWeatherGeocoder internal constructor(
         val target = WeatherLocationPolicy.Coordinates(latitude, longitude)
         if (!target.isValid()) return null
         val lookup = platformLookup
-        val result = WeatherGeocoderDispatcher.run(timeoutMs = 3_000L) {
+        val result = executor.run(timeoutMs = 3_000L) {
             runCatching { lookup(latitude, longitude) }
         }
         result?.exceptionOrNull()?.let { error ->
@@ -38,6 +39,7 @@ internal class AndroidWeatherGeocoder internal constructor(
     }
 
     private companion object {
+        val executor = IsolatedBlockingCallExecutor("WeatherGeocoder")
         const val TAG = "WeatherManager"
         fun platformLookup(context: Context): (Double, Double) -> String? = { latitude, longitude ->
             if (!Geocoder.isPresent()) {

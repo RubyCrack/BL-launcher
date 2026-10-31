@@ -328,6 +328,7 @@ class WeatherRecoveryTest {
 
     private fun location(latitude: Double, longitude: Double) = Location("gps").apply {
         this.latitude = latitude; this.longitude = longitude
+        elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
     }
 
     private class Fixture {

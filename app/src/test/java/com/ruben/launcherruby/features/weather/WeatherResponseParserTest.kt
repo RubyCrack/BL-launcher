@@ -20,6 +20,17 @@ class WeatherResponseParserTest {
         .body("""{"current_weather":{"temperature":$temperature,"weathercode":3}}""".toResponseBody())
         .build().use(WeatherResponseParser::parse)
 
+    @Test fun absentOrInvalidConditionNeverInventsSunshine() {
+        for ((field, expected) in listOf("" to -1, ",\"weathercode\":null" to -1,
+            ",\"weathercode\":\"bad\"" to -1, ",\"weathercode\":3.0" to 3)) {
+            val response = Response.Builder()
+                .request(Request.Builder().url("https://example.test/weather").build())
+                .protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("{\"current_weather\":{\"temperature\":20$field}}".toResponseBody()).build()
+            assertEquals(field, WeatherReading(20, expected), response.use(WeatherResponseParser::parse))
+        }
+    }
+
     @Test fun rejectsOverflowNonFiniteAndUnsupportedAmbientTemperatures() {
         for (value in listOf("1e100", "-1e100", "1e309", "-1e309", "2147483648", "-2147483649", "100.01", "-100.01")) {
             val reading = parse(value)
