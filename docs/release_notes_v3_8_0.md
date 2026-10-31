@@ -3,13 +3,26 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, y el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, y la **modernización de autenticación e integración con Spotify**.
 >
-> Validada con **2.748 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28).
+> Validada con **2.771 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28).
 
 ---
 
 ## ✨ Novedades y Mejoras
+
+### 📐 Rebalanceo espacial y acabado estilizado en el Salpicadero (`ui/home`)
+- **Espaciado simétrico de 12dp en Salpicadero Clásico:** reestructuración de márgenes en `activity_home.xml` para garantizar una separación uniforme de 12dp entre filas y columnas, eliminando la compresión vertical de 4dp y evitando la colisión visual entre las esquinas redondeadas de 22dp alrededor de la barra de volumen.
+- **Acabado homogéneo en modo "Estilizado" (`HomeGraphicsQualityStyler`):** elevación de todas las tarjetas (`classicMusicCard`, `classicSpeedCard`, `classicVolumeCard`, `classicConnectivityCard`, `classicWeatherCard`, `classicSafeRouteCard` y `musicWidget`) con un fondo carbón mate `#23252A` tintado al 4% con el color de acento activo, bisel de 1dp nítido y gradiente vertical continuo al 6% en la superficie principal.
+- **Sincronización de la barra vertical lateral (`classicVerticalDock`):** adopción del mismo degradado vertical continuo (`Orientation.TOP_BOTTOM`) en modo estilizado e igualación de tono base a `@color/classic_surface` en modo estándar para una integración perfecta con el fondo.
+
+### 🎵 Viñeta difuminada de carátula y sincronización musical (`ui/home/music`)
+- **Viñeta ovalada con desvanecimiento al 47%:** implementación de máscara de viñeta suave (`0x78` en Card, `0x88` en Classic) en `HomeMusicBackdropRenderingPolicy` para fundir la carátula con el fondo de la tarjeta sin cortes rectangulares duros.
+- **Sincronización atómica de siguiente pista (`txtNextTrack`):** consolidación en una única emisión de estado para asegurar que el título y artista de la siguiente pista correspondan siempre de forma atómica a la canción en curso y con validación de `queueId`.
+
+### 🟢 Modernización de autenticación y conectividad con Spotify (`features/spotify`)
+- **Página local de retorno OAuth moderna:** rediseño visual de la página de retorno del servidor loopback local con paleta oscura, confirmación visual de conexión, estado claro de sondeo (*probe status*) y mecanismo asistido de retorno a la app.
+- **Exposición de destino activo y reloj de tiempo real:** seguimiento de dispositivo de reproducción activo (`activeDeviceDestination`) y uso de `SystemClock.elapsedRealtime` para evitar desajustes temporales en la caché de tokens de sesión.
 
 ### ⚡ Blindaje de sesiones multimedia ante ciclos de reposo MCU
 - **Aislamiento transaccional por revisión de potencia (`powerRevision`):** `MusicNativeSourceCoordinator` y `MusicManager` monitorizan el ciclo de energía de la placa base (`JancarMcuEventMonitor`). Si el vehículo entra en reposo profundo (*deep sleep*) o se produce un corte de contacto, cualquier solicitud de reanudación automática (`tryResumePackageInBackground`, `markAutoResumeLaunch`, `markStartupAutoLaunch`) o recuperación de radio OEM pendiente de la sesión previa queda invalidada de forma inmediata.
@@ -48,6 +61,10 @@ versionCode: 58
 
 ## 🛠️ Correcciones
 
+- **Elementos visuales pegados en el salpicadero clásico:** corrección de la asimetría 3:1 de espaciado vertical/horizontal mediante márgenes simétricos de 6dp por tarjeta (12dp totales entre componentes) y aireado del contorno de la barra de volumen.
+- **Inconsistencia de widgets en modo estilizado:** eliminación del desfase visual donde solo el velocímetro recibía color; ahora todos los widgets (`classicMusicCard`, `classicVolumeCard`, `classicConnectivityCard`, `classicWeatherCard`, `classicSafeRouteCard`) comparten acabado carbón mate (`#23252A`), borde definido y tinte ambiental unificado.
+- **Barra lateral izquierda con tono discordante:** alineación de orientación y color de `classicVerticalDock` con la superficie principal tanto en modo estándar (`@color/classic_surface`) como estilizado (`Orientation.TOP_BOTTOM` al 6%).
+- **Fuga de metadatos de audio y llamada en Bluetooth OEM:** purga atómica de títulos, contactos y duración al apagar el módulo Bluetooth Jancar.
 - **Reproducción fantasma tras corte de contacto:** cancelación definitiva de órdenes de reproducción pendientes de sesiones anteriores al detectar un cambio de revisión de energía (`powerRevision`).
 - **Llamadas IPC a servicios de radio en suspensión:** interrupción segura de reintentos de continuidad OEM si la placa base entra en reposo antes de completar la transacción Binder.
 - **Limpieza de estado en autoarranque:** purga atómica del controlador de espera (`autoResumeWaitController.clear()`) y anulación de paquetes pendientes de retorno al suspenderse el sistema.
@@ -61,9 +78,12 @@ versionCode: 58
 
 ## 🧪 Validación
 
-- **2.748 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.771 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
 - Compilación limpia de la aplicación debug y de la suite completa de pruebas unitarias y de integración en Android 9 (API 28).
-- Nuevas suites de pruebas unitarias añadidas en esta versión:
+- Nuevas suites de pruebas unitarias añadidas y actualizadas en esta versión:
+  - `MusicBackdropRenderingTest` (validación de máscara de viñeta al 47% y gradiente suave).
+  - `HomeMatteSurfaceTest` (contrato de bordes finos neutros y acabado mate sin overlays intrusivos).
+  - `HomeClassicLayoutContractTest` (contrato de espaciado, touch targets mínimos de 48/64dp y layout sin mapa).
   - `PerformanceTripPowerTest` (corte de viaje y descarte de muestras extemporáneas ante revisiones de energía de la MCU).
   - `TripBackgroundLifecycleTest` (aislamiento del tiempo transcurrido ante navegación en segundo plano).
   - `PerformanceThermalBudgetTest` (verificación de cadencia gráfica en tacómetro y relojes circulares bajo niveles WARM y HOT).
@@ -136,7 +156,30 @@ versionCode: 58
 - `LocationFusionEngine.kt`:
   - Uso de `gpsDtS` en la estimación de plausibilidad física (`plausibleM`).
 
+#### 6. Salpicadero y Calidad Gráfica (`ui/home/theme` & layout)
+- `HomeGraphicsQualityStyler.kt`:
+  - En modo `enhanced`, aplicación sistemática de `CLASSIC_CARD_ENHANCED_BASE = #23252A` con 4% de tinte de acento sobre todas las tarjetas de `CLASSIC_CARDS` y `musicWidget`.
+  - Intensificación de degradado superior en `classicMainSurface` del 3% al 6% de acento.
+  - `styleClassicDock`: orientación del degradado cambiada a `TOP_BOTTOM` con el mismo 6% de tinte ambiental y borde de 1dp.
+- `activity_home.xml`:
+  - Rebalanceo de márgenes verticales: incorporación de `marginBottom="6dp"` en tarjetas superiores, `marginTop="6dp"` y `marginBottom="6dp"` en tarjeta de volumen, y `marginTop="6dp"` en tarjetas inferiores.
+  - Generación de un espacio uniforme de 12dp en todos los ejes, separando limpiamente el radio de esquina de 22dp entre componentes.
+- `bg_classic_dock_rail.xml`:
+  - Color sólido unificado a `@color/classic_surface` para correspondencia visual idéntica con el fondo principal en modo estándar.
+
+#### 7. Música y Spotify (`ui/home/music` & `features/spotify`)
+- `HomeMusicBackdropRenderingPolicy.kt`:
+  - Ajuste de opacidad de máscara de desvanecimiento de borde (*vignette*) al 47% (`0x78` para Card, `0x88` para Classic) para fundir la carátula suavemente con el fondo oscuro.
+- `ClassicMusicPanelLayout.kt`:
+  - Emisión atómica sincronizada de `txtNextTrack` con validación de `queueId` para evitar carreras entre metadatos de pista actual y pista siguiente.
+- `SpotifyAuthLoopbackServer.kt` & `SettingsSpotifyAccountController.kt`:
+  - Servidor loopback con interfaz HTML moderna en tema oscuro, confirmación visual de conexión y manejo explícito de estados de sondeo (*probe status*).
+  - Exposición de destino activo de dispositivo y uso de `elapsedRealtime` para la expiración de caché de sesión.
+
 ### Nuevas Suites de Pruebas
+- `app/src/test/java/com/ruben/launcherruby/ui/views/MusicBackdropRenderingTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/home/theme/HomeMatteSurfaceTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicLayoutContractTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/PerformanceTripPowerTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/TripBackgroundLifecycleTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/views/PerformanceThermalBudgetTest.kt`
