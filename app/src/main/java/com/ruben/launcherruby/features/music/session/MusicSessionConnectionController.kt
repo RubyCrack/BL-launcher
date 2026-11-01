@@ -248,6 +248,24 @@ internal class MusicSessionConnectionController(
         }
     }
 
+    private var diagnosticToken = -1L
+    private var diagnosticEvents = 0
+
+    private fun recordCallback(event: String, metadata: MediaMetadata? = null, queueSize: Int? = null) {
+        val logger = com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+        if (!logger.isAcceptingEvents) return
+        if (diagnosticToken != logger.activeSessionToken) {
+            diagnosticToken = logger.activeSessionToken
+            diagnosticEvents = 0
+        }
+        if (diagnosticEvents >= 120) return
+        diagnosticEvents++
+        logger.log("MUSIC_CALLBACK event=$event seq=$diagnosticEvents elapsedMs=${android.os.SystemClock.elapsedRealtime()} " +
+            "titlePresent=${!metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()} " +
+            "artistPresent=${!metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).isNullOrBlank()} " +
+            "mediaIdPresent=${!metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).isNullOrBlank()} queueSize=$queueSize")
+    }
+
     private fun mediaCallback(
         controller: MediaController,
         lease: MusicSessionCallbackLeaseGate.Lease<MediaSession.Token>
@@ -256,6 +274,7 @@ internal class MusicSessionConnectionController(
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                recordCallback("metadata", metadata)
                 onMetadataChanged(controller)
             }
         }
@@ -267,6 +286,7 @@ internal class MusicSessionConnectionController(
                     connect(candidates)
                 }
                 if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                    recordCallback("playback")
                     onPlaybackChanged(controller)
                 }
             }
@@ -280,6 +300,7 @@ internal class MusicSessionConnectionController(
 
         override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                recordCallback("queue", queueSize = queue?.size)
                 onQueueChanged(controller)
             }
         }

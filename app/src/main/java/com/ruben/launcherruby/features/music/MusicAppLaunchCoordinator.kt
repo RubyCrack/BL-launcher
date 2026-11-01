@@ -9,13 +9,11 @@ internal class MusicAppLaunchCoordinator(
     private val selectPackage: (String) -> Unit,
     private val launchPackage: (String) -> Boolean,
     private val armAutoResume: (String) -> Unit,
-    private val cancelAutoResume: (String) -> Unit
+    private val cancelAutoResume: () -> Unit
 ) {
     fun launch(packageName: String, mode: MusicAppLaunchMode): Boolean {
+        if (mode == MusicAppLaunchMode.MANUAL_OPEN) cancelAutoResume()
         selectPackage(packageName)
-        if (mode == MusicAppLaunchMode.MANUAL_OPEN) {
-            cancelAutoResume(packageName)
-        }
         val launched = launchPackage(packageName)
         if (launched && mode == MusicAppLaunchMode.AUTO_RESUME) {
             armAutoResume(packageName)

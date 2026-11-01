@@ -171,7 +171,7 @@ class HomeSpotifyLibraryRenderingTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
         try {
             for(theme in listOf("Light","Dark","Sky Glass","Rose Dusk","Arctic Drive","Emerald Night","Midnight Drive","Sport Red","Cyber Purple")) {
-                val gateway=Gateway(); val accounts=accounts()
+                val gateway=Gateway().apply { deviceName = "Móvil" }; val accounts=accounts()
                 lateinit var controller:HomeSpotifyLibraryController
                 lateinit var model:HomeSpotifyLibraryModel
                 lateinit var access:View
@@ -203,6 +203,9 @@ class HomeSpotifyLibraryRenderingTest {
                     assertTrue(content.width>=312*activity.resources.displayMetrics.density); assertTrue(content.height>=292*activity.resources.displayMetrics.density)
                     assertEquals("Suena ahora",content.findViewById<android.widget.TextView>(R.id.spotifyPlaylistContext).text.toString())
                     assertEquals("Artista actual",content.findViewById<android.widget.TextView>(R.id.spotifyQueueArtist).text.toString())
+                    val destination=content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel)
+                    assertTrue(destination.isShown)
+                    assertTrue(destination.text.toString().contains("Destino: Móvil"))
                     val list=content.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
                     assertTrue(list.layoutManager is androidx.recyclerview.widget.LinearLayoutManager)
                     val item=list.findViewHolderForAdapterPosition(0)!!.itemView
@@ -216,7 +219,7 @@ class HomeSpotifyLibraryRenderingTest {
                     assertEquals((64*activity.resources.displayMetrics.density+.5f).toInt(),item.height)
                     assertTrue(artist.top-title.bottom>=6*activity.resources.displayMetrics.density)
                     assertTrue(artist.bottom<=item.height); assertTrue(content.findViewById<View>(R.id.spotifyQueueTab).isSelected)
-                    assertEquals("Actual",content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString())
+                    assertEquals("Actual · Destino: Móvil",content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString())
                     assertEquals("01",item.findViewById<android.widget.TextView>(R.id.spotifyQueueNumber).text.toString())
                     val inter=activity.resources.getFont(R.font.inter)
                     val libraryTab=content.findViewById<android.widget.TextView>(R.id.spotifyLibraryTab)
@@ -287,7 +290,7 @@ class HomeSpotifyLibraryRenderingTest {
                 instrumentation.runOnMainSync {
                     assertEquals(4,gateway.queueCalls); assertEquals(1,gateway.skips)
                     val content=popup().contentView
-                    assertTrue(content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString()=="Última lectura")
+                    assertTrue(content.findViewById<android.widget.TextView>(R.id.spotifyCurrentLabel).text.toString()=="Última lectura · Destino: Móvil")
                     assertFalse(content.findViewById<View>(R.id.spotifyQueueNext).isEnabled)
                     gateway.queueFailure=null
                 }

@@ -15,7 +15,7 @@ class MusicAppLaunchCoordinatorTest {
             selectPackage = { selectedPackages.add(it) },
             launchPackage = { true },
             armAutoResume = { autoResumePackages.add(it) },
-            cancelAutoResume = { cancelledPackages.add(it) }
+            cancelAutoResume = { cancelledPackages.add("all") }
         )
 
         val launched = coordinator.launch("com.spotify.music", MusicAppLaunchMode.MANUAL_OPEN)
@@ -23,7 +23,20 @@ class MusicAppLaunchCoordinatorTest {
         assertTrue(launched)
         assertEquals(listOf("com.spotify.music"), selectedPackages)
         assertTrue(autoResumePackages.isEmpty())
-        assertEquals(listOf("com.spotify.music"), cancelledPackages)
+        assertEquals(listOf("all"), cancelledPackages)
+    }
+
+    @Test fun manualChoiceCancelsOldRequestsBeforeSelectionEvenIfLaunchFails() {
+        for (success in listOf(true, false)) {
+            val pending = com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator(30_000, 3_000, 5)
+            pending.mark("A", 1L)
+            val launch = MusicAppLaunchCoordinator(
+                selectPackage = { assertFalse(pending.hasPendingRequests()) },
+                launchPackage = { success }, armAutoResume = {}, cancelAutoResume = { pending.clear() })
+            assertEquals(success, launch.launch("B", MusicAppLaunchMode.MANUAL_OPEN))
+            assertEquals(com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator.Action.WAIT,
+                pending.evaluate("A", false, true, 3_000).action)
+        }
     }
 
     @Test fun automaticOpen_armsAutoResumeAfterSuccessfulLaunch() {

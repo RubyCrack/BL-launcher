@@ -324,6 +324,8 @@ class MusicManager(
         currentSession = { autoResumeSession(controladorActivo) }
     )
     private var lastMetadataDiagnostic: String? = null
+    private var metadataDiagnosticToken = -1L
+    private var metadataDiagnosticEvents = 0
     private val nativeSourceCoordinator = MusicNativeSourceCoordinator(
         scopeProvider = { scope },
         isCurrentGeneration = { it == lifecycleGeneration.get() },
@@ -362,8 +364,8 @@ class MusicManager(
             JancarAppCatalog.launch(context, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
         },
         armAutoResume = ::markAutoResumeLaunch,
-        cancelAutoResume = { packageName ->
-            autoResumeWaitController.cancel(packageName, "manual_cancel")
+        cancelAutoResume = {
+            autoResumeWaitController.clear()
             nativeSourceCoordinator.cancelNativeRadioAutoReturn()
         }
     )
@@ -959,10 +961,20 @@ class MusicManager(
         status: PlaybackStatus
     ) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        val diagnostic = "pkg=${packageName.ifBlank { "--" }} origin=$origin status=$status"
+        if (metadataDiagnosticToken != CanBusDiagnosticLogger.activeSessionToken) {
+            metadataDiagnosticToken = CanBusDiagnosticLogger.activeSessionToken
+            metadataDiagnosticEvents = 0
+            lastMetadataDiagnostic = null
+        }
+        if (metadataDiagnosticEvents >= 120) return
+        val state = _state.value
+        val diagnostic = "pkg=${packageName.ifBlank { "--" }} origin=$origin status=$status " +
+            "revision=${_artworkPublication.value.source.revision} titlePresent=${state.titulo.isNotBlank()} " +
+            "artistPresent=${state.artista.isNotBlank()} nextKnown=${state.nextTrack != null}"
         if (diagnostic == lastMetadataDiagnostic) return
         lastMetadataDiagnostic = diagnostic
-        CanBusDiagnosticLogger.log("MUSIC_METADATA $diagnostic")
+        metadataDiagnosticEvents++
+        CanBusDiagnosticLogger.log("MUSIC_METADATA elapsedMs=${SystemClock.elapsedRealtime()} $diagnostic")
     }
 
     private fun obtenerNombreApp(packageName: String): String =

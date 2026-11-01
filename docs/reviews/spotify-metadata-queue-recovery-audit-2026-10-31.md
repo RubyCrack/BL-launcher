@@ -101,3 +101,24 @@ Las pruebas existentes en verde no verifican los casos nuevos descritos arriba. 
 2. Corregir recuperación de STORAGE y reloj de caché; ambos admiten cambios pequeños y pruebas dirigidas.
 3. Capturar una transición DJ real y resolver el artista según la entrada observada.
 4. Mostrar el dispositivo activo y, solo con identidad verificada, valorar un respaldo REST acotado para datos locales ausentes.
+
+## Resolución y verificación — 2026-11-01
+
+Los cuatro hallazgos están corregidos en el estado integrado por Antigravity (HEAD `2dd4c539`):
+
+- Las identidades de cola y canción contradictorias devuelven «Siguiente» desconocido.
+- La siguiente pista se publica dentro de MusicState; se ha eliminado su flujo/observador independiente. El texto espera a que título y subtítulo de la transición estén aplicados antes de mostrarla.
+- Ajustes permite volver a leer las credenciales después de STORAGE, conservando los errores de consentimiento que deben permanecer visibles.
+- SpotifyServices inyecta elapsedRealtime para que las cachés caduquen durante suspensión profunda.
+- El parser, modelo y panel REST conservan y muestran el dispositivo activo como «Destino». La cola consulta el estado de reproducción con trabajo paralelo y cancelable, sin sondeo periódico.
+
+Se conservaron los cambios posteriores de Antigravity en dashboard y viñeta. En la reanudación solo se completó la prueba de presentación del destino remoto: Classic y Card, nueve temas, etiqueta visible tanto en datos actuales como en una lectura anterior. No se cambió código de producción.
+
+Validación del estado integrado:
+
+- `./gradlew testDebugUnitTest assembleDebug`: **2.771 pruebas, cero fallos/errores/omitidas**, APK debug compilado. Estos pasos terminaron correctamente antes de que el primer intento instrumentado detectara que no había dispositivo conectado.
+- Tras iniciar el AVD existente RADIO_C4/API 28, `connectedDebugAndroidTest` con `MusicManagerSourceTransitionsTest`, `SpotifyApiClientTest`, `HomeSpotifyLibraryRenderingTest` y `SettingsSpotifyConnectionTest`: **50 pruebas sin fallos**, BUILD SUCCESSFUL en 1 min 36 s. Las expectativas antiguas de las etiquetas se adaptaron al nuevo caso de dispositivo remoto.
+- Inspección de la captura de prueba: «Actual · Destino: Móvil» visible y sin recorte en el panel Card oscuro.
+- Revisión independiente sin regresiones concretas encontradas; su observación sobre falta de comprobación visual del destino quedó cubierta. `git diff --check` correcto. Graphify actualizado por AST, sin cambios de topología; conserva avisos de extracción parcial/no modelada.
+
+Los casos de suspensión simulada, lectura fallida recuperada, IDs contradictorios, ambos órdenes de transición en MusicManager y animaciones tardías tienen pruebas. Sigue pendiente reproducir el retraso del artista con Spotify DJ real y comprobar un sueño/despertar físico de la radio; no se ha introducido un diagnóstico de DJ basado en heurísticas.
