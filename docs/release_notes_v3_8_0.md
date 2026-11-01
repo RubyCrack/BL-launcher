@@ -3,20 +3,24 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música manualmente**, y la **modernización de autenticación e integración con Spotify**.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, y la **modernización de autenticación e integración con Spotify**.
 >
-> Validada con **2.776 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
+> Validada con **2.779 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
 
 ---
 
 ## ✨ Novedades y Mejoras
+
+### 🛡️ Recuperación ante fallos de persistencia de perfil (`ui/main`)
+- **Desbloqueo de interfaz ante error de E/S (`onLaunchFailure`):** si la escritura del perfil seleccionado falla en el almacenamiento (`IOException`), `MainActivity` cancela de inmediato la puerta de selección (`profileLaunchGate.cancelSelection()`), desactiva las animaciones de transición y restaura el selector visual (`restaurarEstadoVisual()`), evitando que la pantalla quede bloqueada o con botones invisibles y permitiendo al usuario reintentar la selección de inmediato.
 
 ### 🌡️ Caducidad independiente de Temperatura Exterior CAN (`hardware/canbus`)
 - **Sellado temporal propio (`nativeAmbientAtMs`):** `JancarCanBusClient` fecha exclusivamente las muestras con temperatura exterior válida (`lastAmbientAtMs`), en lugar de heredar la edad de la trama completa del cuadro de instrumentos.
 - **Expiración desacoplada de Velocidad y RPM:** `CarTelemetryManager` y `CarTelemetryStateReducer` evalúan la frescura de la temperatura exterior de forma independiente. Si el sensor de temperatura deja de emitir o se desconecta, expira limpiamente al estado desconocido tras el tiempo límite (`SOURCE_TIMEOUT_MS`) y conmuta al proveedor meteorológico de respaldo, incluso si el vehículo sigue circulando y transmitiendo velocidad o revoluciones recientes.
 - **Coexistencia multi-fuente segura:** la recepción de temperatura exterior válida vía iCar o broadcasts CAN libera la marca nativa, evitando que la expiración de una lectura nativa previa anule datos vigentes de otra interfaz.
 
-### 🎵 Cancelación preventiva al cambiar manualmente de App de Música (`features/music`)
+### 🎵 Cancelación preventiva de música en navegación y selección (`features/music`)
+- **Cancelación al abrir el cajón de aplicaciones (`HomeDockController`):** al pulsar el botón de aplicaciones (`btnApps`) en el dock de inicio, se invoca preventivamente `cancelPendingAutoResume()` antes de navegar a `AppsActivity`, garantizando que ninguna orden de auto-reproducción previa interfiera mientras el usuario explora otras aplicaciones del vehículo.
 - **Purga de reanudaciones pendientes:** `MusicAppLaunchCoordinator` purga de forma atómica todas las solicitudes de reanudación automática encoladas (`autoResumeWaitController.clear()`) cuando el usuario selecciona manualmente otra aplicación musical (`MANUAL_OPEN`), evitando que una app previamente descartada intente reproducir en segundo plano más tarde.
 - **Trazabilidad diagnóstica acotada:** `MusicSessionConnectionController` y `MusicManager` registran eventos de sesión multimedia (metadatos, estado de reproducción y cola) con límite estricto de 120 eventos por sesión, marcas de tiempo monótonas y sin exponer cadenas de texto privadas ni identificadores crudos.
 
@@ -70,6 +74,8 @@ versionCode: 58
 
 ## 🛠️ Correcciones
 
+- **Bloqueo visual en selector de perfiles tras error de E/S:** recuperación automática mediante `onLaunchFailure` en `MainActivity` cancelando la puerta de selección y restaurando la visibilidad del selector ante excepciones de escritura.
+- **Reanudación residual al acceder al cajón de aplicaciones:** purga preventiva de solicitudes de reproducción en espera al pulsar el botón de aplicaciones del dock (`HomeDockController.btnApps`).
 - **Temperatura exterior CAN congelada tras corte o fallo de sensor:** cómputo desacoplado de frescura con `nativeAmbientAtMs`; la lectura caduca a desconocido tras el timeout aunque el vehículo siga emitiendo velocidad o RPM activas.
 - **Reanudación involuntaria de app musical descartada:** cancelación atómica del controlador de espera (`autoResumeWaitController.clear()`) al seleccionar manualmente otra fuente de música en `MANUAL_OPEN`.
 - **Elementos visuales pegados en el salpicadero clásico:** corrección de la asimetría 3:1 de espaciado vertical/horizontal mediante márgenes simétricos de 6dp por tarjeta (12dp totales entre componentes) y aireado del contorno de la barra de volumen.
@@ -89,10 +95,12 @@ versionCode: 58
 
 ## 🧪 Validación
 
-- **2.776 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.779 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
 - **43 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
 - Compilación limpia de la aplicación debug y de la suite completa de pruebas unitarias y de integración en Android 9 (API 28).
 - Nuevas suites de pruebas unitarias e instrumentadas añadidas y actualizadas en esta versión:
+  - `MainSelectionFailureRegressionTest` (recuperación de interfaz y reintento de selección ante fallos de persistencia en disco).
+  - `MainDrawerLifecycleContractTest` (orden de llamada de cancelación de auto-reanudación previa a la apertura de `AppsActivity`).
   - `CarTelemetryManagerSampleFreshnessTest` (caducidad de temperatura exterior con reloj inyectado, desconexión y velocidad activa).
   - `CarTelemetryStateReducerTest` (expiración independiente de temperatura exterior nativa frente a fallbacks).
   - `NativeCanTelemetryReducerTest` (admisión y rechazo de temperatura ambiental sin alterar otros sensores).
@@ -188,8 +196,10 @@ versionCode: 58
 - `MusicAppLaunchCoordinator.kt`:
   - `launch(packageName, mode)` purga `cancelAutoResume()` ante `MusicAppLaunchMode.MANUAL_OPEN`.
 - `MusicManager.kt`:
-  - `cancelAutoResume` invoca `autoResumeWaitController.clear()` atómico.
+  - Método público `cancelPendingAutoResume()` que encadena `autoResumeWaitController.clear()` y `cancelAutoResumeReturn()`.
   - Registro acotado de diagnóstico `MUSIC_METADATA` limitado a 120 eventos por sesión sin exponer datos privados.
+- `HomeDockController.kt`:
+  - Invocación de `cancelPendingAutoResume()` al pulsar `btnApps` previo a la navegación al cajón de aplicaciones.
 - `MusicSessionConnectionController.kt`:
   - `recordCallback` registra transiciones de metadatos, reproducción y cola de reproducción con identificador secuencial y tiempo monótono.
 - `HomeMusicBackdropRenderingPolicy.kt`:
@@ -212,7 +222,15 @@ versionCode: 58
 - `CanBroadcastTelemetryReducer.kt` & `IcarTelemetryReducer.kt`:
   - Actualización y coexistencia de `nativeAmbientAtMs` ante tramas broadcast o decodificadores iCar.
 
+#### 9. Selector de Perfiles y Resiliencia de UI (`ui/main/profile`)
+- `MainActivity.kt`:
+  - Manejador `recuperarSelectorTrasError()` que anula la puerta de selección, desactiva animaciones y restablece el estado visual e interactivo de los perfiles.
+- `MainProfileLaunchController.kt`:
+  - Propagación del callback `onLaunchFailure` ante excepciones `IOException` al persistir el perfil activo en disco.
+
 ### Nuevas Suites de Pruebas
+- `app/src/test/java/com/ruben/launcherruby/ui/main/profile/MainSelectionFailureRegressionTest.java`
+- `app/src/test/java/com/ruben/launcherruby/ui/activities/MainDrawerLifecycleContractTest.kt`
 - `app/src/androidTest/java/com/ruben/launcherruby/hardware/canbus/CarTelemetryManagerSampleFreshnessTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/hardware/canbus/state/CarTelemetryStateReducerTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/hardware/canbus/state/NativeCanTelemetryReducerTest.kt`

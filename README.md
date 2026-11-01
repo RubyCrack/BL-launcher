@@ -180,7 +180,7 @@ BlackBird Launcher aplica políticas estrictas de privacidad por diseño en ento
 
 ## Entorno de Desarrollo y Verificación
 
-El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.770 pruebas automatizadas (2.776 pruebas unitarias)** más suites instrumentadas de ciclo de vida (43 pruebas en hardware API 28):
+El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.770 pruebas automatizadas (2.779 pruebas unitarias)** más suites instrumentadas de ciclo de vida (43 pruebas en hardware API 28):
 
 ```bash
 # Compilación de la variante de desarrollo
