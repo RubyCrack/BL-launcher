@@ -39,6 +39,9 @@ internal enum class HomeMapStatusMessage {
     MAP_LOADING,
     MAP_UNCONFIRMED,
     GPS_DISABLED,
+    GPS_PERMISSION_REQUIRED,
+    GPS_PROVIDERS_DISABLED,
+    GPS_UNAVAILABLE,
     GPS_WAITING,
     GPS_STALE,
 }
@@ -71,6 +74,9 @@ internal object HomeMapStatusPolicy {
 
         return when (gpsStatus) {
             HomeGpsStatus.DISABLED -> HomeMapStatusMessage.GPS_DISABLED
+            HomeGpsStatus.PERMISSION_REQUIRED -> HomeMapStatusMessage.GPS_PERMISSION_REQUIRED
+            HomeGpsStatus.PROVIDERS_DISABLED -> HomeMapStatusMessage.GPS_PROVIDERS_DISABLED
+            HomeGpsStatus.UNAVAILABLE -> HomeMapStatusMessage.GPS_UNAVAILABLE
             HomeGpsStatus.WAITING -> HomeMapStatusMessage.GPS_WAITING
             HomeGpsStatus.STALE -> HomeMapStatusMessage.GPS_STALE
             HomeGpsStatus.INACTIVE,
@@ -541,6 +547,9 @@ class HomeMapPresentationController(
         HomeMapStatusMessage.MAP_LOADING -> R.string.map_status_map_loading
         HomeMapStatusMessage.MAP_UNCONFIRMED -> R.string.map_status_map_unconfirmed
         HomeMapStatusMessage.GPS_DISABLED -> R.string.map_status_gps_disabled
+        HomeMapStatusMessage.GPS_PERMISSION_REQUIRED -> R.string.map_status_gps_permission
+        HomeMapStatusMessage.GPS_PROVIDERS_DISABLED -> R.string.map_status_gps_providers_disabled
+        HomeMapStatusMessage.GPS_UNAVAILABLE -> R.string.map_status_gps_unavailable
         HomeMapStatusMessage.GPS_WAITING -> R.string.map_status_gps_waiting
         HomeMapStatusMessage.GPS_STALE -> R.string.map_status_gps_stale
     }

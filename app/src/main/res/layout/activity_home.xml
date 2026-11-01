@@ -919,7 +919,7 @@
                     android:textColor="@color/classic_text_secondary"
                     android:textSize="14sp"
                     android:textStyle="bold"
-                    tools:text="CAN/CACHE" />
+                    tools:text="Vehículo" />
 
                 <TextView
                     android:id="@+id/txtWeatherDescription"

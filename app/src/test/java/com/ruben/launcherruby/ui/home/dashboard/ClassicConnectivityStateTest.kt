@@ -4,6 +4,7 @@ import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ClassicConnectivityStateTest {
@@ -30,7 +31,8 @@ class ClassicConnectivityStateTest {
     }
 
     @Test fun disabledGpsCannotAdvertiseAValidFix() {
-        assertEquals(noFix, ClassicConnectivityState.gpsRow(HomeGpsStatus.DISABLED, locked, 5f))
+        assertEquals(ClassicConnectionRow("GPS", "Desactivado", ClassicSignalLevel.NONE),
+            ClassicConnectivityState.gpsRow(HomeGpsStatus.DISABLED, locked, 5f))
     }
 
     @Test fun waitingForGpsDoesNotAdvertiseThePreviousSession() {
@@ -87,9 +89,12 @@ class ClassicConnectivityStateTest {
     }
 
     @Test fun everyNonFreshStateDegradesEverySatelliteQuality() {
-        for (status in listOf(HomeGpsStatus.STALE, HomeGpsStatus.INACTIVE, HomeGpsStatus.DISABLED, HomeGpsStatus.WAITING)) {
+        for (status in HomeGpsStatus.entries.filter { it != HomeGpsStatus.FRESH }) {
             for (quality in GnssFixQuality.values()) {
-                assertEquals(noFix, ClassicConnectivityState.gpsRow(status, locked.copy(quality = quality), 5f))
+                val row = ClassicConnectivityState.gpsRow(status, locked.copy(quality = quality), 5f)
+                assertEquals(ClassicSignalLevel.NONE, row.level)
+                assertFalse(row.detail.contains("sat"))
+                assertFalse(row.detail.contains(" m"))
             }
         }
     }

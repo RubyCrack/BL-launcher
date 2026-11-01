@@ -25,16 +25,15 @@ object HomeWeatherUiMapper {
 
     private fun resolveWeatherDesc(weathercode: Int, stale: Boolean): String {
         // Fuente única de verdad del mapeo weathercode→descripción (compartida con el emoji).
-        val desc = WeatherFormat.condicionDeWeathercode(weathercode).descripcion
-        return if (stale) "$desc · cache" else desc
+        val desc = if (weathercode < 0) "Sin datos del tiempo" else WeatherFormat.condicionDeWeathercode(weathercode).descripcion
+        return if (stale) "$desc · guardado" else desc
     }
 
     private fun resolveSourceLabel(state: WeatherManager.WeatherState): String {
         return when {
-            state.fuenteCanbus && state.stale -> "CAN/CACHE"
-            state.fuenteCanbus -> "CAN"
-            state.stale || state.fromCache -> "CACHE"
-            else -> "API"
+            state.fuenteCanbus -> "Vehículo"
+            state.stale || state.fromCache -> "Último dato"
+            else -> "Tiempo"
         }
     }
 

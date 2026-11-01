@@ -37,7 +37,7 @@ class HomeCardWeatherRenderingTest {
     @Test fun duplicateWeatherDoesNotRewriteTextAndSourceChangesRemainVisible() {
         instrumentation.runOnMainSync {
             val f = fixture()
-            val state = WeatherUiState(textoCorto = "15°", weatherDesc = "Nubes", cityName = "Madrid", sourceLabel = "API")
+            val state = WeatherUiState(textoCorto = "15°", weatherDesc = "Nubes", cityName = "Madrid", sourceLabel = "Tiempo")
             f.controller.renderWeather(state)
             var writes = 0
             val watcher = object : TextWatcher {
@@ -49,9 +49,9 @@ class HomeCardWeatherRenderingTest {
                 .forEach { it.addTextChangedListener(watcher) }
             repeat(20) { f.controller.renderWeather(state) }
             assertEquals(0, writes)
-            f.controller.renderWeather(state.copy(sourceLabel = "CAN", sourceColor = Color.CYAN, staleAlpha = 0.62f))
+            f.controller.renderWeather(state.copy(sourceLabel = "Vehículo", sourceColor = Color.CYAN, staleAlpha = 0.62f))
             assertEquals(1, writes)
-            assertEquals("CAN", f.binding.txtTempSourceLabel.text.toString())
+            assertEquals("Vehículo", f.binding.txtTempSourceLabel.text.toString())
             assertEquals(Color.CYAN, f.binding.txtTempSourceLabel.currentTextColor)
             assertEquals(0.62f, f.binding.txtTiempoDock.alpha, 0f)
         }
@@ -60,10 +60,10 @@ class HomeCardWeatherRenderingTest {
     @Test fun weatherProjectionPreservesDockLabelsColorsAlphaAndDisplayUnits() {
         instrumentation.runOnMainSync {
             val f = fixture()
-            for ((source, alpha) in listOf("API" to 1f, "CAN" to 1f, "CACHE" to 0.62f, "CAN/CACHE" to 0.62f)) {
+            for ((source, alpha) in listOf("Tiempo" to 1f, "Vehículo" to 1f, "Último dato" to 0.62f, "Vehículo" to 0.62f)) {
                 for (temperature in listOf("15°", "59°", "--°")) {
                     val state = WeatherUiState(tempStr = temperature, textoCorto = "☁ $temperature",
-                        weatherDesc = if (alpha == 1f) "Nubes" else "Nubes · cache",
+                        weatherDesc = if (alpha == 1f) "Nubes" else "Nubes · guardado",
                         sourceLabel = source, sourceColor = Color.CYAN, staleAlpha = alpha,
                         cityName = "Madrid", backgroundColor = 0xCC123456.toInt())
                     f.controller.renderWeather(state)
@@ -95,7 +95,7 @@ class HomeCardWeatherRenderingTest {
             f.controller.renderWeather(cold)
             assertEquals(HomeArtworkAccentPolicy.weatherBackgroundColor(cold.backgroundColor, green),
                 f.binding.weatherWidget.cardBackgroundColor.defaultColor)
-            val warm = cold.copy(textoCorto = "☀ 30°", weatherDesc = "Despejado · cache", sourceLabel = "CACHE",
+            val warm = cold.copy(textoCorto = "☀ 30°", weatherDesc = "Despejado · guardado", sourceLabel = "Último dato",
                 cityName = "Madrid", staleAlpha = 0.62f, backgroundColor = 0xCC442211.toInt())
             f.controller.renderWeather(warm)
             f.controller.updateWeatherSurfaceAccent(purple)

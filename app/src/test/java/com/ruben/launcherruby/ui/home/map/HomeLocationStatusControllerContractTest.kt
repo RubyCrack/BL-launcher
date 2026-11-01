@@ -91,7 +91,7 @@ class HomeLocationStatusControllerContractTest {
     }
 
     @Test
-    fun exhaustedProviderRegistrationFallbackPublishesDisabled() {
+    fun exhaustedProviderRegistrationFallbackPublishesUnavailable() {
         val source = File(
             "src/main/java/com/ruben/launcherruby/ui/home/map/HomeLocationStatusController.kt"
         ).readText()
@@ -100,6 +100,6 @@ class HomeLocationStatusControllerContractTest {
         ).substringBefore("return true")
 
         assertTrue(registration.contains("if (registeredProvider == null)"))
-        assertTrue(registration.contains("publishHomeGpsStatus(HomeGpsStatus.DISABLED)"))
+        assertTrue(registration.contains("publishHomeGpsStatus(HomeGpsStatus.UNAVAILABLE)"))
     }
 }

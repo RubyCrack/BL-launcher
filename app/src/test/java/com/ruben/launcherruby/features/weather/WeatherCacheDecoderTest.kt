@@ -39,8 +39,8 @@ class WeatherCacheDecoderTest {
         val state = WeatherStateFactory.fromCache(record, fahrenheit = false, stale = true)
         val ui = com.ruben.launcherruby.ui.home.HomeWeatherUiMapper.map(state)
         assertEquals("0°", ui.tempStr)
-        assertEquals("CACHE", ui.sourceLabel)
-        assertEquals("Tiempo · cache", ui.weatherDesc)
+        assertEquals("Último dato", ui.sourceLabel)
+        assertEquals("Sin datos del tiempo · guardado", ui.weatherDesc)
     }
 
     @Test

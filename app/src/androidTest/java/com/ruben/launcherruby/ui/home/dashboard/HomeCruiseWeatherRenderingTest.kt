@@ -33,7 +33,7 @@ class HomeCruiseWeatherRenderingTest {
 
     @Test fun sourceColorOnlyChangeRepaintsWithoutChangingLabelsOrAlpha() = withPanel { binding, panel ->
         val live = WeatherUiState(tempStr = "25°", weatherDesc = "Nubes", cityName = "Madrid",
-            sourceLabel = "CAN", sourceColor = 0xFF4CAF50.toInt(), staleAlpha = 1f)
+            sourceLabel = "Vehículo", sourceColor = 0xFF4CAF50.toInt(), staleAlpha = 1f)
         panel.onWeatherUi(live)
         assertEquals(live.sourceColor, binding.txtWeatherSourceCruise.currentTextColor)
 
@@ -55,13 +55,13 @@ class HomeCruiseWeatherRenderingTest {
             override fun afterTextChanged(s: Editable?) = Unit
         })
         val first = WeatherUiState(tempStr = "20°", weatherDesc = "Nubes", cityName = "Madrid",
-            sourceLabel = "API", sourceColor = 0x66FFFFFF)
+            sourceLabel = "Tiempo", sourceColor = 0x66FFFFFF)
         panel.onWeatherUi(first)
         assertEquals(1, writes)
         repeat(20) { panel.onWeatherUi(first) }
         assertEquals(1, writes)
-        val changed = first.copy(tempStr = "68°", weatherDesc = "Nubes · cache", cityName = "Toledo",
-            sourceLabel = "CACHE", staleAlpha = 0.62f, sourceColor = 0xFFFFAB40.toInt())
+        val changed = first.copy(tempStr = "68°", weatherDesc = "Nubes · guardado", cityName = "Toledo",
+            sourceLabel = "Último dato", staleAlpha = 0.62f, sourceColor = 0xFFFFAB40.toInt())
         panel.onWeatherUi(changed)
         assertEquals(2, writes)
         assertPresentation(binding, changed)

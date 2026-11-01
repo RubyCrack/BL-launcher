@@ -22,12 +22,12 @@ class HomeWeatherUiMapperTest {
         val can = HomeWeatherUiMapper.map(WeatherStateFactory.fromCanbus(0, WeatherState(), false))
         assertEquals("0°", can.tempStr)
         assertEquals("0°C", can.textoCorto)
-        assertEquals("CAN", can.sourceLabel)
-        assertEquals("Tiempo", can.weatherDesc)
+        assertEquals("Vehículo", can.sourceLabel)
+        assertEquals("Sin datos del tiempo", can.weatherDesc)
         assertEquals(R.drawable.ic_weather_cloudy, can.iconRes)
         val api = HomeWeatherUiMapper.map(WeatherStateFactory.fromApi(0, "☀️", 0, "Madrid", false, 123L))
         assertEquals("0°", api.tempStr)
-        assertEquals("API", api.sourceLabel)
+        assertEquals("Tiempo", api.sourceLabel)
         assertEquals("Soleado", api.weatherDesc)
     }
 
@@ -42,8 +42,8 @@ class HomeWeatherUiMapperTest {
         assertEquals(
             WeatherUiState(
                 tempStr = "59°", emoji = "custom", iconRes = R.drawable.ic_weather_fog,
-                staleAlpha = 0.62f, textoCorto = "59°F", weatherDesc = "Niebla · cache",
-                sourceLabel = "CAN/CACHE", sourceColor = 0xFFFFAB40.toInt(),
+                staleAlpha = 0.62f, textoCorto = "59°F", weatherDesc = "Niebla · guardado",
+                sourceLabel = "Vehículo", sourceColor = 0xFFFFAB40.toInt(),
                 backgroundColor = 0xCC121212.toInt(), cityName = "Madrid"
             ),
             HomeWeatherUiMapper.map(state)
@@ -53,14 +53,14 @@ class HomeWeatherUiMapperTest {
     @Test
     fun preservesSourcePriorityForEveryCanStaleAndCacheCombination() {
         val cases = listOf(
-            SourceCase(false, false, false, "API", 0x66FFFFFF),
-            SourceCase(false, false, true, "CACHE", 0xFFFFAB40.toInt()),
-            SourceCase(false, true, false, "CACHE", 0xFFFFAB40.toInt()),
-            SourceCase(false, true, true, "CACHE", 0xFFFFAB40.toInt()),
-            SourceCase(true, false, false, "CAN", 0xFF4CAF50.toInt()),
-            SourceCase(true, false, true, "CAN", 0xFFFFAB40.toInt()),
-            SourceCase(true, true, false, "CAN/CACHE", 0xFFFFAB40.toInt()),
-            SourceCase(true, true, true, "CAN/CACHE", 0xFFFFAB40.toInt())
+            SourceCase(false, false, false, "Tiempo", 0x66FFFFFF),
+            SourceCase(false, false, true, "Último dato", 0xFFFFAB40.toInt()),
+            SourceCase(false, true, false, "Último dato", 0xFFFFAB40.toInt()),
+            SourceCase(false, true, true, "Último dato", 0xFFFFAB40.toInt()),
+            SourceCase(true, false, false, "Vehículo", 0xFF4CAF50.toInt()),
+            SourceCase(true, false, true, "Vehículo", 0xFFFFAB40.toInt()),
+            SourceCase(true, true, false, "Vehículo", 0xFFFFAB40.toInt()),
+            SourceCase(true, true, true, "Vehículo", 0xFFFFAB40.toInt())
         )
         cases.forEach { case ->
             val ui = HomeWeatherUiMapper.map(WeatherState(
@@ -70,7 +70,7 @@ class HomeWeatherUiMapperTest {
             assertEquals(case.toString(), case.label, ui.sourceLabel)
             assertEquals(case.toString(), case.color, ui.sourceColor)
             assertEquals(if (case.stale) 0.62f else 1f, ui.staleAlpha, 0f)
-            assertEquals(if (case.stale) "Soleado · cache" else "Soleado", ui.weatherDesc)
+            assertEquals(if (case.stale) "Soleado · guardado" else "Soleado", ui.weatherDesc)
         }
     }
 
@@ -107,7 +107,8 @@ class HomeWeatherUiMapperTest {
             Triple(listOf(61, 63, 65), "Lluvia", R.drawable.ic_weather_rain),
             Triple(listOf(71, 73, 75), "Nieve", R.drawable.ic_weather_snow),
             Triple(listOf(95, 96, 99), "Tormenta", R.drawable.ic_weather_thunderstorm),
-            Triple(listOf(-1, 1234), "Tiempo", R.drawable.ic_weather_cloudy)
+            Triple(listOf(-1), "Sin datos del tiempo", R.drawable.ic_weather_cloudy),
+            Triple(listOf(1234), "Tiempo", R.drawable.ic_weather_cloudy)
         )
         conditions.forEach { (codes, description, icon) ->
             codes.forEach { code ->

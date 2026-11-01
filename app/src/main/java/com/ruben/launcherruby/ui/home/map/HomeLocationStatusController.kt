@@ -140,14 +140,14 @@ class HomeLocationStatusController(
             return
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            publishHomeGpsStatus(HomeGpsStatus.PERMISSION_REQUIRED)
             return
         }
         val manager = locationManager ?: runCatching {
             context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         }.getOrNull()
         if (manager == null) {
-            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            publishHomeGpsStatus(HomeGpsStatus.UNAVAILABLE)
             return
         }
         locationManager = manager
@@ -189,7 +189,8 @@ class HomeLocationStatusController(
             val hadSelectedProvider = selectedProvider != null
             removeSelectedLocationProvider(manager)
             publishGpsSpeed(null)
-            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            publishHomeGpsStatus(if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true))
+                HomeGpsStatus.DISABLED else HomeGpsStatus.PERMISSION_REQUIRED)
             return hadSelectedProvider
         }
 
@@ -207,7 +208,7 @@ class HomeLocationStatusController(
         if (!transition.shouldReselect) {
             if (transition.preferredProvider == null) {
                 publishGpsSpeed(null)
-                publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+                publishHomeGpsStatus(HomeGpsStatus.PROVIDERS_DISABLED)
             }
             return false
         }
@@ -216,7 +217,7 @@ class HomeLocationStatusController(
         val nextProvider = transition.preferredProvider
         if (nextProvider == null) {
             publishGpsSpeed(null)
-            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            publishHomeGpsStatus(HomeGpsStatus.PROVIDERS_DISABLED)
             return true
         }
 
@@ -228,7 +229,7 @@ class HomeLocationStatusController(
         )
         if (registeredProvider == null) {
             publishGpsSpeed(null)
-            publishHomeGpsStatus(HomeGpsStatus.DISABLED)
+            publishHomeGpsStatus(HomeGpsStatus.UNAVAILABLE)
         }
         return true
     }

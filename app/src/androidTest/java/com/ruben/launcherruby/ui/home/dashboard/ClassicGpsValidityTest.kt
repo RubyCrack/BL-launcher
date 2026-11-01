@@ -124,12 +124,21 @@ class ClassicGpsValidityTest {
             controller.bindShell()
             controller.onGnssSignal(signal)
             assertEquals("Sin fix", binding.txtGpsDetail.text.toString())
-            for (status in listOf(HomeGpsStatus.STALE, HomeGpsStatus.INACTIVE, HomeGpsStatus.DISABLED, HomeGpsStatus.WAITING)) {
+            val unavailable = mapOf(
+                HomeGpsStatus.STALE to "Sin fix",
+                HomeGpsStatus.INACTIVE to "Sin fix",
+                HomeGpsStatus.WAITING to "Sin fix",
+                HomeGpsStatus.DISABLED to "Desactivado",
+                HomeGpsStatus.PERMISSION_REQUIRED to "Sin permiso",
+                HomeGpsStatus.PROVIDERS_DISABLED to "Ubicación apagada",
+                HomeGpsStatus.UNAVAILABLE to "Sin servicio"
+            )
+            for ((status, expected) in unavailable) {
                 controller.onGpsStatus(HomeGpsStatus.FRESH)
                 controller.renderBearing(90f)
                 assertTrue(binding.txtGpsDetail.text.toString().contains("7 sat"))
                 controller.onGpsStatus(status)
-                assertEquals("Sin fix", binding.txtGpsDetail.text.toString())
+                assertEquals(expected, binding.txtGpsDetail.text.toString())
                 assertNull(field(binding.classicSpeedometer, "targetBearing"))
             }
             controller.onGpsStatus(HomeGpsStatus.FRESH)

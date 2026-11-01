@@ -20,7 +20,14 @@ data class ClassicConnectivityState(
     companion object {
         fun gpsRow(status: HomeGpsStatus, signal: GnssSignalSnapshot, accuracyM: Float?): ClassicConnectionRow {
             if (status != HomeGpsStatus.FRESH) {
-                return ClassicConnectionRow("GPS", "Sin fix", ClassicSignalLevel.NONE)
+                val reason = when (status) {
+                    HomeGpsStatus.DISABLED -> "Desactivado"
+                    HomeGpsStatus.PERMISSION_REQUIRED -> "Sin permiso"
+                    HomeGpsStatus.PROVIDERS_DISABLED -> "Ubicación apagada"
+                    HomeGpsStatus.UNAVAILABLE -> "Sin servicio"
+                    else -> "Sin fix"
+                }
+                return ClassicConnectionRow("GPS", reason, ClassicSignalLevel.NONE)
             }
             val accuracy = accuracyM?.takeIf { it.isFinite() && it >= 0f }
             val level = when (signal.quality) {

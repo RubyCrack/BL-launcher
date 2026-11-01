@@ -5,6 +5,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HomeMapStatusPolicyTest {
+    @Test fun gpsFailureCausesRemainDistinctWithoutOverridingMapFailures() {
+        val cases = mapOf(
+            HomeGpsStatus.DISABLED to HomeMapStatusMessage.GPS_DISABLED,
+            HomeGpsStatus.PERMISSION_REQUIRED to HomeMapStatusMessage.GPS_PERMISSION_REQUIRED,
+            HomeGpsStatus.PROVIDERS_DISABLED to HomeMapStatusMessage.GPS_PROVIDERS_DISABLED,
+            HomeGpsStatus.UNAVAILABLE to HomeMapStatusMessage.GPS_UNAVAILABLE
+        )
+        cases.forEach { (gps, expected) ->
+            assertEquals(expected, HomeMapStatusPolicy.resolve(state(), gps, false))
+            assertEquals(HomeMapStatusMessage.NETWORK,
+                HomeMapStatusPolicy.resolve(state(internetLikelyOk = false), gps, false))
+            assertEquals(HomeMapStatusMessage.FATAL_CONFIGURATION,
+                HomeMapStatusPolicy.resolve(state(apiKeyPresent = false), gps, false))
+        }
+    }
+
 
     @Test
     fun fatalAndNetworkStatusesHavePriorityOverMapAndGps() {
