@@ -3,13 +3,22 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, y la **modernización de autenticación e integración con Spotify**.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música manualmente**, y la **modernización de autenticación e integración con Spotify**.
 >
-> Validada con **2.771 pruebas unitarias, de contrato e integración (0 fallos)** y verificada en Android 9 (API 28).
+> Validada con **2.776 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
 
 ---
 
 ## ✨ Novedades y Mejoras
+
+### 🌡️ Caducidad independiente de Temperatura Exterior CAN (`hardware/canbus`)
+- **Sellado temporal propio (`nativeAmbientAtMs`):** `JancarCanBusClient` fecha exclusivamente las muestras con temperatura exterior válida (`lastAmbientAtMs`), en lugar de heredar la edad de la trama completa del cuadro de instrumentos.
+- **Expiración desacoplada de Velocidad y RPM:** `CarTelemetryManager` y `CarTelemetryStateReducer` evalúan la frescura de la temperatura exterior de forma independiente. Si el sensor de temperatura deja de emitir o se desconecta, expira limpiamente al estado desconocido tras el tiempo límite (`SOURCE_TIMEOUT_MS`) y conmuta al proveedor meteorológico de respaldo, incluso si el vehículo sigue circulando y transmitiendo velocidad o revoluciones recientes.
+- **Coexistencia multi-fuente segura:** la recepción de temperatura exterior válida vía iCar o broadcasts CAN libera la marca nativa, evitando que la expiración de una lectura nativa previa anule datos vigentes de otra interfaz.
+
+### 🎵 Cancelación preventiva al cambiar manualmente de App de Música (`features/music`)
+- **Purga de reanudaciones pendientes:** `MusicAppLaunchCoordinator` purga de forma atómica todas las solicitudes de reanudación automática encoladas (`autoResumeWaitController.clear()`) cuando el usuario selecciona manualmente otra aplicación musical (`MANUAL_OPEN`), evitando que una app previamente descartada intente reproducir en segundo plano más tarde.
+- **Trazabilidad diagnóstica acotada:** `MusicSessionConnectionController` y `MusicManager` registran eventos de sesión multimedia (metadatos, estado de reproducción y cola) con límite estricto de 120 eventos por sesión, marcas de tiempo monótonas y sin exponer cadenas de texto privadas ni identificadores crudos.
 
 ### 📐 Rebalanceo espacial y acabado estilizado en el Salpicadero (`ui/home`)
 - **Espaciado simétrico de 12dp en Salpicadero Clásico:** reestructuración de márgenes en `activity_home.xml` para garantizar una separación uniforme de 12dp entre filas y columnas, eliminando la compresión vertical de 4dp y evitando la colisión visual entre las esquinas redondeadas de 22dp alrededor de la barra de volumen.
@@ -61,6 +70,8 @@ versionCode: 58
 
 ## 🛠️ Correcciones
 
+- **Temperatura exterior CAN congelada tras corte o fallo de sensor:** cómputo desacoplado de frescura con `nativeAmbientAtMs`; la lectura caduca a desconocido tras el timeout aunque el vehículo siga emitiendo velocidad o RPM activas.
+- **Reanudación involuntaria de app musical descartada:** cancelación atómica del controlador de espera (`autoResumeWaitController.clear()`) al seleccionar manualmente otra fuente de música en `MANUAL_OPEN`.
 - **Elementos visuales pegados en el salpicadero clásico:** corrección de la asimetría 3:1 de espaciado vertical/horizontal mediante márgenes simétricos de 6dp por tarjeta (12dp totales entre componentes) y aireado del contorno de la barra de volumen.
 - **Inconsistencia de widgets en modo estilizado:** eliminación del desfase visual donde solo el velocímetro recibía color; ahora todos los widgets (`classicMusicCard`, `classicVolumeCard`, `classicConnectivityCard`, `classicWeatherCard`, `classicSafeRouteCard`) comparten acabado carbón mate (`#23252A`), borde definido y tinte ambiental unificado.
 - **Barra lateral izquierda con tono discordante:** alineación de orientación y color de `classicVerticalDock` con la superficie principal tanto en modo estándar (`@color/classic_surface`) como estilizado (`Orientation.TOP_BOTTOM` al 6%).
@@ -78,9 +89,15 @@ versionCode: 58
 
 ## 🧪 Validación
 
-- **2.771 pruebas superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.776 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
+- **43 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
 - Compilación limpia de la aplicación debug y de la suite completa de pruebas unitarias y de integración en Android 9 (API 28).
-- Nuevas suites de pruebas unitarias añadidas y actualizadas en esta versión:
+- Nuevas suites de pruebas unitarias e instrumentadas añadidas y actualizadas en esta versión:
+  - `CarTelemetryManagerSampleFreshnessTest` (caducidad de temperatura exterior con reloj inyectado, desconexión y velocidad activa).
+  - `CarTelemetryStateReducerTest` (expiración independiente de temperatura exterior nativa frente a fallbacks).
+  - `NativeCanTelemetryReducerTest` (admisión y rechazo de temperatura ambiental sin alterar otros sensores).
+  - `MusicAppLaunchCoordinatorTest` (cancelación de reanudación automática en lanzamiento manual).
+  - `MusicSessionDiagnosticTest` (trazabilidad acotada a 120 eventos y privacidad de metadatos).
   - `MusicBackdropRenderingTest` (validación de máscara de viñeta al 47% y gradiente suave).
   - `HomeMatteSurfaceTest` (contrato de bordes finos neutros y acabado mate sin overlays intrusivos).
   - `HomeClassicLayoutContractTest` (contrato de espaciado, touch targets mínimos de 48/64dp y layout sin mapa).
@@ -168,6 +185,13 @@ versionCode: 58
   - Color sólido unificado a `@color/classic_surface` para correspondencia visual idéntica con el fondo principal en modo estándar.
 
 #### 7. Música y Spotify (`ui/home/music` & `features/spotify`)
+- `MusicAppLaunchCoordinator.kt`:
+  - `launch(packageName, mode)` purga `cancelAutoResume()` ante `MusicAppLaunchMode.MANUAL_OPEN`.
+- `MusicManager.kt`:
+  - `cancelAutoResume` invoca `autoResumeWaitController.clear()` atómico.
+  - Registro acotado de diagnóstico `MUSIC_METADATA` limitado a 120 eventos por sesión sin exponer datos privados.
+- `MusicSessionConnectionController.kt`:
+  - `recordCallback` registra transiciones de metadatos, reproducción y cola de reproducción con identificador secuencial y tiempo monótono.
 - `HomeMusicBackdropRenderingPolicy.kt`:
   - Ajuste de opacidad de máscara de desvanecimiento de borde (*vignette*) al 47% (`0x78` para Card, `0x88` para Classic) para fundir la carátula suavemente con el fondo oscuro.
 - `ClassicMusicPanelLayout.kt`:
@@ -176,7 +200,24 @@ versionCode: 58
   - Servidor loopback con interfaz HTML moderna en tema oscuro, confirmación visual de conexión y manejo explícito de estados de sondeo (*probe status*).
   - Exposición de destino activo de dispositivo y uso de `elapsedRealtime` para la expiración de caché de sesión.
 
+#### 8. Telemetría CAN y Temperatura Exterior (`hardware/canbus`)
+- `JancarCanBusClient.kt`:
+  - Asignación de `lastAmbientAtMs = now` únicamente si `ambientTelemetry != UNKNOWN_INT`.
+- `CarTelemetryManager.kt`:
+  - Evaluación de frescura con `CarTelemetryStateReducer.isFreshSample(nativeState.lastAmbientAtMs, now, SOURCE_TIMEOUT_MS)`.
+- `CarTelemetryStateReducer.kt`:
+  - Expiración de `temperaturaExterior` cuando `nativeAmbientAtMs` supera el tiempo de caducidad sin alterar el resto de lecturas del bus CAN.
+- `NativeCanTelemetryReducer.kt`:
+  - Parámetro `acceptAmbient` para gestionar de forma aislada la admisión de temperatura exterior.
+- `CanBroadcastTelemetryReducer.kt` & `IcarTelemetryReducer.kt`:
+  - Actualización y coexistencia de `nativeAmbientAtMs` ante tramas broadcast o decodificadores iCar.
+
 ### Nuevas Suites de Pruebas
+- `app/src/androidTest/java/com/ruben/launcherruby/hardware/canbus/CarTelemetryManagerSampleFreshnessTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/hardware/canbus/state/CarTelemetryStateReducerTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/hardware/canbus/state/NativeCanTelemetryReducerTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/features/music/MusicAppLaunchCoordinatorTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/features/music/session/MusicSessionDiagnosticTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/views/MusicBackdropRenderingTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/theme/HomeMatteSurfaceTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/HomeClassicLayoutContractTest.kt`
