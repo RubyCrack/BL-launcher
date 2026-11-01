@@ -10,6 +10,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeCanTelemetryReducerTest {
+    @Test fun staleNativeAmbientDoesNotEraseAnotherSourcesTemperature() {
+        val result = NativeCanTelemetryReducer.reduce(CarState(temperaturaExterior = 20),
+            NativeCanState(speed = 30, ambientTemp = 24), acceptAmbient = false)!!
+        assertEquals(20, result.state.temperaturaExterior)
+    }
+
+    @Test fun staleAmbientCannotBeRevivedByFreshSpeed() {
+        val result = NativeCanTelemetryReducer.reduce(CarState(temperaturaExterior = 24, nativeAmbientAtMs = 1L),
+            NativeCanState(connected = true, speed = 30, ambientTemp = 24), acceptAmbient = false)!!
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, result.state.temperaturaExterior)
+        assertEquals(30, result.state.canSpeed)
+    }
+
     @Test
     fun ignoresSampleWithoutUsefulDashboardData() {
         assertNull(NativeCanTelemetryReducer.reduce(CarState(), NativeCanState(connected = true)))

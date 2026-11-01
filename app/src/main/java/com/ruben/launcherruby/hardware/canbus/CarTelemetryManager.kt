@@ -83,6 +83,7 @@ class CarTelemetryManager(
         val lucesLargasActivas:  Int     = UNKNOWN_INT,
         val frenoActivo:         Int     = UNKNOWN_INT,
         val temperaturaExterior: Int     = UNKNOWN_INT,
+        val nativeAmbientAtMs: Long = 0L,
         val puertaAbierta:       Int     = UNKNOWN_INT,
         val doorMask:            Int     = UNKNOWN_INT,
         val lightMask:           Int     = UNKNOWN_INT,
@@ -614,7 +615,8 @@ class CarTelemetryManager(
                 nativeState,
                 obdCoolantFresh = isObdSignalFresh("COOLANT", now),
                 acceptSpeed = speedAccepted,
-                acceptRpm = rpmAccepted
+                acceptRpm = rpmAccepted,
+                acceptAmbient = CarTelemetryStateReducer.isFreshSample(nativeState.lastAmbientAtMs, now, SOURCE_TIMEOUT_MS)
             ) ?: return@updateState old
             nativeCanRecoveryPolicy.observeUsefulData(nativeState.lastDashboardAtMs)
             lastCanEventMs = maxOf(lastCanEventMs, nativeState.lastDashboardAtMs)

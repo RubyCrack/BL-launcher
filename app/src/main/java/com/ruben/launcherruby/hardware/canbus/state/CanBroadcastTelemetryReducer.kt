@@ -8,6 +8,9 @@ internal interface CanTelemetryExtras {
 }
 
 internal object CanBroadcastTelemetryReducer {
+    private fun outsideTemperature(extras: CanTelemetryExtras): Int? = extras.firstFloat(OUTSIDE_TEMP_KEYS)
+        ?.toInt()?.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
+
     fun hasSpeedSample(extras: CanTelemetryExtras): Boolean =
         speedSample(extras) != null
 
@@ -31,10 +34,9 @@ internal object CanBroadcastTelemetryReducer {
             .toTelemetryInt(state.lucesLargasActivas),
         frenoActivo = extras.firstBoolean(BRAKE_KEYS).toTelemetryInt(state.frenoActivo),
         puertaAbierta = extras.firstBoolean(DOOR_KEYS).toTelemetryInt(state.puertaAbierta),
-        temperaturaExterior = extras.firstFloat(OUTSIDE_TEMP_KEYS)
-            ?.toInt()
-            ?.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
+        temperaturaExterior = outsideTemperature(extras)
             ?: state.temperaturaExterior,
+        nativeAmbientAtMs = if (outsideTemperature(extras) != null) 0L else state.nativeAmbientAtMs,
         canTimedOut = false,
         everReceivedCan = true
     )
@@ -42,13 +44,12 @@ internal object CanBroadcastTelemetryReducer {
     fun reduceHvac(state: CarState, extras: CanTelemetryExtras): CarState {
         val driverTemp = extras.firstFloat(DRIVER_TEMP_KEYS)
         return state.copy(
-            temperaturaExterior = extras.firstFloat(OUTSIDE_TEMP_KEYS)
-                ?.toInt()
-                ?.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
+            temperaturaExterior = outsideTemperature(extras)
                 ?: state.temperaturaExterior,
             tempHvacConductor = driverTemp
                 ?.takeIf { it > HVAC_TEMP_UNKNOWN_THRESHOLD }
                 ?: state.tempHvacConductor,
+            nativeAmbientAtMs = if (outsideTemperature(extras) != null) 0L else state.nativeAmbientAtMs,
             canTimedOut = false,
             everReceivedCan = true
         )

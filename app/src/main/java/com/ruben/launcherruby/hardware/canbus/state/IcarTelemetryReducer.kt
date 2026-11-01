@@ -39,6 +39,7 @@ internal object IcarTelemetryReducer {
                 canRpm = sample.rpm.takeIf { acceptRpm } ?: state.canRpm,
                 canSpeed = sample.speed.takeIf { acceptSpeed } ?: state.canSpeed,
                 temperaturaExterior = outsideTemp ?: state.temperaturaExterior,
+                nativeAmbientAtMs = if (outsideTemp != null) 0L else state.nativeAmbientAtMs,
                 puertaAbierta = sample.doorMask
                     .takeIf { it != CarTelemetryManager.UNKNOWN_INT && it != 0 }
                     ?.let { 1 }

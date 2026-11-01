@@ -108,6 +108,7 @@ internal object CarTelemetryStateReducer {
         lucesLargasActivas = CarTelemetryManager.UNKNOWN_INT,
         frenoActivo = CarTelemetryManager.UNKNOWN_INT,
         temperaturaExterior = CarTelemetryManager.UNKNOWN_INT,
+        nativeAmbientAtMs = 0L,
         puertaAbierta = CarTelemetryManager.UNKNOWN_INT,
         doorMask = CarTelemetryManager.UNKNOWN_INT,
         lightMask = CarTelemetryManager.UNKNOWN_INT,
@@ -151,6 +152,9 @@ internal object CarTelemetryStateReducer {
             ?: CarTelemetryManager.UNKNOWN_INT
         fun voltageFallback(): Float = fallbacks.icarBattery.takeIf { icarEnabled && fresh(fallbacks.icarBatteryAtMs) && it.isFinite() }
             ?: CarTelemetryManager.UNKNOWN_FLOAT
+        if (current.nativeAmbientAtMs > 0L && !fresh(current.nativeAmbientAtMs)) {
+            current = current.copy(temperaturaExterior = CarTelemetryManager.UNKNOWN_INT, nativeAmbientAtMs = 0L)
+        }
         if (!state.canTimedOut && nowMs - clocks.canEventMs >= timeoutMs) {
             current = clearCanTelemetry(current)
         }

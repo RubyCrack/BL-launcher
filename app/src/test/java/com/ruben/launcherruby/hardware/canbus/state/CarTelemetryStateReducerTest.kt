@@ -9,6 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarTelemetryStateReducerTest {
+    @Test fun freshDriveEventsDoNotKeepNativeAmbientAlive() {
+        val result = CarTelemetryStateReducer.applyTimeouts(
+            state = CarTelemetryManager.CarState(temperaturaExterior = 24, nativeAmbientAtMs = 1L, canTimedOut = false),
+            source = CarTelemetryManager.SOURCE_AUTO, nowMs = 20_000L,
+            clocks = CarTelemetryStateReducer.TelemetryClocks(canEventMs = 20_000L, canSpeedEventMs = 20_000L, canRpmEventMs = 20_000L, obdEventMs = 0L), timeoutMs = 10_000L)
+        assertEquals(CarTelemetryManager.UNKNOWN_INT, result.temperaturaExterior)
+        assertEquals(0L, result.nativeAmbientAtMs)
+    }
+
     @Test
     fun replayFreshnessUsesTheSampleTimeAndRejectsExpiredOrInvalidTimes() {
         assertFalse(CarTelemetryStateReducer.isFreshSample(1_000L, 60_000L, 10_000L))

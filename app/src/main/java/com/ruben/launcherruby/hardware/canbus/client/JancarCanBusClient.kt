@@ -71,6 +71,7 @@ object JancarCanBusClient {
         val lastSpeedAtMs: Long = 0L,
         val lastRpmAtMs: Long = 0L,
         val lastCoolantAtMs: Long = 0L,
+        val lastAmbientAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
         val lastCabinAtMs: Long = 0L,
         val lastEvent: String = "idle"
@@ -449,6 +450,7 @@ object JancarCanBusClient {
 
         val now = SystemClock.elapsedRealtime()
         val coolantTelemetry = coolant.toTelemetryInt()
+        val ambientTelemetry = ambient.toExteriorTemperatureInt()
         val observed = _state.updateAndGet {
             val repeatedFuel = isCallback && it.lastFuelSampleAtMs > 0L &&
                 (instFuel == it.instantFuelSample || (instFuel.isNaN() && it.instantFuelSample.isNaN()))
@@ -461,7 +463,8 @@ object JancarCanBusClient {
                 lastRpmAtMs = if (rpm >= 0) now else it.lastRpmAtMs,
                 lastCoolantAtMs = if (coolantTelemetry != UNKNOWN_INT) now else it.lastCoolantAtMs,
                 coolantTemp = coolantTelemetry.knownOr(it.coolantTemp),
-                ambientTemp = ambient.toExteriorTemperatureInt().knownOr(it.ambientTemp),
+                ambientTemp = ambientTelemetry.knownOr(it.ambientTemp),
+                lastAmbientAtMs = if (ambientTelemetry != UNKNOWN_INT) now else it.lastAmbientAtMs,
                 lastDashboardAtMs = now,
                 instantFuelSample = if (isCallback) instFuel else it.instantFuelSample,
                 lastFuelSampleAtMs = if (isCallback) now else it.lastFuelSampleAtMs,

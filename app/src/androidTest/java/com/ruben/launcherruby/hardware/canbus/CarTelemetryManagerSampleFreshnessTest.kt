@@ -25,6 +25,48 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class CarTelemetryManagerSampleFreshnessTest {
+    @Test fun nativeAmbientExpiresAfterReconnectEvenWithFreshDriveData() {
+        val context = isolatedContext()
+        val prefs = ProfilePrefsManager(context)
+        prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTOAI)
+        var now = SystemClock.elapsedRealtime()
+        val manager = CarTelemetryManager(context, prefs) { now }
+        val native = nativeStateFlow()
+        val original = native.value
+        val read = JancarCanBusClient.javaClass.getDeclaredMethod("readDashboard", android.os.Parcel::class.java,
+            Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        fun callback(ambient: Float) {
+            val parcel = android.os.Parcel.obtain()
+            try {
+                listOf(1, 100, 750, 1500, 50, 0, 0).forEach(parcel::writeInt)
+                listOf(0f, 0f, 0f, 1f, 85f, 0f, 0f, ambient).forEach(parcel::writeFloat)
+                repeat(3) { parcel.writeInt(0) }
+                parcel.setDataPosition(0)
+                read.invoke(JancarCanBusClient, parcel, true)
+            } finally { parcel.recycle() }
+        }
+        try {
+            callback(20f)
+            val valid = native.value
+            now = valid.lastDashboardAtMs
+            manager.onNativeCanState(valid)
+            await { manager.state.value.temperaturaExterior == valid.ambientTemp }
+            SystemClock.sleep(20)
+            callback(Float.NaN)
+            assertEquals(valid.lastAmbientAtMs, native.value.lastAmbientAtMs)
+            manager.onNativeCanState(native.value.copy(connected = false))
+            now += 20_000L
+            manager.onNativeCanState(native.value.copy(connected = true, speed = 35,
+                lastDashboardAtMs = now, lastSpeedAtMs = now, lastRpmAtMs = now))
+            await { manager.state.value.temperaturaExterior == CarTelemetryManager.UNKNOWN_INT }
+            assertEquals(35, manager.resolvedSpeedSnapshot()!!.speedKmh)
+        } finally {
+            manager.desregistrar()
+            native.value = original
+            context.filesDir.deleteRecursively()
+        }
+    }
+
     @Test fun olderIcarDriveValuesCannotReplaceNewerNativeValueAndClock() {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         val context = object : ContextWrapper(target.applicationContext) {
