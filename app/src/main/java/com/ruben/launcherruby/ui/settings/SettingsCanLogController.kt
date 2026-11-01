@@ -161,7 +161,13 @@ class SettingsCanLogController(
         tabBinding.rowCanLogDestination.text = "Destino: comprobando carpeta…"
         val application = context.applicationContext
         destinationJob = lifecycleScope.launch {
-            val label = withContext(DispatcherProvider.storage) { DiagnosticLogStorage.exportDestinationLabel(application) }
+            val label = try {
+                DiagnosticLogStorage.withProviderIo { DiagnosticLogStorage.exportDestinationLabel(application) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: java.io.IOException) {
+                "proveedor de archivos sin respuesta"
+            }
             tabBinding.rowCanLogDestination.text = "Destino: $label"
         }
     }
@@ -201,13 +207,14 @@ class SettingsCanLogController(
         lifecycleScope.launch {
             AlertUtils.show(context, "Preparando diagnóstico…")
             val status = runCatching {
-                val content = withContext(DispatcherProvider.storage) { buildDiagnosticSnapshot() }
-                withContext(DispatcherProvider.storage) {
+                val content = DiagnosticLogStorage.withProviderIo { buildDiagnosticSnapshot() }
+                DiagnosticLogStorage.withProviderIo {
                     // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
                     val report = content + LeakTraceStore.buildReportSection(context)
                     CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
                 }
             }.getOrElse { error ->
+                if (error is CancellationException) throw error
                 "Error al preparar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
             }
             AlertUtils.show(context, status)
@@ -230,7 +237,7 @@ class SettingsCanLogController(
                     stop = { stopOemLogcat() },
                     afterStop = { stopped ->
                         delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                        exportStatus = withContext(DispatcherProvider.storage) { exportOemLogcat(file, stopped) }
+                        exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(file, stopped) }
                     }
                 )) {
                     OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"

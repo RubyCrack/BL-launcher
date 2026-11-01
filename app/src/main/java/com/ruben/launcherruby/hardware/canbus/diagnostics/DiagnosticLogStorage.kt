@@ -16,13 +16,19 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.WorkerThread
 import androidx.core.content.ContextCompat
 import java.io.File
-import com.ruben.launcherruby.core.events.DispatcherProvider
-import kotlinx.coroutines.withContext
+import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
+import java.io.IOException
 
 private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_")
 
 /** Owns destination validation, verified exports and retention; never the session writer. */
 internal object DiagnosticLogStorage {
+    private val providerCalls = IsolatedBlockingCallExecutor("DiagnosticProvider", threads = 2)
+
+    suspend fun <T : Any> withProviderIo(block: () -> T): T =
+        providerCalls.run(10_000L, block = block)
+            ?: throw IOException("El proveedor de archivos no responde o está ocupado")
+
     data class TreeDestinationStatus(
         val uri: Uri,
         val available: Boolean,
@@ -54,12 +60,17 @@ internal object DiagnosticLogStorage {
         }
     }
 
-    suspend fun requiresLegacyWritePermission(context: Context): Boolean = withContext(DispatcherProvider.storage) {
-        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                PackageManager.PERMISSION_GRANTED &&
-            // An inaccessible SAF URI still needs the permission for the Downloads fallback.
-            preferredTreeStatus(context)?.available != true
+    suspend fun requiresLegacyWritePermission(context: Context): Boolean {
+        return try {
+            withProviderIo {
+                Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                        PackageManager.PERMISSION_GRANTED && preferredTreeStatus(context)?.available != true
+            }
+        } catch (_: IOException) {
+            // An inaccessible SAF URI still needs permission for the Downloads fallback.
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
+        }
     }
 
     fun pruneOldLogs(logDir: File, protectInterrupted: Boolean = false) {
