@@ -3,13 +3,30 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, y la **modernización de autenticación e integración con Spotify**.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, la **eliminación garantizada de fondos huérfanos tras fallos de restablecimiento**, el **aislamiento de E/S con timeout en exportaciones SAF**, el **diagnóstico granular de indisponibilidad GPS y fuentes meteorológicas**, el **enrutamiento resiliente de permisos denegados y watchdog de escaneo Wi-Fi en Ajustes**, y la **modernización de autenticación e integración con Spotify**.
 >
-> Validada con **2.779 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
+> Validada con **2.790 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
 
 ---
 
 ## ✨ Novedades y Mejoras
+
+### ⚙️ Resiliencia en permisos y gestión de conectividad en Ajustes (`ui/settings`)
+- **Detección de denegación permanente (`SettingsPermissionsController`):** si el usuario o la ROM OEM deniegan un permiso en tiempo de ejecución sin opción de diálogo (*never ask again*), el botón conmuta dinámicamente a **"Abrir Android"** y el estado a **"En Android"**, enrutando directamente a `ACTION_APPLICATION_DETAILS_SETTINGS` con degradación suave a `ACTION_SETTINGS`.
+- **Invalidación y refresco inmediato de pestaña:** al resolver la solicitud de permisos (`onRequestPermissionsResult`), `SettingsActivity` invalida la caché del tab de permisos y recarga la vista al instante para reflejar el estado real sin salir y volver a entrar en Ajustes.
+- **Watchdog de escaneo Wi-Fi y gestión asistida (`SettingsWifiController`):** temporizador de seguridad de 10 segundos (`scanTimeout`) que recupera la interfaz del estado "Buscando redes…" si Android no emite el broadcast de escaneo; diferenciación de estados (apagado, sin redes, búsqueda rechazada o sin permisos) y botón directo de 64dp para gestionar redes en los ajustes del sistema.
+- **Muestreo seguro de Bluetooth (`SettingsHealthStatusController`):** integración con `BluetoothConnectionResolver.sample()` para consultar de forma no bloqueante y segura el estado real de conexión (Desactivado, Disponible, Conectado o Desconocido), evitando excepciones no capturadas ante fallos de Binder en el adaptador.
+
+### 🛰️ Diagnóstico granular de GPS y legibilidad meteorológica (`ui/home`, `ui/dashboard`)
+- **Causas precisas de indisponibilidad GPS (`HomeGpsStatus`):** sustitución de la condición genérica de "Sin fix / GPS desactivado" por estados explícitos: `DISABLED` (desactivado en el launcher), `PERMISSION_REQUIRED` (sin permiso de ubicación), `PROVIDERS_DISABLED` (ubicación apagada en Android) y `UNAVAILABLE` (servicio de ubicación ausente), propagados con coherencia a la tarjeta de conectividad clásica y a los avisos del mapa.
+- **Fuentes meteorológicas legibles para conducción (`HomeWeatherUiMapper`):** sustitución de acrónimos técnicos por términos claros y legibles de un vistazo: `Vehículo` (en lugar de CAN / CAN/CACHE), `Último dato` (en lugar de CACHE), `Tiempo` (en lugar de API), y etiquetado de muestras guardadas como `guardado` sin usar terminología de desarrollo.
+
+### 🛡️ Aislamiento de exportaciones diagnósticas SAF con timeout (`hardware/canbus/diagnostics`)
+- **Pool de hilos dedicado y límite de tiempo (`IsolatedBlockingCallExecutor`):** las operaciones de E/S contra proveedores de documentos de Android (Storage Access Framework) se ejecutan en un ejecutor aislado (`DiagnosticProvider`, 2 hilos) con un timeout estricto de 10 segundos (`withProviderIo`), impidiendo que un proveedor OEM colgado o una memoria USB bloqueada saturen el despachador de almacenamiento (`DispatcherProvider.storage`) y congelen la persistencia de perfiles o base de datos.
+- **Propagación estricta de cancelación:** si la corutina solicitante se cancela, `CancellationException` se relanza de inmediato respetando el ciclo de vida de la actividad.
+
+### 🧹 Purga de imágenes huérfanas tras restablecimientos fallidos (`core/prefs`)
+- **Inspección exhaustiva de directorio en reintentos (`ProfilePrefsManager`):** al ejecutar `clearAllSettings()`, la limpieza de fotos personalizadas y fondos de pantalla inspecciona directamente el listado físico de `filesDir` excluyendo las rutas retenidas, asegurando que si un intento de reseteo previo falló a mitad de camino y ya había vaciado las preferencias de un perfil, las imágenes huérfanas residuales sean detectadas y eliminadas en el siguiente reintento.
 
 ### 🛡️ Recuperación ante fallos de persistencia de perfil (`ui/main`)
 - **Desbloqueo de interfaz ante error de E/S (`onLaunchFailure`):** si la escritura del perfil seleccionado falla en el almacenamiento (`IOException`), `MainActivity` cancela de inmediato la puerta de selección (`profileLaunchGate.cancelSelection()`), desactiva las animaciones de transición y restaura el selector visual (`restaurarEstadoVisual()`), evitando que la pantalla quede bloqueada o con botones invisibles y permitiendo al usuario reintentar la selección de inmediato.
@@ -74,6 +91,11 @@ versionCode: 58
 
 ## 🛠️ Correcciones
 
+- **Imágenes huérfanas tras fallo de restablecimiento parcial:** detección y purga física de archivos de imagen no retenidos en `filesDir` al reintentar el borrado total de fábrica en `ProfilePrefsManager`.
+- **Inanición de almacenamiento por bloqueos en SAF:** ejecución de llamadas a ContentProvider externo bajo `IsolatedBlockingCallExecutor` con timeout de 10 segundos, evitando que proveedores colgados bloqueen `DispatcherProvider.storage` y la persistencia de perfiles.
+- **Mensaje genérico engañoso en fallo de GPS:** desglose explícito de causas de error en `HomeGpsStatus` (desactivado en launcher, falta de permiso, proveedores desactivados en Android o servicio no disponible) en salpicadero y mapa.
+- **Bloqueo indefinido en búsqueda de redes Wi-Fi:** implementación de watchdog de 10 segundos (`scanTimeout`) en `SettingsWifiController` para abortar el estado de espera si el sistema operativo no notifica resultados de escaneo.
+- **Enrutamiento roto en permisos con denegación permanente:** apertura guiada de `ACTION_APPLICATION_DETAILS_SETTINGS` cuando `shouldShowRequestPermissionRationale` devuelve falso tras un rechazo previo.
 - **Bloqueo visual en selector de perfiles tras error de E/S:** recuperación automática mediante `onLaunchFailure` en `MainActivity` cancelando la puerta de selección y restaurando la visibilidad del selector ante excepciones de escritura.
 - **Reanudación residual al acceder al cajón de aplicaciones:** purga preventiva de solicitudes de reproducción en espera al pulsar el botón de aplicaciones del dock (`HomeDockController.btnApps`).
 - **Temperatura exterior CAN congelada tras corte o fallo de sensor:** cómputo desacoplado de frescura con `nativeAmbientAtMs`; la lectura caduca a desconocido tras el timeout aunque el vehículo siga emitiendo velocidad o RPM activas.
@@ -95,10 +117,18 @@ versionCode: 58
 
 ## 🧪 Validación
 
-- **2.779 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.790 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
 - **43 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
 - Compilación limpia de la aplicación debug y de la suite completa de pruebas unitarias y de integración en Android 9 (API 28).
 - Nuevas suites de pruebas unitarias e instrumentadas añadidas y actualizadas en esta versión:
+  - `ResetOrphanRegressionTest` (eliminación de imágenes de fondo huérfanas en reintentos tras fallo de borrado previo).
+  - `DiagnosticProviderIoTest` (aislamiento contra bloqueos en ContentProviders de SAF externos y preservación de persistencia de perfil).
+  - `HomeGpsUnavailableReasonTest` (clasificación exhaustiva de causas de indisponibilidad de GPS en inicio y cambio de proveedores).
+  - `SettingsBluetoothStatusTest` (mapeo seguro de estado de conexión Bluetooth OEM vs. excepciones de adaptador del sistema).
+  - `SettingsOperationalNoticeRouteTest` (recuperación de rutas alternativas ante rechazo de pantallas de permisos en ROMs OEM).
+  - `PermissionSettingsRouteRegressionTest` (persistencia de estado de denegación permanente y degradación a ajustes nativos).
+  - `SettingsWifiRuntimeTest` (comportamiento de watchdog ante escaneos bloqueados, errores de permisos y gestión en Android).
+  - `SettingsGpsLocationRuntimeTest` (aislamiento de coordenadas cargadas hasta confirmación explícita de guardado).
   - `MainSelectionFailureRegressionTest` (recuperación de interfaz y reintento de selección ante fallos de persistencia en disco).
   - `MainDrawerLifecycleContractTest` (orden de llamada de cancelación de auto-reanudación previa a la apertura de `AppsActivity`).
   - `CarTelemetryManagerSampleFreshnessTest` (caducidad de temperatura exterior con reloj inyectado, desconexión y velocidad activa).
@@ -228,7 +258,51 @@ versionCode: 58
 - `MainProfileLaunchController.kt`:
   - Propagación del callback `onLaunchFailure` ante excepciones `IOException` al persistir el perfil activo en disco.
 
+#### 10. Persistencia y Gestión de Almacenamiento (`core/prefs`)
+- `ProfilePrefsManager.kt`:
+  - `clearAllSettings()` inspecciona exhaustivamente los archivos físicos en `filesDir` contra los retenidos para borrar fondos e imágenes huérfanas derivadas de fallos de reseteo previos.
+
+#### 11. Aislamiento de E/S SAF en Diagnóstico (`hardware/canbus/diagnostics`)
+- `DiagnosticLogStorage.kt`:
+  - Introducción de `IsolatedBlockingCallExecutor("DiagnosticProvider", threads = 2)` y `withProviderIo()` con timeout de 10s para aislar llamadas al ContentResolver de SAF externo.
+  - Comprobación segura de permisos legados sin bloquear el despachador de disco principal.
+- `SettingsCanLogController.kt`:
+  - Adopción de `DiagnosticLogStorage.withProviderIo()` con propagación explícita de `CancellationException`.
+
+#### 12. Estado y Diagnóstico de Sensores en Home (`ui/home`, `ui/home/map`, `ui/home/dashboard`)
+- `HomeGpsStatus.kt`:
+  - Incorporación de estados explícitos `PERMISSION_REQUIRED`, `PROVIDERS_DISABLED` y `UNAVAILABLE`.
+- `HomeLocationStatusController.kt`:
+  - Publicación del motivo real de indisponibilidad ante falta de permiso, ausencia de servicio o proveedores apagados en Android.
+- `HomeMapPresentationController.kt` & `HomeMapStatusPolicy.kt`:
+  - Enrutamiento y visualización de cadenas específicas para cada motivo de fallo satelital en la vista de mapa.
+- `ClassicConnectivityState.kt`:
+  - Formateo de detalle en fila de conectividad clásica (`"Desactivado"`, `"Sin permiso"`, `"Ubicación apagada"`, `"Sin servicio"`).
+- `HomeWeatherUiMapper.kt`:
+  - Normalización de fuentes de tiempo a términos de conducción: `Vehículo`, `Último dato` y `Tiempo`.
+
+#### 13. Robustez de Permisos, Conectividad y Ajustes (`ui/settings`)
+- `SettingsPermissionsController.kt`:
+  - Registro de denegaciones previas en `requestHistory` y detección de denegación permanente (`!shouldShowRequestPermissionRationale`).
+  - Conmutación automática a botón de apertura de Ajustes de Android (`ACTION_APPLICATION_DETAILS_SETTINGS`) y etiqueta `"En Android"`.
+- `SettingsActivity.kt`:
+  - Invocación de `settingsPermissionsController.onRequestPermissionsResult` e invalidación automática de la caché de la pestaña `gen_permisos`.
+- `SettingsWifiController.kt`:
+  - Watchdog `scanTimeout` de 10 segundos para restaurar interfaz tras escaneos perdidos.
+  - Distinción entre búsqueda en curso, lista vacía, wifi apagado, escaneo rechazado y error de permiso.
+  - Botón de gestión de redes en Android con fallback suave.
+- `SettingsHealthStatusController.kt`:
+  - Lectura segura de Bluetooth mediante `BluetoothConnectionResolver.sample()`.
+- `SettingsGpsController.kt`:
+  - Aislamiento de coordenadas en memoria hasta acción de guardado explícita y externalización de cadenas.
+
 ### Nuevas Suites de Pruebas
+- `app/src/test/java/com/ruben/launcherruby/core/prefs/ResetOrphanRegressionTest.java`
+- `app/src/test/java/com/ruben/launcherruby/hardware/canbus/diagnostics/DiagnosticProviderIoTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/home/map/HomeGpsUnavailableReasonTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/SettingsBluetoothStatusTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/SettingsOperationalNoticeRouteTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/PermissionSettingsRouteRegressionTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/main/profile/MainSelectionFailureRegressionTest.java`
 - `app/src/test/java/com/ruben/launcherruby/ui/activities/MainDrawerLifecycleContractTest.kt`
 - `app/src/androidTest/java/com/ruben/launcherruby/hardware/canbus/CarTelemetryManagerSampleFreshnessTest.kt`
