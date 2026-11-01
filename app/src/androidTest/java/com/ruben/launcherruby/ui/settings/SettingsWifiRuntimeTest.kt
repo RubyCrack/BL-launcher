@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.databinding.TabConnectionsWifiBinding
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,6 +28,76 @@ import java.util.concurrent.atomic.AtomicInteger
 @SdkSuppress(minSdkVersion = 28, maxSdkVersion = 28)
 class SettingsWifiRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun emptyStateDistinguishesSearchingFinishedAndDisabled() {
+        Fixture().use { f ->
+            f.scenario.onActivity { f.controller.bind(f.binding) }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_searching), f.binding.txtSinRedes.text)
+                val receiver = f.field("wifiScanReceiver").get(f.controller) as BroadcastReceiver
+                receiver.onReceive(activity, Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+                    .putExtra(WifiManager.EXTRA_RESULTS_UPDATED, false))
+            }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_empty), f.binding.txtSinRedes.text)
+                f.binding.btnWifiOff.performClick()
+            }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_disabled), f.binding.txtSinRedes.text)
+            }
+        }
+    }
+
+    @Test fun rejectedScansAndPermissionFailuresHaveDistinctMessages() {
+        Fixture().use { f ->
+            f.scanAccepted = false
+            f.scenario.onActivity { f.controller.bind(f.binding) }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_scan_rejected), f.binding.txtSinRedes.text)
+                f.scanFailure = true
+                f.controller.bind(f.binding)
+            }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_permission), f.binding.txtSinRedes.text)
+            }
+        }
+    }
+
+    @Test fun missingBroadcastCannotLeaveSearchingForeverOrRestartAfterPause() {
+        Fixture().use { f ->
+            f.scenario.onActivity { f.controller.bind(f.binding) }
+            f.drain()
+            lateinit var timeout: Runnable
+            f.scenario.onActivity {
+                timeout = f.field("scanTimeout").get(f.controller) as Runnable
+                timeout.run()
+            }
+            f.drain()
+            f.scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.settings_wifi_empty), f.binding.txtSinRedes.text)
+                f.controller.pauseSection()
+                f.calls.clear()
+                timeout.run()
+            }
+            f.drain()
+            assertTrue(f.calls.isEmpty())
+        }
+    }
+
+    @Test fun manageButtonOpensAndroidWifiSettingsEvenWithNoNetworks() {
+        val monitor = instrumentation.addMonitor(android.content.IntentFilter(android.provider.Settings.ACTION_WIFI_SETTINGS), null, true)
+        try {
+            Fixture().use { f ->
+                f.scenario.onActivity { f.controller.bind(f.binding); f.binding.btnWifiSettings.performClick() }
+                assertEquals(1, monitor.hits)
+            }
+        } finally { instrumentation.removeMonitor(monitor) }
+    }
 
     @Test fun hardwareAccessDuringBindingAndPowerRequestsStaysOffMain() {
         Fixture().use { f ->
@@ -118,6 +189,8 @@ class SettingsWifiRuntimeTest {
         @Volatile var beforeStateRead: () -> Unit = {}
         @Volatile var connectionFailure = false
         @Volatile var powerAccepted = true
+        @Volatile var scanAccepted = true
+        @Volatile var scanFailure = false
         @Volatile private var enabled = true
         lateinit var binding: TabConnectionsWifiBinding
         lateinit var controller: SettingsWifiController
@@ -136,8 +209,12 @@ class SettingsWifiRuntimeTest {
                     powerChanged.countDown()
                     powerAccepted
                 }
-                "startScan" -> { record(method.name); scanned.countDown(); true }
-                "getScanResults" -> { record(method.name); emptyList<ScanResult>() }
+                "startScan" -> { record(method.name); scanned.countDown(); scanAccepted }
+                "getScanResults" -> {
+                    record(method.name)
+                    if (scanFailure) throw SecurityException("Controlled scan failure")
+                    emptyList<ScanResult>()
+                }
                 "getConnectionInfo" -> {
                     record(method.name)
                     if (connectionFailure) throw SecurityException("Controlled OEM failure")

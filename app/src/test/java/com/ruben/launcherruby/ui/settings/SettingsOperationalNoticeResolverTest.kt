@@ -15,6 +15,7 @@ class SettingsOperationalNoticeResolverTest {
         val notices = resolver.resolve(input(obdEnabled = false, torqueLaunchable = false,
             telemetrySource = "torque", locationPermissionGranted = false))
         assertEquals(listOf(SettingsOperationalNotice.Id.LOCATION_PERMISSION), notices.map { it.id })
+        assertEquals(SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS, notices.single().action)
     }
 
     @Test fun pendingEnvironmentDoesNotHideFatalRuntimeEvidenceOrInventANetworkIssue() {

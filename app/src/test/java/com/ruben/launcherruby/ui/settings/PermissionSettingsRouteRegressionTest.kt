@@ -1,6 +1,10 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.app.Application
+import android.Manifest
+import android.content.pm.PackageManager
+import android.view.View
+import com.ruben.launcherruby.R
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
@@ -13,6 +17,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -22,6 +28,8 @@ class PermissionSettingsRouteRegressionTest {
         val attempts = mutableListOf<String?>()
         var rejectAll = false
         var blockedAction: String? = null
+        var rationale = false
+        override fun shouldShowRequestPermissionRationale(permission: String) = rationale
         override fun onCreate(state: Bundle?) {
             setTheme(androidx.appcompat.R.style.Theme_AppCompat)
             super.onCreate(state)
@@ -29,6 +37,62 @@ class PermissionSettingsRouteRegressionTest {
         override fun startActivity(intent: Intent) {
             attempts += intent.action
             if (rejectAll || intent.action == blockedAction) throw ActivityNotFoundException("OEM screen absent")
+        }
+    }
+
+    @Test fun firstRequestAndCancelledResultsDoNotRouteToAndroid() {
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        Robolectric.buildActivity(Host::class.java).setup().use { fixture ->
+            val host = fixture.get()
+            val binding = TabGeneralPermisosBinding.inflate(host.layoutInflater)
+            val controller = SettingsPermissionsController(host, ProfilePrefsManager(host))
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_permission_pending), binding.estadoAudio.text)
+            binding.btnAudio.performClick()
+            assertTrue(host.attempts.isEmpty())
+            controller.onRequestPermissionsResult(2002, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf())
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_permission_activate), binding.btnAudio.text)
+        }
+    }
+
+    @Test fun deniedResultsUseRationaleAndPersistTheAndroidRouteAcrossControllers() {
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        Robolectric.buildActivity(Host::class.java).setup().use { fixture ->
+            val host = fixture.get()
+            val binding = TabGeneralPermisosBinding.inflate(host.layoutInflater)
+            val profiles = ProfilePrefsManager(host)
+            SettingsPermissionsController(host, profiles).onRequestPermissionsResult(
+                2002, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_DENIED))
+            val controller = SettingsPermissionsController(host, profiles)
+            host.rationale = true
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_permission_activate), binding.btnAudio.text)
+            binding.btnAudio.performClick()
+            assertTrue(host.attempts.isEmpty())
+            host.rationale = false
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_permission_android), binding.estadoAudio.text)
+            assertEquals(host.getString(R.string.settings_permission_open_android), binding.btnAudio.text)
+            binding.btnAudio.performClick()
+            assertEquals(listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS), host.attempts)
+            host.attempts.clear()
+            binding.btnGrantAllPermissions.performClick()
+            assertEquals(listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS), host.attempts)
+        }
+    }
+
+    @Test fun liveGrantOverridesOldDenialAndHidesTheAction() {
+        Robolectric.buildActivity(Host::class.java).setup().use { fixture ->
+            val host = fixture.get()
+            val controller = SettingsPermissionsController(host, ProfilePrefsManager(host))
+            controller.onRequestPermissionsResult(2002, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_DENIED))
+            shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+            val binding = TabGeneralPermisosBinding.inflate(host.layoutInflater)
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_permission_granted), binding.estadoAudio.text)
+            assertEquals(binding.estadoAudio.text, binding.estadoAudio.contentDescription)
+            assertEquals(View.GONE, binding.btnAudio.visibility)
         }
     }
 

@@ -794,6 +794,11 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, gr: IntArray) {
         super.onRequestPermissionsResult(rc, p, gr)
+        if (settingsPermissionsController.onRequestPermissionsResult(rc, p, gr) &&
+            ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
+            tabHostController.invalidate("gen_permisos")
+            mostrarSeccionSystem(ultimoTab)
+        }
         if (rc == SettingsMusicController.REQ_RECORD_AUDIO && gr.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             settingsMusicController.onRecordAudioPermissionGranted()
         }

@@ -66,7 +66,7 @@ internal class SettingsOperationalNoticeResolver {
         summary = "El launcher no puede leer la posición GPS",
         help = "Concede el permiso de ubicación en Android para actualizar mapa, velocidad GPS y " +
             "funciones que dependen de la posición.",
-        action = SettingsOperationalNotice.Action.OPEN_LOCATION_SETTINGS,
+        action = SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS,
         dismissible = true
     )
 

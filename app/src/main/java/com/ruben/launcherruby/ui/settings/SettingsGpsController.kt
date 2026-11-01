@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.R
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -218,9 +220,9 @@ class SettingsGpsController(
             val edadMs = System.currentTimeMillis() - loc.time
             if (edadMs > GPS_UBICACION_MAX_AGE) {
                 val minutosAtras = (edadMs / 60_000L).toInt()
-                AlertUtils.show(activity, "Ubicación de hace ${minutosAtras}min — puede ser inexacta")
+                AlertUtils.show(activity, activity.getString(R.string.settings_gps_loaded_old, minutosAtras))
             } else {
-                AlertUtils.show(activity, "Actualizado ✓")
+                AlertUtils.show(activity, activity.getString(R.string.settings_gps_loaded))
             }
 
             etLat.setText(loc.latitude.toString())

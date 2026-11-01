@@ -88,24 +88,26 @@ internal class SettingsOperationalNoticesController(
     }
 
     private fun openAction(intent: Intent) {
-        if (intent.resolveActivity(activity.packageManager) == null) {
+        val routes = if (intent.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
+            listOf(intent, Intent(Settings.ACTION_SETTINGS))
+        } else listOf(intent)
+        val available = routes.filter { it.resolveActivity(activity.packageManager) != null }
+        if (SettingsUsageAccessRoutePolicy.launch(available, activity::startActivity) == null) {
             AlertUtils.show(activity, "Esta acción no está disponible en la radio")
-            return
         }
-        runCatching { activity.startActivity(intent) }
-            .onFailure { AlertUtils.show(activity, "No se pudo abrir el ajuste solicitado") }
     }
 
     private fun actionIntent(action: SettingsOperationalNotice.Action?): Intent? = when (action) {
         SettingsOperationalNotice.Action.OPEN_CONNECTIVITY_SETTINGS -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
-        SettingsOperationalNotice.Action.OPEN_LOCATION_SETTINGS -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+        SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS ->
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
         SettingsOperationalNotice.Action.OPEN_NOTIFICATION_LISTENER_SETTINGS ->
             Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
         SettingsOperationalNotice.Action.OPEN_TORQUE ->
             activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
         SettingsOperationalNotice.Action.OPEN_MAP -> mapIntent()
         null -> null
-    }?.takeIf { it.resolveActivity(activity.packageManager) != null }
+    }?.takeIf { action == SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS || it.resolveActivity(activity.packageManager) != null }
 
     private fun mapIntent(): Intent {
         val uri = Uri.parse("geo:${Prefs.Default.LAT_DEFAULT},${Prefs.Default.LON_DEFAULT}?z=15")
@@ -121,7 +123,7 @@ internal class SettingsOperationalNoticesController(
 
     private fun actionLabel(action: SettingsOperationalNotice.Action?): String = when (action) {
         SettingsOperationalNotice.Action.OPEN_CONNECTIVITY_SETTINGS -> "CONEXIÓN"
-        SettingsOperationalNotice.Action.OPEN_LOCATION_SETTINGS -> "UBICACIÓN"
+        SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS -> "PERMISOS"
         SettingsOperationalNotice.Action.OPEN_NOTIFICATION_LISTENER_SETTINGS -> "NOTIFICACIONES"
         SettingsOperationalNotice.Action.OPEN_TORQUE -> "ABRIR TORQUE"
         SettingsOperationalNotice.Action.OPEN_MAP -> "PROBAR MAPA"

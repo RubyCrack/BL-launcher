@@ -32,8 +32,8 @@
                 android:layout_weight="1" android:text="@string/settings_permission_usage_access" android:textColor="#FFFFFF"
                 android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
-            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="24dp"
-                android:layout_height="wrap_content" android:text="@string/settings_permission_status_unknown" android:textSize="22sp"
+            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="96dp"
+                android:layout_height="wrap_content" android:text="@string/settings_permission_status_unknown" android:textSize="14sp"
                 android:gravity="center" android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
@@ -78,10 +78,10 @@
 
             <TextView
                 android:id="@+id/estadoUbicacion"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
@@ -135,10 +135,10 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoAudio"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
@@ -192,10 +192,10 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoNotificaciones"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
@@ -249,10 +249,10 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoImagenes"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
@@ -309,10 +309,10 @@
 
             <TextView
                 android:id="@+id/estadoBluetooth"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
@@ -369,10 +369,10 @@
 
             <TextView
                 android:id="@+id/estadoBattery"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
@@ -430,10 +430,10 @@
 
             <TextView
                 android:id="@+id/estadoOverlay"
-                android:layout_width="24dp"
+                android:layout_width="96dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />

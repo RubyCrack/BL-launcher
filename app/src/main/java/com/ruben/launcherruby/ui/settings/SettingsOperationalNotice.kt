@@ -27,7 +27,7 @@ internal data class SettingsOperationalNotice(
 
     enum class Action {
         OPEN_CONNECTIVITY_SETTINGS,
-        OPEN_LOCATION_SETTINGS,
+        OPEN_APP_PERMISSIONS,
         OPEN_NOTIFICATION_LISTENER_SETTINGS,
         OPEN_TORQUE,
         OPEN_MAP

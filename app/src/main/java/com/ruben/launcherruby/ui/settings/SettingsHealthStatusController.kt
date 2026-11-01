@@ -35,6 +35,9 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.weather.WeatherManager
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
+import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
 import java.util.Locale
 
 class SettingsHealthStatusController internal constructor(
@@ -178,9 +181,12 @@ class SettingsHealthStatusController internal constructor(
     }
 
     private fun resolveBluetoothState(): String {
-        val bluetoothManager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
-        val adapter = bluetoothManager?.adapter ?: return "--"
-        return if (adapter.isEnabled) "ON" else "OFF"
+        return activity.getString(when (BluetoothConnectionResolver.sample(activity.applicationContext)) {
+            BluetoothConnectionState.OFF -> R.string.settings_bluetooth_off
+            BluetoothConnectionState.AVAILABLE -> R.string.settings_bluetooth_available
+            BluetoothConnectionState.CONNECTED -> R.string.settings_bluetooth_connected
+            BluetoothConnectionState.UNKNOWN -> R.string.settings_bluetooth_unknown
+        })
     }
 
     private fun renderResources(

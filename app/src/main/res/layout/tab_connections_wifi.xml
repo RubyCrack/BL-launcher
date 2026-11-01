@@ -39,6 +39,22 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/btnWifiSettings"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_action_btn"
+        android:clickable="true"
+        android:focusable="true"
+        android:fontFamily="@font/inter"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:text="@string/settings_wifi_manage"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
         style="@style/Text.BL.Settings.RowTitle"
         android:layout_width="match_parent"
         android:layout_weight="0"
@@ -57,7 +73,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         style="@style/Text.BL.Settings.Help"
-        android:text="@string/settings_wifi_searching"
+        android:text="@string/settings_wifi_checking"
         android:gravity="center"
         android:padding="24dp"
         android:visibility="visible" />

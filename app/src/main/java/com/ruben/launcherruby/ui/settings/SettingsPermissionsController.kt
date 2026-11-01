@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -26,6 +27,33 @@ class SettingsPermissionsController(
     private val activity: AppCompatActivity,
     private val profilePrefs: ProfilePrefsManager
 ) {
+    private val requestHistory = activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+
+    fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray): Boolean {
+        if (requestCode !in REQ_LOCATION..REQ_ALL) return false
+        if (permissions.isNotEmpty() && permissions.size == results.size) {
+            requestHistory.edit {
+                permissions.forEachIndexed { index, permission ->
+                    putBoolean("permission_denied_$permission", results[index] != PackageManager.PERMISSION_GRANTED)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun requiresAndroidSettings(permissions: List<String>): Boolean = permissions.any {
+        !isGranted(it) && requestHistory.getBoolean("permission_denied_$it", false) &&
+            !activity.shouldShowRequestPermissionRationale(it)
+    }
+
+    private fun requestRuntimePermissions(permissions: List<String>, requestCode: Int) {
+        val missing = permissions.filterNot(::isGranted)
+        when {
+            requiresAndroidSettings(missing) -> openNativeSettings()
+            missing.isNotEmpty() -> activity.requestPermissions(missing.toTypedArray(), requestCode)
+            else -> openNativeSettings()
+        }
+    }
 
     fun bind(binding: TabGeneralPermisosBinding) {
         configureSpecialPermissionRow(
@@ -101,17 +129,13 @@ class SettingsPermissionsController(
         requestCode: Int
     ) {
         val granted = permissions.isEmpty() || permissions.all { isGranted(it) }
-        applyPermissionStatus(status, granted)
+        val needsAndroid = requiresAndroidSettings(permissions)
+        applyPermissionStatus(status, granted, needsAndroid)
         button.visibility = if (granted) View.GONE else View.VISIBLE
-        button.setText(R.string.settings_permission_activate)
+        button.setText(if (needsAndroid) R.string.settings_permission_open_android else R.string.settings_permission_activate)
 
         val action = View.OnClickListener {
-            val missing = permissions.filterNot(::isGranted)
-            if (missing.isNotEmpty()) {
-                activity.requestPermissions(missing.toTypedArray(), requestCode)
-            } else {
-                openNativeSettings()
-            }
+            requestRuntimePermissions(permissions, requestCode)
         }
         
         row.setOnClickListener(action)
@@ -135,14 +159,17 @@ class SettingsPermissionsController(
         button.setOnClickListener(action)
     }
 
-    private fun applyPermissionStatus(status: TextView, granted: Boolean) {
+    private fun applyPermissionStatus(status: TextView, granted: Boolean, needsAndroid: Boolean = false) {
         val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         status.tag = if (granted) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG
-        status.text = if (granted) "✓" else "!"
+        val label = when {
+            granted -> R.string.settings_permission_granted
+            needsAndroid -> R.string.settings_permission_android
+            else -> R.string.settings_permission_pending
+        }
+        status.setText(label)
         status.setTextColor(SettingsPalettePolicy.permissionStatusColor(themeName, granted))
-        status.contentDescription = activity.getString(
-            if (granted) R.string.settings_permission_granted else R.string.settings_permission_pending
-        )
+        status.contentDescription = activity.getString(label)
     }
 
     private fun requestMissingPermissions() {
@@ -165,9 +192,7 @@ class SettingsPermissionsController(
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
         }
 
-        if (missingPermissions.isNotEmpty()) {
-            activity.requestPermissions(missingPermissions.toTypedArray(), REQ_ALL)
-        }
+        if (missingPermissions.isNotEmpty()) requestRuntimePermissions(missingPermissions, REQ_ALL)
     }
 
     private fun imagePermissions(): List<String> = when {
