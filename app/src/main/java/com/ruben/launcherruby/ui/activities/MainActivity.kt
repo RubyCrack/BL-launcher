@@ -73,7 +73,8 @@ class MainActivity : AppCompatActivity() {
         profileLaunchController = MainProfileLaunchController(
             activity = this,
             prefs = prefs,
-            profilePrefs = profilePrefs
+            profilePrefs = profilePrefs,
+            onLaunchFailure = ::recuperarSelectorTrasError
         )
         configurarBackBloqueado()
 
@@ -449,6 +450,15 @@ class MainActivity : AppCompatActivity() {
         vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(500).withEndAction {
             launchSelectedProfileIfAllowed(perfil, selectionToken)
         }.start()
+    }
+
+    private fun recuperarSelectorTrasError() {
+        profileLaunchGate.cancelSelection()
+        animando = false
+        if (!::binding.isInitialized) inflarUI()
+        cancelarAutoLaunchCountdown()
+        restaurarEstadoVisual()
+        iniciarRespiracion()
     }
 
     private fun ejecutarLanzamiento(perfil: String) {

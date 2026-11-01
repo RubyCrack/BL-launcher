@@ -22,7 +22,8 @@ import java.io.IOException
 internal class MainProfileLaunchController(
     private val activity: AppCompatActivity,
     private val prefs: SharedPreferences,
-    private val profilePrefs: ProfilePrefsManager
+    private val profilePrefs: ProfilePrefsManager,
+    private val onLaunchFailure: () -> Unit = {}
 ) {
     private var launchJob: Job? = null
     val isLaunchPending: Boolean get() = launchJob?.isActive == true
@@ -77,6 +78,7 @@ internal class MainProfileLaunchController(
                     is MainProfileLaunchTarget.ExternalApp -> launchExternalOrRecover(preferenceKey, target.packageName)
                 }
             } catch (_: IOException) {
+                onLaunchFailure()
                 AlertUtils.show(activity, activity.getString(R.string.error_guardar_perfil))
             }
         }
