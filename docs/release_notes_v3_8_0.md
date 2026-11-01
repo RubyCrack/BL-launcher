@@ -175,7 +175,7 @@ versionCode: 58
   - `saveReleaseMetadata(context, release)` invocado bajo `cacheMutex` antes del inicio de la petición HTTP.
   - `restoreVerifiedApk(context)` evalúa `resumable` y restaura el estado a `OtaState.Phase.PAUSED` con progreso proporcional `(partial.length() * 100 / release.size).toInt()`.
   - `removeCachedRelease(context, digest, keepPartial = true)` conserva las extensiones `.part` y `.json`.
-- `docs/ota-release-protocol.md`:
+- Protocolo de actualización OTA:
   - Actualización del protocolo documentando la restauración local fuera de línea y la reanudación atómica por rango.
 
 #### 3. Tiempo (`features/weather`)

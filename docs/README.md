@@ -4,10 +4,6 @@ This directory contains the current public technical reference material for Blac
 
 ## Build and tests
 
-Current reference:
-
-- [Android 9 radio QA](QA_ANDROID9_RADIO.md) covers the radio verification procedure for the supported head-unit environment.
-
 Build the debug APK with `./gradlew assembleDebug`; run unit tests with `./gradlew testDebugUnitTest`.
 
 ## Hardware and diagnostics

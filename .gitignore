@@ -54,8 +54,13 @@ local.properties
 /docs/reverse_engineering/cache/
 /.kotlin/
 
-# Internal research and review material stays local.
+# Internal research, architecture, reviews, and workflows stay local.
 /docs/reverse_engineering/
+/docs/architecture/
+/docs/reviews/
+/docs/ota-release-protocol.md
+/docs/spotify_modernization_workflow.md
+/docs/weather-geocoding.md
 /PAQUETE_PLAN_OTA_CLAUDE.md
 /docs/GUIA_SOLUCION_CANBUS_Y_MODO_SLEEP.docx
 /docs/performance/
