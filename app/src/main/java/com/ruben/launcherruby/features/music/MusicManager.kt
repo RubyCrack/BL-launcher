@@ -364,10 +364,7 @@ class MusicManager(
             JancarAppCatalog.launch(context, packageName, Intent.FLAG_ACTIVITY_NEW_TASK)
         },
         armAutoResume = ::markAutoResumeLaunch,
-        cancelAutoResume = {
-            autoResumeWaitController.clear()
-            nativeSourceCoordinator.cancelNativeRadioAutoReturn()
-        }
+        cancelAutoResume = ::cancelPendingAutoResume
     )
 
     var paquetePreferido: String?
@@ -525,6 +522,11 @@ class MusicManager(
     fun cancelAutoResumeReturn() {
         pendingAutoResumeReturnPackage = null
         nativeSourceCoordinator.cancelNativeRadioAutoReturn()
+    }
+
+    fun cancelPendingAutoResume() {
+        autoResumeWaitController.clear()
+        cancelAutoResumeReturn()
     }
 
     private fun consumeAutoResumeReturn(packageName: String) {

@@ -67,7 +67,10 @@ internal class HomeDockController(activity: HomeActivity) {
                 saveSelection = { activity.prefs.edit { putString(Prefs.Key.PKG_PHONE, it) } }
             )
         }
-        activity.views.btnApps.setBounceClickListener { activity.startActivity(Intent(activity, AppsActivity::class.java)) }
+        activity.views.btnApps.setBounceClickListener {
+            activity.viewModel.musicManager.cancelPendingAutoResume()
+            activity.startActivity(Intent(activity, AppsActivity::class.java))
+        }
         activity.views.btnMusic.setBounceClickListener { activity.mediaCoordinator.musicAppSelectorController.openActiveOrSelector(it) }
         activity.views.btnNav.setBounceClickListener {
             val p = activity.profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)

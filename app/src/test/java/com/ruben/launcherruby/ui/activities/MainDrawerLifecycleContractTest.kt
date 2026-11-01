@@ -5,6 +5,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainDrawerLifecycleContractTest {
+    @Test fun openingDrawerCancelsPendingPlaybackBeforeNavigation() {
+        val callback = JavapBytecode.methodContainingInvocation(
+            JavapBytecode.HOME_DOCK,
+            "bind\$lambda",
+            JavapBytecode.invocation("MusicManager.cancelPendingAutoResume:")
+        )
+        JavapBytecode.assertInOrder(callback,
+            JavapBytecode.invocation("MusicManager.cancelPendingAutoResume:"),
+            JavapBytecode.invocation("startActivity:"))
+    }
+
     private fun method(activity: String, signature: String) = JavapBytecode.method(
         "com.ruben.launcherruby.ui.activities.$activity", signature
     )

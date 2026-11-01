@@ -19,7 +19,7 @@ class MusicManagerAutoResumeDelegationContractTest {
         assertTrue(source.contains("scopeProvider = { scope }"))
         assertTrue(source.contains("currentSession = { autoResumeSession(controladorActivo) }"))
         assertTrue(source.contains("autoResumeWaitController.ensureRunning()"))
-        assertTrue(source.substringAfter("cancelAutoResume = {").substringBefore("\n        }").contains("autoResumeWaitController.clear()"))
+        assertTrue(source.contains("cancelAutoResume = ::cancelPendingAutoResume"))
         assertTrue(source.contains("autoResumeWaitController.discard(packageName)"))
         assertTrue(source.contains("autoResumeWaitController.clear()"))
         assertFalse(source.contains("autoResumeWaitJob"))

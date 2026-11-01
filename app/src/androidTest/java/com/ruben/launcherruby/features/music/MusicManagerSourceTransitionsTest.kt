@@ -230,6 +230,28 @@ class MusicManagerSourceTransitionsTest {
         assertFalse(controller.hasPendingRequests())
     }
 
+    @Test fun openingDrawerCancelsOldPlaybackRequestsAndLateReadiness() = onMain {
+        val ready = mutableListOf<String>()
+        var plays = 0
+        manager.onAutoResumeReady = { ready += it }
+        manager.markStartupAutoLaunch("player")
+        val controller = field(manager, "autoResumeController") as com.ruben.launcherruby.features.music.session.MusicAutoResumeController
+        assertTrue(controller.hasPendingRequests())
+        val preferred = manager.paquetePreferido
+
+        manager.cancelPendingAutoResume()
+        controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
+            "player", false, true, false, { plays++ }
+        ))
+        controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
+            "player", true, false, false, {}
+        ))
+        assertEquals(0, plays)
+        assertTrue(ready.isEmpty())
+        assertFalse(controller.hasPendingRequests())
+        assertEquals(preferred, manager.paquetePreferido)
+    }
+
     @Test fun nativeStartupDoesNotArmReturnButExplicitSelectionStillDoes() = onMain {
         source.value = MediaSourceCatalog.SOURCE_RADIO
         val ready = mutableListOf<String>()
