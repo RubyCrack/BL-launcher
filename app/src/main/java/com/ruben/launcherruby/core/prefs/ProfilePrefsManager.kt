@@ -127,18 +127,16 @@ class ProfilePrefsManager(context: Context) {
         } + globalPrefs
         val imageKeys = listOf(Prefs.Key.FOTO_PAPA, Prefs.Key.FOTO_RUBEN,
             Prefs.Key.WALLPAPER_PATH, Prefs.Key.WALLPAPER_PREPARED_PATH)
-        val images = stores.flatMap { store -> imageKeys.mapNotNull {
-            store.getSafeString(it, "").takeIf(String::isNotBlank)
-        } }.toSet()
         for (store in stores) {
             if (!store.edit().clear().commit()) return false
         }
         val retained = stores.flatMap { store -> imageKeys.mapNotNull {
             store.getSafeString(it, "").takeIf(String::isNotBlank)
         } }.toSet()
-        images.filterNot { it in retained }.forEach { path ->
+        // A previous partial reset may already have forgotten the paths of its images.
+        appContext.filesDir.listFiles().orEmpty().filterNot { it.absolutePath in retained }.forEach { candidate ->
             try {
-                val file = File(path).absoluteFile
+                val file = candidate.absoluteFile
                 val directory = appContext.filesDir.canonicalFile
                 if (file.parentFile?.canonicalFile == directory &&
                     file.canonicalFile == File(directory, file.name) &&
