@@ -123,6 +123,15 @@
                     android:layout_marginStart="12dp" />
             </LinearLayout>
             <TextView
+                android:id="@+id/txtAutoStartSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/settings_auto_start_unchecked"
+                android:textColor="#CCFFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="@font/inter" />
+            <TextView
                 style="@style/Text.BL.Settings.DashboardName"
                 android:text="@string/settings_auto_app_1"
                 android:textStyle="bold"

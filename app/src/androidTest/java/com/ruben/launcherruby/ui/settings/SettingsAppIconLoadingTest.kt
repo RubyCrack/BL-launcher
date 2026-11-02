@@ -88,7 +88,7 @@ class SettingsAppIconLoadingTest {
                 scenario.onActivity { controller.bindFeatureGeneralApps(binding) }
                 drainIo(io)
                 scenario.onActivity {
-                    assertEquals("No encontrada", binding.txtNavAppSeleccionada.text.toString())
+                    assertEquals(binding.root.context.getString(com.ruben.launcherruby.R.string.settings_apps_empty), binding.txtNavAppSeleccionada.text.toString())
                     assertEquals(first.packageName, prefs.getString(Prefs.Key.PKG_NAV, ""))
                 }
             }

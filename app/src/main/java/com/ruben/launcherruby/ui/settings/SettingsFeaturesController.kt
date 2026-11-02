@@ -32,15 +32,7 @@ class SettingsFeaturesController(
     }
 
     fun bindAutomation(binding: TabFeaturesAutomationBinding): Job {
-        val swLaunch  = binding.switchAutoLaunchApps
         val swThermal = binding.switchThermalWatchdog
-
-        // 1. Smart App Start
-        swLaunch.setOnCheckedChangeListener(null)
-        swLaunch.isChecked = profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)
-        swLaunch.setOnCheckedChangeListener { _, activo ->
-            profilePrefs.putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, activo)
-        }
 
         val returnButtons = listOf(
             binding.btnReturnNever to AutoReturnSettingPolicy.NEVER,
