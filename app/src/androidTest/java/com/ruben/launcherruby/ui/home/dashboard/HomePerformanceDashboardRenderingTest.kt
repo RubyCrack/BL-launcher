@@ -133,7 +133,7 @@ class HomePerformanceDashboardRenderingTest {
         override fun afterTextChanged(s: Editable?) {}
     }
 
-    @Test fun tachoKeeps25msGateAndTripResetKeepsItsAction() = instrumentation.runOnMainSync {
+    @Test fun tachoKeeps25msGateAndTripDataTapKeepsTotals() = instrumentation.runOnMainSync {
         val f = fixture()
         val field = HomePerformanceDashboardController::class.java.getDeclaredField("lastTachoUpdateMs")
             .apply { isAccessible = true }
@@ -146,8 +146,8 @@ class HomePerformanceDashboardRenderingTest {
         f.trip.tick(60, 2000L, 2000L)
         assertTrue(f.trip.distanceKm > 0.0)
         f.binding.cruiseTripStripPerf.performClick()
-        assertEquals(0.0, f.trip.distanceKm, 0.0)
-        assertEquals(0L, f.trip.elapsedMillis)
+        assertTrue(f.trip.distanceKm > 0.0)
+        assertEquals(1000L, f.trip.elapsedMillis)
     }
 
     @Test fun sweepRestorationBypassesThePreviousTelemetryThrottle() = instrumentation.runOnMainSync {
@@ -157,7 +157,7 @@ class HomePerformanceDashboardRenderingTest {
             .apply { isAccessible = true }
         f.controller.renderTelemetry(reading, 100L)
         f.controller.renderSweep(8000, 240)
-        assertEquals(8000f, target.getFloat(f.binding.tachoViewPerformance), 0f)
+        assertEquals(5000f, target.getFloat(f.binding.tachoViewPerformance), 0f)
         f.controller.invalidateTelemetryCache()
         f.controller.renderTelemetry(reading, 110L)
         assertEquals(800f, target.getFloat(f.binding.tachoViewPerformance), 0f)

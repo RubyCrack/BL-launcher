@@ -540,4 +540,19 @@
     <string name="classic_average_description">Media guardada: %1$s. Actualizada: %2$s. Estimación de tramos con señal, sin consumo al ralentí.</string>
     <string name="classic_average_unavailable">Consumo medio no disponible</string>
     <string name="settings_permission_screen_unavailable">No se pueden abrir los ajustes de permisos en esta radio.</string>
+    <string name="settings_apps_loading">Cargando apps…</string>
+    <string name="settings_apps_failed">No se pudieron cargar las apps</string>
+    <string name="settings_apps_retry">Reintentar</string>
+    <string name="settings_apps_empty">No hay apps disponibles</string>
+    <string name="settings_auto_start_disabled">Inicio inteligente desactivado</string>
+    <string name="settings_auto_start_unchecked">Disponibilidad de apps sin comprobar</string>
+    <string name="settings_auto_start_empty">Sin apps disponibles para iniciar</string>
+    <string name="settings_auto_start_sequence">Orden de inicio: %1$s</string>
+    <string name="trip_distance_unit">DIST · %1$s</string>
+    <string name="trip_average_unit">MEDIA · %1$s</string>
+    <string name="trip_reset_button">Viaje parcial\nReiniciar</string>
+    <string name="trip_reset_title">Reiniciar viaje parcial</string>
+    <string name="trip_reset_message">Solo acumula intervalos con Performance visible y velocidad CAN/OBD válida. No se guarda entre sesiones.\n\n¿Borrar la distancia, el tiempo y la media de esta sesión?</string>
+    <string name="trip_reset">Reiniciar</string>
+    <string name="trip_cancel">Cancelar</string>
 </resources>

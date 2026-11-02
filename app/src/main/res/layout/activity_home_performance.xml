@@ -587,8 +587,8 @@
         android:id="@+id/cruiseTripStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:paddingVertical="14dp"
+        android:layout_marginTop="8dp"
+        android:paddingVertical="4dp"
         android:background="@drawable/bg_card_tacho"
         android:orientation="horizontal"
         android:gravity="center"
@@ -616,11 +616,11 @@
                 android:text="0.0" />
 
             <TextView
+                android:id="@+id/txtTripDistanceUnitPerf"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
+                android:textSize="12sp"
                 android:textColor="#B3FFFFFF"
                 android:text="DIST · km" />
         </LinearLayout>
@@ -643,13 +643,13 @@
                 android:text="--" />
 
             <TextView
+                android:id="@+id/txtTripAvgUnitPerf"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
+                android:textSize="12sp"
                 android:textColor="#B3FFFFFF"
-                android:text="AVG SPD · km/h" />
+                android:text="MEDIA · km/h" />
         </LinearLayout>
 
         <LinearLayout
@@ -673,11 +673,24 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
+                android:textSize="12sp"
                 android:textColor="#B3FFFFFF"
-                android:text="TIME · h:mm" />
+                android:text="TIEMPO · h:mm" />
         </LinearLayout>
+        <TextView
+            android:id="@+id/btnResetTripPerf"
+            android:layout_width="112dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:paddingHorizontal="8dp"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="@drawable/bg_action_btn"
+            android:text="@string/trip_reset_button"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@font/inter" />
     </LinearLayout>
 
     <!--

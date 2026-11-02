@@ -23,13 +23,14 @@ object HomeTelemetryFormatter {
 
     fun speedUnit(inKm: Boolean): String = if (inKm) "km/h" else "mph"
 
-    /** Distancia del ordenador de viaje (TripComputer), en km con 1 decimal. */
-    fun formatTripDistance(km: Double): String =
-        String.format(Locale.US, "%.1f", km)
+    /** Converts only the displayed trip distance; stored totals remain in km. */
+    fun formatTripDistance(km: Double, inKm: Boolean = true): String =
+        String.format(Locale.US, "%.1f", if (inKm) km else km / 1.609344)
 
     /** Velocidad media del ordenador de viaje. Sin recorrido aún → "--". */
-    fun formatTripAvgSpeed(kmh: Double): String =
-        if (kmh <= 0.0 || kmh.isNaN()) "--" else kmh.toInt().toString()
+    fun formatTripAvgSpeed(kmh: Double, inKm: Boolean = true): String =
+        if (kmh <= 0.0 || kmh.isNaN()) "--"
+        else (if (inKm) kmh else kmh / 1.609344).toInt().toString()
 
     /** Tiempo transcurrido del ordenador de viaje, formato H:MM. */
     fun formatTripTime(elapsedMillis: Long): String {

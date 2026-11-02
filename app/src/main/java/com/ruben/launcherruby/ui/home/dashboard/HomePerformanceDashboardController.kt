@@ -1,7 +1,10 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
+import androidx.appcompat.app.AlertDialog
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import androidx.core.graphics.toColorInt
@@ -30,10 +33,14 @@ class HomePerformanceDashboardController(
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
+    private var tripResetDialog: AlertDialog? = null
 
     override fun resume() = setMotionActive(true)
 
-    override fun pause() = setMotionActive(false)
+    override fun pause() {
+        tripResetDialog?.dismiss()
+        setMotionActive(false)
+    }
 
     private fun setMotionActive(active: Boolean) {
         binding.tachoViewPerformance.setMotionActive(active)
@@ -58,6 +65,7 @@ class HomePerformanceDashboardController(
         speedInKm = inKm
         views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
         renderSpeed(speedSource.speedKmh)
+        renderTrip()
     }
 
     private fun renderSpeed(speedKmh: Int?) {
@@ -160,11 +168,23 @@ class HomePerformanceDashboardController(
         binding.txtThermalStatusCruise.setTextColorIfChanged(color)
     }
 
-    /** Cablea el tap para reiniciar el ordenador de viaje (misma tarjeta que combustible). */
     fun bindTripReset() {
-        binding.cruiseTripStripPerf.setOnClickListener {
-            tripComputer.reset()
-            renderTrip()
+        binding.btnResetTripPerf.setOnClickListener {
+            if (!root.isAttachedToWindow || tripResetDialog?.isShowing == true) return@setOnClickListener
+            val dialog = LauncherDialogBuilder(root.context)
+                .setTitle(R.string.trip_reset_title)
+                .setMessage(R.string.trip_reset_message)
+                .setNegativeButton(R.string.trip_cancel, null)
+                .setPositiveButton(R.string.trip_reset) { _, _ ->
+                    if (root.isAttachedToWindow) {
+                        tripComputer.reset()
+                        renderTrip()
+                    }
+                }
+                .create()
+            dialog.setOnDismissListener { if (tripResetDialog === dialog) tripResetDialog = null }
+            tripResetDialog = dialog
+            dialog.show()
         }
     }
 
@@ -302,12 +322,16 @@ class HomePerformanceDashboardController(
     }
 
     private fun renderTrip() {
-        val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm)
+        binding.txtTripDistanceUnitPerf.setTextIfChanged(root.context.getString(
+            R.string.trip_distance_unit, if (speedInKm) "km" else "mi"))
+        binding.txtTripAvgUnitPerf.setTextIfChanged(root.context.getString(
+            R.string.trip_average_unit, HomeTelemetryFormatter.speedUnit(speedInKm)))
+        val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm, speedInKm)
         if (tripDistText != cacheTripDist) {
             binding.txtTripDistPerf.text = tripDistText
             cacheTripDist = tripDistText
         }
-        val tripAvgText = HomeTelemetryFormatter.formatTripAvgSpeed(tripComputer.avgSpeedKmh)
+        val tripAvgText = HomeTelemetryFormatter.formatTripAvgSpeed(tripComputer.avgSpeedKmh, speedInKm)
         if (tripAvgText != cacheTripAvg) {
             binding.txtTripAvgSpeedPerf.text = tripAvgText
             cacheTripAvg = tripAvgText
