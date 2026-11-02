@@ -108,6 +108,60 @@ class SettingsWallpaperSelectionTest {
         }
     }
 
+    @Test fun defaultChoiceCancelsPendingImportAndClearsBothPaths() {
+        Fixture().use { f ->
+            val image = f.image("pending.png", Color.RED)
+            onMain {
+                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, "previous")
+                f.prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "previous-prepared")
+                f.controller.processSelectedWallpaper(image, "papa_wallpaper_custom.jpg")
+            }
+            f.await(drain = false) { f.io.tasks.isNotEmpty() }
+            onMain { f.controller.restoreDefaultWallpaper() }
+            f.await { f.callbacks.get() == 1 && f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            assertFalse(com.ruben.launcherruby.core.theme.LauncherBackgrounds.isWallpaperActive(f.prefs))
+            assertEquals(0, f.systemWrites.get())
+        }
+    }
+
+    @Test fun defaultChoiceSuppressesLegacyFallbackAndKeepsOtherProfile() {
+        Fixture().use { f ->
+            f.context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+                .putString(Prefs.Key.WALLPAPER_PATH, "legacy")
+                .putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "legacy-prepared").commit()
+            onMain {
+                f.prefs.setActiveProfile("RUBEN")
+                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, "ruben")
+                f.prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "ruben-prepared")
+                f.prefs.setActiveProfile("PAPA")
+                f.controller.restoreDefaultWallpaper()
+            }
+            f.await { f.callbacks.get() == 1 }
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            onMain { f.prefs.setActiveProfile("RUBEN") }
+            assertEquals("ruben", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertEquals("ruben-prepared", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+        }
+    }
+
+    @Test fun failedDefaultChoicePreservesSavedWallpaper() {
+        Fixture().use { f ->
+            onMain {
+                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, "saved")
+                f.prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "saved-prepared")
+            }
+            f.failProfileWrites = true
+            onMain { f.controller.restoreDefaultWallpaper() }
+            f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertEquals("saved", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertEquals("saved-prepared", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            assertEquals(0, f.callbacks.get())
+        }
+    }
+
     @Test fun latestSelectionWinsAndCancelledFilesAreRemoved() {
         Fixture().use { f ->
             val red = f.image("red.png", Color.RED)

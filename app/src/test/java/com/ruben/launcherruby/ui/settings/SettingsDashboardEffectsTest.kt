@@ -35,7 +35,7 @@ class SettingsDashboardEffectsTest {
                 override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
             }
             val controller = SettingsThemeController(activity, prefs, SettingsUiStyler(activity, prefs),
-                null, {}, { _: String, _: ImageView -> }, picker)
+                null, {}, { _: String, _: ImageView -> }, picker, {})
             for (dashboard in listOf("card", "performance")) {
                 prefs.putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
                 prefs.putString(Prefs.Key.GRAPHICS_QUALITY, "enhanced")

@@ -56,6 +56,35 @@ class SettingsImageController(
         wallpaperMutex.withLock { }
     }
 
+    fun restoreDefaultWallpaper() {
+        val profile = profilePrefs.activeProfile
+        val request = ++wallpaperGeneration
+        val previous = wallpaperJob
+        previous?.cancel()
+        wallpaperJob = lifecycleScope.launch {
+            previous?.join()
+            try {
+                wallpaperMutex.withLock {
+                    if (!isCurrentWallpaper(profile, request)) return@withLock
+                    withContext(ioDispatcher) {
+                        // Empty profile values suppress legacy global wallpaper fallback.
+                        profilePrefs.replaceProfileStringsSync(profile, mapOf(
+                            Prefs.Key.WALLPAPER_PATH to "",
+                            Prefs.Key.WALLPAPER_PREPARED_PATH to ""
+                        ))
+                    } ?: throw IOException("No se pudo retirar el fondo")
+                    LauncherBackgrounds.invalidateWallpaperCache()
+                    if (isCurrentWallpaper(profile, request)) onWallpaperSaved()
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.w("Settings", "No se pudo restaurar el fondo", error)
+                if (!isActivityDestroyed()) AlertUtils.show(context, "No se pudo restaurar el fondo")
+            }
+        }
+    }
+
     fun processSelectedWallpaper(uri: Uri, name: String) {
         val profile = profilePrefs.activeProfile
         val request = ++wallpaperGeneration

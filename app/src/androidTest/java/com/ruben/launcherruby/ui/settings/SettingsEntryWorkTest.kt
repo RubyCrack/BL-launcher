@@ -34,7 +34,7 @@ class SettingsEntryWorkTest {
             override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
         }
         val controller = SettingsAppearanceSectionController(activity, container, host,
-            SettingsThemeController(activity, profiles, styler, null, {}, { _, _ -> }, picker),
+            SettingsThemeController(activity, profiles, styler, null, {}, { _, _ -> }, picker, {}),
             SettingsDisplayController(activity, profiles, { _, _ -> }, {}, {}, { _, _ -> }),
             SettingsMusicController(activity, profiles, { _, _ -> }, { _, _ -> }),
             styler, styler::applySectionTabState, {})

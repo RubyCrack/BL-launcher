@@ -42,7 +42,7 @@ class SettingsEffectsRenderingTest {
                         profiles.putBoolean(Prefs.Key.NEON_GLOW_ON, enabled)
                         profiles.putBoolean(Prefs.Key.METAL_GLOW_ON, !enabled)
                         profiles.putBoolean(Prefs.Key.THERMAL_GLOW_ON, enabled)
-                        val controller = SettingsThemeController(activity, profiles, SettingsUiStyler(activity, profiles), null, {}, { _, _ -> }, picker)
+                        val controller = SettingsThemeController(activity, profiles, SettingsUiStyler(activity, profiles), null, {}, { _, _ -> }, picker, {})
                         val home = TabFeaturesDashboardBinding.inflate(activity.layoutInflater)
                         val effects = TabAppearanceDashboardEffectsBinding.inflate(activity.layoutInflater)
                         controller.bindDashboard(home)

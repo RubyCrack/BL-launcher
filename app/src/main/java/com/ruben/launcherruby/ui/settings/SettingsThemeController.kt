@@ -37,7 +37,8 @@ class SettingsThemeController(
     private val animatedBackgroundView: AnimatedGradientView?,
     private val onThemeApplied: () -> Unit,
     private val cargarImagenAsync: (String, ImageView) -> Unit,
-    private val pickWallpaper: ActivityResultLauncher<Array<String>>
+    private val pickWallpaper: ActivityResultLauncher<Array<String>>,
+    private val restoreDefaultWallpaper: () -> Unit
 ) : DefaultLifecycleObserver {
     private val previews = SettingsDashboardPreviews(activity, profilePrefs)
     private var themeFade: ValueAnimator? = null
@@ -319,14 +320,15 @@ class SettingsThemeController(
     }
 
     fun bindWallpaper(binding: TabFeaturesWallpaperBinding) {
+        binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
+        binding.imgWallpaperPreview.setImageDrawable(null)
         profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let {
             if (File(it).exists()) cargarImagenAsync(it, binding.imgWallpaperPreview)
         }
         actualizarSeleccionWallpaper(binding)
         binding.cardWallpaperDefault.setOnClickListener {
-            profilePrefs.remove(Prefs.Key.WALLPAPER_PATH)
-            binding.imgWallpaperPreview.setImageDrawable(null)
-            actualizarSeleccionWallpaper(binding)
+            binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
+            restoreDefaultWallpaper()
         }
         binding.cardWallpaperCustom.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
         binding.btnBrowseWallpaper.setOnClickListener { binding.cardWallpaperCustom.performClick() }

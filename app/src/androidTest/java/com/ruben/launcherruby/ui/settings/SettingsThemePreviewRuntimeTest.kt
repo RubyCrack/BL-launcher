@@ -260,10 +260,12 @@ class SettingsThemePreviewRuntimeTest {
 
     @Test fun wallpaperCardsKeepSelectionAndPickerAcrossThemes() = withFixture { scenario, f ->
         for (theme in listOf("Light", "Dark")) {
+            val restored = CountDownLatch(1)
+            lateinit var page: com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
             scenario.onActivity { activity ->
                 f.prefs.putString(Prefs.Key.UI_THEME, theme)
                 f.prefs.remove(Prefs.Key.WALLPAPER_PATH)
-                val page = com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding.inflate(activity.layoutInflater)
+                page = com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding.inflate(activity.layoutInflater)
                 f.controller.bindWallpaper(page)
                 f.mount(page.root)
                 val default = page.cardWallpaperDefault
@@ -280,7 +282,16 @@ class SettingsThemePreviewRuntimeTest {
                 assertTrue(custom.isChecked)
                 assertFalse(default.isChecked)
                 assertEquals(View.VISIBLE, page.dotWallpaperCustom.visibility)
+                f.wallpaperSaved = {
+                    f.controller.bindWallpaper(page)
+                    restored.countDown()
+                }
                 default.performClick()
+            }
+            assertTrue(restored.await(5, TimeUnit.SECONDS))
+            scenario.onActivity {
+                val default = page.cardWallpaperDefault
+                val custom = page.cardWallpaperCustom
                 assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
                 assertTrue(default.isChecked)
                 assertFalse(custom.isChecked)
@@ -475,6 +486,11 @@ class SettingsThemePreviewRuntimeTest {
         val background = shell.animatedBackground
         var themeApplications = 0
         var wallpaperPickerLaunches = 0
+        var wallpaperSaved: () -> Unit = {}
+        val images by lazy {
+            SettingsImageController(context, prefs, activity.lifecycleScope, kotlinx.coroutines.Dispatchers.IO,
+                { activity.isDestroyed }, { wallpaperSaved() }, {})
+        }
         val picker = object : ActivityResultLauncher<Array<String>>() {
             override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
                 assertArrayEquals(arrayOf("image/*"), input)
@@ -489,7 +505,7 @@ class SettingsThemePreviewRuntimeTest {
                 styler.applySettingsChrome(background, shell.sidebarContainer, shell.sidebar,
                     shell.sidebarSelectionPill, shell.btnVolverSettings)
                 styler.applyLightThemeContrast(host)
-            }, { _, _ -> }, picker)
+            }, { _, _ -> }, picker, { images.restoreDefaultWallpaper() })
 
         init {
             prefs.putString(Prefs.Key.UI_THEME, "Dark")

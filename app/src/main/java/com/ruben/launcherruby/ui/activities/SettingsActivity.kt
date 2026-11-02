@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.prefs.putCoordinate
 import com.ruben.launcherruby.ui.settings.SettingsFunctionsSectionController
@@ -230,7 +232,8 @@ class SettingsActivity : AppCompatActivity() {
             binding.animatedBackground,
             ::applySettingsVisualTheme,
             settingsImageController::loadImageAsync,
-            pickWallpaper
+            pickWallpaper,
+            settingsImageController::restoreDefaultWallpaper
         )
     }
     private val settingsGeneralControllerDelegate = lazy {
@@ -708,7 +711,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarPopupInfo(titulo: String, mensaje: String) {
         dialogoActivo?.dismiss()
         val view = layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = LauncherDialogBuilder(this)
             .setView(view)
             .setCancelable(true)
             .create()
@@ -734,7 +737,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun mostrarPopupThermal(onAccept: () -> Unit, onCancel: () -> Unit) {
         dialogoActivo?.dismiss()
         val view = layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = LauncherDialogBuilder(this)
             .setView(view)
             .setCancelable(false)
             .create()
