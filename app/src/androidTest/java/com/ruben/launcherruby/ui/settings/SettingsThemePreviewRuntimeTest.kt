@@ -266,7 +266,7 @@ class SettingsThemePreviewRuntimeTest {
                 f.prefs.putString(Prefs.Key.UI_THEME, theme)
                 f.prefs.remove(Prefs.Key.WALLPAPER_PATH)
                 page = com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding.inflate(activity.layoutInflater)
-                f.controller.bindWallpaper(page)
+                f.images.bindWallpaper(page, f.styler, f.picker)
                 f.mount(page.root)
                 val default = page.cardWallpaperDefault
                 assertTrue("Wallpaper choices must expose their checked state", default.isCheckable)
@@ -278,12 +278,12 @@ class SettingsThemePreviewRuntimeTest {
                 assertEquals(before + 1, f.wallpaperPickerLaunches)
                 assertNull("Opening the picker must not select an image", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
                 f.prefs.putString(Prefs.Key.WALLPAPER_PATH, "selected-image.jpg")
-                f.controller.bindWallpaper(page)
+                f.images.bindWallpaper(page, f.styler, f.picker)
                 assertTrue(custom.isChecked)
                 assertFalse(default.isChecked)
                 assertEquals(View.VISIBLE, page.dotWallpaperCustom.visibility)
                 f.wallpaperSaved = {
-                    f.controller.bindWallpaper(page)
+                    f.images.bindWallpaper(page, f.styler, f.picker)
                     restored.countDown()
                 }
                 default.performClick()
@@ -505,7 +505,7 @@ class SettingsThemePreviewRuntimeTest {
                 styler.applySettingsChrome(background, shell.sidebarContainer, shell.sidebar,
                     shell.sidebarSelectionPill, shell.btnVolverSettings)
                 styler.applyLightThemeContrast(host)
-            }, { _, _ -> }, picker, { images.restoreDefaultWallpaper() })
+            })
 
         init {
             prefs.putString(Prefs.Key.UI_THEME, "Dark")

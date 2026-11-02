@@ -19,6 +19,7 @@ import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeChoicesBinding
 import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
+import androidx.activity.result.ActivityResultLauncher
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 
 internal class SettingsAppearanceSectionController(
@@ -26,6 +27,8 @@ internal class SettingsAppearanceSectionController(
     private val rootContainer: FrameLayout,
     private val tabHost: SettingsTabHostController,
     private val themeController: SettingsThemeController,
+    private val imageController: SettingsImageController,
+    private val pickWallpaper: ActivityResultLauncher<Array<String>>,
     private val displayController: SettingsDisplayController,
     private val musicController: SettingsMusicController,
     private val styler: SettingsUiStyler,
@@ -116,7 +119,7 @@ internal class SettingsAppearanceSectionController(
 
     private fun showWallpaper(container: FrameLayout) {
         tabHost.show(container, "theme_wall", R.layout.tab_features_wallpaper) { view ->
-            themeController.bindWallpaper(TabFeaturesWallpaperBinding.bind(view))
+            imageController.bindWallpaper(TabFeaturesWallpaperBinding.bind(view), styler, pickWallpaper)
         }
     }
 

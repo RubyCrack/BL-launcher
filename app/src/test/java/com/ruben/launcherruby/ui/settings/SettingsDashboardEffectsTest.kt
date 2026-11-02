@@ -1,13 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.app.Application
-import android.net.Uri
-import android.widget.ImageView
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityOptionsCompat
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -29,13 +23,9 @@ class SettingsDashboardEffectsTest {
         try {
             val activity = host.get()
             val prefs = ProfilePrefsManager(activity)
-            val picker = object : ActivityResultLauncher<Array<String>>() {
-                override fun launch(input: Array<String>, options: ActivityOptionsCompat?) = Unit
-                override fun unregister() = Unit
-                override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
-            }
+
             val controller = SettingsThemeController(activity, prefs, SettingsUiStyler(activity, prefs),
-                null, {}, { _: String, _: ImageView -> }, picker, {})
+                null, {})
             for (dashboard in listOf("card", "performance")) {
                 prefs.putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
                 prefs.putString(Prefs.Key.GRAPHICS_QUALITY, "enhanced")

@@ -40,17 +40,16 @@ class SettingsWallpaperDefaultButtonTest {
             prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "old-prepared")
             val binding = TabFeaturesWallpaperBinding.inflate(activity.layoutInflater)
             activity.setContentView(binding.root)
-            lateinit var theme: SettingsThemeController
-            val images = SettingsImageController(activity, prefs, activity.lifecycleScope, Dispatchers.Unconfined,
-                { activity.isDestroyed }, { theme.bindWallpaper(binding) }, {})
             val picker = object : ActivityResultLauncher<Array<String>>() {
                 override fun launch(input: Array<String>, options: ActivityOptionsCompat?) = Unit
                 override fun unregister() = Unit
                 override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
             }
-            theme = SettingsThemeController(activity, prefs, SettingsUiStyler(activity, prefs), null,
-                {}, { _, _ -> }, picker, images::restoreDefaultWallpaper)
-            theme.bindWallpaper(binding)
+            val styler = SettingsUiStyler(activity, prefs)
+            lateinit var images: SettingsImageController
+            images = SettingsImageController(activity, prefs, activity.lifecycleScope, Dispatchers.Unconfined,
+                { activity.isDestroyed }, { images.bindWallpaper(binding, styler, picker) }, {})
+            images.bindWallpaper(binding, styler, picker)
             assertEquals(View.VISIBLE, binding.dotWallpaperCustom.visibility)
             val staleRequest = Any()
             binding.imgWallpaperPreview.setTag(R.id.settings_image_request, staleRequest)

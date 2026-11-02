@@ -230,10 +230,7 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs,
             settingsUiStyler,
             binding.animatedBackground,
-            ::applySettingsVisualTheme,
-            settingsImageController::loadImageAsync,
-            pickWallpaper,
-            settingsImageController::restoreDefaultWallpaper
+            ::applySettingsVisualTheme
         )
     }
     private val settingsGeneralControllerDelegate = lazy {
@@ -262,6 +259,8 @@ class SettingsActivity : AppCompatActivity() {
             rootContainer = binding.contenidoSettings,
             tabHost = tabHostController,
             themeController = settingsThemeController,
+            imageController = settingsImageController,
+            pickWallpaper = pickWallpaper,
             displayController = settingsDisplayController,
             musicController = settingsMusicController,
             styler = settingsUiStyler,
@@ -431,6 +430,16 @@ class SettingsActivity : AppCompatActivity() {
         mostrarRuta(route, nestedTab)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra("settings_section") || intent.hasExtra("settings_tab")) {
+            mostrarRuta(SettingsNavigationPolicy.restore(
+                intent.getStringExtra("settings_section"), intent.getStringExtra("settings_tab")
+            ), null)
+        }
+    }
+
     private fun mostrarRuta(route: SettingsRoute, nestedTab: String?) {
         when (route.section) {
             SettingsSection.APPEARANCE -> mostrarSeccionAppearance(route.tab, nestedTab)
@@ -481,6 +490,7 @@ class SettingsActivity : AppCompatActivity() {
         if (settingsSpotifyControllerDelegate.isInitialized()) settingsSpotifyControllerDelegate.value.onPause()
         if (settingsGeneralControllerDelegate.isInitialized()) {
             settingsGeneralControllerDelegate.value.cancelErrorRequests()
+            settingsGeneralControllerDelegate.value.cancelInstallRequest()
         }
         if (ultimaSeccion == SettingsSection.CONNECTIONS.key &&
             settingsConnectionsSectionControllerDelegate.isInitialized()
@@ -576,6 +586,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun limpiarRecursosSeccionActual() {
         if (settingsGeneralControllerDelegate.isInitialized()) {
             settingsGeneralControllerDelegate.value.onErrorViewerHidden()
+            settingsGeneralControllerDelegate.value.cancelInstallRequest()
         }
         tabHostController.cancelActiveJob()
         if (ultimaSeccion != "connections") return

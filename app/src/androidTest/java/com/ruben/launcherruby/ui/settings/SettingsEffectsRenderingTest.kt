@@ -2,12 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.net.Uri
 import android.view.View
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -30,11 +25,7 @@ class SettingsEffectsRenderingTest {
                     override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences(prefix + name, mode)
                 }
                 val profiles = ProfilePrefsManager(context)
-                val picker = object : ActivityResultLauncher<Array<String>>() {
-                    override fun launch(input: Array<String>, options: ActivityOptionsCompat?) = Unit
-                    override fun unregister() = Unit
-                    override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
-                }
+
                 try {
                     for ((profile, enabled) in listOf("PAPA" to false, "RUBEN" to true)) {
                         profiles.setActiveProfile(profile)
@@ -42,7 +33,7 @@ class SettingsEffectsRenderingTest {
                         profiles.putBoolean(Prefs.Key.NEON_GLOW_ON, enabled)
                         profiles.putBoolean(Prefs.Key.METAL_GLOW_ON, !enabled)
                         profiles.putBoolean(Prefs.Key.THERMAL_GLOW_ON, enabled)
-                        val controller = SettingsThemeController(activity, profiles, SettingsUiStyler(activity, profiles), null, {}, { _, _ -> }, picker, {})
+                        val controller = SettingsThemeController(activity, profiles, SettingsUiStyler(activity, profiles), null, {})
                         val home = TabFeaturesDashboardBinding.inflate(activity.layoutInflater)
                         val effects = TabAppearanceDashboardEffectsBinding.inflate(activity.layoutInflater)
                         controller.bindDashboard(home)

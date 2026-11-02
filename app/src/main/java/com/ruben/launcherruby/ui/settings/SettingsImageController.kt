@@ -1,10 +1,13 @@
 package com.ruben.launcherruby.ui.settings
 
+import androidx.activity.result.ActivityResultLauncher
+import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.view.View
 import android.widget.ImageView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -41,6 +44,33 @@ class SettingsImageController(
     },
     private val artworkDispatcher: CoroutineDispatcher = DispatcherProvider.artwork
 ) {
+
+    fun bindWallpaper(
+        binding: TabFeaturesWallpaperBinding,
+        settingsUiStyler: SettingsUiStyler,
+        pickWallpaper: ActivityResultLauncher<Array<String>>
+    ) {
+        binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
+        binding.imgWallpaperPreview.setImageDrawable(null)
+        profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let {
+            if (File(it).exists()) loadImageAsync(it, binding.imgWallpaperPreview)
+        }
+        actualizarSeleccionWallpaper(binding, settingsUiStyler)
+        binding.cardWallpaperDefault.setOnClickListener {
+            binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
+            restoreDefaultWallpaper()
+        }
+        binding.cardWallpaperCustom.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
+        binding.btnBrowseWallpaper.setOnClickListener { binding.cardWallpaperCustom.performClick() }
+    }
+
+    private fun actualizarSeleccionWallpaper(binding: TabFeaturesWallpaperBinding, settingsUiStyler: SettingsUiStyler) {
+        val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
+        settingsUiStyler.applyChoiceCardState(binding.cardWallpaperDefault, !hasCustom)
+        settingsUiStyler.applyChoiceCardState(binding.cardWallpaperCustom, hasCustom)
+        binding.dotWallpaperDefault.visibility = if (hasCustom) View.INVISIBLE else View.VISIBLE
+        binding.dotWallpaperCustom.visibility = if (hasCustom) View.VISIBLE else View.INVISIBLE
+    }
 
     fun profileImageName(baseName: String): String =
         "${profilePrefs.activeProfile.lowercase()}_$baseName"

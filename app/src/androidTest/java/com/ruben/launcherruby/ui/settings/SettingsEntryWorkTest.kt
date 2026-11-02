@@ -13,6 +13,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ruben.launcherruby.R
@@ -34,7 +35,9 @@ class SettingsEntryWorkTest {
             override fun getContract(): ActivityResultContract<Array<String>, Uri?> = ActivityResultContracts.OpenDocument()
         }
         val controller = SettingsAppearanceSectionController(activity, container, host,
-            SettingsThemeController(activity, profiles, styler, null, {}, { _, _ -> }, picker, {}),
+            SettingsThemeController(activity, profiles, styler, null, {}),
+            SettingsImageController(activity, profiles, activity.lifecycleScope, kotlinx.coroutines.Dispatchers.IO,
+                { activity.isDestroyed }, {}), picker,
             SettingsDisplayController(activity, profiles, { _, _ -> }, {}, {}, { _, _ -> }),
             SettingsMusicController(activity, profiles, { _, _ -> }, { _, _ -> }),
             styler, styler::applySectionTabState, {})

@@ -13,9 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import com.ruben.launcherruby.databinding.TabDisplayDarkmodeBinding
 import android.view.View
-import android.widget.ImageView
 import android.widget.TextView
-import androidx.activity.result.ActivityResultLauncher
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.children
 import com.ruben.launcherruby.ui.common.AlertUtils
@@ -24,21 +22,16 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeChoicesBinding
 import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
-import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
-import java.io.File
 
 class SettingsThemeController(
     private val activity: AppCompatActivity,
     private val profilePrefs: ProfilePrefsManager,
     private val settingsUiStyler: SettingsUiStyler,
     private val animatedBackgroundView: AnimatedGradientView?,
-    private val onThemeApplied: () -> Unit,
-    private val cargarImagenAsync: (String, ImageView) -> Unit,
-    private val pickWallpaper: ActivityResultLauncher<Array<String>>,
-    private val restoreDefaultWallpaper: () -> Unit
+    private val onThemeApplied: () -> Unit
 ) : DefaultLifecycleObserver {
     private val previews = SettingsDashboardPreviews(activity, profilePrefs)
     private var themeFade: ValueAnimator? = null
@@ -317,29 +310,6 @@ class SettingsThemeController(
             val sel = valor == actual
             settingsUiStyler.applySegmentOptionState(tv, sel)
         }
-    }
-
-    fun bindWallpaper(binding: TabFeaturesWallpaperBinding) {
-        binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
-        binding.imgWallpaperPreview.setImageDrawable(null)
-        profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let {
-            if (File(it).exists()) cargarImagenAsync(it, binding.imgWallpaperPreview)
-        }
-        actualizarSeleccionWallpaper(binding)
-        binding.cardWallpaperDefault.setOnClickListener {
-            binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
-            restoreDefaultWallpaper()
-        }
-        binding.cardWallpaperCustom.setOnClickListener { pickWallpaper.launch(arrayOf("image/*")) }
-        binding.btnBrowseWallpaper.setOnClickListener { binding.cardWallpaperCustom.performClick() }
-    }
-
-    private fun actualizarSeleccionWallpaper(binding: TabFeaturesWallpaperBinding) {
-        val hasCustom = profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH) != null
-        settingsUiStyler.applyChoiceCardState(binding.cardWallpaperDefault, !hasCustom)
-        settingsUiStyler.applyChoiceCardState(binding.cardWallpaperCustom, hasCustom)
-        binding.dotWallpaperDefault.visibility = if (hasCustom) View.INVISIBLE else View.VISIBLE
-        binding.dotWallpaperCustom.visibility = if (hasCustom) View.VISIBLE else View.INVISIBLE
     }
 
     private companion object {

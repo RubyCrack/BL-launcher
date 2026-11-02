@@ -100,7 +100,7 @@ class SettingsShellIntegrationContractTest {
     @Test
     fun activityCompositionUsesControllerApisWithoutForwardingHelpers() {
         assertEquals(
-            2,
+            1,
             KotlinSourceContract.occurrences(activity, "settingsImageController::loadImageAsync")
         )
         assertEquals(
