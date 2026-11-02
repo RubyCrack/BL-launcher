@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.appcompat.app.AlertDialog
@@ -100,9 +102,9 @@ class HomeAppFallbackController(
         // Cerrar cualquier selector previo antes de abrir otro (defensa extra ante reentradas).
         activeDialog?.dismiss()
         val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
-        val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
-        AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
-        binding.txtDialogTitle.text = title
+        val dialog = LauncherDialogBuilder(activity).setView(binding.root).create()
+        AppSelectionDialogStyler.apply(binding)
+        binding.dialogHeader.txtTitle.text = title
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
         binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
             onSelect(packageName)

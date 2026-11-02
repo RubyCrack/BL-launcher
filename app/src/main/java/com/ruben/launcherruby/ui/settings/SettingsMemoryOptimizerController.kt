@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
@@ -38,7 +40,7 @@ internal class SettingsMemoryOptimizerController(
             val options = HomeMemoryInactivityPolicy.options
             val selected = options.indexOfFirst { it.id == state.currentOption().id }
             dialog?.dismiss()
-            val currentDialog = AlertDialog.Builder(activity)
+            val currentDialog = LauncherDialogBuilder(activity)
                 .setTitle("Aplicaciones sin usar")
                 .setSingleChoiceItems(options.map { it.label }.toTypedArray(), selected) { dialog, index ->
                     state.select(options[index].id)

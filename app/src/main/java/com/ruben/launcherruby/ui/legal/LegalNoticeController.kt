@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.legal
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -37,7 +39,13 @@ class LegalNoticeController(private val activity: AppCompatActivity) {
     fun show(prefs: SharedPreferences? = null) {
         if (dialog != null || activity.isFinishing || activity.isDestroyed) return
         val content = LayoutInflater.from(activity).inflate(R.layout.dialog_legal_notice, null)
-        val current = AlertDialog.Builder(activity)
+        content.findViewById<android.widget.TextView>(R.id.txtTitle).text = "Antes de empezar"
+        content.findViewById<android.widget.TextView>(R.id.txtSubtitle).apply {
+            text = "Seguridad vial y privacidad"
+            visibility = android.view.View.VISIBLE
+        }
+        content.findViewById<android.widget.ImageView>(R.id.imgIcon).setImageResource(R.drawable.ic_legal_shield)
+        val current = LauncherDialogBuilder(activity)
             .setView(content)
             .create()
         current.setCancelable(prefs == null)

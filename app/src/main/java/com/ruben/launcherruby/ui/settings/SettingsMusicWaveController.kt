@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.view.View
@@ -89,7 +91,7 @@ internal class SettingsMusicWaveController(
 
     private fun showReactivePopup(onAccept: () -> Unit) {
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = LauncherDialogBuilder(activity)
             .setView(view)
             .setCancelable(true)
             .create()

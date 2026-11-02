@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -272,7 +274,7 @@ internal class SettingsMusicBackgroundController(
 
     private fun showDynamicAlbumPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = LauncherDialogBuilder(activity)
             .setView(view)
             .setCancelable(false)
             .create()
@@ -299,7 +301,7 @@ internal class SettingsMusicBackgroundController(
 
     private fun showMusicCanvasPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = LauncherDialogBuilder(activity)
             .setView(view)
             .setCancelable(false)
             .create()

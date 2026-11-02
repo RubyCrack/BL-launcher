@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.home.startup
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.Manifest
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -41,7 +43,7 @@ internal class HomeStartupPermissionsController(
             return false
         }
 
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = LauncherDialogBuilder(activity)
             .setTitle("Permisos iniciales")
             .setMessage(
                 "BL-LAUNCHER necesita ubicación para mapa y velocidad, " +

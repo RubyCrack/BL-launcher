@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.content.Intent
 import android.view.View
 import androidx.appcompat.app.AlertDialog
@@ -65,10 +67,10 @@ class HomeMusicAppSelectorController(
 
     private fun showDialog(apps: List<Pair<String, String>>) {
         val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
-        val dialog = AlertDialog.Builder(activity).setView(binding.root).create()
+        val dialog = LauncherDialogBuilder(activity).setView(binding.root).create()
         selectorDialog = dialog
-        AppSelectionDialogStyler.apply(binding, profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME))
-        binding.txtDialogTitle.text = "Seleccionar música"
+        AppSelectionDialogStyler.apply(binding)
+        binding.dialogHeader.txtTitle.text = "Seleccionar música"
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
         binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
             musicManager.abrirAppManualmente(packageName)

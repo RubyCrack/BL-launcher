@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import com.ruben.launcherruby.R
 import android.content.Intent
 import android.net.Uri
@@ -36,7 +38,7 @@ internal class SettingsOperationalNoticesController(
         val notices = resolve(diagnostics)
         if (notices.isEmpty()) {
             showTrackedDialog(
-                AlertDialog.Builder(activity)
+                LauncherDialogBuilder(activity)
                     .setTitle("Avisos y estado")
                     .setMessage("Sin avisos activos")
                     .setPositiveButton("CERRAR", null)
@@ -45,7 +47,7 @@ internal class SettingsOperationalNoticesController(
         }
 
         showTrackedDialog(
-            AlertDialog.Builder(activity)
+            LauncherDialogBuilder(activity)
                 .setTitle("Avisos y estado")
                 .setItems(notices.map { "${it.title}\n${it.summary}" }.toTypedArray()) { _, index ->
                     showDetail(notices[index], diagnostics)
@@ -59,7 +61,7 @@ internal class SettingsOperationalNoticesController(
         diagnostics: LauncherDiagnostics.Snapshot
     ) {
         val actionIntent = actionIntent(notice.action)
-        val builder = AlertDialog.Builder(activity)
+        val builder = LauncherDialogBuilder(activity)
             .setTitle(notice.title)
             .setMessage(notice.summary)
             .setNeutralButton("POR QUÉ") { _, _ -> showHelp(notice) }
@@ -80,7 +82,7 @@ internal class SettingsOperationalNoticesController(
 
     private fun showHelp(notice: SettingsOperationalNotice) {
         showTrackedDialog(
-            AlertDialog.Builder(activity)
+            LauncherDialogBuilder(activity)
                 .setTitle(notice.title)
                 .setMessage(notice.help)
                 .setPositiveButton("ENTENDIDO", null)

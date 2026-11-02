@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -150,7 +152,7 @@ class SettingsGeneralController(
             "https://www.openstreetmap.org/copyright"
         )
         showTrackedDialog(
-            AlertDialog.Builder(activity)
+            LauncherDialogBuilder(activity)
                 .setTitle("Privacidad, términos y fuentes")
                 .setItems(
                     arrayOf(
@@ -213,7 +215,7 @@ class SettingsGeneralController(
             }
             val titulos = entradas.map { it.title }.toTypedArray()
             showTrackedDialog(
-                AlertDialog.Builder(activity)
+                LauncherDialogBuilder(activity)
                 .setTitle("Errores de la app (${entradas.size})")
                 .setItems(titulos) { _, i -> mostrarContenidoError(entradas[i]) }
                 .setNeutralButton("Exportar") { _, _ -> exportarErrores() }
@@ -230,7 +232,7 @@ class SettingsGeneralController(
             val contenido = withContext(DispatcherProvider.storage) { AppErrorLog.read(entry) }
             if (!isCurrentErrorRequest(generation)) return@launch
             showTrackedDialog(
-                AlertDialog.Builder(activity)
+                LauncherDialogBuilder(activity)
                 .setTitle(entry.title)
                 .setMessage(contenido)
                 .setPositiveButton("Cerrar", null)

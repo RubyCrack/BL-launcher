@@ -1,0 +1,16 @@
+<resources>
+    <color name="dialog_surface">#1A1C20</color>
+    <color name="dialog_outline">#4B5363</color>
+    <color name="dialog_title">#F2F2F2</color>
+    <color name="dialog_body">#E4E4E4</color>
+    <color name="dialog_muted">#BFC7D1</color>
+    <color name="dialog_accent">#8BD4F5</color>
+    <color name="dialog_icon_surface">#25445C</color>
+    <style name="ThemeOverlay.BL.Dialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:textColorPrimary">@color/dialog_title</item>
+        <item name="android:textColorSecondary">@color/dialog_muted</item>
+        <item name="colorAccent">@color/dialog_accent</item>
+        <item name="android:windowBackground">@drawable/bg_legal_notice_dialog</item>
+    </style>
+</resources>

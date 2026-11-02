@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.common
 
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import com.ruben.launcherruby.core.safety.DrivingActionSignals
@@ -40,7 +42,7 @@ class DrivingActionGuard(private val activity: Activity) {
 
     private fun showConfirmation(action: String, message: String, proceed: () -> Unit) {
         if (!canUseActivity() || activeDialog?.isShowing == true) return
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = LauncherDialogBuilder(activity)
             .setTitle("Confirmar: $action")
             .setMessage(message)
             .setNegativeButton("Cancelar", null)

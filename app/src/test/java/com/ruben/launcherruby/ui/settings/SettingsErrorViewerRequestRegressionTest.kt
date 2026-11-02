@@ -24,10 +24,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.junit.rules.TemporaryFolder
 import sun.misc.Unsafe
 
 /** Exercises the real controller coroutine and lifecycle scope around the error viewer. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = android.app.Application::class)
 class SettingsErrorViewerRequestRegressionTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
@@ -36,7 +41,7 @@ class SettingsErrorViewerRequestRegressionTest {
     fun resumedRequestStillReachesDialogConstruction() {
         val result = probe()
 
-        assertEquals(1, result.dialogAttempts)
+        assertEquals(result.errors.joinToString { it.stackTraceToString() }, 1, result.dialogAttempts)
         assertEquals(1, result.errors.size)
         assertTrue(result.errors.single() is DialogAttempt)
     }
@@ -114,7 +119,7 @@ class SettingsErrorViewerRequestRegressionTest {
             }
         )
 
-        assertEquals(1, result.dialogAttempts)
+        assertEquals(result.errors.joinToString { it.stackTraceToString() }, 1, result.dialogAttempts)
         assertEquals(1, result.errors.size)
         assertTrue(result.errors.single() is DialogAttempt)
     }
@@ -138,7 +143,7 @@ class SettingsErrorViewerRequestRegressionTest {
             }
         )
 
-        assertEquals(1, result.dialogAttempts)
+        assertEquals(result.errors.joinToString { it.stackTraceToString() }, 1, result.dialogAttempts)
         assertEquals(1, result.errors.size)
         assertTrue(result.errors.single() is DialogAttempt)
     }
@@ -164,7 +169,7 @@ class SettingsErrorViewerRequestRegressionTest {
             }
         )
 
-        assertEquals(1, result.dialogAttempts)
+        assertEquals(result.errors.joinToString { it.stackTraceToString() }, 1, result.dialogAttempts)
         assertEquals(1, result.errors.size)
         assertTrue(result.errors.single() is DialogAttempt)
     }
@@ -180,7 +185,7 @@ class SettingsErrorViewerRequestRegressionTest {
             assertTrue("Registered tab task is cancelled", tabJob.isCancelled)
         })
 
-        assertEquals(1, result.dialogAttempts)
+        assertEquals(result.errors.joinToString { it.stackTraceToString() }, 1, result.dialogAttempts)
         assertEquals(1, result.errors.size)
     }
 
@@ -350,6 +355,11 @@ class SettingsErrorViewerRequestRegressionTest {
 
         override val lifecycle: Lifecycle
             get() = auditLifecycle
+
+        override fun getSystemService(name: String): Any? {
+            dialogAttempts++
+            throw DialogAttempt()
+        }
 
         override fun getTheme(): Resources.Theme {
             dialogAttempts++
