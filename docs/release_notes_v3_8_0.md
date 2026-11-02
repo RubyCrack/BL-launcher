@@ -3,9 +3,9 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, la **eliminación garantizada de fondos huérfanos tras fallos de restablecimiento**, el **aislamiento de E/S con timeout en exportaciones SAF**, el **diagnóstico granular de indisponibilidad GPS y fuentes meteorológicas**, el **enrutamiento resiliente de permisos denegados y watchdog de escaneo Wi-Fi en Ajustes**, el **restablecimiento seguro a fondo de pantalla por defecto con aislamiento de perfil**, la **resiliencia en el selector de aplicaciones con estados de carga y orden de inicio inteligente**, la **confirmación asistida de reinicio de viaje parcial, unidades imperiales y ergonomía HMI en Performance**, la **sincronización horaria multizona en el reloj del salpicadero**, la **estandarización visual y ergonómica de diálogos HMI con LauncherDialogBuilder**, y la **modernización de autenticación e integración con Spotify**.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **preparación y descarga automática de actualizaciones en inicio con notificaciones de estado**, el **ciclo de vida seguro de instalación OTA protegido contra distracciones al volante**, la **profundización arquitectónica de la gestión de fondos desacoplándola del controlador de temas**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, la **eliminación garantizada de fondos huérfanos tras fallos de restablecimiento**, el **aislamiento de E/S con timeout en exportaciones SAF**, el **diagnóstico granular de indisponibilidad GPS y fuentes meteorológicas**, el **enrutamiento resiliente de permisos denegados y watchdog de escaneo Wi-Fi en Ajustes**, el **restablecimiento seguro a fondo de pantalla por defecto con aislamiento de perfil**, la **resiliencia en el selector de aplicaciones con estados de carga y orden de inicio inteligente**, la **confirmación asistida de reinicio de viaje parcial, unidades imperiales y ergonomía HMI en Performance**, la **sincronización horaria multizona en el reloj del salpicadero**, la **estandarización visual y ergonómica de diálogos HMI con LauncherDialogBuilder**, y la **modernización de autenticación e integración con Spotify**.
 >
-> Validada con **2.809 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
+> Validada con **2.833 pruebas unitarias (0 fallos)** y **49 pruebas instrumentadas en Android 9 (API 28)**.
 
 ---
 
@@ -33,6 +33,16 @@ versionCode: 58
 ### 🕒 Sincronización horaria multizona y coherencia temática de llamadas (`ui/home`)
 - **Actualización dinámica de huso horario (`HomeClockFormatter`):** el método `snapshot()` asigna explícitamente `format.timeZone = TimeZone.getDefault()` en cada muestreo sobre los formateadores de hora, día, mes y número, garantizando que cambios de zona horaria por sincronización GPS o desplazamiento geográfico se reflejen de inmediato sin necesidad de recrear la actividad.
 - **Paleta reactiva en tarjeta de llamadas (`HomeThemeMotionController`):** la aplicación de temas actualiza el fondo animado de la tarjeta de teléfono (`phoneAnimatedBackground`) con la paleta de colores activa sin reiniciar ni provocar saltos en la animación de llamadas activas.
+
+### 🚀 Preparación de actualizaciones OTA en inicio y notificaciones (`core/updater`, `ui/settings`)
+- **Comprobación de fondo tras primer frame (`OtaStartupUpdates`):** nueva opción en Ajustes (`switchPrepareUpdates`) que, al arrancar el launcher, ejecuta una única búsqueda asíncrona tras estabilizarse la interfaz principal. Si hay una nueva versión disponible, inicia la descarga silenciosa en segundo plano respetando el canal configurado (Estable o Beta).
+- **Canal de notificaciones dedicado (`OtaUpdateNotifications`):** publicación de notificaciones persistentes de progreso y avisos claros al finalizar (`Actualización lista para instalar`), al pausarse o ante errores de red, enrutando directamente a la pestaña de actualizaciones de Ajustes.
+- **Ciclo de vida seguro de instalación (`SettingsGeneralController`):** validación exhaustiva de que la actividad esté en estado `RESUMED` antes de confirmar la instalación, cancelación atómica de tareas de instalación previas (`cancelInstallRequest`) y protección preventiva con `DrivingActionGuard` para exigir que el vehículo esté detenido.
+- **Inmunidad ante metadatos ilegibles (`OtaUpdater`):** el recolector de caché no elimina archivos temporales o cargas útiles si los metadatos sufrieron un error de E/S transitorio, preservando descargas parciales para recuperaciones sin conexión.
+
+### 🧱 Profundización arquitectónica en la gestión de fondos (`ui/settings`)
+- **Desacoplamiento modular de fondos (`SettingsImageController`):** eliminación de la costura superficial en `SettingsThemeController`, transfiriendo `bindWallpaper` y la actualización del estado de selección de fondo a `SettingsImageController`.
+- **Simplificación de interfaces:** reducción del constructor de `SettingsThemeController` de 8 a 5 dependencias, eliminando tres lambdas delegados y simplificando drásticamente el arnés de pruebas de la interfaz de Ajustes.
 
 ### 🛡️ Estandarización visual y ergonómica de diálogos HMI (`LauncherDialogBuilder`)
 - **Cabecera y dimensiones automotrices unificadas (`LauncherDialogBuilder`):** implementación de un constructor de diálogos compartido que reemplaza a `AlertDialog.Builder` en toda la aplicación (`DrivingActionGuard`, `LegalNoticeController`, `HomeStartupPermissionsController`, `SettingsGeneralController`, `SettingsMemoryOptimizerController`, `SettingsOperationalNoticesController`, etc.). Garantiza cabeceras consistentes con `dialog_launcher_header.xml`, ancho delimitado al 88% de la pantalla (máximo 720dp), tipografía Inter y fondos oscuros con bordes redondeados (`bg_legal_notice_dialog`).
@@ -138,10 +148,19 @@ versionCode: 58
 
 ## 🧪 Validación
 
-- **2.809 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
-- **43 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
+- **2.833 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
+- **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
 - Compilación limpia de la aplicación debug y de la suite completa de pruebas unitarias y de integración en Android 9 (API 28).
 - Nuevas suites de pruebas unitarias e instrumentadas añadidas y actualizadas en esta versión:
+  - `OtaStartupUpdatesTest` (ciclo de vida de preparación automática al inicio y sincronización de canal).
+  - `OtaUpdateNotificationsTest` (canales de notificación, progreso y rutas hacia Ajustes).
+  - `OtaCacheIsolationTest` (retención de descargas parciales ante metadatos corruptos o ilegibles).
+  - `OtaInstallRequestLifecycleTest` (cancelación atómica de solicitudes de instalación y verificación de estado en UI).
+  - `OtaStartupOptionTest` (persistencia de preferencia de inicio y solicitud de permiso de notificaciones).
+  - `OtaNotificationRouteTest` (navegación profunda desde notificaciones hacia la pestaña de actualizaciones).
+  - `OtaStartupCheckGuardTest` (guardas contra consultas duplicadas en el mismo proceso de aplicación).
+  - `OtaStartupRuntimeTest` (verificación instrumentada de inicio de descarga tras el primer frame).
+  - `OtaSettingsRouteTest` (verificación instrumentada de navegación y permisos en Ajustes).
   - `LauncherDialogBuilderTest` (tipografía, anchura de ventana y retención de callbacks en diálogos compartidos).
   - `HomeClockFormatterTest` (actualización de zona horaria y sincronización multizona).
   - `PerformanceTripInteractionTest` (aislamiento modal de reinicio de viaje y conversión a unidades imperiales).
@@ -363,19 +382,47 @@ versionCode: 58
 - `HomeThemeMotionController.kt`:
   - Aplicación de colores del tema activo a `views.phoneAnimatedBackground` al cambiar el tema visual, preservando la animación de llamada activa.
 
-#### 18. Estandarización de Diálogos HMI (`ui/common`, `ui/legal`, `ui/settings`)
+#### 18. Preparación de Actualizaciones en Inicio y Notificaciones OTA (`core/updater`, `ui/settings`)
+- `OtaStartupUpdates.kt`:
+  - Componente de preparación de actualizaciones ejecutado una sola vez por proceso de aplicación tras el renderizado del primer frame de `HomeActivity`.
+  - Comprobación no intrusiva de canal (`Prefs.Key.OTA_CHANNEL`) y arranque automático de descarga silenciosa si la versión está disponible (`Phase.AVAILABLE`).
+- `OtaUpdateNotifications.kt`:
+  - Canal de notificaciones de baja intrusión (`ota_download`) con barra de progreso persistente (`PROGRESS_ID = 3207`) y avisos de estado claro (`STATUS_ID = 3208`).
+  - Navegación profunda con `PendingIntent` hacia la pestaña de actualizaciones del salpicadero de Ajustes (`settings_section = system`, `settings_tab = update`).
+- `OtaDownloadService.kt`:
+  - Supresión de canales internos duplicados delegando íntegramente la gestión visual a `OtaUpdateNotifications`.
+  - Limpieza asegurada del estado de primer plano con `stopForeground(STOP_FOREGROUND_REMOVE)` al finalizar o pausar descargas.
+- `OtaUpdater.kt`:
+  - Retención de archivos de carga útil (`.part` y `.apk`) en `abandonedFileAgeMs` ante errores de E/S al leer metadatos (`IOException`), protegiendo la reanudación offline contra limpiezas prematuras de caché.
+- `SettingsGeneralController.kt`:
+  - Vinculación de `switchPrepareUpdates` con la preferencia global `Prefs.Key.OTA_PREPARE_ON_START` y solicitud asistida de permiso `POST_NOTIFICATIONS` en Android 13+.
+  - Cancelación transaccional de instalaciones previas con `cancelInstallRequest()` e invalidación por generación (`installGeneration`).
+  - Validación de visibilidad (`updateView.isShown`) y estado de ciclo de vida (`Lifecycle.State.RESUMED`, `!isFinishing`) antes de despachar el instalador del paquete APK verificado.
+
+#### 19. Desacoplamiento Modular de Fondos de Pantalla (`ui/settings`)
+- `SettingsImageController.kt`:
+  - Incorporación de `bindWallpaper(binding, settingsUiStyler, pickWallpaper)` y `actualizarSeleccionWallpaper`, concentrando el ciclo de vida de la vista previa de fondo, la invocación del selector de documentos del sistema y el botón de restauración por defecto.
+- `SettingsThemeController.kt`:
+  - Extracción de la pestaña de fondos de pantalla, reduciendo el constructor de 8 a 5 parámetros (`activity`, `profilePrefs`, `settingsUiStyler`, `animatedBackgroundView`, `onThemeApplied`).
+- `SettingsAppearanceSectionController.kt`:
+  - Delegación limpia de la vinculación de la pestaña de fondos directamente a `SettingsImageController`.
+
+#### 20. Estandarización de Diálogos HMI (`ui/common`, `ui/legal`, `ui/settings`)
 - `LauncherDialogBuilder.kt`:
   - Especialización de `AlertDialog.Builder` aplicando el tema `@style/ThemeOverlay_BL_Dialog`, cabecera personalizada (`dialog_launcher_header.xml`), ancho de ventana al 88% (máximo 720dp) y fondo automotriz `@drawable/bg_legal_notice_dialog`.
 - `AppSelectionDialogStyler.kt`:
   - Eliminación de la animación de fondo cíclica (`AnimatedGradientView`) para ahorrar ciclos de CPU y memoria en segundo plano, sustituyéndola por colores sólidos de superficie y contorno de diálogo (`R.color.dialog_surface`, `R.color.dialog_outline`).
-- Adopción transversal de `LauncherDialogBuilder` en:
-  - `DrivingActionGuard.kt` (confirmaciones de seguridad vial).
-  - `LegalNoticeController.kt` (términos y advertencia legal con icono de escudo).
-  - `HomeStartupPermissionsController.kt` y `HomeAppFallbackController.kt` (permisos y fallbacks en inicio).
-  - `HomeMusicAppSelectorController.kt` (selección de reproductor de música).
-  - `SettingsGeneralController.kt`, `SettingsMemoryOptimizerController.kt`, `SettingsMusicBackgroundController.kt`, `SettingsMusicWaveController.kt` y `SettingsOperationalNoticesController.kt`.
 
 ### Nuevas Suites de Pruebas
+- `app/src/test/java/com/ruben/launcherruby/core/updater/OtaCacheIsolationTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/core/updater/OtaNotificationRouteTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/core/updater/OtaStartupCheckGuardTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/core/updater/OtaStartupUpdatesTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/core/updater/OtaUpdateNotificationsTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/OtaInstallRequestLifecycleTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/OtaStartupOptionTest.kt`
+- `app/src/androidTest/java/com/ruben/launcherruby/core/updater/OtaStartupRuntimeTest.kt`
+- `app/src/androidTest/java/com/ruben/launcherruby/ui/settings/OtaSettingsRouteTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/common/LauncherDialogBuilderTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/HomeClockFormatterTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/PerformanceTripInteractionTest.kt`
