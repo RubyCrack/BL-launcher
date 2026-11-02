@@ -55,6 +55,8 @@ local.properties
 /.kotlin/
 
 # Internal research, architecture, reviews, and workflows stay local.
+/docs/raise-psa*
+/docs/canbus_raise_*
 /docs/reverse_engineering/
 /docs/architecture/
 /docs/reviews/

@@ -3,9 +3,9 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, la **eliminación garantizada de fondos huérfanos tras fallos de restablecimiento**, el **aislamiento de E/S con timeout en exportaciones SAF**, el **diagnóstico granular de indisponibilidad GPS y fuentes meteorológicas**, el **enrutamiento resiliente de permisos denegados y watchdog de escaneo Wi-Fi en Ajustes**, y la **modernización de autenticación e integración con Spotify**.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida el **aislamiento de sesiones multimedia ante ciclos de reposo profundo de la MCU**, la **recuperación y reanudación fuera de línea del actualizador OTA**, la **admisión estricta de muestras GPS en el subsistema de tiempo**, la **protección de memoria por streaming en consultas de radares Overpass**, el **blindaje del ordenador de viaje ante reposo de hardware y segundo plano**, el **escalado térmico en toda la instrumentación del salpicadero de rendimiento**, el **rebalanceo de espaciado y armonización de superficies en el salpicadero**, la **caducidad independiente de temperatura exterior CAN**, la **cancelación de reanudaciones residuales al seleccionar música o abrir el cajón de apps**, la **recuperación resiliente del selector de perfiles ante fallos de E/S**, la **eliminación garantizada de fondos huérfanos tras fallos de restablecimiento**, el **aislamiento de E/S con timeout en exportaciones SAF**, el **diagnóstico granular de indisponibilidad GPS y fuentes meteorológicas**, el **enrutamiento resiliente de permisos denegados y watchdog de escaneo Wi-Fi en Ajustes**, el **restablecimiento seguro a fondo de pantalla por defecto con aislamiento de perfil**, la **resiliencia en el selector de aplicaciones con estados de carga y orden de inicio inteligente**, la **confirmación asistida de reinicio de viaje parcial, unidades imperiales y ergonomía HMI en Performance**, la **sincronización horaria multizona en el reloj del salpicadero**, la **estandarización visual y ergonómica de diálogos HMI con LauncherDialogBuilder**, y la **modernización de autenticación e integración con Spotify**.
 >
-> Validada con **2.790 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
+> Validada con **2.809 pruebas unitarias (0 fallos)** y **43 pruebas instrumentadas en Android 9 (API 28)**.
 
 ---
 
@@ -16,6 +16,27 @@ versionCode: 58
 - **Invalidación y refresco inmediato de pestaña:** al resolver la solicitud de permisos (`onRequestPermissionsResult`), `SettingsActivity` invalida la caché del tab de permisos y recarga la vista al instante para reflejar el estado real sin salir y volver a entrar en Ajustes.
 - **Watchdog de escaneo Wi-Fi y gestión asistida (`SettingsWifiController`):** temporizador de seguridad de 10 segundos (`scanTimeout`) que recupera la interfaz del estado "Buscando redes…" si Android no emite el broadcast de escaneo; diferenciación de estados (apagado, sin redes, búsqueda rechazada o sin permisos) y botón directo de 64dp para gestionar redes en los ajustes del sistema.
 - **Muestreo seguro de Bluetooth (`SettingsHealthStatusController`):** integración con `BluetoothConnectionResolver.sample()` para consultar de forma no bloqueante y segura el estado real de conexión (Desactivado, Disponible, Conectado o Desconocido), evitando excepciones no capturadas ante fallos de Binder en el adaptador.
+
+### 🖼️ Restablecimiento atómico a fondo de pantalla por defecto (`ui/settings`)
+- **Aislamiento transaccional y supresión de herencia global (`SettingsImageController`):** la acción `restoreDefaultWallpaper()` fija de forma atómica cadenas vacías `""` para `WALLPAPER_PATH` y `WALLPAPER_PREPARED_PATH` en las preferencias del perfil activo (`replaceProfileStringsSync`), asegurando que no se produzca un retroceso involuntario al fondo global heredado de otros perfiles o instalaciones legadas.
+- **Cancelación preventiva de decodificaciones en vuelo:** la restauración cancela y espera cualquier importación de imagen pendiente (`wallpaperJob?.cancel()`), invalidando la caché en memoria de `LauncherBackgrounds` y notificando a la actividad con refresco visual inmediato de la vista previa.
+
+### 📱 Resiliencia en selector de aplicaciones y resumen de inicio automático (`ui/settings`)
+- **Estados de carga, fallo y reintento (`SettingsAppSelectorController`):** si la consulta de aplicaciones al sistema OEM arroja error o una excepción de seguridad (`SecurityException`), el selector presenta de forma no destructiva los estados `Cargando apps…` y `No se pudieron cargar las apps`, habilitando un botón de `Reintentar` y conservando el paquete configurado intacto sin sobreescribirlo con valores nulos o selecciones arbitrarias.
+- **Resumen dinámico de secuencia de inicio (`txtAutoStartSummary`):** en la pestaña de automatización (`tab_features_automation.xml`), la interfaz informa en tiempo real sobre el estado del inicio inteligente: desactivado, sin comprobar, sin aplicaciones disponibles, o la secuencia ordenada de arranque configurada (`Orden de inicio: App 1 → App 2`).
+
+### ⏱️ Ergonomía HMI, confirmación de reinicio de viaje y unidades imperiales (`ui/home/dashboard`)
+- **Desacoplamiento táctil de 48dp y diálogo modal (`btnResetTripPerf`):** el reinicio del ordenador de viaje parcial en el salpicadero de rendimiento se independiza de la franja de crucero mediante un botón con objetivo táctil de 48dp de altura mínima. Incorpora un diálogo modal de confirmación (`AlertDialog`) con explicación clara del alcance de la sesión, protegiendo al conductor de reseteos accidentales en marcha y descartándose automáticamente al pausar el launcher.
+- **Conversión dinámica de unidades imperiales (`HomeTelemetryFormatter`):** soporte para millas (`DIST · mi`) y velocidad media en mph (`MEDIA · mph`) basado en la unidad de velocidad activa, calculando la presentación al vuelo sin alterar la precisión ni la integración interna de distancias en kilómetros.
+- **Tipografía optimizada para conducción:** ampliación del tamaño de fuente en las unidades de viaje a 12sp para una lectura clara e instantánea en pantallas automotrices de 1024x600.
+
+### 🕒 Sincronización horaria multizona y coherencia temática de llamadas (`ui/home`)
+- **Actualización dinámica de huso horario (`HomeClockFormatter`):** el método `snapshot()` asigna explícitamente `format.timeZone = TimeZone.getDefault()` en cada muestreo sobre los formateadores de hora, día, mes y número, garantizando que cambios de zona horaria por sincronización GPS o desplazamiento geográfico se reflejen de inmediato sin necesidad de recrear la actividad.
+- **Paleta reactiva en tarjeta de llamadas (`HomeThemeMotionController`):** la aplicación de temas actualiza el fondo animado de la tarjeta de teléfono (`phoneAnimatedBackground`) con la paleta de colores activa sin reiniciar ni provocar saltos en la animación de llamadas activas.
+
+### 🛡️ Estandarización visual y ergonómica de diálogos HMI (`LauncherDialogBuilder`)
+- **Cabecera y dimensiones automotrices unificadas (`LauncherDialogBuilder`):** implementación de un constructor de diálogos compartido que reemplaza a `AlertDialog.Builder` en toda la aplicación (`DrivingActionGuard`, `LegalNoticeController`, `HomeStartupPermissionsController`, `SettingsGeneralController`, `SettingsMemoryOptimizerController`, `SettingsOperationalNoticesController`, etc.). Garantiza cabeceras consistentes con `dialog_launcher_header.xml`, ancho delimitado al 88% de la pantalla (máximo 720dp), tipografía Inter y fondos oscuros con bordes redondeados (`bg_legal_notice_dialog`).
+- **Ahorro de recursos en selector de apps (`AppSelectionDialogStyler`):** eliminación del bucle de animación de gradiente de fondo en el diálogo de selección de aplicaciones para reducir drásticamente el consumo de CPU y memoria en segundo plano, fijando colores sólidos limpios y descansados (`dialog_surface` y `dialog_outline`).
 
 ### 🛰️ Diagnóstico granular de GPS y legibilidad meteorológica (`ui/home`, `ui/dashboard`)
 - **Causas precisas de indisponibilidad GPS (`HomeGpsStatus`):** sustitución de la condición genérica de "Sin fix / GPS desactivado" por estados explícitos: `DISABLED` (desactivado en el launcher), `PERMISSION_REQUIRED` (sin permiso de ubicación), `PROVIDERS_DISABLED` (ubicación apagada en Android) y `UNAVAILABLE` (servicio de ubicación ausente), propagados con coherencia a la tarjeta de conectividad clásica y a los avisos del mapa.
@@ -117,10 +138,16 @@ versionCode: 58
 
 ## 🧪 Validación
 
-- **2.790 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
+- **2.809 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
 - **43 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
 - Compilación limpia de la aplicación debug y de la suite completa de pruebas unitarias y de integración en Android 9 (API 28).
 - Nuevas suites de pruebas unitarias e instrumentadas añadidas y actualizadas en esta versión:
+  - `LauncherDialogBuilderTest` (tipografía, anchura de ventana y retención de callbacks en diálogos compartidos).
+  - `HomeClockFormatterTest` (actualización de zona horaria y sincronización multizona).
+  - `PerformanceTripInteractionTest` (aislamiento modal de reinicio de viaje y conversión a unidades imperiales).
+  - `HomePhoneThemeRefreshTest` (actualización de paleta en tarjeta de teléfono sin reiniciar llamadas activas).
+  - `SettingsAppSelectorRecoveryTest` (recuperación de selector ante excepciones de consulta y retención de selección previa).
+  - `SettingsWallpaperDefaultButtonTest` (invalidación de preview y retiro atómico de fondo preparado).
   - `ResetOrphanRegressionTest` (eliminación de imágenes de fondo huérfanas en reintentos tras fallo de borrado previo).
   - `DiagnosticProviderIoTest` (aislamiento contra bloqueos en ContentProviders de SAF externos y preservación de persistencia de perfil).
   - `HomeGpsUnavailableReasonTest` (clasificación exhaustiva de causas de indisponibilidad de GPS en inicio y cambio de proveedores).
@@ -296,7 +323,65 @@ versionCode: 58
 - `SettingsGpsController.kt`:
   - Aislamiento de coordenadas en memoria hasta acción de guardado explícita y externalización de cadenas.
 
+#### 14. Fondo por Defecto y Limpieza de Caché (`ui/settings`)
+- `SettingsImageController.kt`:
+  - Método `restoreDefaultWallpaper()` con sincronización atómica bajo `wallpaperMutex.withLock` e incremento de `wallpaperGeneration`.
+  - Inserción de cadenas vacías `""` para `WALLPAPER_PATH` y `WALLPAPER_PREPARED_PATH` en el perfil activo vía `replaceProfileStringsSync`, suprimiendo la herencia de fondos globales legados.
+  - Cancelación preventiva y espera de decodificaciones de fondo en curso (`wallpaperJob?.join()`).
+  - Invalidación de caché en memoria mediante `LauncherBackgrounds.invalidateWallpaperCache()`.
+- `SettingsThemeController.kt`:
+  - Recepción de callback `restoreDefaultWallpaper: () -> Unit` e invalidación inmediata del tag `R.id.settings_image_request` y drawable en `imgWallpaperPreview` al pulsar la tarjeta de fondo por defecto.
+- `SettingsActivity.kt`:
+  - Delegación de `settingsImageController::restoreDefaultWallpaper` en el constructor perezoso de `SettingsThemeController`.
+
+#### 15. Selector de Apps y Resumen de Automatización (`ui/settings`)
+- `SettingsAppSelectorController.kt`:
+  - Captura no destructiva de errores en `loadLauncherApps()` preservando `CancellationException` para soporte de corrutinas cooperativas.
+  - Estados visuales en tiempo de ejecución: `settings_apps_loading`, `settings_apps_failed`, `settings_apps_empty` y botón dinámico `settings_apps_retry`.
+  - Callback de restauración `restoreLoadingSelection` para recuperar la etiqueta previa si la selección se descarta o cancela mientras se consultan las aplicaciones.
+  - Callback `onAppsChanged` en `AppSelectorConfig` para notificar al resumen de automatización cuando las aplicaciones se cargan o cambian.
+  - Generación de resumen dinámico en `txtAutoStartSummary` evaluando si el inicio automático está apagado, sin comprobar, vacío o mostrando la secuencia formateada.
+- `SettingsFeaturesController.kt`:
+  - Supresión de la gestión redundante de `switchAutoLaunchApps`, concentrada ahora íntegramente en `SettingsAppSelectorController.bindAutomationApps`.
+- `tab_features_automation.xml`:
+  - Adición de `txtAutoStartSummary` con tipografía Inter de 14sp para resumen en vivo del inicio inteligente.
+
+#### 16. Ergonomía HMI y Telemetría en Salpicadero de Rendimiento (`ui/home/dashboard`, `ui/home/telemetry`)
+- `HomePerformanceDashboardController.kt`:
+  - Botón táctil `btnResetTripPerf` de 112dp x 48dp minHeight, desacoplado del contenedor general `cruiseTripStripPerf`.
+  - Diálogo modal de confirmación `AlertDialog` con textos explicativos (`R.string.trip_reset_title`, `trip_reset_message`, `trip_reset`, `trip_cancel`), protegido por `isAttachedToWindow` y descartado automáticamente en `pause()`.
+  - Re-renderizado de unidades y valores de viaje parcial al conmutar entre km/h y mph.
+- `HomeTelemetryFormatter.kt`:
+  - Parámetros `inKm: Boolean = true` en `formatTripDistance(km, inKm)` y `formatTripAvgSpeed(kmh, inKm)` para conversión dinámica a millas (`/ 1.609344`) sin alterar los totales acumulados en disco.
+- `activity_home_performance.xml`:
+  - Aumento del tamaño de texto de unidades de viaje de 10sp a 12sp para legibilidad a distancia.
+  - Inserción de `btnResetTripPerf` con fondo `@drawable/bg_action_btn`.
+
+#### 17. Sincronización Horaria y Coherencia Temática (`ui/home`, `ui/home/theme`)
+- `HomeClockFormatter.kt`:
+  - Actualización atómica de `format.timeZone = TimeZone.getDefault()` en cada invocación de `snapshot()` sobre `timeFormat`, `shortDay`, `month`, `dayName` y `dayNumber`.
+- `HomeThemeMotionController.kt`:
+  - Aplicación de colores del tema activo a `views.phoneAnimatedBackground` al cambiar el tema visual, preservando la animación de llamada activa.
+
+#### 18. Estandarización de Diálogos HMI (`ui/common`, `ui/legal`, `ui/settings`)
+- `LauncherDialogBuilder.kt`:
+  - Especialización de `AlertDialog.Builder` aplicando el tema `@style/ThemeOverlay_BL_Dialog`, cabecera personalizada (`dialog_launcher_header.xml`), ancho de ventana al 88% (máximo 720dp) y fondo automotriz `@drawable/bg_legal_notice_dialog`.
+- `AppSelectionDialogStyler.kt`:
+  - Eliminación de la animación de fondo cíclica (`AnimatedGradientView`) para ahorrar ciclos de CPU y memoria en segundo plano, sustituyéndola por colores sólidos de superficie y contorno de diálogo (`R.color.dialog_surface`, `R.color.dialog_outline`).
+- Adopción transversal de `LauncherDialogBuilder` en:
+  - `DrivingActionGuard.kt` (confirmaciones de seguridad vial).
+  - `LegalNoticeController.kt` (términos y advertencia legal con icono de escudo).
+  - `HomeStartupPermissionsController.kt` y `HomeAppFallbackController.kt` (permisos y fallbacks en inicio).
+  - `HomeMusicAppSelectorController.kt` (selección de reproductor de música).
+  - `SettingsGeneralController.kt`, `SettingsMemoryOptimizerController.kt`, `SettingsMusicBackgroundController.kt`, `SettingsMusicWaveController.kt` y `SettingsOperationalNoticesController.kt`.
+
 ### Nuevas Suites de Pruebas
+- `app/src/test/java/com/ruben/launcherruby/ui/common/LauncherDialogBuilderTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/home/HomeClockFormatterTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/home/dashboard/PerformanceTripInteractionTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/home/theme/HomePhoneThemeRefreshTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/SettingsAppSelectorRecoveryTest.kt`
+- `app/src/test/java/com/ruben/launcherruby/ui/settings/SettingsWallpaperDefaultButtonTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/core/prefs/ResetOrphanRegressionTest.java`
 - `app/src/test/java/com/ruben/launcherruby/hardware/canbus/diagnostics/DiagnosticProviderIoTest.kt`
 - `app/src/test/java/com/ruben/launcherruby/ui/home/map/HomeGpsUnavailableReasonTest.kt`
