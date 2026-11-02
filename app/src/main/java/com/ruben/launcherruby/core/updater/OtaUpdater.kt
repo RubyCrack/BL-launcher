@@ -139,9 +139,10 @@ internal object OtaUpdater {
         }
     }
 
-    suspend fun check(context: Context) = withContext(DispatcherProvider.network) {
+    suspend fun check(context: Context, startupChannel: OtaChannel? = null): OtaState? = withContext(DispatcherProvider.network) {
         val start = synchronized(channelLock) {
-            if (checkInFlight || downloadRequested || state.value.phase == OtaState.Phase.DOWNLOADING) null
+            if (checkInFlight || downloadRequested || state.value.phase == OtaState.Phase.DOWNLOADING ||
+                (startupChannel != null && (selectedChannel != startupChannel || state.value.phase != OtaState.Phase.IDLE))) null
             else {
                 checkInFlight = true
                 val channel = selectedChannel
@@ -153,7 +154,7 @@ internal object OtaUpdater {
                 )
                 channel to previous
             }
-        } ?: return@withContext
+        } ?: return@withContext null
         val (channel, previous) = start
         try {
             @Suppress("DEPRECATION")
@@ -165,14 +166,14 @@ internal object OtaUpdater {
                 OtaReleaseParser.parseStable(json, installed.versionName.orEmpty()) ?: run {
                     currentCoroutineContext().ensureActive()
                     mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
-                    return@withContext
+                    return@withContext state.value
                 }
             }
             val installedVersion = installed.longVersionCode
             currentCoroutineContext().ensureActive()
             if (release.versionCode <= installedVersion) {
                 mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
-                return@withContext
+                return@withContext state.value
             }
             val phase = cacheMutex.withLock {
                 val ready = readyFile(context, release)
@@ -187,19 +188,26 @@ internal object OtaUpdater {
                 }
             }
             currentCoroutineContext().ensureActive()
-            mutableState.value = OtaState(
+            val result = OtaState(
                 phase,
                 if (phase == OtaState.Phase.READY) "APK verificado. Listo para instalar."
                 else "Nueva versión ${release.versionName}${if (release.prerelease) " · Beta" else " · Estable"} disponible.",
                 if (phase == OtaState.Phase.READY) 100 else 0,
                 release
             )
+            mutableState.value = result
+            result
         } catch (failure: Exception) {
             if (failure is CancellationException) {
                 mutableState.value = previous
                 throw failure
             }
-            mutableState.value = previous.checkFailed(failure.message ?: "No se pudo consultar GitHub")
+            val message = failure.message ?: "No se pudo consultar GitHub"
+            // Startup failure must leave local recovery available when Settings opens offline.
+            val result = if (startupChannel != null) previous.copy(message = message)
+                else previous.checkFailed(message)
+            mutableState.value = result
+            result
         } finally {
             synchronized(channelLock) { checkInFlight = false }
         }
@@ -425,9 +433,10 @@ internal object OtaUpdater {
         val installedCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
         currentCoroutineContext().ensureActive()
         val files = updateDirectory(context).listFiles().orEmpty()
+        val retainedPayloads = HashSet<String>()
         val releases = files.filter {
-            it.name.endsWith(".json") ||
-                (it.name.endsWith(".json.tmp") && !File(it.path.removeSuffix(".tmp")).exists())
+            it.isFile && (it.name.endsWith(".json") ||
+                (it.name.endsWith(".json.tmp") && !File(it.path.removeSuffix(".tmp")).exists()))
         }.mapNotNull { metadata ->
             currentCoroutineContext().ensureActive()
             val release = try {
@@ -438,7 +447,13 @@ internal object OtaUpdater {
                         saved.getLong("size"), "sha256:${saved.getString("sha256")}")), OtaChannel.BETA)
                     .also { require(metadata.name.removeSuffix(".tmp") == "${it.sha256}.json") }
             } catch (failure: Exception) {
-                if (failure is CancellationException || failure is IOException) throw failure
+                if (failure is CancellationException) throw failure
+                if (failure is IOException) {
+                    // Keep unreadable metadata and its payloads for a later recovery attempt.
+                    val digest = metadata.name.removeSuffix(".tmp").removeSuffix(".json")
+                    retainedPayloads += listOf(metadata.name, "$digest.json.tmp", "$digest.apk", "$digest.part")
+                    return@mapNotNull null
+                }
                 metadata.delete()
                 return@mapNotNull null
             }
@@ -454,13 +469,13 @@ internal object OtaUpdater {
                 release
             }
         }
-        val retainedPayloads = releases.flatMapTo(HashSet()) {
+        releases.flatMapTo(retainedPayloads) {
             listOf("${it.sha256}.apk", "${it.sha256}.part")
         }
         val cutoff = System.currentTimeMillis() - abandonedFileAgeMs
         files.forEach { file ->
             currentCoroutineContext().ensureActive()
-            if (cacheFileName.matches(file.name) && !file.name.endsWith(".json") &&
+            if (file.isFile && cacheFileName.matches(file.name) && !file.name.endsWith(".json") &&
                 file.name !in retainedPayloads && file.lastModified() < cutoff) file.delete()
         }
         return releases

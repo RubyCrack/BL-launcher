@@ -390,6 +390,45 @@ class OtaRecoveryTest {
         assertFalse(File(cache, "${release.sha256}.apk").exists())
     }
 
+    @Test fun automaticOfflineFailureDoesNotHideASignedReadyApk() = runBlocking {
+        val bytes = signedUpdate()
+        val update = release(bytes)
+        metadata(update)
+        File(cache, "${update.sha256}.apk").writeBytes(bytes)
+        clientField.set(null, originalClient.newBuilder().addInterceptor { throw java.io.IOException("offline") }.build())
+        val result = OtaUpdater.check(context, OtaChannel.STABLE)
+        assertEquals(OtaState.Phase.IDLE, result!!.phase)
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertEquals(update, state.value.release)
+        assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun unreadableMetadataKeepsItsFilesAndDoesNotBlockAnotherPartial() = runBlocking {
+        val good = release(ByteArray(1000) { 1 })
+        val bad = release(ByteArray(1000) { 2 }, installed.longVersionCode + 2)
+        metadata(good)
+        File(cache, "${good.sha256}.part").writeBytes(ByteArray(100))
+        val unreadable = metadata(bad)
+        val retainedPartial = File(cache, "${bad.sha256}.part").apply { writeBytes(ByteArray(100)) }
+        val retainedTemporary = File(cache, "${bad.sha256}.json.tmp").apply { writeText("unfinished metadata") }
+        val old = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(2)
+        listOf(unreadable, retainedPartial, retainedTemporary).forEach { assertTrue(it.setLastModified(old)) }
+        assertTrue(unreadable.setReadable(false, false))
+        try {
+            assertFalse(unreadable.canRead())
+            OtaUpdater.restoreVerifiedApk(context)
+            assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+            assertEquals(good.sha256, state.value.release!!.sha256)
+            assertEquals(10, state.value.progress)
+            assertTrue(unreadable.isFile)
+            assertEquals(100L, retainedPartial.length())
+            assertTrue(retainedTemporary.isFile)
+        } finally {
+            unreadable.setReadable(true, true)
+        }
+    }
+
     @Test fun cancelledRestoreDoesNotDeleteOrPublishItsUnfinishedVerification() = runBlocking {
         val bytes = "not an APK".toByteArray()
         val release = release(bytes)

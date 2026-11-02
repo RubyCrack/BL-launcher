@@ -158,6 +158,9 @@ internal class HomeStartupTasks(activity: HomeActivity) {
         startupOperationRunner.run("secondary.map_fusion", activity.telemetryCoordinator::startFusion)
         startupOperationRunner.run("secondary.phone_card") { activity.dashboardCoordinator.phoneCardController.start(activity.homeScope) }
         startupOperationRunner.run("secondary.deferred_clients") { (activity.application as BlackBirdApplication).startDeferredClientsAfterHomeFrame() }
+        startupOperationRunner.run("secondary.ota") {
+            (activity.application as BlackBirdApplication).prepareUpdatesAfterHomeFrame()
+        }
         startupOperationRunner.run("secondary.milestone") { PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED) }
         startupOperationRunner.run("secondary.end_mark") { PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}") }
     }

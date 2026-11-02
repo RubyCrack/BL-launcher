@@ -32,6 +32,13 @@ import kotlinx.coroutines.launch
 class BlackBirdApplication : Application() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var deferredClientsRequested = false
+    private val startupUpdates by lazy {
+        com.ruben.launcherruby.core.updater.OtaStartupUpdates(
+            CoroutineScope(SupervisorJob() + DispatcherProvider.main))
+    }
+
+    fun prepareUpdatesAfterHomeFrame() = startupUpdates.start(this)
+
     private val deferredClients by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DeferredClientStartupController(
             schedule = { task, delayMs -> mainHandler.postDelayed(task, delayMs) },

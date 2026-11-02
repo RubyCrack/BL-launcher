@@ -132,6 +132,7 @@ object Prefs {
         const val ANDROID_TWEAKS_REVIEWED = "android_tweaks_reviewed"
         const val MEMORY_INACTIVITY = "memory_inactivity"
         const val OTA_CHANNEL = "ota_channel"
+        const val OTA_PREPARE_ON_START = "ota_prepare_on_start"
 
         // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
         const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar" | "torque"
@@ -145,6 +146,7 @@ object Prefs {
         const val UI_THEME        = "Dark"
         const val GRAPHICS_QUALITY = "standard"
         const val OTA_CHANNEL = "stable"
+        const val OTA_PREPARE_ON_START = false
         const val MODO_OSCURO     = "dark"
         const val BRILLO_MODO     = "manual"
         const val BRILLO_VALOR    = 70

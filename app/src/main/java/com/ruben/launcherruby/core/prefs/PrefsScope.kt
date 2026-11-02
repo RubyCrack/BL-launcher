@@ -134,6 +134,7 @@ object PrefsScope {
         Prefs.Key.FUEL_AVERAGE_HISTORY,
         Prefs.Key.MEMORY_INACTIVITY,
         Prefs.Key.OTA_CHANNEL,
+        Prefs.Key.OTA_PREPARE_ON_START,
         Prefs.Key.ANDROID_TWEAKS_STEP,
         Prefs.Key.ANDROID_TWEAKS_REVIEWED
     )

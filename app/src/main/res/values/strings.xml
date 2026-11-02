@@ -555,4 +555,14 @@
     <string name="trip_reset_message">Solo acumula intervalos con Performance visible y velocidad CAN/OBD válida. No se guarda entre sesiones.\n\n¿Borrar la distancia, el tiempo y la media de esta sesión?</string>
     <string name="trip_reset">Reiniciar</string>
     <string name="trip_cancel">Cancelar</string>
+    <string name="settings_update_prepare_title">Preparar actualizaciones al iniciar</string>
+    <string name="settings_update_prepare_help">Al iniciar el launcher, busca una vez y descarga la nueva versión del canal elegido. Tú confirmas la instalación. Volver a Inicio no repite la búsqueda. Los cambios se aplican al próximo arranque completo. Puede usar datos móviles.</string>
+    <string name="ota_available_title">Actualización disponible</string>
+    <string name="ota_available_message">Versión %1$s disponible. Preparando descarga.</string>
+    <string name="ota_ready_title">Actualización lista para instalar</string>
+    <string name="ota_ready_message">Versión %1$s descargada y verificada. Toca para abrir Actualizaciones.</string>
+    <string name="ota_paused_title">Descarga de actualización pausada</string>
+    <string name="ota_paused_message">Puedes reanudarla desde Actualizaciones.</string>
+    <string name="ota_error_title">Actualización pendiente</string>
+    <string name="ota_error_message">La descarga no se ha completado. Abre Actualizaciones para reintentar.</string>
 </resources>

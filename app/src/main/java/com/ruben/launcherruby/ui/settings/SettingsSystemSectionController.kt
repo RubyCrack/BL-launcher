@@ -41,6 +41,7 @@ internal class SettingsSystemSectionController(
         )
 
         fun select(key: String) {
+            generalController.cancelInstallRequest()
             generalController.onErrorViewerHidden()
             val resolved = key.takeIf { it in tabs } ?: "about"
             onTabChanged(resolved)

@@ -36,6 +36,7 @@ import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProces
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.collect
@@ -54,6 +55,8 @@ class SettingsGeneralController(
     private var activeDialog: AlertDialog? = null
     private val legalNoticeController = LegalNoticeController(activity)
     private var errorReadJob: Job? = null
+    private var installJob: Job? = null
+    private var installGeneration = 0L
     private var requestGeneration = 0L
     private var errorViewerActive = false
     private val preferences = activity.getSharedPreferences(
@@ -275,6 +278,16 @@ class SettingsGeneralController(
     }
 
     fun bindUpdate(binding: TabGeneralUpdateBinding) {
+        binding.switchPrepareUpdates.setOnCheckedChangeListener(null)
+        binding.switchPrepareUpdates.isChecked = preferences.getBoolean(
+            Prefs.Key.OTA_PREPARE_ON_START, Prefs.Default.OTA_PREPARE_ON_START)
+        binding.switchPrepareUpdates.setOnCheckedChangeListener { _, enabled ->
+            preferences.edit().putBoolean(Prefs.Key.OTA_PREPARE_ON_START, enabled).apply()
+            if (enabled && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                    activity, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_OTA_NOTIFICATIONS)
+            }
+        }
         binding.txtVersionInstalada.text = activity.getString(R.string.settings_update_installed_version, versionName)
         OtaUpdater.selectChannel(
             OtaChannel.fromStored(preferences.getString(Prefs.Key.OTA_CHANNEL, Prefs.Default.OTA_CHANNEL))
@@ -299,7 +312,7 @@ class SettingsGeneralController(
                     }
                 }
                 OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseActiveDownload()
-                OtaState.Phase.READY -> confirmInstall()
+                OtaState.Phase.READY -> confirmInstall(binding.root)
                 else -> Unit
             }
         }
@@ -374,14 +387,28 @@ class SettingsGeneralController(
         }
     }
 
-    private fun confirmInstall() {
+    fun cancelInstallRequest() {
+        installGeneration++
+        installJob?.cancel()
+        installJob = null
+    }
+
+    private fun confirmInstall(updateView: View) {
+        cancelInstallRequest()
+        val request = installGeneration
+        fun isCurrent(): Boolean = request == installGeneration && updateView.isShown &&
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !activity.isFinishing && !activity.isDestroyed
+        if (!isCurrent()) return
         drivingActionGuard.confirmStationaryAction(
             "instalar actualización",
             "Android pedirá confirmar la instalación."
         ) {
-            activity.lifecycleScope.launch {
+            if (!isCurrent()) return@confirmStationaryAction
+            installJob = activity.lifecycleScope.launch {
                 try {
                     val apk = OtaUpdater.verifiedApk(activity.applicationContext)
+                    if (!isCurrent()) return@launch
                     if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
                         AlertUtils.show(activity, "Detén el vehículo antes de instalar")
                     } else if (apk == null || !OtaUpdater.isCurrentVerifiedApk(apk)) {
@@ -392,7 +419,8 @@ class SettingsGeneralController(
                         activity.startActivity(OtaUpdater.installIntent(activity, apk))
                     }
                 } catch (failure: Exception) {
-                    AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
+                    if (failure is CancellationException) throw failure
+                    if (isCurrent()) AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
                 }
             }
         }
@@ -417,6 +445,7 @@ class SettingsGeneralController(
     }
 
     fun dismissDialogs() {
+        cancelInstallRequest()
         var firstFailure: RuntimeException? = null
         try {
             cancelErrorRequests()
@@ -444,4 +473,8 @@ class SettingsGeneralController(
         }
         firstFailure?.let { throw it }
     }
+    private companion object {
+        const val REQ_OTA_NOTIFICATIONS = 2011
+    }
+
 }

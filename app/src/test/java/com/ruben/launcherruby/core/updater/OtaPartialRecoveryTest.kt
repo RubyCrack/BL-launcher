@@ -88,6 +88,21 @@ class OtaPartialRecoveryTest {
         }.build())
     }
 
+    @Test fun failedAutomaticCheckStillAllowsOfflinePartialRecovery() = runBlocking {
+        saveMetadata()
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes.copyOf(25000)) }
+        setClient(originalClient.newBuilder().addInterceptor { throw java.io.IOException("offline") }.build())
+        val result = OtaUpdater.check(context, OtaChannel.STABLE)
+        assertEquals(OtaState.Phase.IDLE, result!!.phase)
+        assertTrue(result.message.contains("offline"))
+        rejectNetwork()
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(release, state.value.release)
+        assertEquals(25, state.value.progress)
+        assertEquals(25000L, partial.length())
+    }
+
     @Test fun incompletePayloadRestoresPausedOfflineWithoutBecomingInstallable() = runBlocking {
         saveMetadata()
         val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes.copyOf(25000)) }
