@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 class HomeClockFormatter {
     data class ClockSnapshot(
@@ -23,6 +24,10 @@ class HomeClockFormatter {
     fun snapshot(hourFormat: String): ClockSnapshot {
         val date = Date()
         val timeFormat = if (hourFormat == "12") hour12 else hour24
+        val zone = TimeZone.getDefault()
+        for (format in listOf(timeFormat, shortDay, month, dayName, dayNumber)) {
+            format.timeZone = zone
+        }
         return ClockSnapshot(
             time = timeFormat.format(date),
             shortDay = shortDay.format(date).uppercase(),

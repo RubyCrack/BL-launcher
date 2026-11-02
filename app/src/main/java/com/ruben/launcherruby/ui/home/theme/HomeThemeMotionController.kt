@@ -242,6 +242,7 @@ internal class AndroidHomeThemeMotionPort(
         views.musicAnimatedBackground
             ?.takeIf { it !== views.animatedBackground }
             ?.let { ThemeManager.applyTheme(theme, it) }
+        views.phoneAnimatedBackground?.let { ThemeManager.applyTheme(theme, it) }
         val colors = ThemeManager.getThemeColors(theme)
         classicDashboard()?.let { dashboard ->
             dashboard.applyThemeColors(colors.primary, colors.secondary, colors.accent)
