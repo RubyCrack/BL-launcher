@@ -147,7 +147,6 @@ object Prefs {
         const val GRAPHICS_QUALITY = "standard"
         const val OTA_CHANNEL = "stable"
         const val OTA_PREPARE_ON_START = false
-        const val MODO_OSCURO     = "dark"
         const val BRILLO_MODO     = "manual"
         const val BRILLO_VALOR    = 70
         const val FORMATO_HORA    = "24"
@@ -157,18 +156,10 @@ object Prefs {
         const val UNIDAD_VEL      = "km"
         const val UNIDAD_TEMP     = "C"
         const val MOTION_MODE     = "medium"
-        // Seed por defecto del CUSTOM = valores de MEDIUM (touch+transitions+ambient).
-        const val MOTION_CUSTOM_TOUCH       = true
-        const val MOTION_CUSTOM_TRANSITIONS = true
-        const val MOTION_CUSTOM_AMBIENT     = true
-        const val MOTION_CUSTOM_CANVAS      = false
-        const val MOTION_CUSTOM_MAP         = false
         const val REDUCE_MOTION_WHILE_DRIVING = false
 
         const val LAT_DEFAULT     = 40.4168f
         const val LON_DEFAULT     = -3.7038f
-
-        const val UBICACION_NOM   = "Madrid, ES"
 
         // GPS a 1 Hz sin filtro de distancia: el chip GNSS emite NMEA a 1 Hz y el motor de fusión
         // + interpolación del marcador están diseñados para consumir fixes rápidos (ver
@@ -183,19 +174,14 @@ object Prefs {
         const val RADAR_ON        = true
         // OFF hasta validar en la unidad real (A/B revertible, proposal Q1)
         const val MAP_FUSION_ON          = false
-        const val MAP_FUSION_STEERING_ON = false
 
         const val MODO_NOCHE      = "auto"
-        const val NOCHE_HORA_INI  = 21
-        const val NOCHE_HORA_FIN  = 7
 
         const val DASHBOARD_TIPO  = "classic"
         const val PERFORMANCE_TACHO_WIDGET = "safety"
         const val PKG_NAV         = "com.google.android.apps.maps"
         const val PKG_PHONE       = "com.android.dialer"
         const val PKG_SEARCH      = "com.android.chrome"
-
-        const val WIDGET_TEMP_SOURCE = "weather"
 
         const val AUTO_LAUNCH_APPS   = false
         const val AUTO_LAUNCH_APP_1  = ""
@@ -209,9 +195,7 @@ object Prefs {
         // nunca. Unificado aquí como única fuente de verdad (lo lee también Ajustes).
         const val AUTO_LAUNCH_RETURN = "30s"
 
-        const val RADIO_VISUALIZER  = false
         const val AUTO_RESUME       = false
-        const val SHOW_MUSIC_WIDGET = true
         const val MUSIC_PROGRESS_STYLE = "line"
         const val MUSIC_BACKGROUND_STYLE = "palette"
         const val WAVE_MODE         = "simulated"
@@ -225,14 +209,6 @@ object Prefs {
         const val NEON_GLOW_ON      = true
         const val THERMAL_GLOW_ON   = true
         const val METAL_GLOW_ON     = true
-
-        // FIX 3: defaults faltantes — PROFILE_KEYS sin constante de respaldo
-        const val WALLPAPER_PATH    = ""
-        const val WALLPAPER_PREPARED_PATH = ""
-
-        // FIX 3: PKG_PAPA / PKG_RUBEN en Key sin default declarado
-        const val PKG_PAPA          = ""
-        const val PKG_RUBEN         = ""
 
         const val LED_MODE         = "dynamic"
         const val LED_STATIC_COLOR = 0xFFFF0000.toInt()

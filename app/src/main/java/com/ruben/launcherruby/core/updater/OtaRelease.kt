@@ -31,9 +31,6 @@ internal object OtaReleaseParser {
 
     data class Asset(val name: String, val url: String, val size: Long, val digest: String)
 
-    fun parse(json: String, channel: OtaChannel = OtaChannel.STABLE): OtaRelease =
-        parse(JSONObject(json), channel)
-
     fun parseStable(json: String, installedVersionName: String): OtaRelease? {
         val release = JSONObject(json)
         // Only pre-OTA releases may fall back to their display tag; malformed metadata fails closed.
