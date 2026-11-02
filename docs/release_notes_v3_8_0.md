@@ -3,7 +3,7 @@ versionCode: 58
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI y el aislamiento atómico de perfiles y fondos.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
 > Validada con **2.833 pruebas unitarias (0 fallos)** y **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real.
 
@@ -12,36 +12,53 @@ versionCode: 58
 ## 🚀 Novedades y Mejoras (Changelog)
 
 ### 🔄 Actualizador OTA y Sistema
-- **Feat:** Preparación y descarga en segundo plano tras el arranque (`switchPrepareUpdates`) con notificaciones de estado y progreso persistentes.
-- **Feat:** Reanudación offline por HTTP Range y restauración atómica en pausa tras cortes de contacto.
-- **Safety:** Verificación de vehículo detenido (`DrivingActionGuard`) y ciclo de vida de actividad (`RESUMED`) antes de iniciar la instalación del APK.
-- **Fix:** Retención de descargas parciales ante fallos de E/S transitorios en metadatos, evitando limpiezas prematuras de caché.
+- **Feat:** Preparación y descarga automática en segundo plano tras el arranque (`switchPrepareUpdates`) con notificaciones persistentes de progreso y aviso al completar.
+- **Feat:** Reanudación offline por cabecera HTTP Range y restauración atómica en pausa tras cortes de contacto o arranques en garajes sin cobertura.
+- **Safety:** Verificación obligatoria de vehículo detenido (`DrivingActionGuard`) y ciclo de vida de actividad (`RESUMED`) antes de abrir el instalador del APK.
+- **Fix:** Persistencia anticipada con `fsync` de metadatos (`<sha256>.json`) en memoria eMMC antes de solicitar bytes del APK.
+- **Fix:** Inmunidad ante fallos de E/S transitorios en metadatos, reteniendo archivos parciales (`.part`) y evitando limpiezas prematuras de caché.
 
 ### ⚡ Energía MCU, Reposo y Multimedia
-- **Fix:** Aislamiento de sesiones de audio por revisión de potencia (`powerRevision`), eliminando reanudaciones y reproducciones fantasma al encender el coche.
+- **Fix:** Aislamiento transaccional por revisión de potencia (`powerRevision`), eliminando reanudaciones y reproducciones fantasma al encender el vehículo.
 - **Fix:** Transacciones Binder de radio OEM protegidas contra llamadas durante la suspensión del sistema.
-- **Feat:** Página local moderna de autenticación OAuth para Spotify con paleta oscura y retorno asistido.
-- **Visual:** Viñeta ovalada al 47% para fundir portadas de música con la tarjeta sin cortes rectangulares duros.
+- **Fix:** Cancelación preventiva de reanudación automática al abrir el cajón de aplicaciones desde el dock o al cambiar manualmente de reproductor musical.
+- **Fix:** Borrado inmediato de metadatos de llamada y reproducción al desconectar o apagar el Bluetooth Jancar.
+- **Fix:** Sincronización atómica de la siguiente pista (`txtNextTrack`) con validación estricta de `queueId`.
+- **Feat:** Servidor loopback local moderno para autenticación OAuth de Spotify con paleta oscura, confirmación visual y retorno asistido.
+- **Visual:** Viñeta perimetral ovalada al 47% de opacidad para fundir suavemente la carátula con la superficie sin cortes rectangulares duros.
 
 ### 🏎️ Salpicadero de Rendimiento y Telemetría
-- **HMI:** Botón dedicado de reinicio de viaje parcial (`btnResetTripPerf`) de 48 dp con diálogo modal de confirmación, evitando toques accidentales en marcha.
-- **Feat:** Soporte de unidades imperiales dinámicas (`DIST · mi`, `MEDIA · mph`) sin alterar los totales acumulados en kilómetros.
+- **HMI:** Botón dedicado de reinicio de viaje parcial (`btnResetTripPerf`) con altura táctil mínima de 48 dp y diálogo modal de confirmación anti-toques en marcha.
+- **Feat:** Soporte dinámico de unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los totales acumulados internamente en kilómetros.
 - **HMI:** Tipografía de unidades ampliada a 12 sp para lectura clara de un vistazo en pantallas de 1024×600.
-- **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo.
+- **Safety:** Pausa inmediata de la integración del ordenador de viaje ante cortes de contacto (`!powerAwake`) y descarte de intervalos residuales previos al reposo.
+- **Perf:** Escalonamiento térmico en instrumentación (`CircularGaugeView` y tacómetro) con cadencias de 30 FPS en normal, 20 FPS en `WARM` y 0 FPS en reposo/pausa.
+- **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo sin alterar velocímetro ni RPM.
 
-### ⚙️ Ajustes y Personalización
-- **Feat:** Restablecimiento atómico a fondo por defecto (`restoreDefaultWallpaper`) con cadenas vacías en preferencias para suprimir herencias globales legadas.
-- **Refactor:** Desacoplamiento modular de la gestión de fondos desde `SettingsThemeController` hacia `SettingsImageController`, reduciendo dependencias de 8 a 5.
-- **Feat:** Selector de aplicaciones con estados de carga (`Cargando apps…`), reintento ante errores de consulta y preservación de la selección previa.
+### 🗺️ Sensores, GPS y Navegación
+- **Fix:** Diagnóstico granular de causas de indisponibilidad GPS (`DISABLED`, `PERMISSION_REQUIRED`, `PROVIDERS_DISABLED`, `UNAVAILABLE`) en lugar del genérico "Sin fix".
+- **HMI:** Denominación clara de fuentes meteorológicas para conducción (`Vehículo`, `Último dato` y `Tiempo`) y supresión de acrónimos de desarrollo.
+- **Fix:** Admisión monótona de muestras GPS en `WeatherManager` mediante reloj de tiempo real y descarte de lecturas desordenadas en movimiento.
+- **Fix:** Cálculo de plausibilidad de saltos GPS basado en el delta de muestras satelitales en lugar de los ticks del planificador.
+- **Perf:** Streaming acotado a 4 MB y parseo plano sin recursión con `JsonReader` en consultas de radares Overpass para evitar saturación de RAM.
+
+### ⚙️ Ajustes y Gestión de Perfiles
+- **Feat:** Restablecimiento atómico a fondo por defecto (`restoreDefaultWallpaper`) con asignación de cadenas vacías `""` para suprimir herencias globales legadas.
+- **Refactor:** Desacoplamiento modular de la pestaña de fondos desde `SettingsThemeController` hacia `SettingsImageController`, reduciendo dependencias de 8 a 5.
+- **Feat:** Selector de aplicaciones con estados de carga (`Cargando apps…`), reintento ante errores de consulta y preservación de la selección previa intacta.
 - **Feat:** Resumen dinámico del orden de inicio automático de apps (`txtAutoStartSummary`) en la pestaña de automatización.
+- **Fix:** Detección de denegación permanente de permisos en tiempo de ejecución con redirección asistida a los ajustes del sistema.
 - **Fix:** Watchdog de 10 segundos en escaneo Wi-Fi y botón de 64 dp para abrir la configuración nativa de Android si no hay respuesta del sistema.
-- **Fix:** Detección de denegación permanente de permisos en tiempo de ejecución con redirección a los ajustes del sistema.
+- **Fix:** Restauración limpia del selector de perfiles (`MainActivity`) ante fallos de persistencia en disco (`IOException`), cancelando la puerta de transición.
+- **Fix:** Purga garantizada de fondos y avatares huérfanos inspeccionando físicamente `filesDir` tras fallos en reseteos previos.
+- **Fix:** Aislamiento de exportaciones diagnósticas SAF en ejecutor dedicado de 2 hilos con timeout de 10 s para evitar bloqueos del despachador de disco.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Estandarización de todos los diálogos del launcher con `LauncherDialogBuilder` (cabecera unificada, ancho al 88% y bordes redondeados).
-- **Perf:** Eliminación del bucle de animación de fondo en el diálogo de selección de apps para ahorrar ciclos de CPU y RAM.
-- **Fix:** Sincronización horaria multizona automática en `HomeClockFormatter.snapshot` ante cambios de huso o sincronización GPS.
-- **Perf:** Parseo plano con `JsonReader` y límite de 4 MB en streaming de radares Overpass para prevenir desbordamientos de memoria.
+- **HMI:** Espaciado simétrico de 12 dp en la cuadrícula del Salpicadero Clásico y acabado carbón mate antirreflejos tintado al 4% en modo estilizado.
+- **Perf:** Eliminación del bucle de animación de gradiente en el diálogo de selección de apps para ahorrar ciclos de CPU y RAM.
+- **Fix:** Sincronización horaria multizona automática en `HomeClockFormatter.snapshot` ante cambios de huso o sincronización GPS sin recrear actividad.
+- **Fix:** Refresco dinámico de colores de tema en la tarjeta de teléfono (`phoneAnimatedBackground`) sin reiniciar animaciones de llamada activa.
 - **Clean:** Purga de componentes legados (`AboutFragment.kt`, `fragment_about.xml`, `bg_toggle_selected.xml`) y constantes por defecto en desuso de `Prefs.Default`.
 
 ---
