@@ -32,8 +32,6 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
     var state = State()
         private set
     private var generation = 0L
-    private var expectedCanToken = 0L
-    private var expectedCombinedId: String? = null
     private var expectedRecording = Snapshot()
 
     fun request(target: Target, needsPermission: Boolean): Result {
@@ -42,8 +40,6 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
         if (!eligible(target, snapshot)) return Result.IGNORED
         generation++
         expectedRecording = snapshot
-        expectedCanToken = snapshot.canToken
-        expectedCombinedId = snapshot.combinedId
         update(State(if (needsPermission) Phase.AWAITING_PERMISSION else Phase.EXPORTING, target))
         if (needsPermission) return Result.REQUEST_PERMISSION
         execute(target)
@@ -70,12 +66,12 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
     private fun execute(target: Target) {
         val current = port.snapshot()
         val sameSession = when (target) {
-            Target.STOP_COMBINED -> current.combinedId == expectedCombinedId
+            Target.STOP_COMBINED -> current.combinedId == expectedRecording.combinedId
             Target.STOP_ALL -> current.canToken == expectedRecording.canToken &&
                 current.combinedId == expectedRecording.combinedId &&
                 current.performanceId == expectedRecording.performanceId && current.fpsId == expectedRecording.fpsId &&
                 current.performanceActive == expectedRecording.performanceActive && current.fpsActive == expectedRecording.fpsActive
-            else -> current.canToken == expectedCanToken
+            else -> current.canToken == expectedRecording.canToken
         }
         if (!sameSession || !eligible(target, current)) {
             cancel()
@@ -91,7 +87,7 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
         port.stopCan(target) { saved ->
             if (generation != operation || state.phase != Phase.EXPORTING) return@stopCan
             val next = port.snapshot()
-            val vacant = next.canToken == expectedCanToken && !next.canAccepting && !next.canClosing && !next.performanceActive &&
+            val vacant = next.canToken == expectedRecording.canToken && !next.canAccepting && !next.canClosing && !next.performanceActive &&
                 !next.fpsActive && !next.exporting && next.combinedId == null
             val started = vacant && port.start(target)
             update(State())

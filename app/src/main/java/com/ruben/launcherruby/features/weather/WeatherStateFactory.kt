@@ -11,20 +11,13 @@ internal object WeatherStateFactory {
         fahrenheit: Boolean,
         nowMs: Long
     ): WeatherState {
-        val (displayTemp, displayUnit) = WeatherFormat.aDisplay(tempCelsius, fahrenheit)
-        return WeatherState(
-            temperatura = displayTemp,
+        val base = WeatherState(
             emoji = emoji,
-            textoCorto = WeatherFormat.textoCorto(displayTemp, displayUnit),
             weathercode = weathercode,
-            unidad = displayUnit,
-            fuenteCanbus = false,
             updatedAtMs = nowMs,
-            stale = false,
-            fromCache = false,
-            cityName = cityName,
-            tempCelsius = tempCelsius
+            cityName = cityName
         )
+        return redisplay(base, tempCelsius, fahrenheit)
     }
 
     fun fromCanbus(

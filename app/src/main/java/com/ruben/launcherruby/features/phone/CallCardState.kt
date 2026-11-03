@@ -33,10 +33,8 @@ data class CallCardState(
 
     companion object {
         // IVIBluetooth.CallStatus (fuente de la verdad OEM).
-        private const val NORMAL = 0
         private const val INCOMING = 1
         private const val OUTGOING = 2
-        private const val HANGUP = 3
         private const val TALKING = 4
         private const val THREE_INCOMING = 5
         private const val RETAIN = 6
@@ -56,22 +54,8 @@ data class CallCardState(
             }
             val cleanName = name.trim()
             val cleanNumber = number.trim()
-            val primary: String
-            val secondary: String
-            when {
-                cleanName.isNotEmpty() -> {
-                    primary = cleanName
-                    secondary = cleanNumber
-                }
-                cleanNumber.isNotEmpty() -> {
-                    primary = cleanNumber
-                    secondary = ""
-                }
-                else -> {
-                    primary = "Número desconocido"
-                    secondary = ""
-                }
-            }
+            val primary = cleanName.ifEmpty { cleanNumber }.ifEmpty { "Número desconocido" }
+            val secondary = if (cleanName.isNotEmpty()) cleanNumber else ""
             return CallCardState(mode, primary, secondary)
         }
     }

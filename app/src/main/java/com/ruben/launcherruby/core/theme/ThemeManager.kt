@@ -31,9 +31,6 @@ object ThemeManager {
     // Factores de oscurecimiento del accent para el fondo de temas claros (ver buildHomeBackground)
     private const val ACCENT_BG_TOP_DIM = 0.30f
     private const val ACCENT_BG_BOTTOM_DIM = 0.10f
-    private const val HEX_STRING_CAPACITY = 6
-    private const val HEX_SHIFT = 4
-    private const val HEX_MASK = 0xF
     private const val COLOR_MIN = 0
     private const val COLOR_MAX = 255
 
@@ -206,19 +203,8 @@ object ThemeManager {
         )
     }
 
-    // Tabla de dígitos hex: evita toString(16) + padStart → cero Strings intermedios.
-    private val HEX_CHARS = "0123456789abcdef".toCharArray()
-
-    private fun colorToHexString(color: Int): String {
-        val r = Color.red(color)
-        val g = Color.green(color)
-        val b = Color.blue(color)
-        return buildString(HEX_STRING_CAPACITY) {
-            append(HEX_CHARS[r ushr HEX_SHIFT]); append(HEX_CHARS[r and HEX_MASK])
-            append(HEX_CHARS[g ushr HEX_SHIFT]); append(HEX_CHARS[g and HEX_MASK])
-            append(HEX_CHARS[b ushr HEX_SHIFT]); append(HEX_CHARS[b and HEX_MASK])
-        }
-    }
+    private fun colorToHexString(color: Int): String =
+        (color and 0xFFFFFF).toString(16).padStart(6, '0')
 
     private const val ACTION_XY_LAMP   = "com.xyauto.canbus.ACTION_LAMP_COLOR"
     private const val ACTION_JAN_LED   = "com.jancar.ivi.ACTION_LED_COLOR"

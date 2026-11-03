@@ -15,12 +15,8 @@ import java.util.Locale
  */
 object AppErrorLog {
 
-    enum class Kind { CRASH, ANR }
-
     data class Entry(
         val file: File,
-        val kind: Kind,
-        val timestampMs: Long,
         val title: String
     )
 
@@ -38,12 +34,9 @@ object AppErrorLog {
         val files = errorFiles(context) ?: return emptyList()
         val fmt = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US)
         return files.sortedByDescending { it.lastModified() }.map { f ->
-            val kind = if (f.name.startsWith("anr_")) Kind.ANR else Kind.CRASH
-            val label = if (kind == Kind.ANR) "Bloqueo (ANR)" else "Crash"
+            val label = if (f.name.startsWith("anr_")) "Bloqueo (ANR)" else "Crash"
             Entry(
                 file = f,
-                kind = kind,
-                timestampMs = f.lastModified(),
                 title = "$label · ${fmt.format(Date(f.lastModified()))}"
             )
         }
@@ -56,12 +49,8 @@ object AppErrorLog {
         .getOrElse { "No se pudo leer el registro: ${it.message ?: it.javaClass.simpleName}" }
 
     /** Borra todos los registros. Devuelve cuántos se borraron. */
-    fun clear(context: Context): Int {
-        val files = errorFiles(context) ?: return 0
-        var deleted = 0
-        files.forEach { if (runCatching { it.delete() }.getOrDefault(false)) deleted++ }
-        return deleted
-    }
+    fun clear(context: Context): Int =
+        errorFiles(context)?.count { runCatching { it.delete() }.getOrDefault(false) } ?: 0
 
     /** Vuelca todos los registros concatenados para exportar por el canal de logs CAN existente. */
     fun buildExport(context: Context): String {
