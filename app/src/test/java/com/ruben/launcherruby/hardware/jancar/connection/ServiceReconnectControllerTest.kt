@@ -68,4 +68,28 @@ class ServiceReconnectControllerTest {
         controller.retryIfExhausted()
         assertTrue(tasks.isEmpty())
     }
+
+    @Test fun suspendCancelsPendingAndLateRetriesUntilWake() {
+        val tasks = mutableListOf<Runnable>()
+        val cancelled = mutableListOf<Runnable>()
+        var attempts = 0
+        val controller = ServiceReconnectController(
+            schedule = { task, _ -> tasks += task }, cancel = cancelled::add,
+            reconnect = { attempts++ })
+        controller.schedule()
+        val stale = tasks.single()
+        controller.setEnabled(false)
+        assertEquals(listOf(stale), cancelled)
+        stale.run()
+        controller.schedule()
+        controller.retryIfExhausted()
+        assertEquals(0, attempts)
+        assertEquals(1, tasks.size)
+        controller.setEnabled(true)
+        controller.schedule()
+        assertEquals(2, tasks.size)
+        tasks.last().run()
+        assertEquals(1, attempts)
+    }
+
 }

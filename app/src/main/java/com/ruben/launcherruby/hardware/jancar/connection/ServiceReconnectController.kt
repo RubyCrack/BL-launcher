@@ -9,12 +9,13 @@ internal class ServiceReconnectController(
     private val cancel: (Runnable) -> Unit,
     private val reconnect: () -> Unit
 ) {
+    private var enabled = true
     private var attempts = 0
     private var generation = 0L
     private var pending: Runnable? = null
 
     @Synchronized fun schedule() {
-        if (pending != null || attempts >= 5) return
+        if (!enabled || pending != null || attempts >= 5) return
         val delayMs = 1_000L shl attempts++
         val token = ++generation
         val task = Runnable {
@@ -35,9 +36,18 @@ internal class ServiceReconnectController(
         attempts = 0
     }
 
+    @Synchronized fun setEnabled(enabled: Boolean) {
+        this.enabled = enabled
+        if (!enabled) {
+            ++generation
+            pending?.let(cancel)
+            pending = null
+        }
+    }
+
     /** A foreground return may start another bounded burst after an outage. */
     @Synchronized fun retryIfExhausted() {
-        if (attempts < 5 || pending != null) return
+        if (!enabled || attempts < 5 || pending != null) return
         attempts = 0
         schedule()
     }

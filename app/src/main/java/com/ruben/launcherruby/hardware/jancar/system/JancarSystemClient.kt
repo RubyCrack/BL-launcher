@@ -47,6 +47,7 @@ object JancarSystemClient {
     private var connectionGeneration = 0L
     @Volatile private var initialReadCompleted = false
     internal val isStartupReady: Boolean get() = synchronized(bindingLock) { binder != null && initialReadCompleted }
+    @Volatile private var powerAwake = true
     private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
         appContext?.let { context ->
@@ -67,6 +68,7 @@ object JancarSystemClient {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
             synchronized(bindingLock) {
+                if (!powerAwake) return
                 clearConnection()
                 binder = service
                 val generation = connectionGeneration
@@ -79,8 +81,12 @@ object JancarSystemClient {
                     }
                 }
                 deathRecipient = recipient
+                if (runCatching { service.linkToDeath(recipient, 0) }.isFailure) {
+                    clearConnection()
+                    reconnect.schedule()
+                    return
+                }
                 reconnect.connected()
-                runCatching { service.linkToDeath(recipient, 0) }
                 captureMemoryAppPackage {
                     synchronized(bindingLock) {
                         if (connectionGeneration == generation && binder === service) initialReadCompleted = true
@@ -113,9 +119,15 @@ object JancarSystemClient {
     }
 
     fun start(context: Context) {
-        if (bound) return
         val contextApp = context.applicationContext
         appContext = contextApp
+        if (!powerAwake) return
+        if (bound) {
+            if (binder?.isBinderAlive != false) return
+            clearConnection()
+            runCatching { contextApp.unbindService(connection) }
+            bound = false
+        }
         val intent = Intent(SERVICE_ACTION).setPackage(SERVICE_PACKAGE)
         bound = runCatching {
             contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
@@ -124,6 +136,19 @@ object JancarSystemClient {
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("ISYSTEM_BIND_REQUEST accepted=$bound action=$SERVICE_ACTION pkg=$SERVICE_PACKAGE")
         if (!bound) reconnect.schedule()
+    }
+
+    internal fun setPowerAwake(context: Context, awake: Boolean) {
+        if (powerAwake == awake) return
+        powerAwake = awake
+        reconnect.setEnabled(awake)
+        if (awake) {
+            if (appContext != null) start(context)
+        } else {
+            clearConnection()
+            if (bound) runCatching { context.applicationContext.unbindService(connection) }
+            bound = false
+        }
     }
 
     /**
@@ -152,7 +177,7 @@ object JancarSystemClient {
     fun captureMemoryAppPackage(onResult: (String?) -> Unit = {}) {
         val (capturedBinder, generation) = synchronized(bindingLock) { binder to connectionGeneration }
         scope.launch {
-            val pkg = readMemoryAppPackage(capturedBinder)
+            val pkg = readMemoryAppPackage(capturedBinder.takeIf { powerAwake })
             val currentPackage = synchronized(bindingLock) {
                 if (binder === capturedBinder && connectionGeneration == generation) {
                     _memoryAppPackage.value = pkg

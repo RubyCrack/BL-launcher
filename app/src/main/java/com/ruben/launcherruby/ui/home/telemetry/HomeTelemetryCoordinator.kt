@@ -52,6 +52,9 @@ internal class HomeTelemetryCoordinator {
     @Volatile
     private var activity: HomeActivity? = null
     private var detached = false
+    private var powerAwake = true
+    private var sensorsRequested = false
+    private var fusionRequested = false
     private var telemetryRegistered = false
     private var telemetryObserver: Job? = null
     private var mcuObserver: Job? = null
@@ -123,10 +126,17 @@ internal class HomeTelemetryCoordinator {
         statusIcons.bindIcons(gps, bluetooth, renderStatus)
     val speedSnapshot: GpsSpeedSnapshot get() = locationStatusController.speedSnapshot
     fun startSensors() {
+        sensorsRequested = true
+        if (!powerAwake || !JancarMcuEventMonitor.state.value.powerAwake) return
         statusIconsController?.invalidate()
         locationStatusController.startGps()
     }
     fun stopSensors() {
+        sensorsRequested = false
+        fusionRequested = false
+        pauseSensors()
+    }
+    private fun pauseSensors() {
         BestEffortCleanupRunner.run(
             ::expireRadarPosition,
             { statusIconsController?.invalidate() },
@@ -136,7 +146,10 @@ internal class HomeTelemetryCoordinator {
     }
     fun updateStatusIcons() = statusIcons.updateStatusIcons()
     fun updateStatusIconsIfNeeded() = statusIcons.updateStatusIconsIfNeeded()
-    fun startFusion() = mapFusionController.start()
+    fun startFusion() {
+        fusionRequested = true
+        if (powerAwake && JancarMcuEventMonitor.state.value.powerAwake) mapFusionController.start()
+    }
 
     private val statusIcons: HomeStatusIconsController
         get() = statusIconsController ?: run {
@@ -279,6 +292,13 @@ internal class HomeTelemetryCoordinator {
 
     private fun onMcuStateChanged(state: McuState) {
         if (activity == null) return
+        if (powerAwake != state.powerAwake) {
+            powerAwake = state.powerAwake
+            if (!powerAwake) pauseSensors() else {
+                if (sensorsRequested) startSensors()
+                if (fusionRequested) startFusion()
+            }
+        }
         // El flush del log en ACC OFF se dispara desde JancarMcuEventMonitor (monitor de proceso),
         // no aquí: este collector usa repeatOnLifecycle(STARTED) y no corre con Home en background.
 

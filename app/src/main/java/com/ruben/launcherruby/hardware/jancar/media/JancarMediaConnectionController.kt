@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.jancar.media
 
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 
 internal class JancarMediaConnectionController(
     private val scope: CoroutineScope,
@@ -177,11 +181,15 @@ internal class JancarMediaConnectionController(
         synchronized(pollLock) {
             if (pollJob?.isActive == true) return
             pollJob = scope.launch {
-                while (isActive) {
-                    val current = activeBinder() ?: break
-                    onPoll(current)
-                    delay(POLL_INTERVAL_MS)
-                }
+                JancarMcuEventMonitor.state.map { it.powerAwake to it.powerRevision }
+                    .distinctUntilChanged().collectLatest { (awake, _) ->
+                        if (!awake) return@collectLatest
+                        while (isActive) {
+                            val current = activeBinder() ?: break
+                            onPoll(current)
+                            delay(POLL_INTERVAL_MS)
+                        }
+                    }
             }
         }
     }

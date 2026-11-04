@@ -13,6 +13,7 @@ import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
 import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -295,21 +296,26 @@ object JancarRadioClient {
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
-            JancarMediaSourceClient.source
-                .map(JancarMediaSourceClient::isRadioSource)
-                .distinctUntilChanged()
-                .collectLatest { active ->
-                    // Keep a snapshot at connection/source changes; only FM needs periodic reads.
-                    readRadio()
-                    while (active && isActive) {
-                        delay(POLL_INTERVAL_MS)
-                        readRadio()
-                    }
+            JancarMcuEventMonitor.state.map { it.powerAwake to it.powerRevision }
+                .distinctUntilChanged().collectLatest { (awake, _) ->
+                    if (!awake) return@collectLatest
+                    JancarMediaSourceClient.source
+                        .map(JancarMediaSourceClient::isRadioSource)
+                        .distinctUntilChanged().collectLatest { active ->
+                            // Keep a snapshot at connection/source changes; only FM needs periodic reads.
+                            readRadio()
+                            while (active && isActive) {
+                                delay(POLL_INTERVAL_MS)
+                                readRadio()
+                            }
+                        }
                 }
         }
     }
 
     private fun readRadio() {
+        val power = JancarMcuEventMonitor.state.value
+        if (!power.powerAwake) return
         val (currentBinder, generation) = synchronized(bindingLock) {
             (binder ?: return) to connectionGeneration
         }
@@ -324,7 +330,9 @@ object JancarRadioClient {
         }
         val nowMs = android.os.SystemClock.elapsedRealtime()
         synchronized(bindingLock) {
-            if (binder !== currentBinder || connectionGeneration != generation) return
+            val currentPower = JancarMcuEventMonitor.state.value
+            if (!currentPower.powerAwake || currentPower.powerRevision != power.powerRevision ||
+                binder !== currentBinder || connectionGeneration != generation) return
             val station = metadataStabilizer.resolve(freq, stationRead)
             val seeking = seekTracker.update(freq, nowMs)
 

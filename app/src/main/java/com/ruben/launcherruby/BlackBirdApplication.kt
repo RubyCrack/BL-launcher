@@ -103,6 +103,9 @@ class BlackBirdApplication : Application() {
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
         JancarMcuEventMonitor.start(this) { awake ->
+            JancarCanBusClient.setPowerAwake(this, awake)
+            JancarCarServiceClient.setPowerAwake(this, awake)
+            JancarSystemClient.setPowerAwake(this, awake)
             if (awake) retryDeferredClientsAfterOutage()
         }
         PerfProbe.mark("App.criticalClients.ready")

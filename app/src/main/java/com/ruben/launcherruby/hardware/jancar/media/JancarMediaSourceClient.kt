@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.jancar.media
 
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 // Las constantes viven en MediaSourceCatalog (puro, testable en JVM). Se importan por
@@ -231,6 +232,8 @@ object JancarMediaSourceClient {
     fun sourceName(source: Int): String = MediaSourceCatalog.sourceName(source)
 
     private fun readSource(currentBinder: IBinder) {
+        val power = JancarMcuEventMonitor.state.value
+        if (!power.powerAwake) return
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
@@ -240,7 +243,9 @@ object JancarMediaSourceClient {
             val next = reply.readInt()
             val previous = _source.value
             synchronized(metadataLock) {
-                if (connectionController.activeBinder() !== currentBinder) return
+                val currentPower = JancarMcuEventMonitor.state.value
+                if (!currentPower.powerAwake || currentPower.powerRevision != power.powerRevision ||
+                    connectionController.activeBinder() !== currentBinder) return
                 publishSource(next, "poll")
             }
             if (previous != next) {

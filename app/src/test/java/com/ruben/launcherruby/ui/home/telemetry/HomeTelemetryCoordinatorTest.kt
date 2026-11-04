@@ -18,6 +18,21 @@ import org.junit.Test
 import sun.misc.Unsafe
 
 class HomeTelemetryCoordinatorTest {
+    @Test fun accOffStopsExistingSensorsWithoutStartingMissingControllers() {
+        val coordinator = HomeTelemetryCoordinator()
+        coordinator.attach(allocate())
+        val ticker = RecordingTicker()
+        setField(coordinator, "fusionController", fusion(ticker))
+        val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
+            .apply { isAccessible = true }
+        method.invoke(coordinator, McuState(powerAwake = false))
+        assertEquals(1, ticker.removals)
+        assertNull(field(coordinator, "locationController"))
+        coordinator.startSensors()
+        assertNull(field(coordinator, "locationController"))
+        coordinator.detach()
+    }
+
     @Test fun attachIsLazyAndRejectsReplacingTheHost() {
         val coordinator = HomeTelemetryCoordinator()
         val home = allocate<HomeActivity>()

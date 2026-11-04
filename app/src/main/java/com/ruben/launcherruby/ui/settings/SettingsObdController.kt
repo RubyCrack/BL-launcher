@@ -15,6 +15,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.*
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -22,6 +23,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal class SettingsObdController(
@@ -237,11 +240,18 @@ internal class SettingsObdController(
     }
 
     private fun startOperation(view: TabConnectionsObdBinding, block: suspend () -> Unit) {
+        if (!JancarMcuEventMonitor.state.value.powerAwake) return
         val currentScope = scope ?: return
         val previous = operation
         previous?.cancel()
-        val next = currentScope.launch(start = CoroutineStart.LAZY) {
+        val next = currentScope.launch(start = CoroutineStart.LAZY) operation@ {
             previous?.join()
+            if (!JancarMcuEventMonitor.state.value.powerAwake) return@operation
+            val revision = JancarMcuEventMonitor.state.value.powerRevision
+            val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
+                JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != revision }
+                this@operation.cancel()
+            }
             if (binding === view) view.btnObdDisconnect.isEnabled = true
             try { block() }
             catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
@@ -250,7 +260,10 @@ internal class SettingsObdController(
             catch (failure: ObdUnsupportedGattException) { showFailure(view, R.string.settings_obd_gatt_unsupported, failure) }
             catch (failure: ObdIdentityException) { showFailure(view, R.string.settings_obd_unrecognized, failure) }
             catch (failure: Exception) { showFailure(view, R.string.settings_obd_failed, failure) }
-            finally { if (binding === view) view.btnObdDisconnect.isEnabled = false }
+            finally {
+                powerObserver.cancel()
+                if (binding === view) view.btnObdDisconnect.isEnabled = false
+            }
         }
         operation = next
         view.btnObdDisconnect.isEnabled = true

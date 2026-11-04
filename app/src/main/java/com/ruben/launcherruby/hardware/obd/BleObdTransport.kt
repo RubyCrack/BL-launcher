@@ -9,10 +9,10 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
@@ -65,7 +65,7 @@ internal class BleObdTransport(
     }
 
     override suspend fun connect() {
-        val opened = withContext(Dispatchers.Main.immediate) {
+        val opened = withContext(DispatcherProvider.main) {
             val created = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
                 ?: throw IOException("connectGatt returned null")
             // Own the handle before the cancellable return to the caller's dispatcher.
