@@ -90,6 +90,28 @@ class HomeMusicPanelRenderingTest {
                                     1, time.lineCount)
                             }
                         }
+                        if (dashboard == "card") {
+                            assertEquals(22f, title.textSize, .01f)
+                            assertEquals(Color.WHITE, title.currentTextColor)
+                            assertTrue(title.typeface.isBold)
+                            val artist = find<TextView>(R.id.txtArtistAndAlbum)!!
+                            assertEquals(16f, artist.textSize, .01f)
+                            val art = find<AlbumArtCardView>(R.id.cardAlbum)!!
+                            assertEquals(16f, art.radius, .01f)
+                            assertTrue(art.width >= 64 && art.height >= 64)
+                            val backdrop = find<ImageView>(R.id.musicAlbumBackdrop)!!
+                            val bitmap = requireNotNull(com.ruben.launcherruby.ui.views.BlurUtils.createMusicBackdrop(source,
+                                HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, panel.width, panel.height)))
+                            backdrop.setImageBitmap(bitmap)
+                            backdrop.visibility = View.VISIBLE
+                            backdrop.alpha = 1f
+                            gradient.visibility = View.GONE
+                            root.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY))
+                            root.layout(0, 0, 1024, 600)
+                            assertEquals(panel.width, backdrop.width)
+                            assertEquals(panel.height, backdrop.height)
+                        }
                         val image = Bitmap.createBitmap(panel.width, panel.height, Bitmap.Config.ARGB_8888)
                         try {
                             panel.draw(Canvas(image))
@@ -99,7 +121,15 @@ class HomeMusicPanelRenderingTest {
                             val file = File("build/reports/music-panel/$dashboard-$theme-$style.png")
                             requireNotNull(file.parentFile).mkdirs()
                             file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                        } finally { image.recycle() }
+                        } finally {
+                            image.recycle()
+                            if (dashboard == "card") {
+                                val backdrop = find<ImageView>(R.id.musicAlbumBackdrop)!!
+                                val rendered = (backdrop.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+                                backdrop.setImageDrawable(null)
+                                rendered.recycle()
+                            }
+                        }
                     }
                 }
             }

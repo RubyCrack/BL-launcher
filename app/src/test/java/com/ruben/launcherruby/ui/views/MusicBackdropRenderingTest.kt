@@ -115,6 +115,19 @@ class MusicBackdropRenderingTest {
         } finally { outputs.values.forEach(Bitmap::recycle); source.recycle() }
     }
 
+    @Test fun cardHasAClearCentralCanvasWithoutRelaxingTheContrastBound() {
+        val source = fixture("light")
+        val output = requireNotNull(BlurUtils.createMusicBackdrop(source,
+            HomeMusicBackdropGeometry(HomeMusicBackdropProfile.CARD, 640, 360)))
+        try {
+            val center = Color.red(output.getPixel(output.width / 2, output.height / 2))
+            val inner = Color.red(output.getPixel((output.width * .67f).toInt(), output.height / 2))
+            assertEquals(center, inner)
+            assertTrue(center <= 76)
+            assertTrue(Color.red(output.getPixel(0, output.height / 2)) < inner)
+        } finally { output.recycle(); source.recycle() }
+    }
+
     private fun fixture(name: String): Bitmap {
         val width = if (name == "wide") 640 else 160
         val height = if (name == "tall") 640 else 160

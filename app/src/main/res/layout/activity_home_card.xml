@@ -716,9 +716,9 @@
                             android:gravity="center" android:orientation="vertical" app:layout_constraintBottom_toTopOf="@id/cardNextTrackSlot"
                             app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent">
                             <TextView android:id="@+id/txtSongName" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+                                android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
                             <TextView android:id="@+id/txtArtistAndAlbum" android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp" android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="@color/classic_music_text_secondary" android:textSize="14sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
+                                android:layout_marginTop="6dp" android:fontFamily="@font/inter" android:includeFontPadding="false" android:textColor="@color/classic_music_text_secondary" android:textSize="16sp" android:gravity="center" android:maxLines="1" android:ellipsize="end" />
                         </LinearLayout>
                             <FrameLayout android:id="@+id/cardNextTrackSlot" android:layout_width="0dp" android:layout_height="wrap_content" android:paddingTop="10dp"
                                 app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintStart_toStartOf="parent"

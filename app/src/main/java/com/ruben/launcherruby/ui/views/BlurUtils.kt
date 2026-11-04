@@ -89,7 +89,7 @@ object BlurUtils {
         val clear = BACKDROP_BASE_COLOR and 0x00FFFFFF
         // One broad ellipse avoids the rectangular window formed by intersecting edge strips.
         val shade = RadialGradient(0f, 0f, 1f, intArrayOf(clear, clear, edgeColor),
-            floatArrayOf(0f, 0.2f, 1f), Shader.TileMode.CLAMP).apply {
+            floatArrayOf(0f, HomeMusicBackdropRenderingPolicy.vignetteCenterStop(geometry.profile), 1f), Shader.TileMode.CLAMP).apply {
             setLocalMatrix(Matrix().apply {
                 setScale(width * 0.5f, height * 0.5f)
                 postTranslate(width * 0.5f, height * 0.5f)
