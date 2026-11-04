@@ -68,6 +68,29 @@ class CircularGaugeViewRuntimeTest {
         } finally { bitmap.recycle(); host.pause().stop().destroy() }
     }
 
+    @Test fun reattachmentPreservesConfiguredDialPixelsAndReading() {
+        val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        val before = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        val after = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val parent = FrameLayout(host.get())
+            val view = CircularGaugeView(host.get())
+            view.setMotionActive(false)
+            view.configure(10f, 15f, "VOLTAGE", "V", Color.CYAN)
+            parent.addView(view, FrameLayout.LayoutParams(240, 240))
+            host.get().setContentView(parent)
+            view.layout(0, 0, 240, 240)
+            view.updateValue(12.2f)
+            view.draw(android.graphics.Canvas(before))
+            parent.removeView(view)
+            parent.addView(view, FrameLayout.LayoutParams(240, 240))
+            view.layout(0, 0, 240, 240)
+            view.draw(android.graphics.Canvas(after))
+            assertTrue("Dial changed after reattachment", before.sameAs(after))
+            assertEquals(12.2f, field(view, "needleValue") as Float, 0f)
+        } finally { before.recycle(); after.recycle(); host.pause().stop().destroy() }
+    }
+
     @Test fun hidingParentCancelsPendingAndRunningCalibration() {
         val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
         try {

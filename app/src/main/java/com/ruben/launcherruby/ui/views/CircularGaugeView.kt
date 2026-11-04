@@ -170,12 +170,6 @@ class CircularGaugeView @JvmOverloads constructor(
     private val needlePath      = Path()
     private val rectF           = RectF()
 
-    // EXPERIMENT-STATIC-CACHE: capa estática (arco track + label + unit) pre-renderizada
-    // a un Bitmap, redibujada como un solo drawBitmap por frame en lugar de re-emitir
-    // 1 arco + 2 drawText cada frame. HIPOTESIS a medir en la unidad real (GE8300, HWUI):
-    // en software esto gana; en HWUI el blit de vista completa AÑADE fill-rate, así que
-    // puede ser neutro o peor. Medir Profile-GPU-Rendering y conservar o revertir.
-    private var staticLayer: Bitmap? = null
     private var centerX = 0f
     private var centerY = 0f
     private var radius  = 0f
@@ -302,10 +296,6 @@ class CircularGaugeView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         stopMotion()
-        // EXPERIMENT-STATIC-CACHE: liberar el bitmap; onDraw cae al dibujo directo hasta
-        // que onSizeChanged/configure lo reconstruyan en el próximo ciclo de vida.
-        staticLayer?.recycle()
-        staticLayer = null
         super.onDetachedFromWindow()
     }
 
@@ -329,7 +319,6 @@ class CircularGaugeView @JvmOverloads constructor(
         accentColorInitialized = true
         configureWasCalled     = true   // FIX-N (v12.1)
         lastValueInt           = -1
-        rebuildStaticLayer()   // EXPERIMENT-STATIC-CACHE: label/unit/color/textsize cambiaron
     }
 
     /**
@@ -451,35 +440,6 @@ class CircularGaugeView @JvmOverloads constructor(
         needlePath.close()
 
         rebuildSweepGradient()
-        if (GaugeStaticLayerPolicy.shouldBuild(configureWasCalled, hasSize = true)) {
-            rebuildStaticLayer()
-        }
-    }
-
-    /**
-     * EXPERIMENT-STATIC-CACHE: re-renderiza la capa estática (arco track + label + unit)
-     * a un Bitmap del tamaño de la vista. Solo se llama en paths de setup
-     * (onSizeChanged / configure), nunca en el hot-path. Reutiliza el bitmap si el
-     * tamaño no cambió. Si la vista aún no tiene tamaño/radio, no hace nada (onDraw
-     * cae al dibujo directo como fallback).
-     */
-    private fun rebuildStaticLayer() {
-        val w = width
-        val h = height
-        if (!GaugeStaticLayerPolicy.shouldBuild(configureWasCalled, w > 0 && h > 0) || radius <= 0f) return
-        val existing = staticLayer
-        val bmp = if (existing != null && existing.width == w && existing.height == h) {
-            existing.eraseColor(Color.TRANSPARENT)
-            existing
-        } else {
-            existing?.recycle()
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        }
-        val c = Canvas(bmp)
-        c.drawArc(rectF, 135f, 270f, false, paintTrack)
-        c.drawText(label, centerX, centerY + (radius * 0.62f), paintLabel)
-        c.drawText(unit,  centerX, centerY + (radius * 0.90f), paintUnit)
-        staticLayer = bmp
     }
 
     /**
@@ -583,20 +543,9 @@ class CircularGaugeView @JvmOverloads constructor(
         val normalized = if (range > 0f) ((needleValue - minValue) / range).coerceIn(0f, 1f) else 0f
         val sweepAngle = normalized * 270f
 
-        // EXPERIMENT-STATIC-CACHE: estáticos (arco track + label + unit) desde la capa
-        // cacheada en un solo blit. Fallback al dibujo directo si la capa aún no existe
-        // (p.ej. primer frame antes de onSizeChanged, o tras detach/recycle).
-        if (staticLayer == null && GaugeStaticLayerPolicy.shouldBuild(configureWasCalled, radius > 0f)) {
-            rebuildStaticLayer()  // self-heal tras re-attach, solo tras configure()
-        }
-        val cache = staticLayer
-        if (cache != null) {
-            canvas.drawBitmap(cache, 0f, 0f, null)
-        } else {
-            canvas.drawArc(rectF, 135f, 270f, false, paintTrack)
-            canvas.drawText(label, centerX, centerY + (radius * 0.62f), paintLabel)
-            canvas.drawText(unit,  centerX, centerY + (radius * 0.90f), paintUnit)
-        }
+        canvas.drawArc(rectF, 135f, 270f, false, paintTrack)
+        canvas.drawText(label, centerX, centerY + (radius * 0.62f), paintLabel)
+        canvas.drawText(unit, centerX, centerY + (radius * 0.90f), paintUnit)
 
         // 1 — Valor (dinámico). Sin dato → "--" en vez de un número pegado al mínimo.
         if (isUnknown) {
