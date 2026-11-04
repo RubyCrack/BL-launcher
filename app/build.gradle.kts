@@ -15,6 +15,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
     testOptions.unitTests.isIncludeAndroidResources = true
 
@@ -27,6 +28,8 @@ android {
 
         manifestPlaceholders["MAPS_API_KEY"] =
             localProperties.getProperty("MAPS_API_KEY") ?: ""
+        val spotifyClientId = localProperties.getProperty("SPOTIFY_CLIENT_ID") ?: ""
+        buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
