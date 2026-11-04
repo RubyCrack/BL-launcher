@@ -5,7 +5,7 @@ versionCode: 59
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.833 pruebas unitarias (0 fallos)** y **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real.
+> Validada con **2.870 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
 
 ---
 
@@ -19,6 +19,9 @@ versionCode: 59
 - **Fix:** Inmunidad ante fallos de E/S transitorios en metadatos, reteniendo archivos parciales (`.part`) y evitando limpiezas prematuras de caché.
 
 ### ⚡ Energía MCU, Reposo y Multimedia
+- **Fix (auditoría STR):** ACC_OFF detiene watchdog y receptores de telemetría, polling ICar y multimedia/radio, sensores GPS/fusión y sesiones de diagnóstico OBD. Al despertar se revalidan los binders; CAN/ICar conservan un listener sano y System restablece su binding sin adelantar el arranque diferido.
+- **Fix:** Los registros ICar completados se conservan individualmente: una suspensión durante el registro reanuda solo los pendientes. Las revisiones de potencia descartan resultados anteriores al reposo y las reconexiones pendientes quedan canceladas.
+- **Límite OEM:** Un IPC síncrono ya iniciado puede terminar durante ACC_OFF. No se inventan transacciones de desregistro sin contrato verificado: los listeners CAN/ICar se silencian en reposo y conservan su identidad si el binder sigue vivo.
 - **Fix:** Aislamiento transaccional por revisión de potencia (`powerRevision`), eliminando reanudaciones y reproducciones fantasma al encender el vehículo.
 - **Fix:** Supresión estricta de reanudación y audio en segundo plano durante llamadas Bluetooth activas (`isCallActive`), bloqueando tanto apps multimedia como la continuidad de la radio OEM.
 - **Fix:** Pausa automática de reproductores de streaming al sintonizar la radio analógica OEM, erradicando fuentes de audio simultáneas.
@@ -33,6 +36,9 @@ versionCode: 59
 - **Visual:** Viñeta perimetral ovalada al 47% de opacidad para fundir suavemente la carátula con la superficie sin cortes rectangulares duros.
 
 ### 🏎️ Salpicadero de Rendimiento y Telemetría
+- **Fix (auditoría):** Caducidad de velocidad y frescura de la media de consumo con reloj monotónico; el reloj civil queda limitado a la fecha del historial persistido. Regresión de salto NTP de +2 horas cubierta sin modificar el formato guardado.
+- **Safety:** La velocidad visible vence a los 1.501 ms sin muestras y permite respaldo GPS; la publicación se agrupa en ventanas de 40 ms (máximo 25 emisiones/s). Los temporizadores permanecen separados del dispatcher de IPC para que una llamada OEM bloqueada no retrase la caducidad.
+- **Fix:** Un STR breve, incluso con Home detenido, invalida las muestras anteriores y rechaza callbacks tardíos. La recuperación pasiva CAN reutiliza el mismo listener por generación de conexión.
 - **HMI:** Botón dedicado de reinicio de viaje parcial (`btnResetTripPerf`) con altura táctil mínima de 48 dp y diálogo modal de confirmación anti-toques en marcha.
 - **Feat:** Soporte dinámico de unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los totales acumulados internamente en kilómetros.
 - **HMI:** Tipografía de unidades ampliada a 12 sp para lectura clara de un vistazo en pantallas de 1024×600.
@@ -74,6 +80,9 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **2.833 pruebas unitarias superadas (0 fallos, 0 errores, 0 omitidas).**
-- **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4).**
+- **Auditoría 2026-11-05:** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.870 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
+- Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
+- APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
+- `graphify update .` completado mediante AST, sin coste de API. El extractor mantiene avisos de extracción parcial en 17 ficheros ajenos a los cambios de producción; no son errores de compilación de Kotlin.
 - Cobertura de regresión completa en reposo MCU, recuperación OTA, sincronización horaria, diálogos modales y aislamiento de perfiles.
