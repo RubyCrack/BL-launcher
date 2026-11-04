@@ -12,6 +12,12 @@ import org.junit.Test
  *   THREE_INCOMING=5  RETAIN=6  THREE_OUTGOING=7  THREE_TALKING=8  THREE_HANGUP=9
  */
 class CallCardStateTest {
+    @org.junit.Test fun playbackInterruptionUsesTheSameCallStatesAsTheCard() {
+        for (status in -1..12) {
+            org.junit.Assert.assertEquals(CallCardState.from(status, "", "").visible, CallCardState.isCallActive(status))
+        }
+    }
+
 
     @Test fun normal_ocultaLaCard_paraMostrarMusica() {
         val state = CallCardState.from(status = 0, number = "", name = "")

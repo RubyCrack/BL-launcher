@@ -42,13 +42,17 @@ data class CallCardState(
         private const val THREE_TALKING = 8
         private const val THREE_HANGUP = 9
 
+        fun isCallActive(status: Int): Boolean = modeFor(status) != CallCardMode.HIDDEN
+
+        private fun modeFor(status: Int): CallCardMode = when (status) {
+            INCOMING, THREE_INCOMING -> CallCardMode.INCOMING
+            OUTGOING, THREE_OUTGOING -> CallCardMode.OUTGOING
+            TALKING, RETAIN, THREE_TALKING, THREE_HANGUP -> CallCardMode.ACTIVE
+            else -> CallCardMode.HIDDEN
+        }
+
         fun from(status: Int, number: String, name: String): CallCardState {
-            val mode = when (status) {
-                INCOMING, THREE_INCOMING -> CallCardMode.INCOMING
-                OUTGOING, THREE_OUTGOING -> CallCardMode.OUTGOING
-                TALKING, RETAIN, THREE_TALKING, THREE_HANGUP -> CallCardMode.ACTIVE
-                else -> CallCardMode.HIDDEN // NORMAL, HANGUP, desconocido
-            }
+            val mode = modeFor(status)
             if (mode == CallCardMode.HIDDEN) {
                 return CallCardState(CallCardMode.HIDDEN, "", "")
             }
