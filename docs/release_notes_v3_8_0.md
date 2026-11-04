@@ -59,7 +59,8 @@ versionCode: 58
 - **Perf:** Eliminación del bucle de animación de gradiente en el diálogo de selección de apps para ahorrar ciclos de CPU y RAM.
 - **Fix:** Sincronización horaria multizona automática en `HomeClockFormatter.snapshot` ante cambios de huso o sincronización GPS sin recrear actividad.
 - **Fix:** Refresco dinámico de colores de tema en la tarjeta de teléfono (`phoneAnimatedBackground`) sin reiniciar animaciones de llamada activa.
-- **Clean:** Purga de componentes legados (`AboutFragment.kt`, `fragment_about.xml`, `bg_toggle_selected.xml`) y constantes por defecto en desuso de `Prefs.Default`.
+- **Refactor:** Simplificación de identificadores de arranque en `AutoLaunchBootGuard` y `BootSessionPolicy` y optimización genérica del parser de caché de radares (`RadarCacheStore`).
+- **Clean:** Purga de componentes legados (`AboutFragment.kt`, `fragment_about.xml`, `bg_toggle_selected.xml`, `ic_spotify_folder.xml`) y constantes por defecto en desuso de `Prefs.Default`.
 
 ---
 
