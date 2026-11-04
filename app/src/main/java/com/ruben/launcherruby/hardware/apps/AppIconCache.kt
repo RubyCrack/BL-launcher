@@ -74,24 +74,27 @@ object AppIconCache {
      * falta. Hace IO (PackageManager + recursos de la otra app), así que llamar desde un dispatcher
      * de IO. La instancia canónica vive en la caché; al caller siempre se le entrega una copia.
      */
-    fun load(context: Context, packageName: String): Drawable? = loadCached(packageName) {
-        decodeIcon(context.applicationContext, packageName)
+    fun load(context: Context, packageName: String): Drawable? {
+        val appContext = context.applicationContext
+        return loadCached(packageName) { decodeIcon(appContext, packageName) }
     }
 
     /** Launcher activities and aliases may override their application's icon. */
-    fun load(context: Context, component: ComponentName): Drawable? = loadCached(component.flattenToString()) {
+    fun load(context: Context, component: ComponentName): Drawable? {
         val appContext = context.applicationContext
-        val pm = appContext.packageManager
-        runCatching {
-            val activity = pm.getActivityInfo(component, 0)
-            val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
-            if (activity.icon != 0) {
-                pm.getResourcesForApplication(activity.applicationInfo)
-                    .getDrawableForDensity(activity.icon, targetDensity, null) ?: pm.getActivityIcon(component)
-            } else {
-                decodeIcon(appContext, component.packageName)
-            }
-        }.getOrElse { decodeIcon(appContext, component.packageName) }
+        return loadCached(component.flattenToString()) {
+            val pm = appContext.packageManager
+            runCatching {
+                val activity = pm.getActivityInfo(component, 0)
+                val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
+                if (activity.icon != 0) {
+                    pm.getResourcesForApplication(activity.applicationInfo)
+                        .getDrawableForDensity(activity.icon, targetDensity, null) ?: pm.getActivityIcon(component)
+                } else {
+                    decodeIcon(appContext, component.packageName)
+                }
+            }.getOrElse { decodeIcon(appContext, component.packageName) }
+        }
     }
 
     /** Vaciar bajo presión de memoria (Activity.onTrimMemory). */
