@@ -66,6 +66,7 @@ versionCode: 59
 - **Fix:** Inmunidad contra fugas de `Activity` en `AppIconCache` normalizando preventivamente a `applicationContext` antes de encolar decodificaciones asíncronas de iconos.
 - **Fix:** Sincronización horaria multizona automática en `HomeClockFormatter.snapshot` ante cambios de huso o sincronización GPS sin recrear actividad.
 - **Fix:** Refresco dinámico de colores de tema en la tarjeta de teléfono (`phoneAnimatedBackground`) sin reiniciar animaciones de llamada activa.
+- **Security:** Extracción del identificador de cliente de Spotify desde el código fuente hacia `local.properties` con inyección desacoplada mediante `BuildConfig`.
 - **Refactor:** Simplificación de identificadores de arranque en `AutoLaunchBootGuard` y `BootSessionPolicy` y optimización genérica del parser de caché de radares (`RadarCacheStore`).
 - **Clean:** Purga de componentes legados (`AboutFragment.kt`, `fragment_about.xml`, `bg_toggle_selected.xml`, `ic_spotify_folder.xml`) y constantes por defecto en desuso de `Prefs.Default`.
 
