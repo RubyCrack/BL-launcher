@@ -74,12 +74,8 @@ internal class RadarCacheStore(
 
         val zone = zones[nearestIndex]
         if (nearestIndex > 0) {
-            val promoted = buildList(zones.size) {
-                add(zone)
-                for (index in zones.indices) {
-                    if (index != nearestIndex) add(zones[index])
-                }
-            }
+            val promoted = zones.toMutableList()
+            promoted.add(0, promoted.removeAt(nearestIndex))
             persist(promoted)
         }
         RadarCacheHit(
@@ -345,7 +341,7 @@ internal class RadarCacheStore(
                         }
                         "zones" -> {
                             check(zones == null)
-                            zones = readZones()
+                            zones = readArray(MAX_ZONES, ::readZone)
                         }
                         else -> error("Unsupported root field")
                     }
@@ -359,13 +355,13 @@ internal class RadarCacheStore(
                 check(index == input.length)
             }
 
-            private fun readZones(): List<RadarCacheZone> {
+            private inline fun <T> readArray(maxSize: Int, readElement: () -> T): List<T> {
                 expect('[')
-                val result = mutableListOf<RadarCacheZone>()
+                val result = mutableListOf<T>()
                 if (consume(']')) return result
                 while (true) {
-                    check(result.size < MAX_ZONES)
-                    result += readZone()
+                    check(result.size < maxSize)
+                    result += readElement()
                     if (consume(']')) return result
                     expect(',')
                 }
@@ -395,7 +391,7 @@ internal class RadarCacheStore(
                         }
                         "records" -> {
                             check(records == null)
-                            records = readRecords()
+                            records = readArray(MAX_RECORDS_PER_ZONE, ::readRecord)
                         }
                         else -> error("Unsupported zone field")
                     }
@@ -408,18 +404,6 @@ internal class RadarCacheStore(
                 )
                 check(hasFetchedAt && isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude))
                 return zone
-            }
-
-            private fun readRecords(): List<RadarRecord> {
-                expect('[')
-                val result = mutableListOf<RadarRecord>()
-                if (consume(']')) return result
-                while (true) {
-                    check(result.size < MAX_RECORDS_PER_ZONE)
-                    result += readRecord()
-                    if (consume(']')) return result
-                    expect(',')
-                }
             }
 
             private fun readRecord(): RadarRecord {

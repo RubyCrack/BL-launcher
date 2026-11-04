@@ -218,23 +218,23 @@ class RadarCacheStoreTest {
     @Test
     fun malformedUnsupportedAndOversizedFilesFailClosed() {
         val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
-        primary.writeText("""{"version":1,"zones":[""")
-        assertNull(store.findNearest(0.0, 0.0, NOW_MS))
-
-        primary.writeText(
-            """
-            {
-              "version":4294967297,
-              "zones":[{
-                "latitude":0.0,
-                "longitude":0.0,
-                "fetchedAtWallMs":$NOW_MS,
-                "records":[]
-              }]
-            }
-            """.trimIndent()
+        val zone = """{"latitude":0.0,"longitude":0.0,"fetchedAtWallMs":$NOW_MS,"records":[]}"""
+        val record = """{"id":1,"latitude":0.0,"longitude":0.0,"title":"Radar"}"""
+        val valid = """{"version":1,"zones":[$zone]}"""
+        val invalid = listOf(
+            """{"version":1,"zones":[""",
+            valid.replace("\"version\":1", "\"version\":4294967297"),
+            valid.replace(zone, List(5) { zone }.joinToString(",")),
+            valid.replace("[]", "[${List(2_001) { record }.joinToString(",")}]"),
+            valid.replace("[]", "[$record,]"),
+            valid.replace("[]", "[$record"),
+            valid.dropLast(2) + ",]}",
+            valid.dropLast(1)
         )
-        assertNull(RadarCacheStore(directory).findNearest(0.0, 0.0, NOW_MS))
+        invalid.forEach { json ->
+            primary.writeText(json)
+            assertNull(json.take(200), RadarCacheStore(directory).findNearest(0.0, 0.0, NOW_MS))
+        }
 
         primary.writeBytes(ByteArray(RadarCacheStore.MAX_CACHE_FILE_BYTES + 1) { 'x'.code.toByte() })
         assertNull(RadarCacheStore(directory).findNearest(0.0, 0.0, NOW_MS))
