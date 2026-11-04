@@ -20,7 +20,10 @@ versionCode: 59
 
 ### ⚡ Energía MCU, Reposo y Multimedia
 - **Fix:** Aislamiento transaccional por revisión de potencia (`powerRevision`), eliminando reanudaciones y reproducciones fantasma al encender el vehículo.
+- **Fix:** Supresión estricta de reanudación y audio en segundo plano durante llamadas Bluetooth activas (`isCallActive`), bloqueando tanto apps multimedia como la continuidad de la radio OEM.
+- **Fix:** Pausa automática de reproductores de streaming al sintonizar la radio analógica OEM, erradicando fuentes de audio simultáneas.
 - **Fix:** Transacciones Binder de radio OEM protegidas contra llamadas durante la suspensión del sistema.
+- **Fix:** Desactivación de saltos temporales (`soportaSeek = false`) en la barra de progreso para emisoras de radio y streams sin duración finita.
 - **Fix:** Cancelación preventiva de reanudación automática al abrir el cajón de aplicaciones desde el dock o al cambiar manualmente de reproductor musical.
 - **Fix:** Borrado inmediato de metadatos de llamada y reproducción al desconectar o apagar el Bluetooth Jancar.
 - **Fix:** Sincronización atómica de la siguiente pista (`txtNextTrack`) con validación estricta de `queueId`.
@@ -58,7 +61,9 @@ versionCode: 59
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Estandarización de todos los diálogos del launcher con `LauncherDialogBuilder` (cabecera unificada, ancho al 88% y bordes redondeados).
 - **HMI:** Espaciado simétrico de 12 dp en la cuadrícula del Salpicadero Clásico y acabado carbón mate antirreflejos tintado al 4% en modo estilizado.
+- **Perf:** Purga de la capa estática de bitmaps en `CircularGaugeView` (`staticLayer`), delegando el renderizado directo al motor HWUI de Android y ahorrando memoria en el heap gráfico.
 - **Perf:** Eliminación del bucle de animación de gradiente en el diálogo de selección de apps para ahorrar ciclos de CPU y RAM.
+- **Fix:** Inmunidad contra fugas de `Activity` en `AppIconCache` normalizando preventivamente a `applicationContext` antes de encolar decodificaciones asíncronas de iconos.
 - **Fix:** Sincronización horaria multizona automática en `HomeClockFormatter.snapshot` ante cambios de huso o sincronización GPS sin recrear actividad.
 - **Fix:** Refresco dinámico de colores de tema en la tarjeta de teléfono (`phoneAnimatedBackground`) sin reiniciar animaciones de llamada activa.
 - **Refactor:** Simplificación de identificadores de arranque en `AutoLaunchBootGuard` y `BootSessionPolicy` y optimización genérica del parser de caché de radares (`RadarCacheStore`).
