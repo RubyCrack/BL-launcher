@@ -75,6 +75,11 @@ object JancarCarServiceClient {
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
+    private var reconnectJob: Job? = null
+    @Volatile private var powerAwake = true
+    @Volatile private var powerRevision = 0L
+    private var callbacksRegistered = false
+    private var callbackRegistrationMask = 0
     @Volatile private var metadataBinder: IBinder? = null
     @Volatile private var metadataReadAtMs = 0L
     private val bindingLock = Any()
@@ -104,7 +109,7 @@ object JancarCarServiceClient {
             }
             return runCatching {
                 synchronized(bindingLock) {
-                    if (binder !== service || !generation.isCurrent(token)) {
+                    if (!powerAwake || binder !== service || !generation.isCurrent(token)) {
                         reply?.writeNoException()
                         return@runCatching true
                     }
@@ -133,7 +138,10 @@ object JancarCarServiceClient {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_CONNECTED component=$name")
-            reconnectGate.cancel()
+            synchronized(bindingLock) {
+                if (!powerAwake) return
+                reconnectGate.cancel()
+            }
             if (!installBinder(service)) {
                 publishConnection(false, "binder_link_failed")
                 scheduleReconnect("setup_error")
@@ -142,7 +150,7 @@ object JancarCarServiceClient {
             publishConnection(true, "service_connected")
             scope.launch {
                 val callback = synchronized(bindingLock) {
-                    carCallback.takeIf { binder === service }
+                    carCallback.takeIf { powerAwake && binder === service }
                 } ?: return@launch
                 registerCarCallbacks(service, callback)
             }
@@ -172,9 +180,9 @@ object JancarCarServiceClient {
     }
 
     fun start(context: Context) = synchronized(bindingLock) {
-        if (bound) return@synchronized
         val contextApp = context.applicationContext
         appContext = contextApp
+        if (!powerAwake || bound) return@synchronized
         val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
         bound = runCatching {
             contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
@@ -187,6 +195,7 @@ object JancarCarServiceClient {
     }
 
     private fun installBinder(service: IBinder): Boolean = synchronized(bindingLock) {
+        if (!powerAwake) return@synchronized false
         invalidateBinderLocked()
         val currentGeneration = generation.next()
         val recipient = IBinder.DeathRecipient {
@@ -234,18 +243,50 @@ object JancarCarServiceClient {
         binder = null
         deathRecipient = null
         carCallback = null
+        callbacksRegistered = false
+        callbackRegistrationMask = 0
     }
 
-    private fun scheduleReconnect(reason: String) {
-        val reconnectGeneration = reconnectGate.request() ?: return
+    internal fun setPowerAwake(context: Context, awake: Boolean) = synchronized(bindingLock) {
+        if (powerAwake == awake) return@synchronized
+        powerAwake = awake
+        powerRevision++
+        reconnectGate.cancel()
+        reconnectJob?.cancel()
+        reconnectJob = null
+        pollJob?.cancel()
+        pollJob = null
+        if (!awake) {
+            metadataBinder = null
+            synchronized(stateLock) { _state.value = CarServiceState(lastEvent = "power_suspended") }
+            return@synchronized
+        }
+        val service = binder
+        // shortcut: no verified OEM unregister; retain one healthy listener across STR, revisit with an OEM contract.
+        if (service != null && runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)) {
+            publishConnection(true, "power_resumed")
+            if (!callbacksRegistered) carCallback?.let { callback -> scope.launch { registerCarCallbacks(service, callback) } }
+            startPolling()
+        } else {
+            if (bound) runCatching { context.applicationContext.unbindService(connection) }
+            bound = false
+            invalidateBinder()
+            start(context)
+        }
+    }
+
+    private fun scheduleReconnect(reason: String): Unit = synchronized(bindingLock) {
+        if (!powerAwake) return@synchronized
+        val reconnectGeneration = reconnectGate.request() ?: return@synchronized
         CanBusDiagnosticLogger.log(
             "ICAR_RECONNECT_SCHEDULED reason=$reason delayMs=$RECONNECT_DELAY_MS"
         )
-        scope.launch {
+        reconnectJob = scope.launch {
             delay(RECONNECT_DELAY_MS)
             if (!reconnectGate.consume(reconnectGeneration)) return@launch
             val context = appContext ?: return@launch
             synchronized(bindingLock) {
+                if (!powerAwake) return@launch
                 if (bound) runCatching { context.unbindService(connection) }
                 bound = false
                 generation.invalidate()
@@ -265,7 +306,7 @@ object JancarCarServiceClient {
     }
 
     private fun startPolling() {
-        if (pollJob?.isActive == true) return
+        if (!powerAwake || pollJob?.isActive == true) return
         pollJob = scope.launch {
             var sampledBinder: IBinder? = null
             while (isActive) {
@@ -291,6 +332,8 @@ object JancarCarServiceClient {
     }
 
     private fun readSnapshot(): Unit = synchronized(snapshotLock) {
+        val revision = powerRevision
+        if (!powerAwake) return
         val currentBinder = binder ?: return
         val startedAtMs = SystemClock.elapsedRealtime()
         synchronized(stateLock) { pushedSignals.clear() }
@@ -342,7 +385,7 @@ object JancarCarServiceClient {
         val vin = if (readMetadata) {
             readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty()
         } else previous.vin
-        if (binder !== currentBinder) return
+        if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
         if (readMetadata) {
             metadataBinder = currentBinder
             metadataReadAtMs = startedAtMs
@@ -402,7 +445,7 @@ object JancarCarServiceClient {
             lastEvent = "sample"
         )
         val merged = synchronized(stateLock) {
-            if (binder !== currentBinder) return
+            if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
             val current = _state.value
             val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
             val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
@@ -474,17 +517,30 @@ object JancarCarServiceClient {
     }
 
     private fun registerCarCallbacks(service: IBinder, callback: IBinder) {
+        val revision = synchronized(bindingLock) {
+            if (!powerAwake || binder !== service || carCallback !== callback || callbacksRegistered) return
+            callbacksRegistered = true
+            powerRevision
+        }
         runCatching {
-            transact(service, TRANSACTION_REGISTER_CALLBACK) { data ->
-                data.writeStrongBinder(callback)
-            }?.recycle()
-            // La info en tiempo real (velocidad/rpm/dirección) es alta frecuencia y va
-            // detrás de un registro por-id explícito para no saturar a los listeners.
-            intArrayOf(REALTIME_SPEED, REALTIME_RPM, REALTIME_STEERING).forEach { id ->
-                transact(service, TRANSACTION_REGISTER_REAL_TIME_INFO) { data ->
-                    data.writeInt(id)
+            intArrayOf(0, REALTIME_SPEED, REALTIME_RPM, REALTIME_STEERING).forEachIndexed { index, id ->
+                val bit = 1 shl index
+                val missing = synchronized(bindingLock) {
+                    if (!powerAwake || binder !== service || carCallback !== callback) return@runCatching
+                    callbackRegistrationMask and bit == 0
+                }
+                if (!missing) return@forEachIndexed
+                val code = if (index == 0) TRANSACTION_REGISTER_CALLBACK else TRANSACTION_REGISTER_REAL_TIME_INFO
+                val reply = transact(service, code) { data ->
+                    if (index != 0) data.writeInt(id)
                     data.writeStrongBinder(callback)
-                }?.recycle()
+                }
+                if (reply != null) {
+                    reply.recycle()
+                    synchronized(bindingLock) {
+                        if (binder === service && carCallback === callback) callbackRegistrationMask = callbackRegistrationMask or bit
+                    }
+                }
             }
             CanBusDiagnosticLogger.log("ICAR_CALLBACKS_REGISTERED")
         }.onFailure { error ->
@@ -492,6 +548,13 @@ object JancarCarServiceClient {
                 "ICAR_CALLBACK_REGISTER_ERROR ${error.javaClass.simpleName}:${error.message}"
             )
         }
+        val resume = synchronized(bindingLock) {
+            if (binder !== service || carCallback !== callback) false else {
+                callbacksRegistered = callbackRegistrationMask == 0b1111
+                powerAwake && powerRevision != revision && !callbacksRegistered
+            }
+        }
+        if (resume) scope.launch { registerCarCallbacks(service, callback) }
     }
 
     private fun pushRealTime(id: Int, value: Float) {
@@ -608,6 +671,7 @@ object JancarCarServiceClient {
         code: Int,
         writeData: ((Parcel) -> Unit)? = null
     ): Parcel? {
+        if (!powerAwake) return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
@@ -630,6 +694,7 @@ object JancarCarServiceClient {
     }
 
     private fun publishConnection(connected: Boolean, event: String) = synchronized(stateLock) {
+        if (connected && !powerAwake) return@synchronized
         _state.update { it.copy(
             connected = connected,
             lastEvent = event

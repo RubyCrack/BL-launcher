@@ -152,6 +152,8 @@ object JancarCanBusClient {
     @Volatile
     private var hvacSetpointCalibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
     private var appContext: Context? = null
+    private var listenerGeneration = Long.MIN_VALUE
+    private var canListener: IBinder? = null
 
     private fun createListener(generation: Long) = object : Binder() {
         init {
@@ -230,6 +232,8 @@ object JancarCanBusClient {
         connectionController.start(applicationContext)
     }
 
+    internal fun setPowerAwake(context: Context, awake: Boolean) = connectionController.setPowerAwake(context, awake)
+
     fun captureSnapshot() {
         scope.launch {
             val connection = connectionController.activeConnection()
@@ -297,8 +301,14 @@ object JancarCanBusClient {
     }
 
     private fun registerListener(binder: IBinder, generation: Long) {
-        if (!connectionController.runIfCurrent(generation) {}) return
-        val listener = createListener(generation)
+        var listener: IBinder? = null
+        check(connectionController.runIfCurrent(generation) {
+            if (listenerGeneration != generation) {
+                canListener = createListener(generation)
+                listenerGeneration = generation
+            }
+            listener = canListener
+        }) { "CAN listener setup suspended or superseded" }
         val reply = transact(binder, CAN_BUS_DESCRIPTOR, TRANSACTION_REGISTER_LISTENER) { data ->
             data.writeStrongBinder(listener)
         }
@@ -323,6 +333,7 @@ object JancarCanBusClient {
         code: Int,
         reader: (Parcel) -> Unit
     ) {
+        val powerRevision = connectionController.powerRevision
         runCatching {
             if (!connectionController.runIfCurrent(generation) {}) return@runCatching
             val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: run {
@@ -332,7 +343,9 @@ object JancarCanBusClient {
             try {
                 val present = reply.readRequiredInt()
                 if (present != 0) {
-                    connectionController.runIfCurrent(generation) { reader(reply) }
+                    connectionController.runIfCurrent(generation) {
+                        if (connectionController.powerRevision == powerRevision) reader(reply)
+                    }
                 } else {
                     if (CanBusDiagnosticLogger.isAcceptingEvents) {
                         CanBusDiagnosticLogger.log("INITIAL_$name null")
@@ -555,7 +568,7 @@ object JancarCanBusClient {
         )
 
     private fun publishConnection(connected: Boolean, event: String) {
-        _state.update { it.copy(
+        _state.update { if (event == "power_suspended") NativeCanState(fuelUnit = it.fuelUnit, lastEvent = event) else it.copy(
             connected = connected,
             instantFuelSample = if (connected) it.instantFuelSample else Float.NaN,
             lastFuelSampleAtMs = if (connected) it.lastFuelSampleAtMs else 0L,

@@ -41,6 +41,8 @@ internal class AverageConsumptionHistory(context: Context) {
     private val context = context.applicationContext
     @Volatile var reading: AverageConsumptionReading? = null
         private set
+    @Volatile var readingElapsedMs = 0L
+        private set
     private var loaded = false
     private var accumulator = FuelAverageAccumulator()
     private var previousSource: ConsumptionSource? = null
@@ -83,6 +85,7 @@ internal class AverageConsumptionHistory(context: Context) {
             }
             else -> { accumulator.pause(); null }
         }
+        readingElapsedMs = if (fresh != null) now else 0L
         reading = fresh ?: reading?.copy(historical = true)
         // shortcut: checkpoint at most every 30 s; abrupt power loss can lose the latest 30 s.
         if (fresh != null && (lastSavedAt == 0L || now - lastSavedAt >= 30_000)) {

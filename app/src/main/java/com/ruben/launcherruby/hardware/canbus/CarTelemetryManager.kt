@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
@@ -29,6 +30,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 
 /**
  * CarTelemetryManager v4.1 — BlackBird Launcher
@@ -142,6 +146,9 @@ class CarTelemetryManager(
     // FIX-C3: profilePrefs ahora es parámetro del constructor (ver firma de clase).
 
     private var scope = CoroutineScope(DispatcherProvider.computation + SupervisorJob())
+    @Volatile private var powerSuspended = false
+    private var observedPowerRevision: Long? = null
+    private var minimumSampleAtMs = 0L
     private var receptorRegistrado = false
     private val receiverLock = Any()
     private val stateLock = Any()
@@ -203,11 +210,12 @@ class CarTelemetryManager(
 
     private val averageHistory = com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory(appContext)
     val averageConsumption get() = averageHistory.reading?.let {
-        if (System.currentTimeMillis() - it.recordedAtMs !in 0..5_000L) it.copy(historical = true) else it
+        if (powerSuspended || elapsedRealtime() - averageHistory.readingElapsedMs !in 0..5_000L) it.copy(historical = true) else it
     }
     private var averageSampleJob: Job? = null
 
-    fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long) {
+    fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long): Unit = synchronized(stateLock) {
+        if (powerSuspended) return
         if (averageSampleJob?.isActive == true) return
         val instant = resolvedInstantConsumption(nowMs).reading
         val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
@@ -306,7 +314,7 @@ class CarTelemetryManager(
 
     private fun updateState(reduce: (CarState) -> CarState) {
         synchronized(stateLock) {
-            if (!scope.isActive) return
+            if (!scope.isActive || powerSuspended) return
             val current = pendingState ?: _state.value
             val reduced = reduce(current)
             val now = elapsedRealtime()
@@ -439,7 +447,7 @@ class CarTelemetryManager(
         val speed = CanBroadcastTelemetryReducer.speedSample(extras)
         val rpm = CanBroadcastTelemetryReducer.rpmSample(extras)
         updateState { old ->
-            if (cachedTelemetrySource != SOURCE_AUTO) return@updateState old
+            if (now < minimumSampleAtMs || cachedTelemetrySource != SOURCE_AUTO) return@updateState old
             lastCanEventMs = now
             if (speed != null) lastCanSpeedEventMs = now
             if (rpm != null) lastCanRpmEventMs = now
@@ -454,7 +462,7 @@ class CarTelemetryManager(
         val now = elapsedRealtime()
         val extras = IntentCanTelemetryExtras(intent)
         updateState { old ->
-            if (cachedTelemetrySource != SOURCE_AUTO) return@updateState old
+            if (now < minimumSampleAtMs || cachedTelemetrySource != SOURCE_AUTO) return@updateState old
             lastCanEventMs = now
             CarTelemetryStateReducer.resolvePriorities(
                 CanBroadcastTelemetryReducer.reduceHvac(old, extras), cachedTelemetrySource
@@ -472,7 +480,7 @@ class CarTelemetryManager(
         logTorquePidsToSession(keys, values, count)
         val now = elapsedRealtime()
         updateState { old ->
-            if (!allowsTorque(cachedTelemetrySource)) return@updateState old
+            if (now < minimumSampleAtMs || !allowsTorque(cachedTelemetrySource)) return@updateState old
             val parsed = TorqueTelemetryParser.parse(old, keys, values)
             if (parsed.signals.isEmpty()) return@updateState old
             lastObdEventMs = now
@@ -489,10 +497,16 @@ class CarTelemetryManager(
         synchronized(receiverLock) {
             if (receptorRegistrado) return
             if (!scope.isActive) scope = CoroutineScope(DispatcherProvider.computation + SupervisorJob())
+            val power = JancarMcuEventMonitor.state.value
+            powerSuspended = !power.powerAwake
+            if (powerSuspended || observedPowerRevision?.let { it != power.powerRevision } == true) {
+                clearTelemetryState()
+            }
+            observedPowerRevision = power.powerRevision
             refreshTelemetrySource()
             reconcileTelemetryFreshness(elapsedRealtime())
             try {
-                connectionController.start()
+                if (!powerSuspended) connectionController.start()
             } catch (e: Exception) {
                 stopTelemetryWork()
                 throw e
@@ -500,7 +514,49 @@ class CarTelemetryManager(
             receptorRegistrado = true
             val torqueInstalled = isTorqueInstalled()
             updateState { it.copy(torqueInstalled = torqueInstalled) }
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                var previous = power.powerAwake to power.powerRevision
+                JancarMcuEventMonitor.state.map { it.powerAwake to it.powerRevision }
+                    .distinctUntilChanged().collect { current ->
+                        if (current == previous) return@collect
+                        previous = current
+                        onPowerChanged(current.first, current.second)
+                    }
+            }
         }
+    }
+
+    private fun onPowerChanged(awake: Boolean, revision: Long) = synchronized(receiverLock) {
+        if (!receptorRegistrado) return@synchronized
+        powerSuspended = true
+        observedPowerRevision = revision
+        stopTelemetryWork(cancelScope = false)
+        clearTelemetryState()
+        powerSuspended = !awake
+        if (awake) {
+            refreshTelemetrySource()
+            reconcileTelemetryFreshness(elapsedRealtime())
+            runCatching { connectionController.start() }.onFailure {
+                Log.w("CarTelemetryManager", "Telemetry registration failed after wake", it)
+            }
+        }
+    }
+
+    private fun clearTelemetryState() = synchronized(stateLock) {
+        minimumSampleAtMs = elapsedRealtime()
+        telemetrySourceRevision++
+        lastCanEventMs = 0L
+        lastCanSpeedEventMs = 0L
+        lastCanRpmEventMs = 0L
+        lastObdEventMs = 0L
+        lastObdSpeedEventMs = 0L
+        lastObdRpmEventMs = 0L
+        lastObdSignalTimes = emptyMap()
+        pendingState = null
+        _state.value = CarTelemetryStateReducer.resolvePriorities(
+            CarTelemetryStateReducer.clearObdTelemetry(CarTelemetryStateReducer.clearCanTelemetry(_state.value)),
+            cachedTelemetrySource
+        ).copy(speedKmh = null, telemetrySourceRevision = telemetrySourceRevision)
     }
 
     /**
@@ -580,17 +636,16 @@ class CarTelemetryManager(
         }
     }
 
-    private fun stopTelemetryWork() {
-        scope.cancel()
-        // FIX-EMITJOB-ZOMBIE: limpiar emitJob junto a pendingState para no
-        // dejar una referencia al Job del scope anterior. El siguiente
-        // registrar() crea un scope nuevo; si emitJob no es null apunta
-        // a un Job cancelado, emitJob?.isActive es false (correcto), pero
-        // la referencia zombie ocupa memoria hasta la primera emisión nueva.
+    private fun stopTelemetryWork(cancelScope: Boolean = true) {
+        if (cancelScope) scope.cancel()
         synchronized(stateLock) {
+            emitJob?.cancel()
+            speedExpiryJob?.cancel()
+            averageSampleJob?.cancel()
             pendingState = null
             emitJob = null
             speedExpiryJob = null
+            averageSampleJob = null
         }
         connectionController.stop()
         nativeCanRecoveryPolicy.reset()
@@ -606,7 +661,7 @@ class CarTelemetryManager(
             if (cachedTelemetrySource != SOURCE_AUTO && cachedTelemetrySource != SOURCE_AUTOAI) return@updateState old
             val now = elapsedRealtime()
             nativeCanRecoveryPolicy.observeConnection(nativeState.connected, now)
-            if (!nativeState.connected ||
+            if (!nativeState.connected || nativeState.lastDashboardAtMs < minimumSampleAtMs ||
                 !CarTelemetryStateReducer.isFreshSample(nativeState.lastDashboardAtMs, now, SOURCE_TIMEOUT_MS)) return@updateState old
             val speedAccepted = acceptsDriveSample(nativeState.speed, nativeState.lastSpeedAtMs, lastCanSpeedEventMs, now)
             val rpmAccepted = acceptsDriveSample(nativeState.rpm, nativeState.lastRpmAtMs, lastCanRpmEventMs, now)
@@ -635,7 +690,7 @@ class CarTelemetryManager(
         updateState { old ->
             if (cachedTelemetrySource != SOURCE_AUTO && cachedTelemetrySource != SOURCE_ICAR) return@updateState old
             val now = elapsedRealtime()
-            if (!carServiceState.connected ||
+            if (!carServiceState.connected || carServiceState.lastSampleAtMs < minimumSampleAtMs ||
                 !CarTelemetryStateReducer.isFreshSample(carServiceState.lastSampleAtMs, now, SOURCE_TIMEOUT_MS)) return@updateState old
             val speedAccepted = acceptsDriveSample(carServiceState.speed, carServiceState.lastSpeedAtMs, lastCanSpeedEventMs, now)
             val rpmAccepted = acceptsDriveSample(carServiceState.rpm, carServiceState.lastRpmAtMs, lastCanRpmEventMs, now)
@@ -654,7 +709,7 @@ class CarTelemetryManager(
     }
 
     private fun acceptsDriveSample(value: Int, sampledAtMs: Long, acceptedAtMs: Long, nowMs: Long): Boolean =
-        value >= 0 && sampledAtMs >= acceptedAtMs &&
+        value >= 0 && sampledAtMs >= maxOf(acceptedAtMs, minimumSampleAtMs) &&
             CarTelemetryStateReducer.isFreshSample(sampledAtMs, nowMs, SOURCE_TIMEOUT_MS)
 
     override fun onWatchdogTick(nowMs: Long) = synchronized(stateLock) {

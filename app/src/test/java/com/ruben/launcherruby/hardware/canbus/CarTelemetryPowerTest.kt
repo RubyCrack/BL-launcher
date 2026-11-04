@@ -1,0 +1,217 @@
+package com.ruben.launcherruby.hardware.canbus
+
+import android.app.Application
+import android.content.Context
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState
+import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
+import com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory
+import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+@OptIn(ExperimentalCoroutinesApi::class)
+class CarTelemetryPowerTest {
+    @Test fun delayedNativeCallbackFromBeforeSleepCannotReenterTheNewSession() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar(); runCurrent()
+            val old = NativeCanState(connected = true, speed = 120,
+                lastSpeedAtMs = 10_000, lastDashboardAtMs = 10_000)
+            f.manager.onNativeCanState(old)
+            advanceTimeBy(40); runCurrent()
+            f.power.value = f.power.value.copy(powerAwake = false)
+            runCurrent()
+            advanceTimeBy(100)
+            f.power.value = f.power.value.copy(powerAwake = true)
+            runCurrent()
+            f.manager.onNativeCanState(old)
+            advanceTimeBy(40); runCurrent()
+            assertNull(f.manager.resolvedSpeedSnapshot())
+            assertNull(f.manager.state.value.speedKmh)
+        }
+    }
+
+    @Test fun jitterBurstsPublishAtMostOncePer40MillisecondFrame() = runTest {
+        Fixture(this).use { f ->
+            val emissions = mutableListOf<Long>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                f.manager.state.collect { emissions += testScheduler.currentTime }
+            }
+            repeat(1_000) { index ->
+                f.acceptSpeed(120 + index % 2)
+                advanceTimeBy(1)
+            }
+            runCurrent()
+            assertTrue(emissions.size <= 26)
+            assertTrue(emissions.zipWithNext().all { (before, after) -> after - before >= 40 })
+        }
+    }
+
+    @Test fun failedWakeRegistrationDoesNotKillTheNextPowerCycle() = runTest {
+        Fixture(this).use { f ->
+            var starts = 0
+            every { f.connections.start() } answers {
+                if (++starts == 2) error("Injected receiver failure")
+                true
+            }
+            f.manager.registrar(); runCurrent()
+            repeat(2) {
+                f.power.value = f.power.value.copy(powerAwake = false)
+                runCurrent()
+                f.power.value = f.power.value.copy(powerAwake = true)
+                runCurrent()
+            }
+            assertEquals(3, starts)
+            f.acceptSpeed(30)
+            advanceTimeBy(40); runCurrent()
+            assertEquals(30, f.manager.state.value.speedKmh)
+        }
+    }
+
+    @Test fun wallClockJumpOfTwoHoursCannotExpireSpeedOrLiveAverage() = runTest {
+        Fixture(this).use { f ->
+            val history = f.field("averageHistory") as AverageConsumptionHistory
+            val sample = InstantConsumptionReading(6f, ConsumptionSource.RAISE_PSA)
+            val wall = System.currentTimeMillis()
+            history.update(9_000, wall, sample, 60.0)
+            history.update(10_000, wall + 7_200_000, sample, 60.0)
+            f.acceptSpeed(120)
+            assertEquals(wall + 7_200_000, f.manager.averageConsumption!!.recordedAtMs)
+            assertFalse(f.manager.averageConsumption!!.historical)
+            advanceTimeBy(1_500); runCurrent()
+            assertEquals(120, f.manager.resolvedSpeedSnapshot()?.speedKmh)
+            advanceTimeBy(1); runCurrent()
+            assertNull(f.manager.resolvedSpeedSnapshot())
+            advanceTimeBy(3_500); runCurrent()
+            assertTrue(f.manager.averageConsumption!!.historical)
+        }
+    }
+
+    @Test fun shortStrWhileUnregisteredCannotReplayThePreviousDriveSample() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar(); runCurrent()
+            f.acceptSpeed(120)
+            advanceTimeBy(40); runCurrent()
+            f.manager.desregistrar()
+            f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1)
+            f.power.value = f.power.value.copy(powerAwake = true, powerRevision = 2)
+            advanceTimeBy(100)
+            f.replaceScope()
+            f.manager.registrar()
+            assertNull(f.manager.resolvedSpeedSnapshot())
+            assertNull(f.manager.state.value.speedKmh)
+        }
+    }
+
+    @Test fun accOffStopsWorkRejectsLateSamplesAndWakeDoesNotReplaySpeed() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar()
+            runCurrent()
+            f.acceptSpeed(120)
+            advanceTimeBy(40); runCurrent()
+            assertEquals(120, f.manager.state.value.speedKmh)
+
+            f.power.value = f.power.value.copy(powerAwake = false)
+            runCurrent()
+            verify(exactly = 1) { f.connections.stop() }
+            assertNull(f.manager.state.value.speedKmh)
+            f.acceptSpeed(125)
+            advanceTimeBy(60_000); runCurrent()
+            assertNull(f.manager.resolvedSpeedSnapshot())
+            assertNull(f.manager.state.value.speedKmh)
+
+            f.power.value = f.power.value.copy(powerAwake = true)
+            runCurrent()
+            verify(exactly = 2) { f.connections.start() }
+            assertNull(f.manager.resolvedSpeedSnapshot())
+            f.acceptSpeed(30)
+            advanceTimeBy(40); runCurrent()
+            assertEquals(30, f.manager.state.value.speedKmh)
+        }
+    }
+
+    @Test fun reRegistrationInvalidatesRetainedDisplayBeforeAnyDelayedEmission() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar()
+            runCurrent()
+            f.acceptSpeed(120)
+            advanceTimeBy(40); runCurrent()
+            f.manager.desregistrar()
+            advanceTimeBy(2_000)
+            f.replaceScope()
+            f.manager.registrar()
+            assertNull(f.manager.state.value.speedKmh)
+        }
+    }
+
+    @Test fun speedExpiresAt1501MonotonicMillisecondsAndPublishesWithinOneFrame() = runTest {
+        Fixture(this).use { f ->
+            f.acceptSpeed(120)
+            advanceTimeBy(1_500); runCurrent()
+            assertEquals(120, f.manager.resolvedSpeedSnapshot()?.speedKmh)
+            advanceTimeBy(1); runCurrent()
+            assertNull(f.manager.resolvedSpeedSnapshot())
+            advanceTimeBy(40); runCurrent()
+            assertNull(f.manager.state.value.speedKmh)
+        }
+    }
+
+    private class Fixture(val test: TestScope) : AutoCloseable {
+        private val context = RuntimeEnvironment.getApplication()
+        private val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val manager: CarTelemetryManager
+        val connections = mockk<TelemetrySourceConnectionController>(relaxed = true)
+        @Suppress("UNCHECKED_CAST")
+        val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
+            isAccessible = true
+            get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        }
+        private val originalPower = power.value
+        init {
+            power.value = McuState()
+            prefs.edit().clear().commit()
+            manager = CarTelemetryManager(context, ProfilePrefsManager(context)) { 10_000 + test.testScheduler.currentTime }
+            every { connections.start() } returns true
+            set("connectionController", connections)
+            replaceScope()
+        }
+        fun replaceScope() {
+            (field("scope") as CoroutineScope).cancel()
+            set("scope", CoroutineScope(test.backgroundScope.coroutineContext + StandardTestDispatcher(test.testScheduler)))
+        }
+        fun acceptSpeed(speed: Int) {
+            val now = 10_000 + test.testScheduler.currentTime
+            manager.onNativeCanState(NativeCanState(connected = true, speed = speed,
+                lastSpeedAtMs = now, lastDashboardAtMs = now))
+            test.runCurrent()
+        }
+        fun field(name: String): Any? = manager.javaClass.getDeclaredField(name).run { isAccessible = true; get(manager) }
+        private fun set(name: String, value: Any) = manager.javaClass.getDeclaredField(name).run { isAccessible = true; set(manager, value) }
+        override fun close() {
+            manager.desregistrar()
+            (field("scope") as CoroutineScope).cancel()
+            power.value = originalPower
+            prefs.edit().clear().commit()
+        }
+    }
+}
