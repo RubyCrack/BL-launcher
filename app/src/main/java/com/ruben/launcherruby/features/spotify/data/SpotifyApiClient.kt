@@ -20,10 +20,7 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             val slots = (0 until items.length()).map { i ->
                 if (items.isNull(i)) null else {
                     val item = items.getJSONObject(i)
-                    val images=item.optJSONArray("images")
-                    val image=(0 until (images?.length() ?: 0)).mapNotNull { images?.optJSONObject(it) }
-                        .filter { it.optString("url").startsWith("https://") }
-                        .minByOrNull { kotlin.math.abs(it.optInt("width",300)-300) }?.optString("url")
+                    val image=artworkUrl(item)
                     val description=(item.opt("description") as? String)?.take(2_000)?.let {
                         cleanText(android.text.Html.fromHtml(it,android.text.Html.FROM_HTML_MODE_LEGACY).toString()).ifBlank { null }
                     }
@@ -78,7 +75,7 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
     override suspend fun tracks(accessToken: String, playlistId: String, offset: Int): SpotifyTrackPage = withContext(DispatcherProvider.network) {
         id(playlistId); require(offset in 0..100_000 && offset%20==0)
         parse {
-            val fields="offset,total,next,items(is_local,item(id,type,name,artists(name),duration_ms,is_playable))"
+            val fields="offset,total,next,items(is_local,item(id,type,name,artists(name),album(images),duration_ms,is_playable))"
             val json=JSONObject(body(request(accessToken,"/playlists/$playlistId/items?limit=20&offset=$offset&fields=$fields")))
             require(integer(json,"offset")==offset)
             val total=integer(json,"total"); val items=json.getJSONArray("items"); require(items.length()<=20)
@@ -89,7 +86,7 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
                 else SpotifyTrackItem(id(track.getString("id")),cleanText(track.getString("name")).ifBlank { "Sin título" },
                     track.optJSONArray("artists")?.let { artists -> cleanText((0 until artists.length())
                         .mapNotNull { artists.optJSONObject(it)?.opt("name") as? String }.joinToString(", ")) }.orEmpty().ifBlank { "Artista no disponible" },
-                    integer(track,"duration_ms").toLong(),track.optBoolean("is_playable",true))
+                    integer(track,"duration_ms").toLong(),track.optBoolean("is_playable",true),artworkUrl(track.optJSONObject("album")))
             }
             require(offset+rows.size<=total && (rows.isNotEmpty() || offset>=total))
             SpotifyTrackPage(offset,total,rows,offset+rows.size<total)
@@ -112,7 +109,13 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
                 cleanText((0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.opt("name") as? String }
                     .filter { it.isNotBlank() }.joinToString(", "))
             }.orEmpty().ifBlank { "Artista no disponible" }
-        return SpotifyQueueItem(title,subtitle)
+        return SpotifyQueueItem(title,subtitle,artworkUrl(if(type=="episode") item else item.optJSONObject("album")))
+    }
+    private fun artworkUrl(item: JSONObject?): String? {
+        val images=item?.optJSONArray("images") ?: return null
+        return (0 until images.length()).mapNotNull { images.optJSONObject(it) }
+            .filter { it.optString("url").startsWith("https://") }
+            .minByOrNull { kotlin.math.abs(it.optInt("width",300)-300) }?.optString("url")
     }
     private fun builder(token: String, path: String) = Request.Builder().url("https://api.spotify.com/v1$path")
         .header("Authorization", "Bearer $token").header("Accept", "application/json")

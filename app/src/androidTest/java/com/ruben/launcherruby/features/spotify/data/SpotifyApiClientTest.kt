@@ -146,7 +146,7 @@ class SpotifyApiClientTest {
         assertEquals("https", request.url.scheme); assertEquals("api.spotify.com", request.url.host)
         assertEquals("/v1/playlists/4444444444444444444444/items", request.url.encodedPath)
         assertEquals("20", request.url.queryParameter("limit")); assertEquals("20", request.url.queryParameter("offset"))
-        assertEquals("offset,total,next,items(is_local,item(id,type,name,artists(name),duration_ms,is_playable))",
+        assertEquals("offset,total,next,items(is_local,item(id,type,name,artists(name),album(images),duration_ms,is_playable))",
             request.url.queryParameter("fields"))
         assertEquals("Bearer fake", request.header("Authorization"))
     }

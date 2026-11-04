@@ -18,7 +18,6 @@ import androidx.activity.ComponentActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
@@ -44,6 +43,7 @@ internal class HomeSpotifyLibraryController(
     private val direction: SpotifyPopupDirection,
     private val modelProvider: () -> HomeSpotifyLibraryModel,
     private val themeName: () -> String,
+    private val openApp: (String) -> Boolean = { false },
     private val artwork: suspend (String, String, Int) -> android.graphics.Bitmap? = { profile, url, size ->
         val services=com.ruben.launcherruby.features.spotify.SpotifyServices.get(activity)
         services.artwork.load(profile,services.accounts.generation(profile),url,size)
@@ -121,6 +121,7 @@ internal class HomeSpotifyLibraryController(
         ui.spotifyPlaylistRefresh.compoundDrawablePadding=dp(8)
         ui.spotifyPlaylistRefresh.tooltipText=ui.spotifyPlaylistRefresh.contentDescription
 
+        styleActionButton(ui.spotifyOpenApp,colors,foreground,true)
         styleActionButton(ui.spotifyQueueNext,colors,foreground,true)
         ui.spotifyQueueNext.compoundDrawablePadding=dp(8)
         ui.spotifyQueueNext.tooltipText=ui.spotifyQueueNext.contentDescription
@@ -132,16 +133,16 @@ internal class HomeSpotifyLibraryController(
         val playlists=SpotifyPlaylistAdapter(activity,foreground,colors,imageScope,{ url,size -> artwork(profile,url,size) }) {
             id -> if(canInteract()) model?.openPlaylist(id)
         }
-        val queue=SpotifyQueueAdapter(foreground,colors.primary)
-        val tracks=SpotifyTrackAdapter(foreground,colors.primary) { position -> if(canInteract()) model?.playTrack(position) }
+        val queue=SpotifyQueueAdapter(foreground,colors.primary,imageScope) { url,size -> artwork(profile,url,size) }
+        val tracks=SpotifyTrackAdapter(foreground,colors.primary,imageScope,{ url,size -> artwork(profile,url,size) },colors.accent) { position -> if(canInteract()) model?.playTrack(position) }
         ui.spotifyDetailTitle.setTextColor(foreground); ui.spotifyDetailDescription.setTextColor(secondaryText)
         ui.spotifyDetailBack.imageTintList=ColorStateList.valueOf(foreground)
         styleActionButton(ui.spotifyDetailPlay,colors,foreground,true)
-        ui.spotifyDetailArt.background=GradientDrawable().apply { setColor(colors.secondary); cornerRadius=dp(12).toFloat() }
+        ui.spotifyDetailArt.background=GradientDrawable().apply { setColor(colors.secondary); cornerRadius=dp(8).toFloat() }
         ui.spotifyDetailArt.clipToOutline=true
         clearArtwork={
             imageWork.cancel(); heroJob?.cancel(); heroJob=null
-            playlists.clear(); ui.spotifyDetailArt.setImageDrawable(null)
+            playlists.clear(); tracks.clear(); queue.clear(); ui.spotifyDetailArt.setImageDrawable(null)
         }
         val owner=model ?: modelProvider().also { model=it }
         val tabTypeface=ui.spotifyLibraryTab.typeface
@@ -154,7 +155,7 @@ internal class HomeSpotifyLibraryController(
                 libraryScrollState=ui.spotifyPlaylistRows.layoutManager?.onSaveInstanceState()
             }
             heroJob?.cancel(); heroJob=null; ui.spotifyDetailArt.setImageDrawable(null)
-            playlists.clear()
+            playlists.clear(); tracks.clear(); queue.clear()
             ui.spotifyPlaylistRows.clearOnScrollListeners()
             while(ui.spotifyPlaylistRows.itemDecorationCount>0) ui.spotifyPlaylistRows.removeItemDecorationAt(0)
             ui.spotifyPlaylistRows.adapter=null
@@ -166,9 +167,9 @@ internal class HomeSpotifyLibraryController(
             }
             ui.spotifyBrowserHeader.background=if(isQueue) currentSurface else null
             ui.spotifyBrowserHeader.layoutParams=ui.spotifyBrowserHeader.layoutParams.apply {
-                height=dp(if(isQueue) { if(size.compact) 68 else 84 } else if(size.compact) 28 else 32)
+                height=dp(if(isQueue) { if(size.compact) 64 else 84 } else if(size.compact) 28 else 32)
             }
-            val headerPadding=dp(if(size.compact) 4 else 6)
+            val headerPadding=dp(if(size.compact) { if(isQueue) 2 else 4 } else 6)
             ui.spotifyBrowserHeader.setPadding(dp(14),headerPadding,dp(14),headerPadding)
             ui.spotifyPlaylistStatus.layoutParams=(ui.spotifyPlaylistStatus.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
                 topMargin=dp(if(size.compact) 4 else 6)
@@ -177,9 +178,9 @@ internal class HomeSpotifyLibraryController(
             ui.spotifyCurrentLabel.layoutParams=ui.spotifyCurrentLabel.layoutParams.apply { height=dp(if(size.compact) 16 else 20) }
             ui.spotifyPlaylistContext.textSize=if(isQueue) { if(size.compact) 18f else 22f } else 16f
             ui.spotifyPlaylistActions.layoutParams=(ui.spotifyPlaylistActions.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
-                height=dp(48); topMargin=dp(if(size.compact) 8 else 12)
+                height=dp(60); topMargin=dp(if(size.compact) 8 else 12)
             }
-            ui.spotifyDetailHeader.layoutParams=ui.spotifyDetailHeader.layoutParams.apply { height=dp(if(size.compact) 64 else 72) }
+            ui.spotifyDetailHeader.layoutParams=ui.spotifyDetailHeader.layoutParams.apply { height=dp(64) }
             ui.spotifyPlaylistContext.maxLines=1
             ui.spotifyQueueNext.isVisible=isQueue
             ui.spotifyLibraryTab.isSelected=!isQueue; ui.spotifyQueueTab.isSelected=isQueue
@@ -188,15 +189,10 @@ internal class HomeSpotifyLibraryController(
             ui.spotifyLibraryTab.setTypeface(tabTypeface,if(isQueue) android.graphics.Typeface.NORMAL else android.graphics.Typeface.BOLD)
             ui.spotifyQueueTab.setTypeface(tabTypeface,if(isQueue) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             ui.spotifyPlaylistRows.itemAnimator=null
-            val manager=if(isQueue || detail) LinearLayoutManager(activity) else GridLayoutManager(activity,2)
+            val manager=LinearLayoutManager(activity)
             ui.spotifyPlaylistRows.layoutManager=manager
             ui.spotifyPlaylistRows.adapter=if(isQueue) queue else if(detail) tracks else playlists
             if(!isQueue && !detail) manager.onRestoreInstanceState(libraryScrollState)
-            if(!isQueue && !detail) ui.spotifyPlaylistRows.addItemDecoration(object : RecyclerView.ItemDecoration() {
-                override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-                    val gap=dp(10); outRect.set(gap,gap,gap,gap)
-                }
-            })
             if(!isQueue) ui.spotifyPlaylistRows.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 private var userScrolling=false
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
@@ -236,6 +232,13 @@ internal class HomeSpotifyLibraryController(
                 }
             }
         }
+        ui.spotifyOpenApp.setOnClickListener {
+            if(canInteract()) {
+                val packageName=source ?: return@setOnClickListener
+                close()
+                if(!openApp(packageName)) toast(R.string.spotify_no_active_device)
+            }
+        }
         ui.spotifyPlaylistClose.setOnClickListener { close() }
         windowPopup.showAtLocation(activity.window.decorView,Gravity.TOP or Gravity.LEFT,bounds.x,bounds.y)
         owner.open(profile,selectedTab)
@@ -258,7 +261,7 @@ internal class HomeSpotifyLibraryController(
                     ui.spotifyDetailArt.setImageResource(R.drawable.ic_music_note)
                 }
                 playlist?.imageUrl?.let { url -> heroJob=imageScope.launch {
-                    val bitmap=artwork(profile,url,dp(80))
+                    val bitmap=artwork(profile,url,dp(48))
                     if(isActive) bitmap?.let { ui.spotifyDetailArt.imageTintList=null; ui.spotifyDetailArt.setImageBitmap(it) }
                 } }
 
@@ -298,7 +301,7 @@ internal class HomeSpotifyLibraryController(
         }
         val status = if (detail && state.failure == null) listOfNotNull(destination, message).joinToString(" · ") else message
         ui.spotifyPlaylistStatus.text=if(state.showPreviousData) activity.getString(R.string.spotify_playlist_old,status) else status
-        // The library uses one status/context line so a complete square card row fits Classic.
+        // Preserve cached rows while a refresh or recovery action is pending.
         val importantStatus=state.loading || state.sending || state.failure!=null || state.rows.isEmpty() || state.showPreviousData
         ui.spotifyBrowserHeader.isVisible=!detail && (isQueue || !importantStatus)
         ui.spotifyPlaylistStatus.isVisible=detail || isQueue || importantStatus
@@ -308,10 +311,24 @@ internal class HomeSpotifyLibraryController(
         enable(ui.spotifyDetailPlay,state.canPlay && !state.sending)
         enable(ui.spotifyQueueNext,state.canPlay && !state.loading && !state.sending && state.failure==null)
         enable(ui.spotifyPlaylistRefresh,!state.loading && !state.loadingTracks && !state.sending)
-        actionIcon(ui.spotifyPlaylistRefresh,if(state.showAccountAction) R.drawable.ic_classic_settings else R.drawable.ic_spotify_refresh,
+        val recovery=!state.loading && !state.loadingTracks && !state.sending &&
+            (state.failure!=null || state.detailFailure!=null || state.showPreviousData ||
+                if(isQueue) state.queue?.current==null && state.queue?.upcoming.isNullOrEmpty()
+                else if(detail) state.tracks.isEmpty() else state.rows.isEmpty())
+        ui.spotifyOpenApp.isVisible=recovery
+        ui.spotifyQueueNext.isVisible=isQueue && !recovery
+        val refreshLabel=when {
+            state.showAccountAction -> R.string.spotify_account_short
+            recovery -> R.string.spotify_resume_library
+            else -> R.string.spotify_refresh
+        }
+        if(recovery && !state.showAccountAction) {
+            ui.spotifyPlaylistRefresh.setCompoundDrawablesRelative(null,null,null,null)
+            ui.spotifyPlaylistRefresh.tag=null
+        } else actionIcon(ui.spotifyPlaylistRefresh,if(state.showAccountAction) R.drawable.ic_classic_settings else R.drawable.ic_spotify_refresh,
             ui.spotifyPlaylistRefresh.currentTextColor)
-        ui.spotifyPlaylistRefresh.setText(if(state.showAccountAction) R.string.spotify_account_short else R.string.spotify_refresh)
-        ui.spotifyPlaylistRefresh.contentDescription=activity.getString(if(state.showAccountAction) R.string.spotify_playlist_account else R.string.spotify_refresh)
+        ui.spotifyPlaylistRefresh.setText(refreshLabel)
+        ui.spotifyPlaylistRefresh.contentDescription=activity.getString(if(state.showAccountAction) R.string.spotify_playlist_account else refreshLabel)
         ui.spotifyPlaylistRefresh.tooltipText=ui.spotifyPlaylistRefresh.contentDescription
     }
     private fun actionIcon(view: TextView, resource: Int, color: Int) {
@@ -374,7 +391,7 @@ internal class HomeSpotifyLibraryController(
         clearArtwork?.invoke(); clearArtwork=null
         binding?.let { ui ->
             listOf(ui.spotifyDetailBack,ui.spotifyDetailPlay,ui.spotifyPlaylistClose,ui.spotifyPlaylistRefresh,
-                ui.spotifyQueueNext,ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.setOnClickListener(null) }
+                ui.spotifyOpenApp,ui.spotifyQueueNext,ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.setOnClickListener(null) }
         }
         binding?.spotifyPlaylistRows?.clearOnScrollListeners()
         binding?.spotifyPlaylistRows?.adapter=null; binding=null

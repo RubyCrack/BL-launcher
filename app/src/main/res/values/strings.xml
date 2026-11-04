@@ -80,7 +80,7 @@
     <string name="spotify_checked_idle">Conexión correcta · sin reproducción activa</string>
     <string name="spotify_checked_device">Conexión correcta · %1$s</string>
     <string name="spotify_unknown_device">dispositivo no indicado</string>
-    <string name="spotify_error_network">Sin conexión. Puedes volver a probar.</string>
+    <string name="spotify_error_network">Sin conexión. Puedes reanudar la lista cuando vuelva la red.</string>
     <string name="spotify_error_response">Respuesta no válida de Spotify. Vuelve a intentarlo.</string>
     <string name="spotify_error_reconnect">La autorización ha caducado. Conecta la cuenta de nuevo.</string>
     <string name="spotify_error_forbidden">Spotify ha rechazado el acceso. Revisa la cuenta y sus permisos.</string>
@@ -178,7 +178,7 @@
     <string name="map_dynamic_zoom_description">Activado: ajusta el zoom según la velocidad. Desactivado: zoom fijo 17 con vista plana (máximo rendimiento). Se aplica al volver a Home.</string>
     <string name="spotify_play_permission">Vuelve a conectar Spotify para permitir reproducir playlists.</string>
     <string name="spotify_playlist_missing">Esta playlist ya no está disponible.</string>
-    <string name="spotify_no_active_device">Activa Spotify en un dispositivo y pulsa Actualizar.</string>
+    <string name="spotify_no_active_device">Abre Spotify para activar un dispositivo y reanuda la lista.</string>
     <string name="spotify_playlists_access">Biblioteca y cola de Spotify</string>
     <string name="spotify_library_tab">Playlists</string>
     <string name="spotify_queue_tab">Cola</string>

@@ -330,7 +330,8 @@ internal class HomeMediaCoordinator {
             if (output?.dashboardType?.invoke() == "card") SpotifyPopupDirection.LEFT
             else SpotifyPopupDirection.BELOW,
             { spotifyLibraryModel },
-            { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
+            { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) },
+            openApp = { musicManager.abrirAppManualmente(it) }
         ).also { spotifyLibraryControllerRef = it }
     private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
         hostAvailable = !isHostGone(),

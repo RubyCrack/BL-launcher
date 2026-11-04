@@ -7,13 +7,13 @@ internal class SpotifyPlaylistPage(val offset: Int, val total: Int, val items: L
 internal data class SpotifyPlaybackContext(val available: Boolean, val controllable: Boolean, val playlistId: String?, val trackId: String? = null, val deviceName: String? = null) {
     override fun toString() = "SpotifyPlaybackContext(available=$available, controllable=$controllable)"
 }
-internal class SpotifyQueueItem(val title: String, val subtitle: String) {
+internal class SpotifyQueueItem(val title: String, val subtitle: String, val imageUrl: String? = null) {
     override fun toString() = "SpotifyQueueItem(redacted)"
 }
 internal class SpotifyQueue(val current: SpotifyQueueItem?, val upcoming: List<SpotifyQueueItem?>) {
     override fun toString() = "SpotifyQueue(size=${upcoming.size}, content=redacted)"
 }
-internal class SpotifyTrackItem(val id: String, val title: String, val artist: String, val durationMs: Long, val playable: Boolean = true) {
+internal class SpotifyTrackItem(val id: String, val title: String, val artist: String, val durationMs: Long, val playable: Boolean = true, val imageUrl: String? = null) {
     override fun toString() = "SpotifyTrackItem(redacted)"
 }
 internal class SpotifyTrackPage(val offset: Int, val total: Int, val items: List<SpotifyTrackItem?>, val hasNext: Boolean)

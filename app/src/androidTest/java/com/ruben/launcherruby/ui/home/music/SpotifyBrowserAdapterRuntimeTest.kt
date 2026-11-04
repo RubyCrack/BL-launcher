@@ -25,7 +25,7 @@ class SpotifyBrowserAdapterRuntimeTest {
             lateinit var adapter: SpotifyTrackAdapter
             lateinit var rows: RecyclerView
             scenario.onActivity { activity ->
-                adapter = SpotifyTrackAdapter(Color.WHITE, Color.BLACK, selected::add)
+                adapter = SpotifyTrackAdapter(Color.WHITE, Color.BLACK, activity.lifecycleScope, { _, _ -> null }, select=selected::add)
                 adapter.update(listOf(first, second), null, true)
                 rows = RecyclerView(activity).apply {
                     layoutManager = LinearLayoutManager(activity)
