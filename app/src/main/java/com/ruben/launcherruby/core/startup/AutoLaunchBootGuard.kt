@@ -25,10 +25,7 @@ object AutoLaunchBootGuard {
      * que sin boot id devolvemos false y el guard vuelve a ser solo de proceso —
      * el comportamiento histórico, sin regresión.
      */
-    fun yaEjecutadoEnEsteArranque(storedBootId: String?, currentBootId: String?): Boolean = when {
-        currentBootId.isNullOrBlank() -> false
-        storedBootId.isNullOrBlank() -> false
-        else -> storedBootId == currentBootId
-    }
+    fun yaEjecutadoEnEsteArranque(storedBootId: String?, currentBootId: String?): Boolean =
+        !currentBootId.isNullOrBlank() && storedBootId == currentBootId
 
 }

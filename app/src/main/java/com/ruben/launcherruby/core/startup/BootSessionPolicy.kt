@@ -27,11 +27,8 @@ object BootSessionPolicy {
      * - Sin boot id guardado: la sesión es de antes del tracking o de otro arranque →
      *   inválida, se vuelve al selector de perfil.
      */
-    fun esMismoArranque(storedBootId: String?, currentBootId: String?): Boolean = when {
-        currentBootId.isNullOrBlank() -> true
-        storedBootId.isNullOrBlank() -> false
-        else -> storedBootId == currentBootId
-    }
+    fun esMismoArranque(storedBootId: String?, currentBootId: String?): Boolean =
+        currentBootId.isNullOrBlank() || storedBootId == currentBootId
 
     /** Boot id del arranque actual, o null si la ROM no expone /proc/sys/kernel/random/boot_id. */
     fun leerBootIdActual(): String? = runCatching {
