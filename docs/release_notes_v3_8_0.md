@@ -1,4 +1,4 @@
-versionCode: 58
+versionCode: 59
 
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
