@@ -24,6 +24,8 @@ versionCode: 58
 - **Fix:** Cancelación preventiva de reanudación automática al abrir el cajón de aplicaciones desde el dock o al cambiar manualmente de reproductor musical.
 - **Fix:** Borrado inmediato de metadatos de llamada y reproducción al desconectar o apagar el Bluetooth Jancar.
 - **Fix:** Sincronización atómica de la siguiente pista (`txtNextTrack`) con validación estricta de `queueId`.
+- **HMI:** Mejora ergonómica de la tarjeta musical bajo luz solar: tipografías ampliadas (canción a 22 sp, artista a 16 sp) y viñeta central adaptada al perfil de tarjeta (`vignetteCenterStop`).
+- **HMI:** Optimización táctil del explorador de Spotify: filas a 64 dp, carátulas a 48×48 dp, botón contextual "Abrir Spotify" ante errores de recuperación y soporte para cola y carátulas de álbum en pistas.
 - **Feat:** Servidor loopback local moderno para autenticación OAuth de Spotify con paleta oscura, confirmación visual y retorno asistido.
 - **Visual:** Viñeta perimetral ovalada al 47% de opacidad para fundir suavemente la carátula con la superficie sin cortes rectangulares duros.
 
