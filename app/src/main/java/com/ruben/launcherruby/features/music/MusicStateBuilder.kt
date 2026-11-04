@@ -215,7 +215,7 @@ class MusicStateBuilder(private val radioDetector: RadioMetadataDetector) {
             repeatMode = inp.repeatMode,
             soportaShuffle = inp.soportaShuffle,
             soportaRepeat = inp.soportaRepeat,
-            soportaSeek = inp.soportaSeek,
+            soportaSeek = inp.soportaSeek && inp.duracionRaw > 0L && inp.perfil?.ignorarDuracion != true,
             playbackStatus = inp.playbackStatus,
             metadataOrigin = inp.metadataOrigin
         )

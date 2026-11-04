@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 class NativeRadioContinuityLifecycleTest {
     @Test fun aQuickReturnToHomeKeepsTheBoundedRetry() = scenario(changeSource = false)
     @Test fun anotherSourceCancelsTheDelayedRetry() = scenario(changeSource = true)
+    @Test fun callCancelsFmRetryBeforeCollectorAndHangupDoesNotRearmIt() = scenario(changeSource = false, call = true)
 
     @Test fun powerOffAndConflatedWakeRetireOldRadioAndPlaybackRequests() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -102,15 +103,16 @@ class NativeRadioContinuityLifecycleTest {
         }
     }
 
-    private fun scenario(changeSource: Boolean) = runTest {
+    private fun scenario(changeSource: Boolean, call: Boolean = false) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val source = MutableStateFlow(1)
+        val bluetooth = MutableStateFlow(JancarBluetoothClient.BtSnapshot())
         var attempts = 0
         val coordinator = MusicNativeSourceCoordinator(
             scopeProvider = { backgroundScope }, isCurrentGeneration = { true }, mediaSource = source,
             mediaMetadata = { MutableStateFlow(JancarMediaSourceClient.MediaMetadataSnapshot()) },
             radioSnapshot = MutableStateFlow(JancarRadioClient.RadioSnapshot(freqRaw = 100_300)),
-            bluetoothSnapshot = MutableStateFlow(JancarBluetoothClient.BtSnapshot()),
+            bluetoothSnapshot = bluetooth,
             isRadioSource = { it == 1 }, isNoMediaSource = { it == 0 }, isBluetoothMusicSource = { it == 2 },
             isNativeRadioPackage = { it == "com.jancar.radio" }, onStateRefreshRequested = {},
             onNativeRadioReady = {}, onNativeRadioContinuityRequired = { _, _ -> attempts++; false },
@@ -124,7 +126,23 @@ class NativeRadioContinuityLifecycleTest {
             source.value = 0
             runCurrent()
             assertEquals(1, attempts)
-            if (changeSource) {
+            if (call) {
+                bluetooth.value = bluetooth.value.copy(callStatus = 1)
+                // Check the live state before the Bluetooth collector receives this event.
+                coordinator.onHomeForegroundChanged(true)
+                runCurrent()
+                advanceTimeBy(1_000L); runCurrent()
+                assertEquals(1, attempts)
+                bluetooth.value = bluetooth.value.copy(callStatus = 0)
+                runCurrent()
+                coordinator.onHomeForegroundChanged(true)
+                advanceTimeBy(1_000L); runCurrent()
+                assertEquals(1, attempts)
+                coordinator.recordNativeRadioLaunch("com.jancar.radio", 1_000L + testScheduler.currentTime)
+                source.value = 1; runCurrent()
+                source.value = 0; runCurrent()
+                assertEquals(2, attempts)
+            } else if (changeSource) {
                 source.value = 2
                 runCurrent()
                 source.value = 0

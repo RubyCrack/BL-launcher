@@ -446,6 +446,19 @@ class MusicManagerSourceTransitionsTest {
         } finally { bluetooth.value = savedBluetooth; radio.value = savedRadio }
     }
 
+    @Test fun lateStreamingSessionCannotReplaceThePreferredFmSource() = onMain {
+        manager.paquetePreferido = "com.jancar.radio"
+        source.value = MediaSourceCatalog.SOURCE_RADIO
+        val session = MediaSession(instrumentation.targetContext, "late-streaming")
+        try {
+            session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+            val controller = MediaController(instrumentation.targetContext, session.sessionToken)
+            MusicManager::class.java.getDeclaredMethod("onSessionControllerChanged", MediaController::class.java)
+                .apply { isAccessible = true }.invoke(manager, controller)
+            assertEquals("com.jancar.radio", manager.paquetePreferido)
+        } finally { session.release() }
+    }
+
     @Test fun confirmedBluetoothWithoutControllerUsesBluetoothPackage() = onMain {
         manager.paquetePreferido = "com.jancar.radio"
         source.value = MediaSourceCatalog.SOURCE_BT_MUSIC

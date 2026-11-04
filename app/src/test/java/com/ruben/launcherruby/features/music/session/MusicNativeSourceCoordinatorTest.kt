@@ -79,16 +79,67 @@ class MusicNativeSourceCoordinatorTest {
         assertEquals(1, callbacks.refreshRequests)
     }
 
+    @Test fun callsInterruptOnceEvenWhenTheMediaSourceIsNotBluetoothAndNeverResumeOnHangup() {
+        val callbacks = RecordingCallbacks()
+        val coordinator = coordinator(callbacks, source = RADIO_SOURCE)
+        coordinator.onBluetoothSnapshotChanged(1L, callActive = true)
+        coordinator.onBluetoothSnapshotChanged(1L, callActive = true)
+        assertEquals(1, callbacks.calls)
+        assertEquals(0, callbacks.refreshRequests)
+        coordinator.onBluetoothSnapshotChanged(1L, callActive = false)
+        assertEquals(1, callbacks.calls)
+        coordinator.onBluetoothSnapshotChanged(1L, callActive = true)
+        assertEquals(2, callbacks.calls)
+    }
+
+    @Test fun obsoleteCallNotificationCannotInterruptTheCurrentSession() {
+        val callbacks = RecordingCallbacks()
+        val coordinator = coordinator(callbacks, isCurrentGeneration = { false })
+        coordinator.onBluetoothSnapshotChanged(1L, callActive = true)
+        assertEquals(0, callbacks.calls)
+    }
+
+    @Test fun automaticPlaybackReadsLiveCallAndFmStateBeforeCollectorsCatchUp() {
+        val source = MutableStateFlow(NO_MEDIA_SOURCE)
+        val bluetooth = MutableStateFlow(JancarBluetoothClient.BtSnapshot())
+        val coordinator = coordinator(RecordingCallbacks(), sourceState = source, bluetooth = bluetooth)
+        assertEquals(false, coordinator.automaticPlaybackBlocked())
+        bluetooth.value = bluetooth.value.copy(callStatus = 1)
+        assertEquals(true, coordinator.automaticPlaybackBlocked())
+        assertEquals(true, coordinator.automaticPlaybackBlocked(nativeRadioLaunch = true))
+        bluetooth.value = bluetooth.value.copy(callStatus = 4)
+        assertEquals(true, coordinator.automaticPlaybackBlocked())
+        bluetooth.value = bluetooth.value.copy(callStatus = 0)
+        source.value = RADIO_SOURCE
+        assertEquals(true, coordinator.automaticPlaybackBlocked())
+        assertEquals(false, coordinator.automaticPlaybackBlocked(nativeRadioLaunch = true))
+        source.value = BLUETOOTH_SOURCE
+        assertEquals(false, coordinator.automaticPlaybackBlocked())
+    }
+
+    @Test fun nativeRadioAutoReturnSurvivesTheFmSourceTransitionUntilFrequencyArrives() {
+        val callbacks = RecordingCallbacks()
+        val source = MutableStateFlow(NO_MEDIA_SOURCE)
+        val coordinator = coordinator(callbacks, sourceState = source)
+        coordinator.armNativeRadioAutoReturn("com.jancar.radio", 1_000L)
+        source.value = RADIO_SOURCE
+        coordinator.onMediaSourceChanged(1L, RADIO_SOURCE)
+        coordinator.onRadioSnapshotChanged(1L, JancarRadioClient.RadioSnapshot(freqRaw = 100_300), 1_001L)
+        assertEquals(listOf("com.jancar.radio"), callbacks.readyPackages)
+    }
+
     private fun coordinator(
         callbacks: RecordingCallbacks,
         source: Int = NO_MEDIA_SOURCE,
-        isCurrentGeneration: (Long) -> Boolean = { true }
+        isCurrentGeneration: (Long) -> Boolean = { true },
+        sourceState: MutableStateFlow<Int> = MutableStateFlow(source),
+        bluetooth: MutableStateFlow<JancarBluetoothClient.BtSnapshot> = MutableStateFlow(JancarBluetoothClient.BtSnapshot())
     ): MusicNativeSourceCoordinator = MusicNativeSourceCoordinator(
         scopeProvider = { CoroutineScope(SupervisorJob()) },
         isCurrentGeneration = isCurrentGeneration,
-        mediaSource = MutableStateFlow(source),
+        mediaSource = sourceState,
         radioSnapshot = MutableStateFlow(JancarRadioClient.RadioSnapshot()),
-        bluetoothSnapshot = MutableStateFlow(JancarBluetoothClient.BtSnapshot()),
+        bluetoothSnapshot = bluetooth,
         isRadioSource = { it == RADIO_SOURCE },
         isNoMediaSource = { it == NO_MEDIA_SOURCE },
         isBluetoothMusicSource = { it == BLUETOOTH_SOURCE },
@@ -98,10 +149,12 @@ class MusicNativeSourceCoordinatorTest {
         onNativeRadioContinuityRequired = { _, _ -> callbacks.continuityRequests++; false },
         onDiagnostic = {},
         onSourceChanged = { callbacks.sources += it },
+        onCallActive = { callbacks.calls++ },
         nowMs = { 1_000L }
     )
 
     private class RecordingCallbacks {
+        var calls = 0
         var refreshRequests = 0
         var continuityRequests = 0
         val sources = mutableListOf<Int>()

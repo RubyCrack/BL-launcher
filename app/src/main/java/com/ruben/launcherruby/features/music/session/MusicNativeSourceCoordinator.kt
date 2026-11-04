@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.music.session
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.phone.CallCardState
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
@@ -36,9 +37,11 @@ internal class MusicNativeSourceCoordinator(
     private val onSourceChanged: (Int) -> Unit = {},
     private val nowMs: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state,
-    private val onPowerSessionInvalidated: () -> Unit = {}
+    private val onPowerSessionInvalidated: () -> Unit = {},
+    private val onCallActive: () -> Unit = {}
 ) {
     private val autoReturnGate = NativeRadioAutoReturnGate(AUTO_RETURN_WINDOW_MS)
+    private var lastCallActive = false
     private var powerJob: Job? = null
     private var observedPower = powerState.value
     private var sourceJob: Job? = null
@@ -80,13 +83,18 @@ internal class MusicNativeSourceCoordinator(
                         title = snapshot.musicTitle,
                         artist = snapshot.musicArtist,
                         album = snapshot.musicAlbum,
-                        durationMs = snapshot.musicDurationMs
+                        durationMs = snapshot.musicDurationMs,
+                        callActive = CallCardState.isCallActive(snapshot.callStatus)
                     )
                 }
                 .distinctUntilChanged()
-                .collect { onBluetoothSnapshotChanged(generation) }
+                .collect { signal -> onBluetoothSnapshotChanged(generation, signal.callActive) }
         }
     }
+
+    fun automaticPlaybackBlocked(nativeRadioLaunch: Boolean = false): Boolean =
+        (!nativeRadioLaunch && isRadioSource(mediaSource.value)) ||
+            CallCardState.isCallActive(bluetoothSnapshot.value.callStatus)
 
     fun stop() {
         stopCollectors()
@@ -155,8 +163,19 @@ internal class MusicNativeSourceCoordinator(
         nowMs: Long = this.nowMs()
     ) = onRadioSnapshotChanged(generation, mediaSource.value, snapshot, nowMs)
 
-    internal fun onBluetoothSnapshotChanged(generation: Long) {
-        if (isCurrentGeneration(generation) && isBluetoothMusicSource(mediaSource.value)) {
+    internal fun onBluetoothSnapshotChanged(
+        generation: Long,
+        callActive: Boolean = CallCardState.isCallActive(bluetoothSnapshot.value.callStatus)
+    ) {
+        if (!isCurrentGeneration(generation)) return
+        val callStarted = callActive && !lastCallActive
+        lastCallActive = callActive
+        if (callStarted) {
+            continuityJob?.cancel()
+            NativeRadioContinuityProcess.clear()
+            onCallActive()
+        }
+        if (isBluetoothMusicSource(mediaSource.value)) {
             onStateRefreshRequested()
         }
     }
@@ -195,6 +214,11 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun evaluateContinuity(source: Int) {
+        if (automaticPlaybackBlocked(nativeRadioLaunch = true)) {
+            continuityJob?.cancel()
+            NativeRadioContinuityProcess.clear()
+            return
+        }
         val powerRevision = powerSessionRevision() ?: return
         val generation = observerGeneration ?: return
         if (!isCurrentGeneration(generation)) return
@@ -220,7 +244,7 @@ internal class MusicNativeSourceCoordinator(
         continuityJob = scopeProvider().launch(DispatcherProvider.main) {
             var reopened = false
             try {
-                if (powerSessionRevision() != powerRevision || !homeForeground || !isCurrentGeneration(generation) ||
+                if (automaticPlaybackBlocked(nativeRadioLaunch = true) || powerSessionRevision() != powerRevision || !homeForeground || !isCurrentGeneration(generation) ||
                     !isNoMediaSource(mediaSource.value) || !NativeRadioContinuityProcess.isCurrent(recovery)) return@launch
                 reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
                 onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened attempt=${recovery.attempt}")
@@ -231,7 +255,7 @@ internal class MusicNativeSourceCoordinator(
                 onDiagnostic("IRADIO_CONTINUITY_FAILURE type=${error.javaClass.simpleName} attempt=${recovery.attempt}")
             } finally {
                 NativeRadioContinuityProcess.completed(recovery, reopened, this@MusicNativeSourceCoordinator.nowMs())?.let {
-                    if (powerSessionRevision() == powerRevision && homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
+                    if (!automaticPlaybackBlocked(nativeRadioLaunch = true) && powerSessionRevision() == powerRevision && homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
                         isNoMediaSource(mediaSource.value)) scheduleContinuityRecheck(generation, it)
                 }
             }
@@ -248,6 +272,7 @@ internal class MusicNativeSourceCoordinator(
     }
 
     private fun stopCollectors() {
+        lastCallActive = false
         powerJob?.cancel()
         powerJob = null
         observerGeneration = null
@@ -270,7 +295,8 @@ internal class MusicNativeSourceCoordinator(
         val title: String,
         val artist: String,
         val album: String,
-        val durationMs: Long
+        val durationMs: Long,
+        val callActive: Boolean
     )
 
     private companion object {

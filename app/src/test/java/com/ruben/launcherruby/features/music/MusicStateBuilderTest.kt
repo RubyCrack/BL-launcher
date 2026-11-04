@@ -9,6 +9,20 @@ class MusicStateBuilderTest {
 
     private val builder = MusicStateBuilder(RadioMetadataDetector())
 
+    @Test fun seekingRequiresAKnownDurationAndANonLiveProfile() {
+        val base = inputs("", "").copy(perfil = null, soportaSeek = true)
+        for (duration in listOf(-1L, 0L, 180_000L)) {
+            for (ignoreDuration in listOf(false, true)) {
+                val state = builder.build(base.copy(duracionRaw = duration,
+                    perfil = MusicAppProfile(ignorarDuracion = ignoreDuration))).state
+                assertEquals(duration > 0 && !ignoreDuration, state.soportaSeek)
+            }
+        }
+        assertEquals(false, builder.build(base.copy(duracionRaw = 180_000, soportaSeek = false)).state.soportaSeek)
+        assertEquals(false, builder.build(base.copy(perfil = MusicAppProfile(esRadio = true),
+            duracionRaw = 180_000)).state.soportaSeek)
+    }
+
     @Test fun identicalMetadataUsesTheCurrentNativeProfileInBothDirections() {
         val base = inputs("", "").copy(perfilFallbackEsRadioNativa = false)
         for (first in listOf(false, true)) {
