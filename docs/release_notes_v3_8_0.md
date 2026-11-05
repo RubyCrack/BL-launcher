@@ -12,6 +12,11 @@ versionCode: 59
 ## 🚀 Novedades y Mejoras (Changelog)
 
 ### 🔄 Actualizador OTA y Sistema
+- **Robustez eMMC:** Reserva de 128 MiB libres proyectados tras descargar el APK, comprobada antes de escribir metadatos o iniciar HTTP y de nuevo si se reinicia desde cero. Es una comprobación puntual: otros procesos pueden consumir espacio después.
+- **Recuperación:** HTTP 416 reinicia una sola vez sin Range; errores transitorios como HTTP 503 conservan el parcial. El descriptor del parcial ejecuta `sync()` también ante cancelación o fallo de E/S antes de cerrarse.
+- **Safety OTA:** Diálogo, generación del intent del instalador y avisos emergentes requieren velocidad reciente exactamente de 0 km/h; se revalida tras verificar el APK y al entregar el aviso en Main. Se conservan las notificaciones pasivas de progreso.
+- **Caché:** La comprobación automática limpia APKs ya instalados; la verificación rechaza y elimina APKs inválidos sin perder parciales recuperables. La poda de APKs antiguos conserva parciales y metadatos válidos.
+- **Validación OTA 2026-11-05:** `testDebugUnitTest compileDebugAndroidTestKotlin` — BUILD SUCCESSFUL, 2.884 pruebas unitarias, 0 fallos/errores/omitidas y fixture instrumentado compilado. Contratos públicos y JSON preservados, sin dependencias nuevas; `OtaUpdater.kt` queda en 635 líneas (+11 necesarias para reserva, sincronización y limpieza, bajo el límite de 650). No se han ejecutado pruebas físicas de corte de alimentación eMMC ni instalación en la radio.
 - **Feat:** Preparación y descarga automática en segundo plano tras el arranque (`switchPrepareUpdates`) con notificaciones persistentes de progreso y aviso al completar.
 - **Feat:** Reanudación offline por cabecera HTTP Range y restauración atómica en pausa tras cortes de contacto o arranques en garajes sin cobertura.
 - **Safety:** Verificación obligatoria de vehículo detenido (`DrivingActionGuard`) y ciclo de vida de actividad (`RESUMED`) antes de abrir el instalador del APK.
