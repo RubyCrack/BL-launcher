@@ -21,4 +21,7 @@ object DrivingActionSignals {
 
     fun currentState(nowMs: Long = SystemClock.elapsedRealtime()): DrivingState =
         DrivingActionPolicy.classify(vehicle, gps, nowMs)
+
+    internal fun isStationary(nowMs: Long = SystemClock.elapsedRealtime()): Boolean =
+        DrivingActionPolicy.isStationary(vehicle, gps, nowMs)
 }

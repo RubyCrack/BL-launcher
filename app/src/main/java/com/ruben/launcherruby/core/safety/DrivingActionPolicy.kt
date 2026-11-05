@@ -9,14 +9,22 @@ object DrivingActionPolicy {
     private const val MOVING_ABOVE_KMH = 2
 
     fun classify(vehicle: SpeedSample?, gps: SpeedSample?, nowMs: Long): DrivingState {
-        val fresh = listOfNotNull(vehicle, gps).filter { sample ->
-            sample.speedKmh >= 0 && sample.sampledAtMs in 1..nowMs &&
-                nowMs - sample.sampledAtMs <= MAX_AGE_MS
-        }
+        val fresh = freshSamples(vehicle, gps, nowMs)
         return when {
             fresh.any { it.speedKmh > MOVING_ABOVE_KMH } -> DrivingState.MOVING
             fresh.isNotEmpty() -> DrivingState.STOPPED
             else -> DrivingState.UNKNOWN
         }
     }
+
+    internal fun isStationary(vehicle: SpeedSample?, gps: SpeedSample?, nowMs: Long): Boolean =
+        freshSamples(vehicle, gps, nowMs).let { samples ->
+            samples.isNotEmpty() && samples.all { it.speedKmh == 0 }
+        }
+
+    private fun freshSamples(vehicle: SpeedSample?, gps: SpeedSample?, nowMs: Long) =
+        listOfNotNull(vehicle, gps).filter { sample ->
+            sample.speedKmh >= 0 && sample.sampledAtMs in 1..nowMs &&
+                nowMs - sample.sampledAtMs <= MAX_AGE_MS
+        }
 }

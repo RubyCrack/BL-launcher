@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
@@ -128,7 +129,17 @@ class OtaRecoveryTest {
         assertEquals(OtaState.Phase.READY, state.value.phase)
         assertEquals(2, requests)
         val apk = requireNotNull(OtaUpdater.verifiedApk(context))
-        val intent = OtaUpdater.installIntent(context, apk)
+        val signals = listOf("vehicle", "gps").map {
+            DrivingActionSignals.javaClass.getDeclaredField(it).apply { isAccessible = true }
+        }
+        val savedSignals = signals.map { it.get(null) }
+        val intent = try {
+            signals.forEach { it.set(null, null) }
+            DrivingActionSignals.updateVehicle(0, android.os.SystemClock.elapsedRealtime())
+            OtaUpdater.installIntent(context, apk)
+        } finally {
+            signals.zip(savedSignals).forEach { (field, value) -> field.set(null, value) }
+        }
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals("application/vnd.android.package-archive", intent.type)
         assertEquals("${target.packageName}.updater", intent.data?.authority)

@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
 
 object AlertUtils {
 
@@ -16,12 +17,19 @@ object AlertUtils {
         message: String,
         iconRes: Int = 0,
         priority: InAppAlertPriority = InAppAlertPriority.INFO
-    ) {
+    ) = show(context, message, iconRes, priority) { true }
+
+    internal fun showWhenStationary(context: Context, message: String) =
+        show(context, message, 0, InAppAlertPriority.INFO) { DrivingActionSignals.isStationary() }
+
+    private fun show(context: Context?, message: String, iconRes: Int,
+                     priority: InAppAlertPriority, allowed: () -> Boolean) {
         if (context == null) return
 
         val appCtx = context.applicationContext
 
         mainHandler.post {
+            if (!allowed()) return@post
             if (context is Activity && (context.isFinishing || context.isDestroyed)) return@post
 
             try {

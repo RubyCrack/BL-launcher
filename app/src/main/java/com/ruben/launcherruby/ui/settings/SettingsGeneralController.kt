@@ -21,7 +21,6 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.safety.DrivingActionSignals
-import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.updater.OtaState
@@ -400,16 +399,16 @@ class SettingsGeneralController(
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             !activity.isFinishing && !activity.isDestroyed
         if (!isCurrent()) return
-        drivingActionGuard.confirmStationaryAction(
+        drivingActionGuard.confirmVerifiedStationaryAction(
             "instalar actualización",
             "Android pedirá confirmar la instalación."
         ) {
-            if (!isCurrent()) return@confirmStationaryAction
+            if (!isCurrent()) return@confirmVerifiedStationaryAction
             installJob = activity.lifecycleScope.launch {
                 try {
                     val apk = OtaUpdater.verifiedApk(activity.applicationContext)
                     if (!isCurrent()) return@launch
-                    if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
+                    if (!DrivingActionSignals.isStationary()) {
                         AlertUtils.show(activity, "Detén el vehículo antes de instalar")
                     } else if (apk == null || !OtaUpdater.isCurrentVerifiedApk(apk)) {
                         AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")

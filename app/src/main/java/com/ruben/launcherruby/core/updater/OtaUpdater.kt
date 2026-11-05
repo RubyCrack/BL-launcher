@@ -416,6 +416,7 @@ internal object OtaUpdater {
     }
 
     fun installIntent(context: Context, file: File): Intent {
+        check(com.ruben.launcherruby.core.safety.DrivingActionSignals.isStationary()) { "Detén el vehículo antes de instalar" }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updater", file)
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

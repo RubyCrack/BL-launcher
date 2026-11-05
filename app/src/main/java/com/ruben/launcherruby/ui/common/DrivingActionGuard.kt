@@ -40,6 +40,13 @@ class DrivingActionGuard(private val activity: Activity) {
         activeDialog = null
     }
 
+    internal fun confirmVerifiedStationaryAction(action: String, message: String, proceed: () -> Unit) {
+        if (!DrivingActionSignals.isStationary()) { showMovingMessage(action); return }
+        showConfirmation(action, message) {
+            if (DrivingActionSignals.isStationary()) proceed() else showMovingMessage(action)
+        }
+    }
+
     private fun showConfirmation(action: String, message: String, proceed: () -> Unit) {
         if (!canUseActivity() || activeDialog?.isShowing == true) return
         val dialog = LauncherDialogBuilder(activity)

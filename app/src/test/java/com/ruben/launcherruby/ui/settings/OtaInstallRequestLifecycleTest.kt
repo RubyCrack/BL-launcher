@@ -36,13 +36,14 @@ class OtaInstallRequestLifecycleTest {
         override fun startActivity(intent: Intent) { attempts += intent }
     }
 
-    private enum class Exit { NONE, PAUSE, SWITCH_TAB, HIDE_VIEW, LATE_CONFIRMATION }
+    private enum class Exit { NONE, PAUSE, SWITCH_TAB, HIDE_VIEW, LATE_CONFIRMATION, SPEED_CHANGED }
 
     @Test fun visibleRequestStillOpensInstaller() = verify(Exit.NONE)
     @Test fun pauseDiscardsLateVerificationWithoutReplayingOnResume() = verify(Exit.PAUSE)
     @Test fun tabSwitchDiscardsLateVerificationEvenAfterReturning() = verify(Exit.SWITCH_TAB)
     @Test fun hiddenUpdateViewCannotOpenInstaller() = verify(Exit.HIDE_VIEW)
     @Test fun expiredConfirmationCannotStartVerification() = verify(Exit.LATE_CONFIRMATION)
+    @Test fun lossOfVerifiedStationarySpeedDuringApkVerificationBlocksInstaller() = verify(Exit.SPEED_CHANGED)
 
     private fun verify(exit: Exit) {
         mockkObject(OtaUpdater, DrivingActionSignals)
@@ -63,9 +64,10 @@ class OtaInstallRequestLifecycleTest {
         every { OtaUpdater.canInstall(any()) } returns true
         every { OtaUpdater.installIntent(any(), any()) } returns Intent("audit.INSTALL_INTERCEPTED")
         every { DrivingActionSignals.currentState(any()) } returns DrivingState.STOPPED
+        every { DrivingActionSignals.isStationary(any()) } returns true
         var confirmation: () -> Unit = {}
         val guard = mockk<DrivingActionGuard>()
-        every { guard.confirmStationaryAction(any(), any(), any()) } answers {
+        every { guard.confirmVerifiedStationaryAction(any(), any(), any()) } answers {
             confirmation = thirdArg()
             if (exit != Exit.LATE_CONFIRMATION) confirmation()
         }
@@ -89,6 +91,7 @@ class OtaInstallRequestLifecycleTest {
                 }
                 Exit.HIDE_VIEW -> activity.setContentView(FrameLayout(activity))
                 Exit.LATE_CONFIRMATION -> { controller.cancelInstallRequest(); confirmation() }
+                Exit.SPEED_CHANGED -> every { DrivingActionSignals.isStationary(any()) } returns false
                 Exit.NONE -> Unit
             }
             gate.complete(File(activity.cacheDir, "fake-verified-for-lifecycle-only.apk"))

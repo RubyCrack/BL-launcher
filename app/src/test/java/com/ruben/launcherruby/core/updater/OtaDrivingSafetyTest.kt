@@ -1,0 +1,88 @@
+package com.ruben.launcherruby.core.updater
+
+import android.app.Application
+import android.os.SystemClock
+import android.os.Looper
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
+import com.ruben.launcherruby.core.safety.DrivingActionPolicy
+import com.ruben.launcherruby.core.safety.SpeedSample
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.InAppAlertManager
+import io.mockk.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class OtaDrivingSafetyTest {
+    @Test fun queuedStatusPopupIsDiscardedIfVehicleStartsBeforeMainDelivery() = withSignals {
+        val context = RuntimeEnvironment.getApplication()
+        val release = OtaRelease(99999, "99.0.0", "", "https://example.invalid/update.apk", 100, "a".repeat(64), false)
+        mockkObject(InAppAlertManager)
+        every { InAppAlertManager.show(any(), any(), any()) } returns false
+        try {
+            DrivingActionSignals.updateVehicle(0, SystemClock.elapsedRealtime())
+            OtaUpdateNotifications.showStatus(context, OtaState(OtaState.Phase.READY, release = release))
+            DrivingActionSignals.updateVehicle(30, SystemClock.elapsedRealtime())
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 0) { InAppAlertManager.show(any(), any(), any()) }
+        } finally { unmockkObject(InAppAlertManager) }
+    }
+
+    @Test fun strictStationaryPolicyRejectsStaleOrConflictingSpeedWithoutChangingGenericTolerance() {
+        val zero = SpeedSample(0, 1_000)
+        assertTrue(DrivingActionPolicy.isStationary(zero, null, 6_000))
+        assertFalse(DrivingActionPolicy.isStationary(zero, null, 6_001))
+        assertFalse(DrivingActionPolicy.isStationary(zero, SpeedSample(1, 1_000), 1_000))
+        assertFalse(DrivingActionPolicy.isStationary(null, null, 1_000))
+        assertTrue(DrivingActionPolicy.isStationary(zero, zero, 1_000))
+    }
+
+    @Test fun installerRejectsMovingCrawlingAndUnknownSpeed() = withSignals {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.filesDir, "updates/test.apk").apply { parentFile!!.mkdirs(); writeText("fixture") }
+        try {
+            for (speed in listOf(null, 1, 2, 30)) {
+                clearSignals()
+                speed?.let { DrivingActionSignals.updateVehicle(it, SystemClock.elapsedRealtime()) }
+                assertThrows("Must reject speed=$speed", IllegalStateException::class.java) {
+                    OtaUpdater.installIntent(context, file)
+                }
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun statusPopupRequiresFreshZeroFromEveryAvailableSource() = withSignals {
+        val context = RuntimeEnvironment.getApplication()
+        val release = OtaRelease(99999, "99.0.0", "", "https://example.invalid/update.apk", 100, "a".repeat(64), false)
+        mockkObject(AlertUtils)
+        every { AlertUtils.showWhenStationary(any(), any()) } just Runs
+        try {
+            for (speed in listOf(null, 1, 30)) {
+                clearSignals()
+                speed?.let { DrivingActionSignals.updateVehicle(it, SystemClock.elapsedRealtime()) }
+                OtaUpdateNotifications.showStatus(context, OtaState(OtaState.Phase.READY, release = release))
+            }
+            verify(exactly = 0) { AlertUtils.showWhenStationary(any(), any()) }
+            clearSignals()
+            DrivingActionSignals.updateVehicle(0, SystemClock.elapsedRealtime())
+            OtaUpdateNotifications.showStatus(context, OtaState(OtaState.Phase.READY, release = release))
+            verify(exactly = 1) { AlertUtils.showWhenStationary(any(), any()) }
+        } finally { unmockkObject(AlertUtils) }
+    }
+
+    private fun clearSignals() = fields.forEach { it.set(null, null) }
+    private fun withSignals(block: () -> Unit) {
+        val saved = fields.map { it.get(null) }
+        try { clearSignals(); block() } finally { fields.zip(saved).forEach { (field, value) -> field.set(null, value) } }
+    }
+    private val fields get() = listOf("vehicle", "gps").map {
+        DrivingActionSignals.javaClass.getDeclaredField(it).apply { isAccessible = true }
+    }
+}

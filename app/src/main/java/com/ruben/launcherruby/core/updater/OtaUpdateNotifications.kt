@@ -78,6 +78,6 @@ internal object OtaUpdateNotifications {
         } catch (failure: Exception) {
             Log.w("OtaNotifications", "No se pudo publicar el estado", failure)
         }
-        AlertUtils.show(context, text)
+        if (com.ruben.launcherruby.core.safety.DrivingActionSignals.isStationary()) AlertUtils.showWhenStationary(context, text)
     }
 }
