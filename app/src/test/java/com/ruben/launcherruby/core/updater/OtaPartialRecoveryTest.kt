@@ -6,6 +6,9 @@ import android.system.Os
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CancellationException
+import com.ruben.launcherruby.ui.home.JavapBytecode
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -86,6 +89,138 @@ class OtaPartialRecoveryTest {
         setClient(originalClient.newBuilder().addInterceptor {
             throw AssertionError("Restoration must not consult the network")
         }.build())
+    }
+
+    @Test fun projectedFreeSpaceBelow128MiBRejectsBeforeMetadataOrHttp() = runTest {
+        val large = release.copy(size = cache.usableSpace - 64L * 1024 * 1024)
+        var calls = 0
+        setClient(originalClient.newBuilder().addInterceptor { calls++; throw java.io.IOException("unexpected HTTP") }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = large)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, large.sha256) { }
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+        assertTrue(state.value.message.contains("Espacio libre"))
+        assertEquals(0, calls)
+        assertFalse(File(cache, "${large.sha256}.json").exists())
+        assertFalse(File(cache, "${large.sha256}.part").exists())
+    }
+
+    @Test fun transientServerFailureKeepsTheResumablePartial() = runTest {
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes.copyOf(25000)) }
+        val ranges = mutableListOf<String?>()
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            ranges += chain.request().header("Range")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(503)
+                .message("offline").body(ByteArray(0).toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(listOf("bytes=25000-"), ranges)
+        assertArrayEquals(bytes.copyOf(25000), partial.readBytes())
+    }
+
+    @Test fun rangeResetRechecksSpaceForTheWholePayload() = runTest {
+        val large = release.copy(size = cache.usableSpace - 64L * 1024 * 1024)
+        val partial = File(cache, "${large.sha256}.part")
+        java.io.RandomAccessFile(partial, "rw").use { it.setLength(large.size - 1024) }
+        var calls = 0
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            calls++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(416)
+                .message("range expired").body(ByteArray(0).toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = large)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, large.sha256) { }
+        assertEquals(1, calls)
+        assertTrue(state.value.message.contains("Espacio libre"))
+        assertFalse(partial.exists())
+    }
+
+    @Test fun range416DiscardsOldPartialAndRetriesExactlyOnceAtZero() = runTest {
+        File(cache, "${release.sha256}.part").writeBytes(bytes.copyOf(25000))
+        val ranges = mutableListOf<String?>()
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            ranges += chain.request().header("Range")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(if (ranges.size == 1) 416 else 200).message("fixture")
+                .body((if (ranges.size == 1) ByteArray(0) else bytes).toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { OtaUpdater.pauseActiveDownload() }
+        assertEquals(listOf("bytes=25000-", null), ranges)
+        val written = File(cache, "${release.sha256}.part").readBytes()
+        assertTrue(written.size in 1 until bytes.size)
+        assertArrayEquals(bytes.copyOf(written.size), written)
+    }
+
+    @Test fun cancellationAndIoFailureSyncThePartialBeforeClosing() = runTest {
+        // Bootstrap-class constructor mocks are unstable across Robolectric sandboxes.
+        val writer = JavapBytecode.methodNamed("com.ruben.launcherruby.core.updater.OtaUpdater\$download\$2", "invokeSuspend")
+        assertEquals("Both normal and exceptional exits must sync before closing", 2,
+            Regex("FileDescriptor\\.sync:").findAll(writer).count())
+        for (failure in listOf(CancellationException("ACC_OFF"), java.io.IOException("socket closed"))) {
+            File(cache, "${release.sha256}.part").delete()
+            setClient(originalClient.newBuilder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("fixture").body(bytes.toResponseBody()).build()
+            }.build())
+            state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+            OtaUpdater.requestDownload { }
+            run {
+                try { OtaUpdater.download(context, release.sha256) { throw failure } }
+                catch (cancelled: CancellationException) {
+                    assertEquals(failure.javaClass, cancelled.javaClass)
+                    assertEquals(failure.message, cancelled.message)
+                }
+                val written = File(cache, "${release.sha256}.part").readBytes()
+                assertTrue(written.size in 1 until bytes.size)
+                assertArrayEquals(bytes.copyOf(written.size), written)
+            }
+        }
+    }
+
+    @Test fun invalidReadyApkIsPurgedAfterVerificationFailure() = runTest {
+        val apk = File(cache, "${release.sha256}.apk").apply { writeBytes(bytes) }
+        state.value = OtaState(OtaState.Phase.READY, release = release)
+        assertNull(OtaUpdater.verifiedApk(context))
+        assertFalse(apk.exists())
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+    }
+
+    @Test fun invalidReadyPayloadIsRemovedWithoutDeletingItsResumablePartial() = runTest {
+        saveMetadata()
+        val apk = File(cache, "${release.sha256}.apk").apply { writeBytes(bytes) }
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes.copyOf(25000)) }
+        OtaUpdater.restoreVerifiedApk(context)
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertFalse(apk.exists())
+        assertEquals(25000L, partial.length())
+    }
+
+    @Test fun automaticCheckPurgesAlreadyInstalledPayloadBeforeNetwork() = runTest {
+        saveMetadata()
+        val metadata = File(cache, "${release.sha256}.json")
+        metadata.writeText(JSONObject(metadata.readText()).put("notes", "versionCode: 1").toString())
+        val apk = File(cache, "${release.sha256}.apk").apply { writeBytes(bytes) }
+        setClient(originalClient.newBuilder().addInterceptor { throw java.io.IOException("offline") }.build())
+        OtaUpdater.check(context, OtaChannel.STABLE)
+        assertFalse(apk.exists())
+        assertFalse(metadata.exists())
+    }
+
+    @Test fun pruningOldApksKeepsOtherResumablePayloadsAndMetadata() {
+        val digest = "b".repeat(64)
+        val partial = File(cache, "$digest.part").apply { writeBytes(bytes.copyOf(100)) }
+        val metadata = File(cache, "$digest.json").apply { writeText("retained") }
+        val apk = File(cache, "$digest.apk").apply { writeBytes(bytes) }
+        OtaUpdater.javaClass.getDeclaredMethod("pruneOldDownloads", android.content.Context::class.java,
+            OtaRelease::class.java).apply { isAccessible = true }.invoke(OtaUpdater, context, release)
+        assertFalse(apk.exists())
+        assertTrue(partial.exists())
+        assertTrue(metadata.exists())
     }
 
     @Test fun failedAutomaticCheckStillAllowsOfflinePartialRecovery() = runBlocking {

@@ -102,6 +102,7 @@ internal object OtaUpdater {
                         else -> null
                     }
                     currentCoroutineContext().ensureActive()
+                    if (verifiedFile != apk) apk.delete()
                     val resumable = verifiedFile == null &&
                         ((partial.isFile && partial.length() < release.size) ||
                             (!partial.exists() && !apk.exists()))
@@ -157,6 +158,7 @@ internal object OtaUpdater {
         } ?: return@withContext null
         val (channel, previous) = start
         try {
+            withContext(DispatcherProvider.storage) { cacheMutex.withLock { cleanCache(context) } }
             @Suppress("DEPRECATION")
             val installed = context.packageManager.getPackageInfo(context.packageName, 0)
             val release = if (channel == OtaChannel.BETA) {
@@ -281,6 +283,7 @@ internal object OtaUpdater {
             var partialVerified = false
             try {
                 if (paused) error("Descarga pausada")
+                requireDownloadSpace(partial, (release.size - partial.length()).coerceAtLeast(0L))
                 if (partial.length() == release.size) {
                     cacheMutex.withLock {
                         if (verifyApk(context, partial, release)) {
@@ -292,32 +295,25 @@ internal object OtaUpdater {
                 }
                 var offset = partial.length().takeIf { it < release.size } ?: 0L
                 if (offset == 0L) partial.delete()
-                require(partial.parentFile?.usableSpace ?: 0L >= release.size - offset + 32L * 1024L * 1024L) {
-                    "Espacio libre insuficiente para descargar el APK"
-                }
+                requireDownloadSpace(partial, release.size - offset)
                 cacheMutex.withLock {
                     currentCoroutineContext().ensureActive()
                     if (paused) error("Descarga pausada")
                     // A new process must be able to resume without consulting the release catalog.
                     saveReleaseMetadata(context, release)
                 }
-                var request = Request.Builder().url(release.apkUrl)
+                val request = Request.Builder().url(release.apkUrl)
                     .header("User-Agent", "BL-LAUNCHER-Updater")
                     .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
                     .build()
-                var call = client.newCall(request)
-                activeCall = call
-                if (paused) call.cancel()
-                var response = call.execute()
-                if (offset > 0L && response.code != 206) {
+                var response = client.newCall(request).also { activeCall = it; if (paused) it.cancel() }.execute()
+                if (offset > 0L && response.code in listOf(200, 416)) {
                     response.close()
                     offset = 0L
-                    partial.delete()
-                    request = request.newBuilder().removeHeader("Range").build()
-                    call = client.newCall(request)
-                    activeCall = call
-                    if (paused) call.cancel()
-                    response = call.execute()
+                    require(!partial.exists() || partial.delete()) { "No se pudo reiniciar la descarga parcial" }
+                    requireDownloadSpace(partial, release.size)
+                    response = client.newCall(request.newBuilder().removeHeader("Range").build())
+                        .also { activeCall = it; if (paused) it.cancel() }.execute()
                 }
                 response.use { result ->
                     require(result.isSuccessful) { "Descarga HTTP ${result.code}" }
@@ -336,25 +332,32 @@ internal object OtaUpdater {
                         val buffer = ByteArray(32 * 1024)
                         var written = offset
                         var lastPercent = -1
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            if (paused) error("Descarga pausada")
-                            val count = stream.read(buffer)
-                            if (count < 0) break
-                            written += count
-                            require(written <= release.size) { "APK supera el tamaño declarado" }
-                            output.write(buffer, 0, count)
-                            val percent = (written * 100 / release.size).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                mutableState.value = OtaState(
-                                    OtaState.Phase.DOWNLOADING,
-                                    "Descargando APK: $percent %", percent, release
-                                )
-                                onProgress(percent)
+                        var writeFailure: Exception? = null
+                        try {
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                if (paused) error("Descarga pausada")
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                written += count
+                                require(written <= release.size) { "APK supera el tamaño declarado" }
+                                output.write(buffer, 0, count)
+                                val percent = (written * 100 / release.size).toInt()
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    mutableState.value = OtaState(
+                                        OtaState.Phase.DOWNLOADING,
+                                        "Descargando APK: $percent %", percent, release
+                                    )
+                                    onProgress(percent)
+                                }
+                            }
+                        } catch (failure: Exception) { writeFailure = failure; throw failure }
+                        finally {
+                            try { output.fd.sync() } catch (syncFailure: IOException) {
+                                writeFailure?.addSuppressed(syncFailure) ?: throw syncFailure
                             }
                         }
-                        output.fd.sync()
                     }
                 }
                 cacheMutex.withLock {
@@ -394,7 +397,14 @@ internal object OtaUpdater {
         val release = current.release ?: return@withContext null
         cacheMutex.withLock {
             val file = readyFile(context, release)
-            if (verifyApk(context, file, release) && isCurrentVerifiedApk(file)) file else null
+            if (verifyApk(context, file, release)) file.takeIf { isCurrentVerifiedApk(it) } else {
+                file.delete()
+                synchronized(channelLock) {
+                    if (state.value == current) mutableState.value = current.copy(phase = OtaState.Phase.ERROR,
+                        message = "APK, tamaño, SHA-256 o firma no válidos")
+                }
+                null
+            }
         }
     }
 
@@ -483,12 +493,12 @@ internal object OtaUpdater {
 
     private fun pruneOldDownloads(context: Context, release: OtaRelease) {
         updateDirectory(context).listFiles()?.forEach { file ->
-            if (file.name != "${release.sha256}.part" && file.name != "${release.sha256}.apk" &&
-                file.name != "${release.sha256}.json") {
-                file.delete()
-            }
+            if (file.isFile && file.extension == "apk" && file.name != "${release.sha256}.apk") file.delete()
         }
     }
+    private fun requireDownloadSpace(partial: File, remaining: Long) = require(
+        (partial.parentFile?.usableSpace ?: 0L) - remaining >= 128L * 1024L * 1024L
+    ) { "Espacio libre insuficiente: se requieren 128 MiB de margen tras descargar el APK" }
     private fun saveReleaseMetadata(context: Context, release: OtaRelease) {
         val file = File(updateDirectory(context), "${release.sha256}.json")
         val temp = File(updateDirectory(context), "${release.sha256}.json.tmp")
