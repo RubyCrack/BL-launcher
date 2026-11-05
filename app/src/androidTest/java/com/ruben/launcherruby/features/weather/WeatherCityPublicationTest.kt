@@ -236,7 +236,7 @@ class WeatherCityPublicationTest {
             WeatherApiClient(client), cityResolverOverride ?: WeatherCityResolver { _, _ ->
                 geocoderEntered.complete(Unit)
                 try { city.await() } finally { geocoderExited.complete(Unit) }
-            })
+            }, networkAvailable = { true })
         fun close() {
             manager.liberar()
             client.dispatcher.executorService.shutdownNow()

@@ -352,7 +352,7 @@ class WeatherRecoveryTest {
         }.build()
         var manager = newManager()
         fun newManager() = WeatherManager(context, profile, Dispatchers.IO, Dispatchers.Main,
-            WeatherApiClient(client), WeatherCityResolver { _, _ -> "Test" }, now::get)
+            WeatherApiClient(client), WeatherCityResolver { _, _ -> "Test" }, now::get, networkAvailable = { true })
         suspend fun awaitIdle(expectedCalls: Int) = withTimeout(5_000L) {
             val scope = WeatherManager::class.java.getDeclaredField("scope")
                 .apply { isAccessible = true }.get(manager) as CoroutineScope

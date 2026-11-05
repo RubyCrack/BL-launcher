@@ -130,6 +130,6 @@ class WeatherGpsAdmissionTest {
             }
         }
         val manager = WeatherManager(context, profile, dispatcher, dispatcher,
-            WeatherApiClient(factory), WeatherCityResolver { _, _ -> "Test" }, { now }, { elapsed })
+            WeatherApiClient(factory), WeatherCityResolver { _, _ -> "Test" }, { now }, { elapsed }, networkAvailable = { true })
     }
 }

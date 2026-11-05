@@ -11,6 +11,9 @@ import com.ruben.launcherruby.core.time.ClockSanity
  * comentarios. El now se pasa como parámetro (no se lee el reloj dentro) para que sea determinista.
  */
 object WeatherPolicy {
+    internal fun retryDelayMs(failures: Int, jitterMs: Long): Long =
+        ((900_000L shl (failures - 1).coerceIn(0, 2)) + jitterMs.coerceIn(0L, 60_000L))
+            .coerceAtMost(3_600_000L)
 
     /** Un timestamp está caduco si no existe (<=0) o si supera [staleAfterMs] respecto a [now]. */
     fun isStale(now: Long, timestampMs: Long, staleAfterMs: Long, toleranceMs: Long = ClockSanity.DEFAULT_TOLERANCE_MS): Boolean =

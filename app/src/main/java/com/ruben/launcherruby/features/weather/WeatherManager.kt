@@ -3,16 +3,21 @@ package com.ruben.launcherruby.features.weather
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.time.ClockSanity
 import android.content.Context
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
 /** Coordinates weather sources, serialized requests and publication; owns no Activity. */
 class WeatherManager internal constructor(
@@ -23,7 +28,13 @@ class WeatherManager internal constructor(
     private val apiClient: WeatherApiClient,
     cityResolver: WeatherCityResolver?,
     private val nowMs: () -> Long = System::currentTimeMillis,
-    private val elapsedNowMs: () -> Long = android.os.SystemClock::elapsedRealtime
+    private val elapsedNowMs: () -> Long = android.os.SystemClock::elapsedRealtime,
+    private val networkAvailable: () -> Boolean =
+        (context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager).let { connectivity ->
+            { connectivity?.activeNetwork?.let(connectivity::getNetworkCapabilities)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }
+        },
+    private val retryJitterMs: () -> Long = { kotlin.random.Random.nextLong(60_001L) }
 ) {
     constructor(
         context: Context,
@@ -75,6 +86,9 @@ class WeatherManager internal constructor(
         get() = weatherReducerState.fahrenheit
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
+    @Volatile private var ultimoIntentoElapsedMs = 0L
+    @Volatile private var retryAfterElapsedMs = 0L
+    private var failureCount = 0
 
     private val requestMutex = Mutex()
     private var activeRequest: ActiveRequest? = null
@@ -261,19 +275,31 @@ class WeatherManager internal constructor(
                         }
                     }
                     if (sameRequest) return@withLock
-                    if (!WeatherPolicy.puedePedir(nowMs(), ultimaConsultaOkMs, ultimoIntentoMs,
+                    if (!JancarMcuEventMonitor.state.value.powerAwake || !networkAvailable() ||
+                        elapsedNowMs() < retryAfterElapsedMs) return@withLock
+                    if (!WeatherPolicy.puedePedir(elapsedNowMs(), 0L, ultimoIntentoElapsedMs,
                             throttleMs, ignorarThrottle ||
                                 (destination.configured && lastAttemptCoordinates != coordinates))) return@withLock
 
-                    val job = scope.launch(start = CoroutineStart.LAZY) {
+                    val job = scope.launch(start = CoroutineStart.LAZY) request@ {
+                        val power = JancarMcuEventMonitor.state.value
+                        if (!power.powerAwake || !networkAvailable()) return@request
+                        val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
+                            JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
+                            this@request.cancel()
+                        }
                         try {
                             registrarIntento(coordinates)
-                            realizarConsultaApi(coordinates.latitude, coordinates.longitude)
+                            realizarConsultaApi(coordinates.latitude, coordinates.longitude, power.powerRevision)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            failureCount = (failureCount + 1).coerceAtMost(3)
+                            retryAfterElapsedMs = elapsedNowMs() + WeatherPolicy.retryDelayMs(failureCount, retryJitterMs())
                             Log.e("WeatherManager", "Error red (Túnel/Señal): ${e.message}")
                             marcarEstadoActualComoCacheSiViejo()
+                        } finally {
+                            powerObserver.cancel()
                         }
                     }
                     activeRequest = ActiveRequest(coordinates, job)
@@ -312,10 +338,18 @@ class WeatherManager internal constructor(
         }
     }
 
-    private suspend fun realizarConsultaApi(lat: Double, lon: Double) {
+    private suspend fun realizarConsultaApi(lat: Double, lon: Double, powerRevision: Long) {
+        fun ensureCurrentPower() {
+            if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != powerRevision })
+                throw CancellationException("Weather power session ended")
+        }
+        ensureCurrentPower()
         // La lectura se obtiene antes de geocodificar; un fallo de red evita esa consulta.
         val rawData = apiClient.fetch(lat, lon).getOrThrow()
-        if (!scope.isActive) return
+        currentCoroutineContext().ensureActive()
+        ensureCurrentPower()
+        failureCount = 0
+        retryAfterElapsedMs = 0L
         lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
 
         val newState = WeatherStateFactory.fromApi(
@@ -328,23 +362,28 @@ class WeatherManager internal constructor(
         )
 
         val generation = withContext(mainDispatcher) {
+            ensureCurrentPower()
             aplicarNuevoEstadoApi(newState)
         }
         currentCoroutineContext().ensureActive()
+        ensureCurrentPower()
         guardarEnCache(newState, WeatherLocationPolicy.Coordinates(lat, lon))
 
         // The request remains active while resolving: no overlapping API/cache writers.
         // The reading is already visible and survives a failed or canceled geocoder.
+        ensureCurrentPower()
         val city = cityResolver.resolve(lat, lon)
         currentCoroutineContext().ensureActive()
         if (city == "--" || city == newState.cityName) return
         val accepted = withContext(mainDispatcher) {
+            ensureCurrentPower()
             val previous = weatherReducerState
             val next = reducirEstado(WeatherStateReducer.Event.CityResolved(generation, city))
             publicarEstadoActual()
             next != previous && next.apiGeneration == generation
         }
         currentCoroutineContext().ensureActive()
+        ensureCurrentPower()
         if (accepted) cacheStore.saveCity(city)
     }
 
@@ -357,6 +396,7 @@ class WeatherManager internal constructor(
     private fun registrarIntento(coordinates: WeatherLocationPolicy.Coordinates) {
         val now = nowMs()
         ultimoIntentoMs = now
+        ultimoIntentoElapsedMs = elapsedNowMs()
         lastAttemptCoordinates = coordinates
         cacheStore.recordAttempt(now, coordinates)
     }
@@ -365,6 +405,7 @@ class WeatherManager internal constructor(
         val now = newState.updatedAtMs
         ultimaConsultaOkMs = now
         ultimoIntentoMs = now
+        ultimoIntentoElapsedMs = elapsedNowMs()
         cacheStore.saveSuccess(newState, coordinates)
     }
 
@@ -384,6 +425,11 @@ class WeatherManager internal constructor(
         val record = cacheStore.load()
         ultimaConsultaOkMs = record?.lastFetchMs ?: 0L
         ultimoIntentoMs = cacheStore.lastAttemptMs()
+        val wallNow = nowMs()
+        val activityMs = listOf(ultimaConsultaOkMs, ultimoIntentoMs).filter {
+            it > 0L && it - wallNow <= ClockSanity.DEFAULT_TOLERANCE_MS
+        }.maxOrNull()
+        ultimoIntentoElapsedMs = activityMs?.let { elapsedNowMs() - (wallNow - it) }?.coerceAtLeast(0L) ?: 0L
         lastFetchCoordinates = record?.coordinates
         // Legacy successful caches have no separate attempt coordinates.
         lastAttemptCoordinates = cacheStore.lastAttemptCoordinates() ?: record?.coordinates
