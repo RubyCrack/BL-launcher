@@ -291,12 +291,24 @@ internal class HomeTelemetryCoordinator {
     }
 
     private fun onMcuStateChanged(state: McuState) {
-        if (activity == null) return
+        val owner = activity ?: return
         if (powerAwake != state.powerAwake) {
             powerAwake = state.powerAwake
-            if (!powerAwake) pauseSensors() else {
-                if (sensorsRequested) startSensors()
-                if (fusionRequested) startFusion()
+            val map = owner.mapPresentationController.manager
+            if (!powerAwake) {
+                BestEffortCleanupRunner.run({ map?.pausar() }, ::pauseSensors)?.let {
+                    android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
+                }
+            } else {
+                BestEffortCleanupRunner.run(
+                    {
+                        if (map != null && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                            owner.findViewById<android.view.View>(com.ruben.launcherruby.R.id.mapView)?.isShown == true &&
+                            !state.reverseActive) map.reanudar()
+                    },
+                    { if (sensorsRequested) startSensors() },
+                    { if (fusionRequested) startFusion() }
+                )?.let { android.util.Log.w("HomeTelemetry", "Could not resume all map resources", it) }
             }
         }
         // El flush del log en ACC OFF se dispara desde JancarMcuEventMonitor (monitor de proceso),

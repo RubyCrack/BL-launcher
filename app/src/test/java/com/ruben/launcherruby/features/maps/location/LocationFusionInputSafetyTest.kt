@@ -4,6 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocationFusionInputSafetyTest {
+    @Test fun searchingGnssCannotAnchorOrMoveTheReliablePositionAndHeading() {
+        val empty = LocationFusionEngine()
+        assertNull(empty.onGpsFix(0.0, 0.0, 5f, 180f, true, 1_000L,
+            quality = GnssFixQuality.SEARCHING))
+        assertNotNull(empty.onGpsFix(40.0, -3.0, 5f, 90f, true, 1_000L,
+            quality = GnssFixQuality.LOCKED))
+
+        val engine = anchored()
+        val searching = requireNotNull(engine.onGpsFix(0.0, 0.0, 5f, 270f, true, 2_000L,
+            quality = GnssFixQuality.SEARCHING))
+        assertEquals(LocationFusionEngine.Source.HOLD, searching.source)
+        assertEquals(40.0, searching.lat, 0.0)
+        assertEquals(-3.0, searching.lng, 0.0)
+        assertEquals(90f, searching.headingDeg, 0f)
+        val expired = engine.tick(now = 13_001L)
+        assertEquals(LocationFusionEngine.Source.HOLD, expired.source)
+    }
+
+    @Test fun inaccurateTunnelSamplesNeverMoveOrRotateTheLastReliableFix() {
+        val engine = anchored()
+        repeat(15) { index ->
+            val now = 2_000L + index * 1_000L
+            val result = requireNotNull(engine.onGpsFix(0.0, 0.0, 150f, 270f, true, now))
+            assertEquals(LocationFusionEngine.Source.HOLD, result.source)
+            assertEquals(40.0, result.lat, 0.0)
+            assertEquals(-3.0, result.lng, 0.0)
+            assertEquals(90f, result.headingDeg, 0f)
+        }
+        assertEquals(LocationFusionEngine.Source.HOLD, engine.tick(now = 17_001L).source)
+    }
+
     private fun anchored(bearing: Float? = 90f) = LocationFusionEngine().apply {
         onVehicleSpeed(10f, true)
         assertNotNull(onGpsFix(40.0, -3.0, 5f, bearing, bearing != null, 1_000L))

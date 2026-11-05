@@ -136,6 +136,7 @@ class MapManager(
 
     fun iniciar() = surfaceController.start()
     fun reanudar() {
+        if (!com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) return
         setZoomDinamico(prefsManager.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM))
         surfaceController.resume()
         cameraController.resume()

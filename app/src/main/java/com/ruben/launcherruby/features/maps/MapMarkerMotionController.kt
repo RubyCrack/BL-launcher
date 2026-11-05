@@ -3,7 +3,9 @@ package com.ruben.launcherruby.features.maps
 import android.animation.ValueAnimator
 import android.location.Location
 import android.os.SystemClock
-import android.view.animation.LinearInterpolator
+import android.os.Handler
+import android.os.Looper
+import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
 import com.google.android.gms.maps.GoogleMap
@@ -89,30 +91,37 @@ private object AndroidMapMarkerAnimatorFactory : MapMarkerAnimatorFactory {
 
 private class AndroidMapMarkerAnimator(
     defaultDurationMs: Long,
-    onFrame: (Float) -> Unit
+    private val onFrame: (Float) -> Unit
 ) : MapMarkerAnimator {
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = defaultDurationMs
-        interpolator = LinearInterpolator()
-        repeatCount = ValueAnimator.INFINITE
-        addUpdateListener { valueAnimator -> onFrame(valueAnimator.animatedFraction) }
-    }
-
-    override var duration: Long
-        get() = animator.duration
-        set(value) {
-            animator.duration = value
+    private val handler = Handler(Looper.getMainLooper())
+    private var running = false
+    private var released = false
+    var frameIntervalMs: () -> Long = { ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS }
+    private val frame = object : Runnable {
+        override fun run() {
+            if (!running) return
+            onFrame(0f) // The controller resolves progress from its monotonic segment clock.
+            if (running) handler.postDelayed(this, frameIntervalMs().coerceAtLeast(ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS))
         }
+    }
+    override var duration: Long = defaultDurationMs
 
     override val animationsEnabled: Boolean
         get() = ValueAnimator.areAnimatorsEnabled()
 
-    override fun start() = animator.start()
-    override fun cancel() = animator.cancel()
+    override fun start() {
+        if (running || released) return
+        running = true
+        handler.post(frame)
+    }
+    override fun cancel() {
+        running = false
+        handler.removeCallbacks(frame)
+    }
 
     override fun release() {
-        animator.removeAllUpdateListeners()
-        animator.cancel()
+        released = true
+        cancel()
     }
 }
 
@@ -157,7 +166,7 @@ internal class MapMarkerMotionController(
     private val animator = animatorFactory.create(
         defaultAnimationDurationMs,
         ::renderFrame
-    )
+    ).also { if (it is AndroidMapMarkerAnimator) it.frameIntervalMs = publicationIntervalMs }
 
     fun pause() {
         if (paused) return

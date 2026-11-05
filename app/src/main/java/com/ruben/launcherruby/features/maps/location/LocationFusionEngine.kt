@@ -98,7 +98,7 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         hasBearing: Boolean, nowMs: Long, quality: GnssFixQuality? = null,
         sampledAtMs: Long = nowMs
     ): Fix? {
-        if (lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
+        if (quality == GnssFixQuality.SEARCHING || lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
             !accuracyM.isFinite() || accuracyM < 0f ||
             (hasBearing && bearingDeg?.isFinite() != true) ||
             !gpsAdmissionGate.accepts(sampledAtMs, nowMs)

@@ -18,9 +18,49 @@ import org.junit.Test
 import sun.misc.Unsafe
 
 class HomeTelemetryCoordinatorTest {
+    @Test fun failedMapPauseStillStopsTheFusionTickerOnAccOff() {
+        val coordinator = HomeTelemetryCoordinator()
+        val home = allocate<HomeActivity>()
+        val presentation = allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>()
+        val manager = io.mockk.mockk<com.ruben.launcherruby.features.maps.MapManager>(relaxed = true)
+        io.mockk.every { manager.pausar() } throws IllegalStateException("SDK pause failed")
+        setField(presentation, "manager", manager)
+        setField(home, "mapPresentationController", presentation)
+        coordinator.attach(home)
+        val ticker = RecordingTicker()
+        setField(coordinator, "fusionController", fusion(ticker))
+        io.mockk.mockkStatic(android.util.Log::class)
+        io.mockk.every { android.util.Log.w(any(), any<String>(), any<Throwable>()) } returns 0
+        try {
+            coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
+                .apply { isAccessible = true }.invoke(coordinator, McuState(powerAwake = false))
+            assertEquals(1, ticker.removals)
+        } finally {
+            coordinator.detach()
+            io.mockk.unmockkStatic(android.util.Log::class)
+        }
+    }
+
+    @Test fun accOffPausesTheAttachedMapWithoutWaitingForActivityPause() {
+        val coordinator = HomeTelemetryCoordinator()
+        val home = allocate<HomeActivity>()
+        val presentation = allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>()
+        val manager = io.mockk.mockk<com.ruben.launcherruby.features.maps.MapManager>(relaxed = true)
+        setField(presentation, "manager", manager)
+        setField(home, "mapPresentationController", presentation)
+        coordinator.attach(home)
+        val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
+            .apply { isAccessible = true }
+        method.invoke(coordinator, McuState(powerAwake = false))
+        io.mockk.verify(exactly = 1) { manager.pausar() }
+        coordinator.detach()
+    }
+
     @Test fun accOffStopsExistingSensorsWithoutStartingMissingControllers() {
         val coordinator = HomeTelemetryCoordinator()
-        coordinator.attach(allocate())
+        val home = allocate<HomeActivity>()
+        setField(home, "mapPresentationController", allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>())
+        coordinator.attach(home)
         val ticker = RecordingTicker()
         setField(coordinator, "fusionController", fusion(ticker))
         val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)

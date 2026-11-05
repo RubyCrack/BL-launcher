@@ -422,7 +422,8 @@ class LocationFusionEngineTest {
             12_000L,
             quality = GnssFixQuality.SEARCHING
         )!!
-        assertEquals(FusionState.GPS_WEAK, searchingFix.state)
+        assertEquals(Source.HOLD, searchingFix.source)
+        assertEquals(FusionState.NO_POSITION, searchingFix.state)
 
         val prediction = e.predict(
             speedSample = SpeedSample(10f, SpeedSource.CAN, sampledAtMs = 13_001L),

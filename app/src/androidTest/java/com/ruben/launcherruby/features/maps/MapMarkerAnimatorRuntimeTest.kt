@@ -1,11 +1,7 @@
 package com.ruben.launcherruby.features.maps
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Uses the platform animator; marker writes are counted without starting the Maps renderer. */
+/** Uses the bounded Main ticker without starting the Maps renderer. */
 @RunWith(AndroidJUnit4::class)
 class MapMarkerAnimatorRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -26,52 +22,40 @@ class MapMarkerAnimatorRuntimeTest {
     @Test fun calmBudgetPreservesTheExactFinalPose() = measure(200L)
 
     private fun measure(intervalMs: Long) = Fixture(intervalMs).use { f ->
-        val scale = Settings.Global.getFloat(instrumentation.targetContext.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        org.junit.Assume.assumeTrue("This bounded runtime probe supports animation scales 0 through 10",
-            scale.isFinite() && scale in 0f..10f)
         val completed = CountDownLatch(1)
-        var callbacks = 0
+        val deadlineMs = android.os.SystemClock.elapsedRealtime() + 3_000L
         f.main {
-            f.animator.addUpdateListener { callbacks++ }
-            f.animator.addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) { completed.countDown() }
-            })
             f.controller.update(DESTINATION, 90f, 10f, 1_000L)
-            if (!ValueAnimator.areAnimatorsEnabled()) completed.countDown()
+            val handler = Handler(Looper.getMainLooper())
+            val check = object : Runnable {
+                override fun run() {
+                    if (!f.isRunning() || android.os.SystemClock.elapsedRealtime() >= deadlineMs) completed.countDown()
+                    else handler.postDelayed(this, 50L)
+                }
+            }
+            handler.post(check)
         }
-        assertTrue("Native animation did not finish", completed.await((1_000f * scale).toLong() + 3_000L, TimeUnit.MILLISECONDS))
+        assertTrue("Bounded animation did not settle", completed.await(4, TimeUnit.SECONDS))
         f.main {
             assertEquals(DESTINATION, f.marker.position)
             assertEquals(90f, f.marker.rotation, 0f)
-            if (ValueAnimator.areAnimatorsEnabled()) assertTrue(callbacks >= f.marker.positionWrites)
-            assertFalse(f.animator.isStarted)
-            Log.i("MapAnimatorProbe", "intervalMs=$intervalMs callbacks=$callbacks positionWrites=${f.marker.positionWrites} rotationWrites=${f.marker.rotationWrites} finalFraction=${f.animator.animatedFraction}")
+            assertFalse(f.isRunning())
+            Log.i("MapAnimatorProbe", "intervalMs=$intervalMs positionWrites=${f.marker.positionWrites} rotationWrites=${f.marker.rotationWrites}")
         }
     }
 
     @Test fun pauseCancelsTheNativeAnimatorAndResumePublishesTheLatestTarget() = Fixture(50L).use { f ->
         val paused = CountDownLatch(1)
-        var pauseRequested = false
-        var enabled = false
-        f.main { enabled = ValueAnimator.areAnimatorsEnabled() }
-        org.junit.Assume.assumeTrue("This pause exercise requires animations enabled", enabled)
         f.main {
-            f.animator.addUpdateListener {
-                if (!pauseRequested && it.animatedFraction > 0f) {
-                    pauseRequested = true
-                    Handler(Looper.getMainLooper()).post {
-                        f.controller.pause()
-                        paused.countDown()
-                    }
-                }
-            }
             f.controller.update(DESTINATION, 90f, 10f, 2_000L)
+            Handler(Looper.getMainLooper()).postDelayed({
+                f.controller.pause()
+                paused.countDown()
+            }, 100L)
         }
         assertTrue(paused.await(3, TimeUnit.SECONDS))
         f.main {
-            assertFalse(f.animator.isStarted)
-            assertFalse(f.animator.isRunning)
+            assertFalse(f.isRunning())
             val position = f.marker.position
             val writes = f.marker.positionWrites
             f.controller.update(LATEST, 180f, 10f, 1_000L)
@@ -80,14 +64,14 @@ class MapMarkerAnimatorRuntimeTest {
             f.controller.resume()
             assertEquals(LATEST, f.marker.position)
             assertEquals(180f, f.marker.rotation, 0f)
-            assertFalse(f.animator.isStarted)
+            assertFalse(f.isRunning())
         }
     }
 
     private inner class Fixture(intervalMs: Long) : AutoCloseable {
         val marker = CountingMarker()
         lateinit var controller: MapMarkerMotionController
-        lateinit var animator: ValueAnimator
+        lateinit var animator: MapMarkerAnimator
         init {
             main {
                 controller = MapMarkerMotionController(
@@ -99,14 +83,15 @@ class MapMarkerAnimatorRuntimeTest {
                     defaultAnimationDurationMs = 950L, publicationIntervalMs = { intervalMs })
                 controller.update(ORIGIN, 0f, 10f, 950L)
                 val owner = controller.javaClass.getDeclaredField("animator").apply { isAccessible = true }.get(controller)
-                animator = owner.javaClass.getDeclaredField("animator").apply { isAccessible = true }.get(owner) as ValueAnimator
+                animator = owner as MapMarkerAnimator
             }
         }
         fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
-        override fun close() = main {
-            animator.removeAllListeners()
-            controller.release()
+        fun isRunning(): Boolean = animator.javaClass.getDeclaredField("running").run {
+            isAccessible = true
+            getBoolean(animator)
         }
+        override fun close() = main { controller.release() }
     }
 
     private class CountingMarker : MapMarkerHandle {

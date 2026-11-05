@@ -11,6 +11,15 @@ class MapMarkerFrameResolverTest {
         movementThresholdDegrees = 2.7e-6
     )
 
+    @Test fun northCrossingUsesTenDegreeArcInBothDirections() {
+        val frame = MapMarkerFrame()
+        for ((from, to, quarter) in listOf(Triple(355f, 5f, 357.5f), Triple(5f, 355f, 2.5f))) {
+            resolver.resolveInto(frame, 40.0, -3.0, 40.0, -3.0, from, to, 0.25f,
+                from, 40.0, -3.0)
+            assertEquals(quarter, frame.bearing, 0.001f)
+        }
+    }
+
     @Test
     fun resolveInto_reusesCallerOwnedFrame() {
         val frame = MapMarkerFrame()
