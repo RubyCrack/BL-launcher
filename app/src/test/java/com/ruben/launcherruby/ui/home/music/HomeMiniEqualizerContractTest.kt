@@ -42,7 +42,7 @@ class HomeMiniEqualizerContractTest {
 
         assertTrue(
             "MiniEqualizerView should use a 33 ms frame interval",
-            viewSource.contains("private const val FRAME_INTERVAL_MS = 33L")
+            viewSource.contains("private const val FRAME_INTERVAL_MS = com.ruben.launcherruby.core.thermal.ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS")
         )
         assertTrue(
             "Continuous frames should use the cancellable budgeted scheduler",

@@ -3,11 +3,11 @@ package com.ruben.launcherruby.ui.views
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
@@ -202,13 +202,14 @@ class CircularGaugeView @JvmOverloads constructor(
     }
 
     // ── ANIMADORES ───────────────────────────────────────────────────────
-    private val calibrationInterpolator = DecelerateInterpolator()
+    private val calibrationInterpolator = UiMotionInterpolators.automotive
 
     private val calibrationAnimator: ValueAnimator =
         ValueAnimator.ofFloat(0f, 100f, 0f).apply {
             duration     = 1800
             interpolator = calibrationInterpolator
             addUpdateListener {
+                if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
                 needleValue = it.animatedValue as Float
                 frameScheduler.request()
             }
@@ -254,7 +255,7 @@ class CircularGaugeView @JvmOverloads constructor(
     private fun canRender(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
-    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null
+    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null && ValueAnimator.areAnimatorsEnabled()
 
     private fun syncMotionVisibility() {
         val visible = canAnimate()
@@ -335,6 +336,7 @@ class CircularGaugeView @JvmOverloads constructor(
         // Keep the reading intact; onDraw limits only the dial geometry.
         if (value == targetValue) return
         targetValue = value
+        if (!canAnimate()) { syncMotionVisibility(); needleValue = targetValue }
         if (!isCalibrating) frameScheduler.request()
     }
 

@@ -18,6 +18,42 @@ import org.junit.Test
 import sun.misc.Unsafe
 
 class HomeTelemetryCoordinatorTest {
+    @Test fun failedPowerOutputStillStopsFusionOnAccOff() {
+        val coordinator = HomeTelemetryCoordinator()
+        val home = allocate<HomeActivity>()
+        setField(home, "mapPresentationController", allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>())
+        coordinator.attach(home, HomeTelemetryCoordinator.Output(onPowerChanged = { error("Output failed") }))
+        val ticker = RecordingTicker()
+        setField(coordinator, "fusionController", fusion(ticker))
+        io.mockk.mockkStatic(android.util.Log::class)
+        io.mockk.every { android.util.Log.w(any(), any<String>(), any<Throwable>()) } returns 0
+        try {
+            coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
+                .apply { isAccessible = true }.invoke(coordinator, McuState(powerAwake = false))
+            assertEquals(1, ticker.removals)
+        } finally {
+            coordinator.detach()
+            io.mockk.unmockkStatic(android.util.Log::class)
+        }
+    }
+
+    @Test fun powerOutputForwardsOnlyTransitionsAndStopsAfterDetach() {
+        val coordinator = HomeTelemetryCoordinator()
+        val home = allocate<HomeActivity>()
+        setField(home, "mapPresentationController", allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>())
+        val received = mutableListOf<Boolean>()
+        coordinator.attach(home, HomeTelemetryCoordinator.Output(onPowerChanged = { received += it }))
+        val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
+            .apply { isAccessible = true }
+        method.invoke(coordinator, McuState(powerAwake = false))
+        method.invoke(coordinator, McuState(powerAwake = false, brakeActive = true))
+        method.invoke(coordinator, McuState(powerAwake = true))
+        assertEquals(listOf(false, true), received)
+        coordinator.detach()
+        method.invoke(coordinator, McuState(powerAwake = false))
+        assertEquals(listOf(false, true), received)
+    }
+
     @Test fun failedMapPauseStillStopsTheFusionTickerOnAccOff() {
         val coordinator = HomeTelemetryCoordinator()
         val home = allocate<HomeActivity>()

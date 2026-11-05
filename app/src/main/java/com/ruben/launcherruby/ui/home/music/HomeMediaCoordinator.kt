@@ -334,7 +334,7 @@ internal class HomeMediaCoordinator {
             openApp = { musicManager.abrirAppManualmente(it) }
         ).also { spotifyLibraryControllerRef = it }
     private fun radioWaveEnvironment(): HomeRadioWaveController.Environment = HomeRadioWaveController.Environment(
-        hostAvailable = !isHostGone(),
+        hostAvailable = !isHostGone() && com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake,
         startupMotionAllowed = output?.startupMotionAllowed?.invoke() == true,
         ambientMotionEnabled = prefsCache.motion.ambient,
         suppressedBySpeed = output?.motionSuppressedBySpeed?.invoke() == true,
@@ -349,7 +349,7 @@ internal class HomeMediaCoordinator {
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
         val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
-            hostResumed = hostResumed,
+            hostResumed = hostResumed && com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake,
             startupMotionAllowed = output?.startupMotionAllowed?.invoke() == true,
             ambientMotionEnabled = prefsCache.motion.ambient,
             thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,

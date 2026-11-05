@@ -87,6 +87,12 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     private val animRunnable: Runnable = Runnable {
         if (!animadorActivo) return@Runnable
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
+            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) {
+            recomputarAnimador()
+            invalidate()
+            return@Runnable
+        }
 
         val ahora = android.os.SystemClock.uptimeMillis()
         val durationMs = if (canvasMode) canvasDurationMs else NORMAL_DURACION_MS
@@ -346,7 +352,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     private fun recomputarAnimador() {
         setAnimadorActivo(
             AnimatedGradientAnimationPolicy.shouldAnimate(
-                animationDesired = animadorDeseado && !staticPresentation,
+                animationDesired = animadorDeseado && !staticPresentation && android.animation.ValueAnimator.areAnimatorsEnabled() &&
+                    com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake,
                 attachedToWindow = isAttachedToWindow,
                 windowVisible = windowVisibility == VISIBLE,
                 viewVisible = isShown

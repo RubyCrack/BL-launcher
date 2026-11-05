@@ -3,11 +3,11 @@ package com.ruben.launcherruby.ui.views
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
@@ -218,14 +218,14 @@ class AngularTachoView @JvmOverloads constructor(
     // Once real RPM arrive, zero is a real reading rather than permission for a demo.
     private var demoAllowed = true
 
-    private val smoothInterpolator = AccelerateDecelerateInterpolator()
+    private val smoothInterpolator = UiMotionInterpolators.automotive
 
     // FIX-A (v14.0): calibrationAnimator como campo de clase; nunca se alloca dos veces.
     private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, MAX_RPM, 0f).apply {
         duration     = 1800L
         interpolator = smoothInterpolator
         addUpdateListener {
-            if (!canAnimate()) return@addUpdateListener
+            if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
             val newRpm = it.animatedValue as Float
             rpmDisplay = newRpm
             // FIX-J (v14.2): ídem para calibración.
@@ -316,7 +316,7 @@ class AngularTachoView @JvmOverloads constructor(
     private fun canRender(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
-    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null
+    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null && ValueAnimator.areAnimatorsEnabled()
 
     private fun syncMotionVisibility() {
         val visible = canAnimate()
@@ -567,6 +567,11 @@ class AngularTachoView @JvmOverloads constructor(
             }
         }
 
+        if (!canAnimate() && rpmDisplay != rpmTarget) {
+            rpmDisplay = rpmTarget
+            fillPathDirty = true
+        }
+
         // FIX-J (v14.2): reconstruir paths sucios antes de dibujar.
         // Solo ocurre cuando rpmDisplay o rpmPeak han cambiado desde el
         // último frame; en frames sin cambio es un simple test de bool.
@@ -710,7 +715,7 @@ class AngularTachoView @JvmOverloads constructor(
             repeatCount  = ValueAnimator.INFINITE
             interpolator = smoothInterpolator
             addUpdateListener {
-                if (!canAnimate()) return@addUpdateListener
+                if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
                 rpmDisplay = it.animatedValue as Float
                 fillPathDirty = true   // FIX-J (v14.2)
                 frameScheduler.request()

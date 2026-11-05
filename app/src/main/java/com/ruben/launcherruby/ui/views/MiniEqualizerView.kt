@@ -58,7 +58,8 @@ class MiniEqualizerView @JvmOverloads constructor(
     private var frameScheduled = false
     private val frameRunnable = Runnable {
         frameScheduled = false
-        if (canAnimate()) invalidate()
+        if (!canAnimate()) staticHeights().copyInto(currentHeights)
+        invalidate()
     }
 
     /** null freezes the indicator without changing its playback state. */
@@ -69,7 +70,8 @@ class MiniEqualizerView @JvmOverloads constructor(
         syncAnimation()
     }
 
-    private fun canAnimate(): Boolean = playbackMotionAllowed && frameIntervalMs != null &&
+    private fun canAnimate(): Boolean = isPlaying && android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake && playbackMotionAllowed && frameIntervalMs != null &&
         isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
     private fun cancelFrame() {
@@ -222,7 +224,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         private const val BAR_COUNT = 3
         private val FREQUENCIES = doubleArrayOf(3.2, 4.4, 3.8)
         private val PHASES = doubleArrayOf(0.0, 1.8, 3.6)
-        private const val FRAME_INTERVAL_MS = 33L
+        private const val FRAME_INTERVAL_MS = com.ruben.launcherruby.core.thermal.ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
         private const val DEFAULT_COLOR = 0xFF4CAF50.toInt()
     }
 }

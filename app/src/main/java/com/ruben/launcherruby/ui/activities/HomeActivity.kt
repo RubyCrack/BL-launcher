@@ -232,6 +232,22 @@ class HomeActivity : AppCompatActivity() {
             },
             onRadarRecordsUpdated = { mapManager?.updateRadarRecords(it) },
             onRadarLocation = { mapManager?.animateNearbyRadar(it) },
+            onPowerChanged = { awake ->
+                if (!awake) {
+                    com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+                        { dashboardCoordinator.needleSweepControllerRef?.cancelAndRestore() },
+                        { mediaCoordinator.radioWaveController.ocultar() },
+                        { views.animatedBackground?.pausarAnimador() },
+                        { views.musicAnimatedBackground?.pausarAnimador() },
+                        { views.phoneAnimatedBackground?.pausarAnimador() },
+                        { (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)?.setAnimationBudget(null) }
+                    )?.let { throw it }
+                } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    dashboardCoordinator.themeMotionController.applyMotionPreference()
+                    mediaCoordinator.updateMiniEqualizerMotion()
+                    mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
+                }
+            },
             onReverseChanged = dashboardCoordinator::aplicarEstadoMarchaAtras))
         bindDashboardPresentation(savedInstanceState)
     }

@@ -4,11 +4,10 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ValueAnimator
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.DecelerateInterpolator
+import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 
-internal data class NeedleSweepReading(val rpm: Int, val speed: Int)
+internal data class NeedleSweepReading(var rpm: Int, var speed: Int)
 
 /** Owns the one-shot startup gauge animation and its cancellation-safe completion. */
 internal class HomeNeedleSweepController(
@@ -25,25 +24,25 @@ internal class HomeNeedleSweepController(
     private var animatorSet: AnimatorSet? = null
 
     fun start(): Boolean {
-        if (hasPerformedSweep || isHostDestroyed() || !canAnimate()) return false
+        if (hasPerformedSweep || isHostDestroyed() || !canAnimate() || !ValueAnimator.areAnimatorsEnabled()) return false
         hasPerformedSweep = true
         isActive = true
 
         var wasCancelled = false
         val sweepUp = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = SWEEP_UP_DURATION_MS
-            interpolator = AccelerateDecelerateInterpolator()
+            interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
-                if (!canAnimate()) { cancelAndRestore(); return@addUpdateListener }
+                if (!canAnimate() || !ValueAnimator.areAnimatorsEnabled()) { cancelAndRestore(); return@addUpdateListener }
                 val fraction = animator.animatedValue as Float
                 applyValues((MAX_RPM * fraction).toInt(), currentReading()?.speed ?: 0)
             }
         }
         val sweepDown = ValueAnimator.ofFloat(1f, 0f).apply {
             duration = SWEEP_DOWN_DURATION_MS
-            interpolator = DecelerateInterpolator()
+            interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
-                if (!canAnimate()) { cancelAndRestore(); return@addUpdateListener }
+                if (!canAnimate() || !ValueAnimator.areAnimatorsEnabled()) { cancelAndRestore(); return@addUpdateListener }
                 val fraction = animator.animatedValue as Float
                 val reading = currentReading()
                 val rpm = (MAX_RPM * fraction).toInt().coerceAtLeast(reading?.rpm ?: 0)

@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.views
 
 import android.animation.ValueAnimator
+import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,7 +13,6 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
@@ -158,7 +158,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private fun canRender(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
-    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null
+    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null && ValueAnimator.areAnimatorsEnabled()
 
     private fun stopMotion() {
         speedAnimator?.cancel()
@@ -254,9 +254,9 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             decision.toFraction,
         ).apply {
             duration = decision.durationMs
-            interpolator = DecelerateInterpolator()
+            interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
-                if (!canAnimate()) return@addUpdateListener
+                if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
                 renderedNeedleFraction = animator.animatedValue as Float
                 frameScheduler.request()
             }
@@ -286,9 +286,9 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         bearingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 280L
-            interpolator = DecelerateInterpolator()
+            interpolator = UiMotionInterpolators.automotive
             addUpdateListener { anim ->
-                if (!canAnimate()) return@addUpdateListener
+                if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
                 val fraction = anim.animatedFraction
                 renderedBearing = ClassicCompassTapeResolver.interpolate(start, normalizedTarget, fraction)
                 frameScheduler.request()

@@ -16,6 +16,7 @@ import androidx.core.view.isVisible
 import com.ruben.launcherruby.features.music.AudioEnergyFilter
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -64,7 +65,7 @@ class RadioWaveView @JvmOverloads constructor(
         private const val BAR_COUNT    = 24
         private const val GAP_RATIO    = 0.30f
         private const val PHASE_STEP   = 0.06f
-        private const val DEFAULT_FRAME_INTERVAL_MS = 33L
+        private const val DEFAULT_FRAME_INTERVAL_MS = com.ruben.launcherruby.core.thermal.ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
         private const val CAPTURE_PROBE_MS = 5_000L
         private const val BASE_FRAME_MS = 16.6667f
 
@@ -164,10 +165,15 @@ class RadioWaveView @JvmOverloads constructor(
     @Volatile private var fftData: ByteArray? = null
 
     private var cachedHalfSize = 0
-    private var visualizer: Visualizer? = null
+    @Volatile private var visualizer: Visualizer? = null
     private var visualizerFailedUntilStop = false
     private val fftFrameCount = AtomicInteger()
     private val energyFrameCount = AtomicInteger()
+    private val captureStopPending = AtomicBoolean()
+    private val captureStopRunnable = Runnable {
+        captureStopPending.set(false)
+        detener()
+    }
     private val captureSummaryRunnable = Runnable {
         if (mode == Mode.VISUALIZER && isRenderingVisible()) {
             CanBusDiagnosticLogger.log(
@@ -196,7 +202,7 @@ class RadioWaveView @JvmOverloads constructor(
     fun setFrameIntervalMs(intervalMs: Long) {
         require(intervalMs > 0L) { "intervalMs must be positive" }
         if (frameIntervalMs == intervalMs) return
-        frameIntervalMs = intervalMs
+        frameIntervalMs = intervalMs.coerceAtLeast(DEFAULT_FRAME_INTERVAL_MS)
         lastDrawTime = 0L
         lastSimFrameTime = 0L
         cancelPendingVisualizerFrame()
@@ -266,6 +272,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun iniciarConVisualizer(audioSessionId: Int) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) { detener(); return }
         if (visualizerFailedUntilStop) return
         if (mode == Mode.VISUALIZER && visualizer != null) {
             visibility = VISIBLE
@@ -299,6 +306,12 @@ class RadioWaveView @JvmOverloads constructor(
                 object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(vis: Visualizer, w: ByteArray, s: Int) = Unit
                     override fun onFftDataCapture(vis: Visualizer, fft: ByteArray, s: Int) {
+                        if (visualizer !== vis) return
+                        if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
+                            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) {
+                            if (captureStopPending.compareAndSet(false, true)) post(captureStopRunnable)
+                            return
+                        }
                         // FIX-RACE (v5.5): releaseVisualizer() puede nullificar los buffers
                         // mientras llega un callback tardío desde el hilo del HAL de audio.
                         val a = fftBufA ?: return
@@ -342,6 +355,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun iniciar() {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) { detener(); return }
         visualizerFailedUntilStop = false
         if (mode == Mode.SIMULATED) {
             visibility = VISIBLE
@@ -359,6 +373,8 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun detener() {
+        removeCallbacks(captureStopRunnable)
+        captureStopPending.set(false)
         visualizerFailedUntilStop = false
         removeCallbacks(captureSummaryRunnable)
         mode             = Mode.STOPPED
@@ -549,7 +565,9 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private fun isRenderingVisible(): Boolean =
-        isAttachedToWindow && windowVisibility == VISIBLE && isShown
+        android.animation.ValueAnimator.areAnimatorsEnabled() &&
+            com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake &&
+            isAttachedToWindow && windowVisibility == VISIBLE && isShown
 
     private fun scheduleNextVisualizerFrame(now: Long) {
         if (pendingVisualizerFrame) return

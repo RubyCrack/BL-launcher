@@ -45,7 +45,8 @@ internal class HomeTelemetryCoordinator {
         val onGpsStatusChanged: (HomeGpsStatus) -> Unit = {},
         val onRadarRecordsUpdated: (List<RadarRecord>) -> Unit = {},
         val onRadarLocation: (Location) -> Unit = {},
-        val onReverseChanged: (Boolean) -> Unit = {}
+        val onReverseChanged: (Boolean) -> Unit = {},
+        val onPowerChanged: (Boolean) -> Unit = {}
     )
 
     private var output: Output? = null
@@ -296,11 +297,12 @@ internal class HomeTelemetryCoordinator {
             powerAwake = state.powerAwake
             val map = owner.mapPresentationController.manager
             if (!powerAwake) {
-                BestEffortCleanupRunner.run({ map?.pausar() }, ::pauseSensors)?.let {
+                BestEffortCleanupRunner.run({ output?.onPowerChanged?.invoke(false) }, { map?.pausar() }, ::pauseSensors)?.let {
                     android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
                 }
             } else {
                 BestEffortCleanupRunner.run(
+                    { output?.onPowerChanged?.invoke(true) },
                     {
                         if (map != null && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                             owner.findViewById<android.view.View>(com.ruben.launcherruby.R.id.mapView)?.isShown == true &&
