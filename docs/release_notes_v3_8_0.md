@@ -5,7 +5,7 @@ versionCode: 59
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.870 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
+> Validada con **2.908 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
 
 ---
 
@@ -24,6 +24,7 @@ versionCode: 59
 - **Fix:** Inmunidad ante fallos de E/S transitorios en metadatos, reteniendo archivos parciales (`.part`) y evitando limpiezas prematuras de caché.
 
 ### ⚡ Energía MCU, Reposo y Multimedia
+- **Fix (auditoría STR/Animaciones):** ACC_OFF cancela y restaura inmediatamente el barrido de agujas de bienvenida, oculta las ondas de radio y silencia los gradientes y ecualizadores animados para mantener un consumo estricto de 0 FPS en reposo.
 - **Fix (auditoría STR):** ACC_OFF detiene watchdog y receptores de telemetría, polling ICar y multimedia/radio, sensores GPS/fusión y sesiones de diagnóstico OBD. Al despertar se revalidan los binders; CAN/ICar conservan un listener sano y System restablece su binding sin adelantar el arranque diferido.
 - **Fix:** Los registros ICar completados se conservan individualmente: una suspensión durante el registro reanuda solo los pendientes. Las revisiones de potencia descartan resultados anteriores al reposo y las reconexiones pendientes quedan canceladas.
 - **Límite OEM:** Un IPC síncrono ya iniciado puede terminar durante ACC_OFF. No se inventan transacciones de desregistro sin contrato verificado: los listeners CAN/ICar se silencian en reposo y conservan su identidad si el binder sigue vivo.
@@ -77,6 +78,11 @@ versionCode: 59
 - **Fix:** Aislamiento de exportaciones diagnósticas SAF en ejecutor dedicado de 2 hilos con timeout de 10 s para evitar bloqueos del despachador de disco.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
+- **HMI:** Extracción de curvas cinemáticas en `UiMotionInterpolators` con interpolador automotriz inercial `PathInterpolator(0.2f, 0f, 0f, 1f)` en tacómetro y velocímetro, y `Decelerate` en micro-interacciones táctiles.
+- **Perf:** Delegación a capas aceleradas por hardware (`withLayer()`) en las animaciones de escala y traslación del dock, selector de perfiles y pestañas de ajustes.
+- **Perf:** Acotación de la animación continua de respiración de perfiles en `MainActivity` mediante `Handler` regulado por `ThermalRenderBudget`, pausándose de forma atómica en reposo STR o sobrecalentamiento.
+- **Safety:** Normalización de rotación de rumbo por arco corto (*shortest-arc interpolation*) en el velocímetro clásico, erradicando giros de 350° al cruzar el norte.
+- **A11y:** Respeto estricto al estado de animaciones del sistema (`ValueAnimator.areAnimatorsEnabled()`), aplicando fijación directa de valores (*snap*) sin ciclos de CPU residuales.
 - **HMI:** Estandarización de todos los diálogos del launcher con `LauncherDialogBuilder` (cabecera unificada, ancho al 88% y bordes redondeados).
 - **HMI:** Espaciado simétrico de 12 dp en la cuadrícula del Salpicadero Clásico y acabado carbón mate antirreflejos tintado al 4% en modo estilizado.
 - **Perf:** Purga de la capa estática de bitmaps en `CircularGaugeView` (`staticLayer`), delegando el renderizado directo al motor HWUI de Android y ahorrando memoria en el heap gráfico.
@@ -92,7 +98,7 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría 2026-11-05:** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.870 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría 2026-11-05:** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.908 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
