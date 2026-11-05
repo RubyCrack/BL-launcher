@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
@@ -36,7 +35,7 @@ class AppsAdapter(
     private val onAppClick: (AppInfo) -> Unit
 ) : ListAdapter<AppInfo, AppsAdapter.ViewHolder>(AppInfo.DIFF_CALLBACK) {
 
-    private val touchInterpolator = DecelerateInterpolator()
+    private val touchInterpolator = com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate
 
     init {
         setHasStableIds(true)
@@ -64,6 +63,10 @@ class AppsAdapter(
                 onAppClick(app)
                 itemView.animate().cancel()
                 itemView.alpha = 1f
+                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    itemView.scaleX = 1f; itemView.scaleY = 1f
+                    return@setOnClickListener
+                }
                 itemView.animate()
                     .scaleX(APP_PRESS_SCALE)
                     .scaleY(APP_PRESS_SCALE)
@@ -149,7 +152,7 @@ class AppsAdapter(
 
     private companion object {
         private const val APP_PRESS_SCALE   = 0.95f
-        private const val APP_PRESS_DOWN_MS = 55L
+        private const val APP_PRESS_DOWN_MS = 80L
         private const val APP_PRESS_UP_MS   = 85L
     }
 }

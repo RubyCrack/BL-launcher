@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.activities
 
-import android.animation.ObjectAnimator
 import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -91,12 +90,12 @@ class AppsLifecycleRuntimeTest {
         try {
             instrumentation.runOnMainSync { prefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_MEDIUM) }
             ActivityScenario.launch<MainActivity>(MainActivity.profileSelectorIntent(instrumentation.targetContext)).use { scenario ->
-                lateinit var original: ObjectAnimator
-                scenario.onActivity { original = requireNotNull(breathing(it)); assertTrue(original.isStarted) }
+                lateinit var original: Runnable
+                scenario.onActivity { original = requireNotNull(breathing(it)); assertTrue(isBreathing(it)) }
                 scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.onActivity { assertNull(breathing(it)); assertFalse(original.isStarted) }
+                scenario.onActivity { assertNull(breathing(it)); assertFalse(isBreathing(it)) }
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                scenario.onActivity { assertTrue(requireNotNull(breathing(it)).isStarted); assertNotSame(original, breathing(it)) }
+                scenario.onActivity { assertNotNull(breathing(it)); assertTrue(isBreathing(it)); assertNotSame(original, breathing(it)) }
                 scenario.moveToState(Lifecycle.State.STARTED)
                 instrumentation.runOnMainSync { prefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_OFF) }
                 scenario.moveToState(Lifecycle.State.RESUMED)
@@ -107,9 +106,13 @@ class AppsLifecycleRuntimeTest {
         }
     }
 
-    private fun breathing(activity: MainActivity): ObjectAnimator? =
+    private fun isBreathing(activity: MainActivity): Boolean =
+        MainActivity::class.java.getDeclaredField("respirandoActivo")
+            .apply { isAccessible = true }.getBoolean(activity)
+
+    private fun breathing(activity: MainActivity): Runnable? =
         MainActivity::class.java.getDeclaredField("animadorRespiracion")
-            .apply { isAccessible = true }.get(activity) as ObjectAnimator?
+            .apply { isAccessible = true }.get(activity) as Runnable?
 
     private fun motionPreferences(manager: ProfilePrefsManager): SharedPreferences =
         ProfilePrefsManager::class.java.getDeclaredMethod("prefsForKey", String::class.java)

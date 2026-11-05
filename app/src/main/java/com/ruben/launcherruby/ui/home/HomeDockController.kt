@@ -169,12 +169,12 @@ internal class HomeDockController(activity: HomeActivity) {
 
     private fun View.setBounceClickListener(action: (View) -> Unit) {
         setOnClickListener { v ->
-            if (!activity.prefsCache.motion.touch) {
+            if (!activity.prefsCache.motion.touch || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 action(v)
                 return@setOnClickListener
             }
-            v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).withLayer().withEndAction {
-                v.animate().scaleX(1f).scaleY(1f).setDuration(120).withLayer().start()
+            v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate).withLayer().withEndAction {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate).withLayer().start()
             }.start()
             action(v)
         }

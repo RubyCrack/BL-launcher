@@ -129,7 +129,7 @@ internal class SettingsTabHostController(
     }
 
     private fun animateEntry(host: View) {
-        if (!MotionSettingsManager.config(profilePrefs).transitions) {
+        if (!MotionSettingsManager.config(profilePrefs).transitions || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             host.animate().cancel()
             host.alpha = 1f
             host.translationX = 0f
@@ -141,7 +141,7 @@ internal class SettingsTabHostController(
             .alpha(1f)
             .translationX(0f)
             .setDuration(300)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+            .setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerateStrong)
             .withLayer()
             .start()
     }

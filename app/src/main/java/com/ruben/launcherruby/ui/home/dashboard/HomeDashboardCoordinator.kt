@@ -289,12 +289,16 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
 
     internal var needleSweepControllerRef: HomeNeedleSweepController? = null
+    private val needleSweepReading = NeedleSweepReading(0, 0)
 
     internal val needleSweepController: HomeNeedleSweepController
         get() = needleSweepControllerRef ?: run {
             HomeNeedleSweepController(
                 applyValues = ::aplicarValoresSweep,
-                currentReading = { viewModel.telemetryUiState.value.let { NeedleSweepReading(it.rpm, it.speed ?: 0) } },
+                currentReading = {
+                    val state = viewModel.telemetryUiState.value
+                    needleSweepReading.apply { rpm = state.rpm; speed = state.speed ?: 0 }
+                },
                 isHostDestroyed = { destructionPrepared || activity?.let { it.isDestroyed || it.isFinishing } != false },
                 onCompleted = {
                     activeDashboard?.invalidateTelemetryCache()
