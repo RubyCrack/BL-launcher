@@ -52,6 +52,14 @@ versionCode: 59
 - **Perf:** Escalonamiento térmico en instrumentación (`CircularGaugeView` y tacómetro) con cadencias de 30 FPS en normal, 20 FPS en `WARM` y 0 FPS en reposo/pausa.
 - **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo sin alterar velocímetro ni RPM.
 
+### 🔌 Conectividad y hardware OBD2
+- Classic SPP comparte un plazo de 10 segundos entre la conexión segura y un único fallback inseguro ante rechazo de E/S. Lecturas y escrituras tienen 5 segundos y la cancelación cierra el socket para interrumpir el bloqueo. El desbloqueo depende del firmware Bluetooth de la radio.
+- BLE limita las escrituras a 20 bytes, descarta colas al cerrar, retira la suscripción local RX y desconecta antes de liberar GATT. El cierre espera el callback hasta 1 segundo de tiempo activo de Main. Un callback tardío de Android 9 vuelve a liberar el cliente sin abrir otra conexión. [Código de BluetoothGatt en Android 9](https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android-9.0.0_r1/core/java/android/bluetooth/BluetoothGatt.java)
+- El diagnóstico ejecuta `ATZ` → `ATE0` → `ATL0` → `ATSP0`. Cada intercambio admite hasta 4 KiB y 5 segundos hasta el prompt `>`. El reset requiere una identificación reconocible y los pasos siguientes requieren `OK`. La sesión acaba sin consultar PIDs de la ECU. [Ficha de ELM327](https://www.elmelectronics.com/wp-content/uploads/2017/01/ELM327DS.pdf)
+- ACC_OFF cancela la operación de Ajustes. La revisión de potencia también invalida una conexión que siga en cola tras un ciclo rápido de apagado y encendido. La integración de telemetría por Torque se conserva.
+- Los patrones de SPP y BLE se contrastaron con los hallazgos estáticos de Car Scanner. Los plazos y la secuencia de BL son decisiones de esta implementación y requieren validación en la radio y el adaptador reales. [Informe de ingeniería inversa](reverse_engineering/carscanner_obd_connection_findings_2026-10-27.md)
+- Auditoría OBD del 2026-11-06 con `testDebugUnitTest`. **BUILD SUCCESSFUL, 2.914 pruebas, 0 fallos, 0 errores, 0 omitidas.** Los tres archivos de transporte y sondeo quedan bajo 250 líneas.
+
 ### 🗺️ Sensores, GPS y Navegación
 - **Mapas — cadencia:** El ticker del marcador usa un único callback cancelable en Main, conservando 20 FPS normales y 5 FPS en modo calmado, inferiores a los límites de 30/20 FPS. Ya no recibe callbacks a la frecuencia de pantalla para descartar después la mayoría. Se conserva el arco corto 355°→5°, con regresión explícita.
 - **Mapas — STR:** ACC_OFF pausa el mapa sin esperar a `Activity.onPause`; el despertar solo reanuda una vista visible y una actividad RESUMED, fuera de marcha atrás. La limpieza de sensores continúa aunque falle el SDK del mapa. Se conserva la pausa existente al abrir otra actividad y la liberación best-effort de la superficie.
