@@ -9,10 +9,11 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
@@ -24,102 +25,189 @@ internal class BleObdTransport(
     private val diagnostic: (String) -> Unit = {}
 ) : ObdTransport {
     private val context = context.applicationContext
-    private val closed = AtomicBoolean()
     private val events = Channel<String>(16)
     private val input = Channel<ByteArray>(64)
-    @Volatile private var gatt: BluetoothGatt? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val closeDeadline = Runnable { finishClose() }
+    @Volatile private var failure: IOException? = null
+    private var connectionStarted = false
+    private var hasAcquiredGatt = false
+    private var gatt: BluetoothGatt? = null
     private var output: BluetoothGattCharacteristic? = null
+    private var notifications: BluetoothGattCharacteristic? = null
 
-    private fun fail(message: String) {
-        val error = IOException(message)
-        events.close(error)
-        input.close(error)
-    }
+    private fun checkOpen() { failure?.let { throw it } }
 
     private fun acknowledge(event: String, status: Int) {
-        if (closed.get()) return
+        if (failure != null) return
         if (status != BluetoothGatt.GATT_SUCCESS || !events.trySend(event).isSuccess) {
-            fail("GATT $event status=$status or event queue overflow")
+            shutdown(IOException("GATT $event status=$status or event queue overflow"))
         }
     }
 
     private val callback = object : BluetoothGattCallback() {
-        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (closed.get()) return
-            if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                acknowledge("connected", status)
-            } else if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                fail("GATT disconnected status=$status")
-            }
-        }
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) =
+            connectionChanged(g, status, newState)
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = acknowledge("services", status)
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
             acknowledge("subscribed", status)
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) =
             acknowledge("written", status)
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            if (closed.get() || characteristic.uuid != RX) return
+            if (failure != null || characteristic.uuid != RX) return
             val bytes = characteristic.value?.copyOf() ?: return
-            if (!input.trySend(bytes).isSuccess) fail("GATT input queue overflow")
+            if (!input.trySend(bytes).isSuccess) shutdown(IOException("GATT input queue overflow"))
+        }
+    }
+
+    @Synchronized private fun connectionChanged(g: BluetoothGatt, status: Int, state: Int) {
+        val disconnected = state == BluetoothProfile.STATE_DISCONNECTED
+        if (failure != null) {
+            if (!hasAcquiredGatt) return
+            // API 28 may register the native client after a close with no client ID.
+            val detached = gatt == null
+            when (state) {
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    gatt = g
+                    finishClose()
+                }
+                BluetoothProfile.STATE_CONNECTED -> {
+                    gatt = g
+                    // A callback after the deadline gets one immediate teardown, without a new wait.
+                    if (runCatching { g.disconnect() }.isFailure || detached) finishClose()
+                }
+            }
+        } else if (disconnected) {
+            shutdown(IOException("GATT disconnected status=$status"), disconnected = true)
+        } else if (status != BluetoothGatt.GATT_SUCCESS) {
+            shutdown(IOException("GATT connection status=$status"))
+        } else if (state == BluetoothProfile.STATE_CONNECTED) {
+            acknowledge("connected", status)
         }
     }
 
     override suspend fun connect() {
+        synchronized(this) {
+            checkOpen()
+            if (connectionStarted) throw IOException("GATT connection already started")
+            connectionStarted = true
+        }
+        try {
+            connectAndSubscribe()
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
+    }
+
+    private suspend fun connectAndSubscribe() {
         val opened = withContext(DispatcherProvider.main) {
+            checkOpen()
             val created = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
                 ?: throw IOException("connectGatt returned null")
             // Own the handle before the cancellable return to the caller's dispatcher.
             synchronized(this) {
-                if (closed.get()) { created.close(); throw IOException("Transport closed") }
+                hasAcquiredGatt = true
                 gatt = created
+                failure?.let {
+                    runCatching { created.disconnect() }
+                    finishClose()
+                    throw it
+                }
             }
             created
         }
         expect("connected")
-        if (!opened.discoverServices()) throw IOException("GATT discovery rejected")
+        synchronized(this) {
+            checkOpen()
+            if (!opened.discoverServices()) throw IOException("GATT discovery rejected")
+        }
         expect("services")
         opened.services.forEach { service ->
             diagnostic("GATT_SERVICE ${service.uuid}")
             service.characteristics.forEach { diagnostic("GATT_CHAR ${it.uuid} properties=${it.properties}") }
         }
         val (tx, rx) = selectUart(opened.services) ?: throw ObdUnsupportedGattException()
-        output = tx
-        if (!opened.setCharacteristicNotification(rx, true)) throw IOException("GATT notifications rejected")
-        val cccd = rx.getDescriptor(CCCD) ?: throw ObdUnsupportedGattException()
-        cccd.value = if (rx.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
-            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        } else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-        if (!opened.writeDescriptor(cccd)) throw IOException("GATT CCCD write rejected")
+        synchronized(this) {
+            checkOpen()
+            val cccd = rx.getDescriptor(CCCD) ?: throw ObdUnsupportedGattException()
+            if (!opened.setCharacteristicNotification(rx, true)) throw IOException("GATT notifications rejected")
+            notifications = rx
+            cccd.value = if (rx.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
+                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            } else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            if (!opened.writeDescriptor(cccd)) throw IOException("GATT CCCD write rejected")
+        }
         expect("subscribed")
+        synchronized(this) {
+            checkOpen()
+            output = tx
+        }
     }
 
     override suspend fun write(bytes: ByteArray) {
-        val opened = gatt ?: throw IOException("GATT closed")
-        val tx = output ?: throw IOException("GATT UART unavailable")
+        val tx = synchronized(this) {
+            checkOpen()
+            output ?: throw IOException("GATT UART unavailable")
+        }
         // The default ATT MTU is 23: keep writes within its 20-byte payload on API 28.
-        for (part in bytes.toList().chunked(20)) {
-            tx.writeType = if (tx.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            } else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            tx.value = part.toByteArray()
-            if (!opened.writeCharacteristic(tx)) throw IOException("GATT write rejected")
+        for (offset in bytes.indices step 20) {
+            synchronized(this) {
+                checkOpen()
+                val opened = gatt ?: throw IOException("GATT closed")
+                tx.writeType = if (tx.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                } else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                tx.value = bytes.copyOfRange(offset, minOf(offset + 20, bytes.size))
+                if (!opened.writeCharacteristic(tx)) throw IOException("GATT write rejected")
+            }
             expect("written")
         }
     }
 
-    override suspend fun read(): ByteArray = input.receive()
+    override suspend fun read(): ByteArray {
+        checkOpen()
+        return input.receive().also { checkOpen() }
+    }
 
     private suspend fun expect(event: String) {
         if (events.receive() != event) throw IOException("Unexpected GATT operation completion")
+        checkOpen()
     }
 
     override fun close() {
-        closed.set(true)
-        events.close(IOException("Transport closed"))
-        input.close(IOException("Transport closed"))
-        val previous = synchronized(this) { gatt.also { gatt = null } }
-        try { runCatching { previous?.disconnect() } }
-        finally { runCatching { previous?.close() } }
+        shutdown(IOException("Transport closed"))
+    }
+
+    @Synchronized private fun shutdown(error: IOException, disconnected: Boolean = false) {
+        if (failure != null) {
+            if (disconnected) finishClose()
+            return
+        }
+        failure = error
+        // Close with the transport error, then discard queued completions and fragments.
+        events.close(error)
+        input.close(error)
+        events.cancel()
+        input.cancel()
+        val opened = gatt ?: return
+        notifications?.let { runCatching { opened.setCharacteristicNotification(it, false) } }
+        notifications = null
+        output = null
+        if (disconnected) finishClose() else disconnectForClose(opened)
+    }
+
+    private fun disconnectForClose(opened: BluetoothGatt) {
+        // shortcut: wait at most 1 s of Main uptime for OEM disconnect, tune with real radio traces.
+        val deadlineScheduled = handler.postDelayed(closeDeadline, 1_000)
+        if (runCatching { opened.disconnect() }.isFailure || !deadlineScheduled) finishClose()
+    }
+
+    @Synchronized private fun finishClose() {
+        val opened = gatt ?: return
+        gatt = null
+        handler.removeCallbacks(closeDeadline)
+        runCatching { opened.close() }
     }
 
     companion object {

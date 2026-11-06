@@ -3,11 +3,17 @@ package com.ruben.launcherruby.ui.settings
 import android.app.Application
 import android.view.LayoutInflater
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
+import com.ruben.launcherruby.hardware.obd.ObdProbe
+import com.ruben.launcherruby.hardware.obd.ObdTrace
+import com.ruben.launcherruby.hardware.obd.ObdTransport
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -42,8 +48,13 @@ class SettingsObdPowerTest {
         var closed = false
         var started = 0
         val probe: suspend () -> Unit = {
-            started++
-            try { awaitCancellation() } finally { closed = true }
+            val transport = object : ObdTransport {
+                override suspend fun connect() { started++ }
+                override suspend fun write(bytes: ByteArray) = Unit
+                override suspend fun read(): ByteArray = awaitCancellation()
+                override fun close() { closed = true }
+            }
+            ObdProbe.run(transport, ObdTrace(), {}, {})
         }
         try {
             power.value = McuState()
@@ -57,9 +68,27 @@ class SettingsObdPowerTest {
             runCurrent()
             assertEquals(1, started)
             power.value = McuState(powerAwake = true)
+            runCurrent()
+            assertEquals("Wake must not reconnect automatically", 1, started)
             start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(2, started)
+
+            val release = CompletableDeferred<Unit>()
+            val closing: suspend () -> Unit = {
+                try { awaitCancellation() } finally { withContext(NonCancellable) { release.await() } }
+            }
+            val queued: suspend () -> Unit = { started++ }
+            start.invoke(controller, view, closing)
+            runCurrent()
+            start.invoke(controller, view, queued)
+            runCurrent()
+            power.value = McuState(powerAwake = false, powerRevision = 1L)
+            power.value = McuState(powerAwake = true, powerRevision = 2L)
+            release.complete(Unit)
+            runCurrent()
+            assertEquals("An operation queued before STR must not start after wake", 2, started)
+            assertFalse(view.btnObdDisconnect.isEnabled)
         } finally {
             (controller.javaClass.getDeclaredField("operation").run { isAccessible = true; get(controller) } as? Job)?.cancel()
             power.value = original

@@ -13,12 +13,12 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObdProbeTest {
     @Test fun identificationCompletesAndClosesWithoutConsumingUnsolicitedData() = runTest {
-        val port = Port("ATI\rELM327 v2.3\r>", "unsolicited")
+        val port = Port("ATZ\rELM327 v2.3\r>", "OK>", "OK>", "OK>", "unsolicited")
         val trace = ObdTrace()
         val job = launch { ObdProbe.run(port, trace, {}, {}) }
         try {
             runCurrent()
-            assertTrue("ATI is a finite diagnostic capture", job.isCompleted)
+            assertTrue("Initialization is a finite diagnostic capture", job.isCompleted)
             assertTrue(port.closed)
             assertEquals(listOf("unsolicited"), port.responses.toList())
             assertTrue(trace.snapshot().contains("ECU_NOT_TESTED"))
@@ -47,23 +47,43 @@ class ObdProbeTest {
         override fun close() { closed = true }
     }
 
-    @Test fun fragmentedIdentityWithEchoIsAcceptedAndSessionClosesNormally() = runTest {
-        val port = Port("ATI\r\rEL", "M327 v2.3\r", ">")
+    @Test fun fragmentedResetWaitsForTheFourthPacketBeforeSendingAnotherCommand() = runTest {
+        val sent = mutableListOf<String>()
+        val fragments = kotlinx.coroutines.channels.Channel<String>(8)
+        val port = object : ObdTransport {
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) { sent += bytes.toString(Charsets.US_ASCII) }
+            override suspend fun read() = fragments.receive().toByteArray()
+            override fun close() { fragments.close() }
+        }
         var identity: String? = null
-        val trace = ObdTrace()
-        val job = launch { ObdProbe.run(port, trace, {}, { identity = it }) }
+        val job = launch { ObdProbe.run(port, ObdTrace(), {}, { identity = it }) }
+        for (fragment in listOf("ATZ\r", "EL", "M327 v2.3\r")) fragments.send(fragment)
         runCurrent()
-        assertEquals("ELM327 v2.3", identity)
-        assertEquals(listOf("ATI\r"), port.sent)
-        assertTrue(trace.snapshot().contains("RX"))
+        assertEquals(listOf("ATZ\r"), sent)
+        assertNull(identity)
+        fragments.send(">")
+        runCurrent()
+        assertEquals(listOf("ATZ\r", "ATE0\r"), sent)
+        assertNull(identity)
+        for (reply in listOf("ATE0\rOK\r>", "OK\r>", "OK\r>")) fragments.send(reply)
         job.join()
-        assertTrue(job.isCompleted)
-        assertFalse(job.isCancelled)
+        assertEquals("ELM327 v2.3", identity)
+        assertEquals(listOf("ATZ\r", "ATE0\r", "ATL0\r", "ATSP0\r"), sent)
+    }
+
+    @Test fun rejectedConfigurationStopsTheSequenceAndClosesTheTransport() = runTest {
+        val port = Port("ELM327 v1.5\r>", "?\r>", "OK>")
+        var identified = false
+        try { ObdProbe.run(port, ObdTrace(), {}, { identified = true }); fail() }
+        catch (_: IOException) { }
+        assertFalse(identified)
+        assertEquals(listOf("ATZ\r", "ATE0\r"), port.sent)
         assertTrue(port.closed)
     }
 
     @Test fun promptEchoOrErrorCannotPretendToBeAnElm() = runTest {
-        for (reply in listOf("ATI\r>", "?\r>", "OK\r>", "NO DATA\r>", "anything\r>")) {
+        for (reply in listOf("ATZ\r>", "?\r>", "OK\r>", "NO DATA\r>", "anything\r>")) {
             val port = Port(reply)
             try {
                 ObdProbe.run(port, ObdTrace(), {}, { fail("False identity: $reply") })

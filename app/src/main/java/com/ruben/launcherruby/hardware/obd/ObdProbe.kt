@@ -46,6 +46,9 @@ internal class ObdTrace(private val onEvent: (String) -> Unit = {}) {
 }
 
 internal object ObdProbe {
+    private val identityPattern = Regex("(?i)^(ELM\\d*|STN\\d+|OBDLink|VGATE|VLINK|ICAR)\\b.*")
+    private val setupCommands = listOf("ATE0", "ATL0", "ATSP0")
+
     suspend fun run(
         port: ObdTransport,
         trace: ObdTrace,
@@ -56,29 +59,37 @@ internal object ObdProbe {
             withTimeout(15_000) { port.connect() }
             trace.event("TRANSPORT_OPEN")
             onLinked()
-            val response = withTimeout(5_000) {
-                val command = "ATI\r".toByteArray(Charsets.US_ASCII)
-                trace.event("TX_ATTEMPT ATI")
-                port.write(command)
-                trace.record("TX", command)
-                val reply = StringBuilder()
-                while ('>' !in reply) {
-                    val bytes = port.read()
-                    if (bytes.isEmpty()) throw IOException("Transport EOF")
-                    trace.record("RX", bytes)
-                    if (reply.length + bytes.size > 4096) throw IOException("ELM response exceeds 4096 bytes")
-                    reply.append(bytes.toString(Charsets.US_ASCII))
-                }
-                reply.toString().substringBefore('>')
-            }
-            val identity = response.split('\r', '\n').map(String::trim).firstOrNull {
-                it.length <= 160 && Regex("(?i)^(ELM\\d*|STN\\d+|OBDLink|VGATE|VLINK|ICAR)\\b.*").matches(it)
+            val identity = exchange(port, trace, "ATZ").lineSequence().map(String::trim).firstOrNull {
+                it.length <= 160 && identityPattern.matches(it)
             } ?: throw ObdIdentityException()
-            trace.event("ELM_IDENTIFIED $identity; ECU_NOT_TESTED")
+            for (command in setupCommands) {
+                if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
+                    throw IOException("ELM rejected $command")
+                }
+            }
+            trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_NOT_TESTED")
             onIdentity(identity)
         } finally {
             port.close()
             trace.event("TRANSPORT_CLOSED")
         }
+    }
+
+    private suspend fun exchange(port: ObdTransport, trace: ObdTrace, command: String): String = withTimeout(5_000) {
+        val payload = "$command\r".toByteArray(Charsets.US_ASCII)
+        trace.event("TX_ATTEMPT $command")
+        port.write(payload)
+        trace.record("TX", payload)
+        val reply = StringBuilder()
+        do {
+            val bytes = port.read()
+            if (bytes.isEmpty()) throw IOException("Transport EOF")
+            trace.record("RX", bytes)
+            val prompt = bytes.indexOf('>'.code.toByte())
+            val length = if (prompt < 0) bytes.size else prompt
+            if (reply.length + length > 4096) throw IOException("ELM response exceeds 4096 bytes")
+            reply.append(String(bytes, 0, length, Charsets.US_ASCII))
+        } while (prompt < 0)
+        reply.toString()
     }
 }

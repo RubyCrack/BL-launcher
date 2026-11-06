@@ -240,16 +240,19 @@ internal class SettingsObdController(
     }
 
     private fun startOperation(view: TabConnectionsObdBinding, block: suspend () -> Unit) {
-        if (!JancarMcuEventMonitor.state.value.powerAwake) return
+        val power = JancarMcuEventMonitor.state.value
+        if (!power.powerAwake) return
         val currentScope = scope ?: return
         val previous = operation
         previous?.cancel()
         val next = currentScope.launch(start = CoroutineStart.LAZY) operation@ {
             previous?.join()
-            if (!JancarMcuEventMonitor.state.value.powerAwake) return@operation
-            val revision = JancarMcuEventMonitor.state.value.powerRevision
+            if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != power.powerRevision }) {
+                if (binding === view) view.btnObdDisconnect.isEnabled = false
+                return@operation
+            }
             val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
-                JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != revision }
+                JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
                 this@operation.cancel()
             }
             if (binding === view) view.btnObdDisconnect.isEnabled = true

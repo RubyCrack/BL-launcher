@@ -2,7 +2,8 @@ package com.ruben.launcherruby.hardware.obd
 
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
-import android.content.Intent
+import android.os.Looper
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -23,7 +24,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** External audit probe. Existing product source is compiled unchanged. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,6 +51,7 @@ class ObdGattOwnershipTest {
             runCurrent()
             probe.join()
             assertTrue(triggered.get())
+            shadowOf(Looper.getMainLooper()).idleFor(1_000, TimeUnit.MILLISECONDS)
             assertTrue("Opened GATT escaped both connect and finally close", shadowOf(shadowOf(device).bluetoothGatts.single()).isClosed)
         } finally {
             transport.close()
