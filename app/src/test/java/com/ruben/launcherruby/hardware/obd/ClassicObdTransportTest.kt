@@ -2,15 +2,20 @@ package com.ruben.launcherruby.hardware.obd
 
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,19 +23,46 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowBluetoothDevice
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class, shadows = [ClassicObdTransportTest.Socket::class])
+@Config(sdk = [28], application = Application::class,
+    shadows = [ClassicObdTransportTest.Device::class, ClassicObdTransportTest.Socket::class])
 @Suppress("DEPRECATION")
+@OptIn(ExperimentalCoroutinesApi::class)
 class ClassicObdTransportTest {
+    @Implements(BluetoothDevice::class)
+    class Device : ShadowBluetoothDevice() {
+        companion object {
+            val attempts = CopyOnWriteArrayList<String>()
+            var secureSocket: BluetoothSocket? = null
+        }
+
+        @Implementation override fun createRfcommSocketToServiceRecord(uuid: UUID): BluetoothSocket {
+            attempts += "secure"
+            return Shadow.newInstanceOf(BluetoothSocket::class.java).also { secureSocket = it }
+        }
+
+        @Implementation fun createInsecureRfcommSocketToServiceRecord(uuid: UUID): BluetoothSocket {
+            attempts += "insecure"
+            assertTrue("Rejected socket must close before fallback", Socket.closedSockets.contains(secureSocket))
+            return Shadow.newInstanceOf(BluetoothSocket::class.java)
+        }
+    }
+
     @Implements(BluetoothSocket::class)
     class Socket {
+        @RealObject private lateinit var socket: BluetoothSocket
         companion object {
             var entered = CountDownLatch(1)
             var released = CountDownLatch(1)
             var blockConnect = false
             var blockWrite = false
-            var closed = false
+            @Volatile var closed = false
+            var rejectSecure = false
+            val closedSockets = CopyOnWriteArrayList<BluetoothSocket>()
             var written = ByteArrayOutputStream()
         }
         private fun blocked(): Nothing {
@@ -38,14 +70,17 @@ class ClassicObdTransportTest {
             check(released.await(5, TimeUnit.SECONDS)) { "Socket was not closed on cancellation" }
             throw IOException("Socket closed")
         }
-        @Implementation fun connect() { if (blockConnect) blocked() }
+        @Implementation fun connect() {
+            if (rejectSecure && socket === Device.secureSocket) throw IOException("Secure socket rejected")
+            if (blockConnect) blocked()
+        }
         @Implementation fun getInputStream(): InputStream = object : InputStream() {
             override fun read(): Int = blocked()
         }
         @Implementation fun getOutputStream(): OutputStream = if (blockWrite) object : OutputStream() {
             override fun write(value: Int) = blocked()
         } else written
-        @Implementation fun close() { closed = true; released.countDown() }
+        @Implementation fun close() { closedSockets += socket; closed = true; released.countDown() }
     }
 
     private fun reset(connect: Boolean) {
@@ -54,6 +89,10 @@ class ClassicObdTransportTest {
         Socket.blockConnect = connect
         Socket.blockWrite = false
         Socket.closed = false
+        Socket.rejectSecure = false
+        Socket.closedSockets.clear()
+        Device.attempts.clear()
+        Device.secureSocket = null
         Socket.written = ByteArrayOutputStream()
     }
 
@@ -81,6 +120,53 @@ class ClassicObdTransportTest {
     @Test fun cancellationClosesBlockedConnectWithoutLeakingExceptions() { cancellation(true) }
     @Test fun cancellationClosesBlockedReadWithoutLeakingExceptions() { cancellation(false) }
     @Test fun cancellationClosesBlockedWriteWithoutLeakingExceptions() { cancellation(false, write = true) }
+
+    @Test fun rejectedSecureSocketUsesOneInsecureFallback() = runBlocking {
+        reset(false)
+        Socket.rejectSecure = true
+        val transport = newTransport()
+        try {
+            transport.connect()
+            assertEquals(listOf("secure", "insecure"), Device.attempts)
+            assertEquals(1, Socket.closedSockets.size)
+            transport.write("ATI\r".toByteArray())
+            assertArrayEquals("ATI\r".toByteArray(), Socket.written.toByteArray())
+        } finally { transport.close() }
+        assertEquals(2, Socket.closedSockets.size)
+    }
+
+    @Test fun blockedConnectClosesAtTenSeconds() = timeout(connect = true, deadlineMs = 10_000)
+    @Test fun blockedReadClosesAtFiveSeconds() = timeout(connect = false, deadlineMs = 5_000)
+
+    private fun timeout(connect: Boolean, deadlineMs: Long) = runTest {
+        reset(connect)
+        val transport = newTransport()
+        // Keep the setup socket on wall time. Only the blocked operation uses virtual time.
+        if (!connect) withContext(Dispatchers.Default) { transport.connect() }
+        val operation = async {
+            if (connect) transport.connect() else transport.read()
+        }
+        try {
+            runCurrent()
+            assertTrue("Blocking I/O started", Socket.entered.await(5, TimeUnit.SECONDS))
+            advanceTimeBy(deadlineMs - 1)
+            runCurrent()
+            assertFalse(Socket.closed)
+            advanceTimeBy(1)
+            runCurrent()
+            assertTrue("Socket must close at the deadline", Socket.closed)
+            assertTrue(runCatching { operation.await() }.exceptionOrNull() is TimeoutCancellationException)
+            assertEquals(listOf("secure"), Device.attempts)
+        } finally {
+            transport.close()
+            operation.cancelAndJoin()
+        }
+    }
+
+    private fun newTransport() = ClassicObdTransport(
+        BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55")
+    )
+
     @Test fun writesReachSocketAndCloseIsIdempotent() = runBlocking {
         reset(false)
         val transport = ClassicObdTransport(BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55"))
