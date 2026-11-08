@@ -113,10 +113,13 @@ class BleObdTransportTest {
     }
 
     private fun uuid(short: String) = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
+    private fun cccd() = android.bluetooth.BluetoothGattDescriptor(uuid("2902"), android.bluetooth.BluetoothGattDescriptor.PERMISSION_WRITE)
     private fun service(txProperties: Int, rxProperties: Int, id: String = "fff0"): Service =
         Service(uuid(id), Service.SERVICE_TYPE_PRIMARY).apply {
             addCharacteristic(Characteristic(uuid("fff2"), txProperties, 0))
-            addCharacteristic(Characteristic(uuid("fff1"), rxProperties, 0))
+            addCharacteristic(Characteristic(uuid("fff1"), rxProperties, 0).apply {
+                addDescriptor(cccd())
+            })
         }
 
     @Test fun discoveredUartNeedsBothWritableTxAndSubscribableRx() {
@@ -130,6 +133,66 @@ class BleObdTransportTest {
         assertNull(BleObdTransport.selectUart(listOf(service(Characteristic.PROPERTY_WRITE, Characteristic.PROPERTY_READ))))
         assertNull(BleObdTransport.selectUart(listOf(service(Characteristic.PROPERTY_WRITE, Characteristic.PROPERTY_NOTIFY, "180f"))))
         assertNull(BleObdTransport.selectUart(emptyList()))
+    }
+
+    @Test fun selectUartIdentifiesVgateAndNordicProfiles() {
+        // 1. vGate iCar Pro BLE / V-LINK (18f0, TX 2af1, RX 2af0)
+        val vgate = Service(uuid("18f0"), Service.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(Characteristic(uuid("2af1"), Characteristic.PROPERTY_WRITE, 0))
+            addCharacteristic(Characteristic(uuid("2af0"), Characteristic.PROPERTY_NOTIFY, 0).apply {
+                addDescriptor(cccd())
+            })
+        }
+        val vgatePair = BleObdTransport.selectUart(listOf(vgate))
+        assertNotNull(vgatePair)
+        assertEquals(uuid("2af1"), vgatePair!!.first.uuid)
+        assertEquals(uuid("2af0"), vgatePair.second.uuid)
+
+        // 2. Nordic Semiconductor UART (6e400001, TX 6e400002, RX 6e400003)
+        val nordicUuid = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
+        val nordicTx = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
+        val nordicRx = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+        val nordic = Service(nordicUuid, Service.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(Characteristic(nordicTx, Characteristic.PROPERTY_WRITE, 0))
+            addCharacteristic(Characteristic(nordicRx, Characteristic.PROPERTY_NOTIFY, 0).apply {
+                addDescriptor(cccd())
+            })
+        }
+        val nordicPair = BleObdTransport.selectUart(listOf(nordic))
+        assertNotNull(nordicPair)
+        assertEquals(nordicTx, nordicPair!!.first.uuid)
+        assertEquals(nordicRx, nordicPair.second.uuid)
+
+        // 3. Viecar / vGate alternate (ff12, TX ff15, RX ff14)
+        val viecar = Service(uuid("ff12"), Service.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(Characteristic(uuid("ff15"), Characteristic.PROPERTY_WRITE, 0))
+            addCharacteristic(Characteristic(uuid("ff14"), Characteristic.PROPERTY_NOTIFY, 0).apply {
+                addDescriptor(cccd())
+            })
+        }
+        val viecarPair = BleObdTransport.selectUart(listOf(viecar))
+        assertNotNull(viecarPair)
+        assertEquals(uuid("ff15"), viecarPair!!.first.uuid)
+        assertEquals(uuid("ff14"), viecarPair.second.uuid)
+    }
+
+    @Test fun candidateMissingCccdDescriptorIsRejected() {
+        val withoutCccd = Service(uuid("18f0"), Service.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(Characteristic(uuid("2af1"), Characteristic.PROPERTY_WRITE, 0))
+            addCharacteristic(Characteristic(uuid("2af0"), Characteristic.PROPERTY_NOTIFY, 0))
+        }
+        assertNull(BleObdTransport.selectUart(listOf(withoutCccd)))
+
+        val withCccd = Service(uuid("ff12"), Service.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(Characteristic(uuid("ff15"), Characteristic.PROPERTY_WRITE, 0))
+            addCharacteristic(Characteristic(uuid("ff14"), Characteristic.PROPERTY_NOTIFY, 0).apply {
+                addDescriptor(cccd())
+            })
+        }
+        val pair = BleObdTransport.selectUart(listOf(withoutCccd, withCccd))
+        assertNotNull(pair)
+        assertEquals(uuid("ff15"), pair!!.first.uuid)
+        assertEquals(uuid("ff14"), pair.second.uuid)
     }
 
     @Test fun iosNamedDeviceUsesDiscoveredGattAndClosesAfterIdentification() = runTest {
