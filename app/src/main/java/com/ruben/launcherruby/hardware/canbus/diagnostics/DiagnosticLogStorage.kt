@@ -19,7 +19,7 @@ import java.io.File
 import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import java.io.IOException
 
-private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_")
+private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_", "bl-obd-")
 
 /** Owns destination validation, verified exports and retention; never the session writer. */
 internal object DiagnosticLogStorage {
@@ -229,6 +229,29 @@ internal object DiagnosticLogStorage {
 
     private fun errorMessage(error: Throwable): String =
         error.message ?: error.javaClass.simpleName
+
+    fun exportObdTrace(context: Context, traceContent: String): DiagnosticExportResult {
+        val preferred = preferredTreeStatus(context)
+        val preferredConfigured = preferred != null
+        return try {
+            val dir = File(context.filesDir, "CanBusLogs").apply { mkdirs() }
+            val file = File(dir, "bl-obd-${System.currentTimeMillis()}.txt")
+            file.writeText(traceContent)
+            val result = export(context.applicationContext, file, preferred)
+            pruneAuxiliaryLogs(dir, "bl-obd-", file.name)
+            result
+        } catch (error: Throwable) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            DiagnosticExportResult(
+                success = false,
+                verified = false,
+                destination = DiagnosticExportDestination.DOWNLOADS,
+                usedFallback = preferredConfigured,
+                preferredConfigured = preferredConfigured,
+                message = "Error al exportar OBD: ${errorMessage(error)}"
+            )
+        }
+    }
 
     fun preferredTreeUri(context: Context): Uri? =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

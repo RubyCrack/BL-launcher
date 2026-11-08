@@ -61,6 +61,16 @@ class DiagnosticAuxiliaryRetentionTest {
         assertEquals(96, temporaryFolder.root.listFiles()!!.size)
     }
 
+    @Test fun `bl-obd prefix is a valid auxiliary log category and preserves newest`() {
+        val older = createLog("bl-obd-1.txt", 1L)
+        val newest = createLog("bl-obd-2.txt", 2L)
+
+        DiagnosticLogStorage.pruneAuxiliaryLogs(temporaryFolder.root, "bl-obd-")
+
+        assertTrue(newest.exists())
+        assertTrue(older.exists())
+    }
+
     @Test fun `protected CAN saturation rejects new recording without deleting pending files`() {
         val pending = (0 until 96).map { index ->
             createLog("canbus_$index.txt", index.toLong()).apply {
