@@ -39,6 +39,27 @@ class DiagnosticFailedExportRetentionTest {
         }
     }
 
+    @Test fun exportObdTraceCatchesExternalExportFailureGracefully() {
+        val result = DiagnosticLogStorage.exportObdTrace(context, "ATZ\rELM327 v2.3\r>")
+        assertFalse(result.success)
+        assertTrue(result.message, result.message.contains("Error al exportar"))
+    }
+
+    @Test fun exportObdTraceCatchesInternalWriteFailureGracefully() {
+        val blockedContext = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            val root = File(RuntimeEnvironment.getApplication().cacheDir, "blocked_test_${System.nanoTime()}").apply { mkdirs() }
+            override fun getFilesDir(): File = root
+        }
+        val canBusFile = File(blockedContext.filesDir, "CanBusLogs")
+        canBusFile.createNewFile()
+
+        val result = DiagnosticLogStorage.exportObdTrace(blockedContext, "ATZ\rELM327 v2.3\r>")
+        assertFalse(result.success)
+        assertFalse(result.verified)
+        assertEquals(DiagnosticExportDestination.DOWNLOADS, result.destination)
+        assertTrue(result.message, result.message.startsWith("Error al exportar OBD:"))
+    }
+
     @Test fun failedOemExportsStillBoundInternalCopiesAndPreserveCurrent() {
         DiagnosticLogStorage.useDefaultExportFolder(context)
         seed("oem_logcat_")

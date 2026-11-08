@@ -54,7 +54,7 @@ internal class BleObdTransport(
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) =
             acknowledge("written", status)
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            if (failure != null || characteristic.uuid != RX) return
+            if (failure != null || characteristic.uuid != notifications?.uuid) return
             val bytes = characteristic.value?.copyOf() ?: return
             if (!input.trySend(bytes).isSuccess) shutdown(IOException("GATT input queue overflow"))
         }
@@ -210,21 +210,43 @@ internal class BleObdTransport(
         runCatching { opened.close() }
     }
 
+    internal data class BleUartProfile(val service: UUID, val tx: UUID, val rx: UUID)
+
     companion object {
         private fun uuid(value: String) = UUID.fromString("0000$value-0000-1000-8000-00805f9b34fb")
-        private val SERVICE = uuid("fff0")
-        private val TX = uuid("fff2")
-        private val RX = uuid("fff1")
         private val CCCD = uuid("2902")
 
+        internal val KNOWN_PROFILES = listOf(
+            // 1. vGate iCar Pro BLE / V-LINK
+            BleUartProfile(uuid("18f0"), uuid("2af1"), uuid("2af0")),
+            // 2. Nordic Semiconductor UART (Veepeak, Carista, OBDLink CX)
+            BleUartProfile(
+                UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e"),
+                UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e"),
+                UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+            ),
+            // 3. Viecar / vGate alternate
+            BleUartProfile(uuid("ff12"), uuid("ff15"), uuid("ff14")),
+            // 4. Microchip / Generic ELM327 BLE
+            BleUartProfile(uuid("fff0"), uuid("fff2"), uuid("fff1")),
+            // 5. TI CC254x / HM-10 UART (Tonwon, LELink, BAFX)
+            BleUartProfile(uuid("ffe0"), uuid("ffe1"), uuid("ffe1"))
+        )
+
         fun selectUart(services: List<BluetoothGattService>): Pair<BluetoothGattCharacteristic, BluetoothGattCharacteristic>? {
-            val service = services.firstOrNull { it.uuid == SERVICE } ?: return null
-            val tx = service.getCharacteristic(TX) ?: return null
-            val rx = service.getCharacteristic(RX) ?: return null
             val writes = BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
             val updates = BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE
-            if (tx.properties and writes == 0 || rx.properties and updates == 0) return null
-            return tx to rx
+
+            for (profile in KNOWN_PROFILES) {
+                val service = services.firstOrNull { it.uuid == profile.service } ?: continue
+                val tx = service.getCharacteristic(profile.tx) ?: continue
+                val rx = service.getCharacteristic(profile.rx) ?: continue
+                if (tx.properties and writes != 0 && rx.properties and updates != 0 && rx.getDescriptor(CCCD) != null) {
+                    return tx to rx
+                }
+            }
+
+            return null
         }
     }
 }

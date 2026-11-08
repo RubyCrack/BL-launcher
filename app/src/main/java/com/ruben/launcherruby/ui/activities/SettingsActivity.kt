@@ -159,12 +159,30 @@ class SettingsActivity : AppCompatActivity() {
     private val settingsObdController by lazy {
         SettingsObdController(this, settingsUiStyler, drivingActionGuard,
             requestPermissions = { obdPermissions.launch(it) },
-            export = {
-                pendingObdTrace = it
-                try { obdExport.launch("bl-obd-${System.currentTimeMillis()}.txt") }
-                catch (_: android.content.ActivityNotFoundException) {
-                    pendingObdTrace = null
-                    AlertUtils.show(this, getString(R.string.settings_obd_export_failed))
+            export = { trace ->
+                if (DiagnosticLogStorage.preferredTreeUri(applicationContext) != null) {
+                    lifecycleScope.launch {
+                        val message = try {
+                            val exportResult = withContext(ioDispatcher) {
+                                DiagnosticLogStorage.exportObdTrace(applicationContext, trace)
+                            }
+                            exportResult.message
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            getString(R.string.settings_obd_export_failed)
+                        }
+                        if (!isFinishing && !isDestroyed) {
+                            AlertUtils.show(this@SettingsActivity, message)
+                        }
+                    }
+                } else {
+                    pendingObdTrace = trace
+                    try { obdExport.launch("bl-obd-${System.currentTimeMillis()}.txt") }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        pendingObdTrace = null
+                        AlertUtils.show(this@SettingsActivity, getString(R.string.settings_obd_export_failed))
+                    }
                 }
             })
     }

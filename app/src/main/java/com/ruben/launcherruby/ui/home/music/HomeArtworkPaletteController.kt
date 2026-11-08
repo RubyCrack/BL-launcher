@@ -36,8 +36,8 @@ internal class HomeArtworkPaletteController(
         val mode = animatedBackgroundMode()
 
         val globalAnimatedBackground = views.animatedBackground
+            ?.takeIf { it !== views.musicAnimatedBackground }
         val musicAnimatedBackground = views.musicAnimatedBackground
-            ?.takeIf { it !== globalAnimatedBackground }
         val isStaticPalette = MusicBackgroundStylePolicy.isStaticPaletteEnabled(mode, backgroundStyle())
         views.musicAnimatedBackground?.setStaticPresentation(isStaticPalette)
         val gradientVisibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
@@ -46,25 +46,28 @@ internal class HomeArtworkPaletteController(
 
         if (mode == Prefs.BG_MODE_MUSIC) {
             dynamicMusicPaletteApplied = true
-            reportArtworkThemeColors(
-                dominantColor = result.dominantColor.takeIf { acceptedRealArtwork },
-                vibrantColor = result.vibrantSwatchColor.takeIf { acceptedRealArtwork }
-            )
-            onApplyCanvasMode()
-            globalAnimatedBackground?.setColores(result.vibrant, result.dimmed)
-            musicAnimatedBackground?.setColores(result.vibrant, result.dimmed)
-            // Con wallpaper activo, no tintamos backgroundGradient con el color del álbum: mantenemos
-            // la foto + scrim. El gradiente animado del panel musical sí refleja el álbum.
-            if (!wallpaperActive()) {
-                if (globalDynamicBackground()) {
+            val isGlobalDynamic = globalDynamicBackground()
+            if (isGlobalDynamic) {
+                reportArtworkThemeColors(
+                    dominantColor = result.dominantColor.takeIf { acceptedRealArtwork },
+                    vibrantColor = result.vibrantSwatchColor.takeIf { acceptedRealArtwork }
+                )
+                globalAnimatedBackground?.setColores(result.vibrant, result.dimmed)
+                if (!wallpaperActive()) {
                     views.backgroundGradient?.setColorFilter(result.dimmed, android.graphics.PorterDuff.Mode.MULTIPLY)
-                } else {
+                }
+            } else {
+                clearArtworkThemeColors()
+                onApplyTheme()
+                if (!wallpaperActive()) {
                     views.backgroundGradient?.clearColorFilter()
                 }
             }
+            onApplyCanvasMode()
             onApplyProgressColor(result.vibrant)
             views.radioWaveView?.setColor(result.vibrant)
             if (decorativeEffectsAllowed()) onSyncLeds(result.led)
+            musicAnimatedBackground?.setColores(result.vibrant, result.dimmed)
         } else {
             dynamicMusicPaletteApplied = false
             clearArtworkThemeColors()
