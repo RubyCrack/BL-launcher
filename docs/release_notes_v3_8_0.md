@@ -5,7 +5,7 @@ versionCode: 59
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.914 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
+> Validada con **2.920 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
 
 ---
 
@@ -40,6 +40,7 @@ versionCode: 59
 - **HMI:** Optimización táctil del explorador de Spotify: filas a 64 dp, carátulas a 48×48 dp, botón contextual "Abrir Spotify" ante errores de recuperación y soporte para cola y carátulas de álbum en pistas.
 - **Feat:** Servidor loopback local moderno para autenticación OAuth de Spotify con paleta oscura, confirmación visual y retorno asistido.
 - **Visual:** Viñeta perimetral ovalada al 47% de opacidad para fundir suavemente la carátula con la superficie sin cortes rectangulares duros.
+- **Fix:** Desacoplamiento estricto entre el fondo global del salpicadero y la paleta de carátula musical. Cuando el usuario selecciona «Tema», el fondo de la pantalla principal conserva la paleta del tema sin ser sobrescrito por la reproducción musical, manteniendo el degradado dinámico de la carátula en el contenedor del reproductor en los tres diseños (Classic, Card y Performance).
 
 ### 🏎️ Salpicadero de Rendimiento y Telemetría
 - **Fix (auditoría):** Caducidad de velocidad y frescura de la media de consumo con reloj monotónico; el reloj civil queda limitado a la fecha del historial persistido. Regresión de salto NTP de +2 horas cubierta sin modificar el formato guardado.
@@ -59,6 +60,7 @@ versionCode: 59
 - ACC_OFF cancela la operación de Ajustes. La revisión de potencia también invalida una conexión que siga en cola tras un ciclo rápido de apagado y encendido. La integración de telemetría por Torque se conserva.
 - Los patrones de SPP y BLE se contrastaron con los hallazgos estáticos de Car Scanner. Los plazos y la secuencia de BL son decisiones de esta implementación y requieren validación en la radio y el adaptador reales. [Informe de ingeniería inversa](reverse_engineering/carscanner_obd_connection_findings_2026-10-27.md)
 - Auditoría OBD del 2026-11-06 con `testDebugUnitTest`. **BUILD SUCCESSFUL, 2.914 pruebas, 0 fallos, 0 errores, 0 omitidas.** Los tres archivos de transporte y sondeo quedan bajo 250 líneas.
+- **Feat / Fix:** Ampliación del catálogo GATT BLE para adaptadores vGate iCar Pro BLE 4.0 / VLINK con servicios primarios `18F0` (`2AF0`/`2AF1`) y `FF12` (`FF14`/`FF15`). La selección exige obligatoriamente la presencia del descriptor de notificación CCCD (`0x2902`) antes de vincular la característica RX, previniendo suscripciones fallidas.
 
 ### 🗺️ Sensores, GPS y Navegación
 - **Mapas — cadencia:** El ticker del marcador usa un único callback cancelable en Main, conservando 20 FPS normales y 5 FPS en modo calmado, inferiores a los límites de 30/20 FPS. Ya no recibe callbacks a la frecuencia de pantalla para descartar después la mayoría. Se conserva el arco corto 355°→5°, con regresión explícita.
@@ -84,6 +86,7 @@ versionCode: 59
 - **Fix:** Restauración limpia del selector de perfiles (`MainActivity`) ante fallos de persistencia en disco (`IOException`), cancelando la puerta de transición.
 - **Fix:** Purga garantizada de fondos y avatares huérfanos inspeccionando físicamente `filesDir` tras fallos en reseteos previos.
 - **Fix:** Aislamiento de exportaciones diagnósticas SAF en ejecutor dedicado de 2 hilos con timeout de 10 s para evitar bloqueos del despachador de disco.
+- **Fix:** Exportación directa de trazas de diagnóstico OBD a la carpeta configurada en almacenamiento externo/USB (ej. `canPerf`), homologando el destino con los registros CAN y de rendimiento. Se capturan excepciones de E/S con aviso visual al usuario y persistencia de respaldo en almacenamiento interno seguro.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Extracción de curvas cinemáticas en `UiMotionInterpolators` con interpolador automotriz inercial `PathInterpolator(0.2f, 0f, 0f, 1f)` en tacómetro y velocímetro, y `Decelerate` en micro-interacciones táctiles.
@@ -106,7 +109,7 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría OBD 2026-11-06:** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.914 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-08):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.920 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
