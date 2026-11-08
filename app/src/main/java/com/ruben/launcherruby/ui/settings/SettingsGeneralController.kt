@@ -26,6 +26,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.core.updater.OtaChannel
+import com.ruben.launcherruby.core.updater.OtaNotesFormatter
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
@@ -335,9 +336,7 @@ class SettingsGeneralController(
                     View.VISIBLE else View.GONE
             binding.updateProgress.progress = state.progress
             if (previous == null || previous?.release != state.release) {
-                val displayNotes = state.release?.notes
-                    ?.lineSequence()?.filterNot { it.trim().startsWith("versionCode:", ignoreCase = true) }
-                    ?.joinToString("\n")?.trim()?.take(1200).orEmpty()
+                val displayNotes = OtaNotesFormatter.format(state.release?.notes)
                 binding.txtUpdateNotes.text = displayNotes
                 binding.txtUpdateNotes.visibility = if (displayNotes.isBlank()) View.GONE else View.VISIBLE
                 binding.txtUpdateReleaseHeader.visibility =

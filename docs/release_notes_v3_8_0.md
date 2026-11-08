@@ -5,7 +5,7 @@ versionCode: 59
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.920 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
+> Validada con **2.929 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
 
 ---
 
@@ -22,6 +22,7 @@ versionCode: 59
 - **Safety:** Verificación obligatoria de vehículo detenido (`DrivingActionGuard`) y ciclo de vida de actividad (`RESUMED`) antes de abrir el instalador del APK.
 - **Fix:** Persistencia anticipada con `fsync` de metadatos (`<sha256>.json`) en memoria eMMC antes de solicitar bytes del APK.
 - **Fix:** Inmunidad ante fallos de E/S transitorios en metadatos, reteniendo archivos parciales (`.part`) y evitando limpiezas prematuras de caché.
+- **Feat / HMI:** Formateador nativo de notas de versión (`OtaNotesFormatter`) que traduce la descripción de GitHub Releases a texto enriquecido (`Spanned`) eliminando caracteres Markdown crudos (`#`, `---`, `**`, `> [!NOTE]`), limpiando metadatos (`versionCode:`) y aplicando viñetas, negritas, cursivas y cabeceras legibles en pantalla.
 
 ### ⚡ Energía MCU, Reposo y Multimedia
 - **Fix (auditoría STR/Animaciones):** ACC_OFF cancela y restaura inmediatamente el barrido de agujas de bienvenida, oculta las ondas de radio y silencia los gradientes y ecualizadores animados para mantener un consumo estricto de 0 FPS en reposo.
@@ -109,7 +110,7 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-08):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.920 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-08):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.929 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
