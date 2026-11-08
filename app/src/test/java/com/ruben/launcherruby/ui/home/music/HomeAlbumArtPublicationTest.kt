@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -150,6 +151,21 @@ class HomeAlbumArtPublicationTest {
         controller.onMusicPublication(publication("A", 2, PlaybackStatus.PLAYING))
         scheduler.runCurrent()
         assertEquals(emptyList<Int>(), appliedColors)
+    }
+
+    @Test fun musicCanvasRemainsActiveEvenWhenGlobalDynamicBackgroundIsTheme() {
+        queueCurrentPalette()
+        scheduler.runCurrent()
+        prefs.putString(Prefs.Key.MUSIC_BACKGROUND_STYLE, "gradient")
+        prefs.putString(Prefs.Key.MOTION_MODE, com.ruben.launcherruby.core.theme.MotionSettingsManager.MODE_HIGH)
+        prefs.putBoolean(Prefs.Key.MUSIC_CANVAS_BACKGROUND, true)
+        prefs.putBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, false)
+        cache.refresh()
+        assertTrue(controller.isMusicCanvasActivo())
+
+        prefs.putBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, true)
+        cache.refresh()
+        assertTrue(controller.isMusicCanvasActivo())
     }
 
     private fun queueCurrentPalette() {

@@ -379,7 +379,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         )
         val normalizedQuality = if (quality == "enhanced") "enhanced" else "standard"
         val artworkAccentAllowed = normalizedQuality == "enhanced" &&
-            prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC
+            prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
+            prefsCache.globalDynamicBackground
         if (!artworkAccentAllowed &&
             (artworkDominantColor != null || artworkVibrantColor != null)
         ) {

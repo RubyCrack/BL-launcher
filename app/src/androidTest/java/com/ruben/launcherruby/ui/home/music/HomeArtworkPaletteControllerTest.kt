@@ -141,8 +141,45 @@ class HomeArtworkPaletteControllerTest {
         }
     }
 
+    @Test fun sharedClassicAndCardGradientRetainsMusicColorsEvenWhenGlobalDynamicIsTheme() {
+        instrumentation.runOnMainSync {
+            val f = Fixture()
+            val gradient = AnimatedGradientView(instrumentation.targetContext)
+            f.views.animatedBackground = gradient
+            f.views.musicAnimatedBackground = gradient
+            f.global = false // "Tema" seleccionado para el fondo global
+            f.controller.apply(f.result, true)
+
+            assertEquals(f.result.vibrant, colorPrincipal(gradient))
+            assertEquals(f.result.dimmed, colorFondo(gradient))
+            assertTrue(f.reports.isEmpty())
+        }
+    }
+
+    @Test fun performanceDashboardDecouplesGlobalBackgroundFromMusicPanel() {
+        instrumentation.runOnMainSync {
+            val f = Fixture()
+            val global = AnimatedGradientView(instrumentation.targetContext)
+            val local = AnimatedGradientView(instrumentation.targetContext)
+            f.views.animatedBackground = global
+            f.views.musicAnimatedBackground = local
+            f.global = false // "Tema"
+            f.controller.apply(f.result, true)
+
+            assertEquals(f.result.vibrant, colorPrincipal(local))
+            assertEquals(f.result.dimmed, colorFondo(local))
+            assertNotEquals(f.result.vibrant, colorPrincipal(global))
+        }
+    }
+
     private fun isStatic(view: AnimatedGradientView) =
         view.javaClass.getDeclaredField("staticPresentation").apply { isAccessible = true }.getBoolean(view)
+
+    private fun colorPrincipal(view: AnimatedGradientView): Int =
+        view.javaClass.getDeclaredField("sourcePrincipal").apply { isAccessible = true }.getInt(view)
+
+    private fun colorFondo(view: AnimatedGradientView): Int =
+        view.javaClass.getDeclaredField("sourceFondo").apply { isAccessible = true }.getInt(view)
 
     @Test fun destroyedOwnerDoesNotApplyOrPublishColors() {
         instrumentation.runOnMainSync {
