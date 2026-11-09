@@ -34,7 +34,7 @@ internal class BleObdTransport(
     private var hasAcquiredGatt = false
     private var gatt: BluetoothGatt? = null
     private var output: BluetoothGattCharacteristic? = null
-    private var notifications: BluetoothGattCharacteristic? = null
+    @Volatile private var notifications: BluetoothGattCharacteristic? = null
 
     private fun checkOpen() { failure?.let { throw it } }
 
@@ -54,7 +54,11 @@ internal class BleObdTransport(
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) =
             acknowledge("written", status)
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            if (failure != null || characteristic.uuid != notifications?.uuid) return
+            val expected = synchronized(this@BleObdTransport) {
+                if (failure != null) return
+                notifications
+            } ?: return
+            if (characteristic.uuid != expected.uuid) return
             val bytes = characteristic.value?.copyOf() ?: return
             if (!input.trySend(bytes).isSuccess) shutdown(IOException("GATT input queue overflow"))
         }

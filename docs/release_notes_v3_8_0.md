@@ -5,7 +5,7 @@ versionCode: 59
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.929 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
+> Validada con **2.930 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
 
 ---
 
@@ -62,6 +62,7 @@ versionCode: 59
 - Los patrones de SPP y BLE se contrastaron con los hallazgos estáticos de Car Scanner. Los plazos y la secuencia de BL son decisiones de esta implementación y requieren validación en la radio y el adaptador reales. [Informe de ingeniería inversa](reverse_engineering/carscanner_obd_connection_findings_2026-10-27.md)
 - Auditoría OBD del 2026-11-06 con `testDebugUnitTest`. **BUILD SUCCESSFUL, 2.914 pruebas, 0 fallos, 0 errores, 0 omitidas.** Los tres archivos de transporte y sondeo quedan bajo 250 líneas.
 - **Feat / Fix:** Ampliación del catálogo GATT BLE para adaptadores vGate iCar Pro BLE 4.0 / VLINK con servicios primarios `18F0` (`2AF0`/`2AF1`) y `FF12` (`FF14`/`FF15`). La selección exige obligatoriamente la presencia del descriptor de notificación CCCD (`0x2902`) antes de vincular la característica RX, previniendo suscripciones fallidas.
+- **Fix:** Sincronización y visibilidad estricta entre hilos para la característica de notificaciones BLE en `BleObdTransport`. `onCharacteristicChanged` valida bajo bloqueo la referencia activa frente al UUID recibido, descartando de forma limpia notificaciones de características no suscritas o callbacks tardíos tras el cierre del transporte.
 
 ### 🗺️ Sensores, GPS y Navegación
 - **Mapas — cadencia:** El ticker del marcador usa un único callback cancelable en Main, conservando 20 FPS normales y 5 FPS en modo calmado, inferiores a los límites de 30/20 FPS. Ya no recibe callbacks a la frecuencia de pantalla para descartar después la mayoría. Se conserva el arco corto 355°→5°, con regresión explícita.
@@ -110,7 +111,7 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-08):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.929 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-09):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.930 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.

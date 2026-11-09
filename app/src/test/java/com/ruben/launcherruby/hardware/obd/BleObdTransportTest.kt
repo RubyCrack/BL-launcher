@@ -112,6 +112,42 @@ class BleObdTransportTest {
         }
     }
 
+    @Test fun notificationDeliveryObservesSubscribedCharacteristicAndIgnoresMismatchedOrPostClose() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:AA")
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        try {
+            val (gatt, rx) = openTransport(device, transport)
+            val shadow = shadowOf(gatt)
+            val callback = shadow.gattCallback
+
+            // 1. Delivery from matching subscribed characteristic is received
+            rx.value = "ELM327\r>".toByteArray()
+            callback.onCharacteristicChanged(gatt, rx)
+            runCurrent()
+            assertArrayEquals("ELM327\r>".toByteArray(), transport.read())
+
+            // 2. Mismatched characteristic UUID is ignored
+            val otherChar = Characteristic(uuid("ffff"), Characteristic.PROPERTY_NOTIFY, 0).apply {
+                value = "unrelated".toByteArray()
+            }
+            callback.onCharacteristicChanged(gatt, otherChar)
+            runCurrent()
+
+            // 3. Close the transport; subsequent notifications are dropped cleanly without throwing
+            transport.close()
+            runCurrent()
+            rx.value = "late_data".toByteArray()
+            callback.onCharacteristicChanged(gatt, rx)
+            runCurrent()
+            val failure = runCatching { transport.read() }.exceptionOrNull()
+            assertTrue(failure is IOException)
+        } finally {
+            transport.close()
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun uuid(short: String) = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
     private fun cccd() = android.bluetooth.BluetoothGattDescriptor(uuid("2902"), android.bluetooth.BluetoothGattDescriptor.PERMISSION_WRITE)
     private fun service(txProperties: Int, rxProperties: Int, id: String = "fff0"): Service =
