@@ -54,6 +54,7 @@ internal class HomeTelemetryCoordinator {
     private var activity: HomeActivity? = null
     private var detached = false
     private var powerAwake = true
+    private var observedPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
     private var sensorsRequested = false
     private var fusionRequested = false
     private var telemetryRegistered = false
@@ -293,6 +294,15 @@ internal class HomeTelemetryCoordinator {
 
     private fun onMcuStateChanged(state: McuState) {
         val owner = activity ?: return
+        val revisionChanged = observedPowerRevision != state.powerRevision
+        observedPowerRevision = state.powerRevision
+        if (revisionChanged && powerAwake && state.powerAwake) {
+            BestEffortCleanupRunner.run({ output?.onPowerChanged?.invoke(false) },
+                { owner.mapPresentationController.manager?.pausar() }, ::pauseSensors)?.let {
+                android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
+            }
+            powerAwake = false
+        }
         if (powerAwake != state.powerAwake) {
             powerAwake = state.powerAwake
             val map = owner.mapPresentationController.manager
@@ -303,6 +313,7 @@ internal class HomeTelemetryCoordinator {
             } else {
                 BestEffortCleanupRunner.run(
                     { output?.onPowerChanged?.invoke(true) },
+                    { owner.mapPresentationController.initializeIfSafe() },
                     {
                         if (map != null && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                             owner.findViewById<android.view.View>(com.ruben.launcherruby.R.id.mapView)?.isShown == true &&

@@ -5,21 +5,12 @@ import com.google.android.gms.maps.GoogleMap
 import com.ruben.launcherruby.features.maps.render.RadarOverlayManager
 import java.lang.ref.WeakReference
 import kotlin.math.cos
-import kotlin.math.floor
-
-internal data class RadarMapLocationCell(val latitude: Int, val longitude: Int)
 
 /** Keeps the optional map overlay small while leaving the headless radar dataset untouched. */
 internal object NearbyRadarDisplayPolicy {
     const val MAX_VISIBLE_RADARS = 18
     private const val SEARCH_RADIUS_METERS = 5_000.0
-    private const val LOCATION_CELL_DEGREES = 0.01
     private const val METERS_PER_DEGREE = 111_320.0
-
-    fun cell(location: Location): RadarMapLocationCell = RadarMapLocationCell(
-        latitude = floor(location.latitude / LOCATION_CELL_DEGREES).toInt(),
-        longitude = floor(location.longitude / LOCATION_CELL_DEGREES).toInt()
-    )
 
     fun select(records: List<RadarRecord>, latitude: Double, longitude: Double): List<RadarRecord> {
         if (!latitude.isFinite() || !longitude.isFinite() ||
@@ -109,7 +100,7 @@ internal class MapRadarOverlayCoordinator(
     private var attachedMap: WeakReference<GoogleMap>? = null
     private val state = MapRadarOverlayState()
     private var latestLocation: Location? = null
-    private var lastDisplayCell: RadarMapLocationCell? = null
+    private var selectionLocation: Location? = null
     private var visibleRecords: List<RadarRecord> = emptyList()
 
     fun attachMap(map: GoogleMap) {
@@ -138,10 +129,10 @@ internal class MapRadarOverlayCoordinator(
         if (!location.latitude.isFinite() || !location.longitude.isFinite() ||
             location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0
         ) return
-        val cell = NearbyRadarDisplayPolicy.cell(location)
-        if (cell == lastDisplayCell) return
-        lastDisplayCell = cell
         latestLocation = Location(location)
+        // shortcut: refresh after 250 m; tune with real radar density and frame traces.
+        if (selectionLocation?.distanceTo(location)?.let { it < 250f } == true) return
+        selectionLocation = Location(location)
         refreshVisibleRecords(state.latestRecords, force = false)
     }
 
@@ -179,7 +170,7 @@ internal class MapRadarOverlayCoordinator(
         if (!state.release()) return
         attachedMap = null
         latestLocation = null
-        lastDisplayCell = null
+        selectionLocation = null
         visibleRecords = emptyList()
         overlayManager.liberar()
     }

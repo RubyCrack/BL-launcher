@@ -174,7 +174,9 @@ class HomeMapPresentationController(
 
     fun initializeIfSafe(): Boolean {
         val host = activity ?: return false
-        if (detached || mapWorkCancelled || !HomeMapStartupGate.canInitialize(
+        if (detached || mapWorkCancelled ||
+            (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled) && !JancarMcuEventMonitor.state.value.powerAwake) ||
+            !HomeMapStartupGate.canInitialize(
                 firstFrameReached = firstFrameReached,
                 lifecycleStarted = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
                 finishing = host.isFinishing,
