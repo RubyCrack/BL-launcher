@@ -159,33 +159,44 @@ class SettingsActivity : AppCompatActivity() {
     private val settingsObdController by lazy {
         SettingsObdController(this, settingsUiStyler, drivingActionGuard,
             requestPermissions = { obdPermissions.launch(it) },
-            export = { trace ->
-                if (DiagnosticLogStorage.preferredTreeUri(applicationContext) != null) {
-                    lifecycleScope.launch {
-                        val message = try {
-                            val exportResult = withContext(ioDispatcher) {
-                                DiagnosticLogStorage.exportObdTrace(applicationContext, trace)
-                            }
-                            exportResult.message
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            getString(R.string.settings_obd_export_failed)
-                        }
-                        if (!isFinishing && !isDestroyed) {
-                            AlertUtils.show(this@SettingsActivity, message)
-                        }
-                    }
-                } else {
-                    pendingObdTrace = trace
-                    try { obdExport.launch("bl-obd-${System.currentTimeMillis()}.txt") }
-                    catch (_: android.content.ActivityNotFoundException) {
-                        pendingObdTrace = null
-                        AlertUtils.show(this@SettingsActivity, getString(R.string.settings_obd_export_failed))
-                    }
-                }
-            })
+            export = ::exportObd)
     }
+
+    private fun exportObd(trace: String) {
+        if (pendingObdTrace != null) return
+        if (DiagnosticLogStorage.preferredTreeUri(applicationContext) == null) {
+            chooseObdExportFile(trace)
+            return
+        }
+
+        lifecycleScope.launch {
+            val result = try {
+                withContext(ioDispatcher) { DiagnosticLogStorage.exportObdTrace(applicationContext, trace) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (!isFinishing && !isDestroyed) {
+                if (result?.success == true) AlertUtils.show(this@SettingsActivity, result.message)
+                else drivingActionGuard.runWhenStationary(getString(R.string.settings_obd_export_action)) {
+                    if (!isFinishing && !isDestroyed) chooseObdExportFile(trace)
+                }
+            }
+        }
+    }
+
+    private fun chooseObdExportFile(trace: String) {
+        if (pendingObdTrace != null) return
+        pendingObdTrace = trace
+        try {
+            obdExport.launch("bl-obd-${System.currentTimeMillis()}.txt")
+        } catch (_: android.content.ActivityNotFoundException) {
+            pendingObdTrace = null
+            AlertUtils.show(this, getString(R.string.settings_obd_export_failed))
+        }
+    }
+
     private val settingsImageController: SettingsImageController by lazy {
         SettingsImageController(
             this,
