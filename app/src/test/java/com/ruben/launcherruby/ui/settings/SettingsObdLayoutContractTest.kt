@@ -45,6 +45,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsObdLayoutContractTest {
+    @Test fun unnamedAdvertisementKeepsPreviouslyDiscoveredObdName() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, {})
+        val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        val add = controller.javaClass.getDeclaredMethod("addDevice", TabConnectionsObdBinding::class.java, ObdDevice::class.java)
+            .apply { isAccessible = true }
+        try {
+            val device = ObdDevice("00:11:22:33:44:55", "IOS-Vlink", -70, false)
+            add.invoke(controller, view, device)
+            add.invoke(controller, view, device.copy(name = null, rssi = -60))
+            val row = view.obdDevices.getChildAt(0) as TextView
+            assertEquals(1, view.obdDevices.childCount)
+            assertTrue(row.text.contains("IOS-Vlink"))
+            assertTrue(row.text.contains("-60"))
+            assertNotNull(row.compoundDrawablesRelative[0])
+        } finally {
+            guard.close()
+            owner.pause().stop().destroy()
+        }
+    }
+
     @Test fun rejectedConnectionDoesNotDisplayConnecting() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()

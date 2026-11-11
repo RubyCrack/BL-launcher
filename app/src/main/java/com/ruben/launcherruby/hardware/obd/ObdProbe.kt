@@ -2,7 +2,11 @@ package com.ruben.launcherruby.hardware.obd
 
 import java.io.Closeable
 import java.io.IOException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 internal enum class ObdConnectionKind { CLASSIC, BLE }
@@ -11,8 +15,10 @@ internal interface ObdTransport : Closeable {
     suspend fun connect()
     suspend fun write(bytes: ByteArray)
     suspend fun read(): ByteArray
+    suspend fun awaitClosed() = Unit
 }
 
+internal class ObdWriteTimeoutException(command: String, cause: Throwable) : IOException("Timed out sending $command", cause)
 internal class ObdIdentityException : IOException("No recognizable ELM identity")
 internal class ObdUnsupportedGattException : IOException("No supported OBD UART service/properties")
 
@@ -46,10 +52,15 @@ internal class ObdTrace(private val onEvent: (String) -> Unit = {}) {
         onEvent(line)
     }
 
-    fun record(direction: String, bytes: ByteArray) {
-        // Each fragment is retained in full; split only its textual representation.
-        bytes.toList().chunked(100).forEach { part ->
-            event("$direction ${part.joinToString(" ") { "%02X".format(it.toInt() and 255) }}")
+    fun record(direction: String, bytes: ByteArray, length: Int = bytes.size) {
+        for (offset in 0 until length step 100) {
+            event(buildString {
+                append(direction)
+                for (index in offset until minOf(offset + 100, length)) {
+                    val byte = bytes[index].toInt() and 255
+                    append(' ').append(HEX[byte shr 4]).append(HEX[byte and 15])
+                }
+            })
         }
     }
 
@@ -57,6 +68,7 @@ internal class ObdTrace(private val onEvent: (String) -> Unit = {}) {
         "BL OBD adapter probe; omitted=$omitted\n" + lines.joinToString("\n") + "\n"
 
     private companion object {
+        const val HEX = "0123456789ABCDEF"
         val DEVICE_ADDRESS = Regex("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
     }
 }
@@ -74,7 +86,7 @@ internal object ObdProbe {
         queryEcu: Boolean = false,
         onResult: (ObdProbeResult) -> Unit = {}
     ) {
-        try {
+        val result = try {
             withTimeout(15_000) { port.connect() }
             trace.event("TRANSPORT_OPEN")
             onLinked()
@@ -88,158 +100,101 @@ internal object ObdProbe {
             }
             onIdentity(identity)
 
-            if (!queryEcu) {
+            if (queryEcu) {
+                trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_PROBE_START")
+                readEcu(port, trace, identity)
+            } else {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_NOT_TESTED")
-                onResult(ObdProbeResult(identity, ecuConnected = false))
-                return
+                ObdProbeResult(identity, ecuConnected = false)
             }
-
-            // Probe vehicle ECU
-            trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_PROBE_START")
-            val voltageRaw = try {
-                exchange(port, trace, "ATRV", 3_000)
-            } catch (_: TimeoutCancellationException) {
-                trace.event("ADAPTER_OFFLINE reason=adapter_timeout")
-                onResult(
-                    ObdProbeResult(
-                        identity = identity,
-                        ecuConnected = false,
-                        metrics = ObdLiveMetrics(),
-                        failureReason = EcuFailureReason.ADAPTER_TIMEOUT
-                    )
-                )
-                return
-            }
-            val voltage = ObdHexDecoder.parseVoltage(voltageRaw)
-            if (voltage != null) {
-                trace.event("VOLTAGE_READ ${voltage}V")
-            }
-
-            // Query Mode 01 Supported PIDs 01-20 (8s allowed for initial bus protocol search)
-            val pids00Raw = try {
-                exchange(port, trace, "0100", 8_000)
-            } catch (e: TimeoutCancellationException) {
-                trace.event("ECU_OFFLINE reason=timeout")
-                onResult(
-                    ObdProbeResult(
-                        identity = identity,
-                        ecuConnected = false,
-                        metrics = ObdLiveMetrics(voltage = voltage),
-                        failureReason = EcuFailureReason.TIMEOUT
-                    )
-                )
-                return
-            }
-
-            val pids00Bytes = ObdHexDecoder.extractHexBytes(pids00Raw, "00", 4)
-            if (pids00Bytes == null) {
-                val failureReason = ObdHexDecoder.detectEcuFailureReason(pids00Raw)
-                trace.event("ECU_OFFLINE reason=${failureReason.name}")
-                onResult(
-                    ObdProbeResult(
-                        identity = identity,
-                        ecuConnected = false,
-                        metrics = ObdLiveMetrics(voltage = voltage),
-                        failureReason = failureReason
-                    )
-                )
-                return
-            }
-
-            trace.event("ECU_ONLINE Mode01 supported PIDs detected")
-
-            // Query supported live telemetry signals; fatal IOExceptions are rethrown so dropped links fail immediately.
-            // If any PID times out, session terminates immediately to avoid desynchronization or operating on a closed socket.
-            var rpm: Int? = null
-            var coolant: Int? = null
-            var speed: Int? = null
-            var load: Float? = null
-            var pidFailureReason: EcuFailureReason? = null
-
-            fun recordPidFailure(raw: String) {
-                if (pidFailureReason == null || pidFailureReason == EcuFailureReason.UNKNOWN) {
-                    pidFailureReason = ObdHexDecoder.detectEcuFailureReason(raw)
-                }
-            }
-
-            try {
-                if (ObdHexDecoder.isPidSupported(pids00Raw, "0C")) {
-                    val raw = exchange(port, trace, "010C", 3_000)
-                    rpm = ObdHexDecoder.decodeRpm(raw)
-                    if (rpm == null) recordPidFailure(raw)
-                }
-                if (ObdHexDecoder.isPidSupported(pids00Raw, "05")) {
-                    val raw = exchange(port, trace, "0105", 3_000)
-                    coolant = ObdHexDecoder.decodeCoolant(raw)
-                    if (coolant == null) recordPidFailure(raw)
-                }
-                if (ObdHexDecoder.isPidSupported(pids00Raw, "0D")) {
-                    val raw = exchange(port, trace, "010D", 3_000)
-                    speed = ObdHexDecoder.decodeSpeed(raw)
-                    if (speed == null) recordPidFailure(raw)
-                }
-                if (ObdHexDecoder.isPidSupported(pids00Raw, "04")) {
-                    val raw = exchange(port, trace, "0104", 3_000)
-                    load = ObdHexDecoder.decodeEngineLoad(raw)
-                    if (load == null) recordPidFailure(raw)
-                }
-            } catch (_: TimeoutCancellationException) {
-                trace.event("TELEMETRY_TIMEOUT session_terminated")
-                onResult(
-                    ObdProbeResult(
-                        identity = identity,
-                        ecuConnected = true,
-                        metrics = ObdLiveMetrics(
-                            voltage = voltage,
-                            rpm = rpm,
-                            speedKmh = speed,
-                            coolantTempC = coolant,
-                            engineLoadPercent = load
-                        ),
-                        failureReason = EcuFailureReason.TIMEOUT
-                    )
-                )
-                return
-            }
-
-            val metrics = ObdLiveMetrics(
-                voltage = voltage,
-                rpm = rpm,
-                speedKmh = speed,
-                coolantTempC = coolant,
-                engineLoadPercent = load
-            )
-
-            trace.event("ECU_METRICS voltage=$voltage rpm=$rpm coolant=$coolant speed=$speed load=$load failureReason=$pidFailureReason")
-            onResult(
-                ObdProbeResult(
-                    identity = identity,
-                    ecuConnected = true,
-                    metrics = metrics,
-                    failureReason = pidFailureReason
-                )
-            )
         } finally {
             port.close()
+            withContext(NonCancellable) { port.awaitClosed() }
             trace.event("TRANSPORT_CLOSED")
         }
+        currentCoroutineContext().ensureActive()
+        onResult(result)
     }
 
-    private suspend fun exchange(port: ObdTransport, trace: ObdTrace, command: String, timeoutMs: Long = 5_000): String = withTimeout(timeoutMs) {
-        val payload = "$command\r".toByteArray(Charsets.US_ASCII)
-        trace.event("TX_ATTEMPT $command")
-        port.write(payload)
-        trace.record("TX", payload)
-        val reply = StringBuilder()
-        do {
-            val bytes = port.read()
-            if (bytes.isEmpty()) throw IOException("Transport EOF")
-            trace.record("RX", bytes)
-            val prompt = bytes.indexOf('>'.code.toByte())
-            val length = if (prompt < 0) bytes.size else prompt
-            if (reply.length + length > 4096) throw IOException("ELM response exceeds 4096 bytes")
-            reply.append(String(bytes, 0, length, Charsets.US_ASCII))
-        } while (prompt < 0)
-        reply.toString()
+    private suspend fun readEcu(port: ObdTransport, trace: ObdTrace, identity: String): ObdProbeResult {
+        var metrics = ObdLiveMetrics()
+        var ecuConnected = false
+        var waitingForVoltage = true
+        var failureReason: EcuFailureReason? = null
+
+        suspend fun <T : Any> readPid(command: String, decode: (String) -> T?): T? {
+            val raw = exchange(port, trace, command, 3_000)
+            return decode(raw).also {
+                if (it == null && (failureReason == null || failureReason == EcuFailureReason.UNKNOWN)) {
+                    failureReason = ObdHexDecoder.detectEcuFailureReason(raw)
+                }
+            }
+        }
+
+        try {
+            val voltage = ObdHexDecoder.parseVoltage(exchange(port, trace, "ATRV", 3_000))
+            waitingForVoltage = false
+            metrics = metrics.copy(voltage = voltage)
+            if (voltage != null) trace.event("VOLTAGE_READ ${voltage}V")
+
+            val raw = exchange(port, trace, "0100", 8_000)
+            val mask = ObdHexDecoder.supportedPidMask(raw)
+            if (mask == null) {
+                failureReason = ObdHexDecoder.detectEcuFailureReason(raw)
+            } else {
+                ecuConnected = true
+                trace.event("ECU_ONLINE Mode01 supported PIDs detected")
+                if (ObdHexDecoder.isPidSupported(mask, 0x0C)) metrics = metrics.copy(rpm = readPid("010C", ObdHexDecoder::decodeRpm))
+                if (ObdHexDecoder.isPidSupported(mask, 0x05)) metrics = metrics.copy(coolantTempC = readPid("0105", ObdHexDecoder::decodeCoolant))
+                if (ObdHexDecoder.isPidSupported(mask, 0x0D)) metrics = metrics.copy(speedKmh = readPid("010D", ObdHexDecoder::decodeSpeed))
+                if (ObdHexDecoder.isPidSupported(mask, 0x04)) metrics = metrics.copy(engineLoadPercent = readPid("0104", ObdHexDecoder::decodeEngineLoad))
+            }
+        } catch (_: ObdWriteTimeoutException) {
+            failureReason = EcuFailureReason.SEND_TIMEOUT
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            failureReason = if (waitingForVoltage) EcuFailureReason.ADAPTER_TIMEOUT else EcuFailureReason.TIMEOUT
+            if (ecuConnected) trace.event("TELEMETRY_TIMEOUT session_terminated")
+        }
+
+        if (ecuConnected) {
+            trace.event("ECU_METRICS $metrics failureReason=$failureReason")
+        } else {
+            val stage = if (waitingForVoltage || failureReason == EcuFailureReason.SEND_TIMEOUT) "ADAPTER_OFFLINE" else "ECU_OFFLINE"
+            trace.event("$stage reason=${failureReason?.name?.lowercase()}")
+        }
+        return ObdProbeResult(identity, ecuConnected, metrics, failureReason)
+    }
+
+    private suspend fun exchange(port: ObdTransport, trace: ObdTrace, command: String, timeoutMs: Long = 5_000): String {
+        var sent = false
+        try {
+            return withTimeout(timeoutMs) {
+                val payload = "$command\r".toByteArray(Charsets.US_ASCII)
+                trace.event("TX_ATTEMPT $command")
+                port.write(payload)
+                sent = true
+                trace.record("TX", payload)
+                val reply = StringBuilder()
+                do {
+                    val bytes = port.read()
+                    if (bytes.isEmpty()) throw IOException("Transport EOF")
+                    val prompt = bytes.indexOf('>'.code.toByte())
+                    val length = if (prompt < 0) bytes.size else prompt
+                    if (length > 4096 - reply.length) {
+                        trace.event("RX_LIMIT command=$command limit=4096")
+                        throw IOException("ELM response exceeds 4096 bytes")
+                    }
+                    trace.record("RX", bytes, if (prompt < 0) length else length + 1)
+                    reply.append(String(bytes, 0, length, Charsets.US_ASCII))
+                } while (prompt < 0)
+                reply.toString()
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            if (sent) throw timeout
+            trace.event("TX_TIMEOUT command=$command")
+            throw ObdWriteTimeoutException(command, timeout)
+        }
     }
 }

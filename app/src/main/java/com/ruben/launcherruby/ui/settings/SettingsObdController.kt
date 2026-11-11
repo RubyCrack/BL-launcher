@@ -26,6 +26,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal class SettingsObdController(
     private val activity: AppCompatActivity,
@@ -181,12 +184,15 @@ internal class SettingsObdController(
         }
     }
 
-    private fun addDevice(view: TabConnectionsObdBinding, device: ObdDevice) {
-        val existing = devices[device.address]
+    private fun addDevice(view: TabConnectionsObdBinding, observed: ObdDevice) {
+        val existing = devices[observed.address]
         // shortcut: cap the diagnostic list at 40 devices; paginate if crowded sites require more.
         if (existing == null && devices.size == 40) return
         val row = existing ?: LayoutInflater.from(activity).inflate(R.layout.item_obd_device, view.obdDevices, false) as TextView
-        val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
+        val nameFromScan = observed.name?.takeIf(String::isNotBlank) ?: row.tag as? String
+        row.tag = nameFromScan
+        val device = observed.copy(name = nameFromScan)
+        val name = nameFromScan ?: activity.getString(R.string.settings_obd_unnamed)
         val type = activity.getString(if (kind == ObdConnectionKind.BLE) R.string.settings_obd_ble else R.string.settings_obd_classic)
         val signal = device.rssi?.let { activity.getString(R.string.settings_obd_rssi, it) }
             ?: activity.getString(if (device.bonded) R.string.settings_obd_paired else R.string.settings_obd_discovered)
@@ -254,33 +260,40 @@ internal class SettingsObdController(
         val power = JancarMcuEventMonitor.state.value
         if (!power.powerAwake) return
         val currentScope = scope ?: return
-        val previous = operation
-        previous?.cancel()
+        operation?.cancel()
         val next = currentScope.launch(start = CoroutineStart.LAZY) operation@ {
-            previous?.join()
-            if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != power.powerRevision }) {
-                if (binding === view) view.btnObdDisconnect.isEnabled = false
-                return@operation
-            }
-            val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
-                JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
-                if (binding === view && operation === this@operation.coroutineContext[Job]) {
-                    view.obdStatus.setText(R.string.settings_obd_disconnected)
+            operationLock.withLock {
+                if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != power.powerRevision }) {
+                    if (binding === view && operation === coroutineContext[Job]) {
+                        view.btnObdDisconnect.isEnabled = false
+                        view.obdStatus.setText(R.string.settings_obd_disconnected)
+                    }
+                    return@withLock
                 }
-                this@operation.cancel()
-            }
-            if (binding === view) view.btnObdDisconnect.isEnabled = true
-            try { block() }
-            catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: SecurityException) { showFailure(view, R.string.settings_obd_permission_help, failure) }
-            catch (failure: ObdUnsupportedGattException) { showFailure(view, R.string.settings_obd_gatt_unsupported, failure) }
-            catch (failure: ObdIdentityException) { showFailure(view, R.string.settings_obd_unrecognized, failure) }
-            catch (failure: Exception) { showFailure(view, R.string.settings_obd_failed, failure) }
-            finally {
-                powerObserver.cancel()
-                if (binding === view && operation === this@operation.coroutineContext[Job]) {
-                    view.btnObdDisconnect.isEnabled = false
+                val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
+                    JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
+                    if (binding === view && operation === this@operation.coroutineContext[Job]) {
+                        view.obdStatus.setText(R.string.settings_obd_disconnected)
+                    }
+                    this@operation.cancel()
+                }
+                if (binding === view) view.btnObdDisconnect.isEnabled = true
+                try {
+                    ensureActive()
+                    block()
+                }
+                catch (failure: ObdWriteTimeoutException) { showFailure(view, R.string.settings_obd_send_timeout, failure) }
+                catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: SecurityException) { showFailure(view, R.string.settings_obd_permission_help, failure) }
+                catch (failure: ObdUnsupportedGattException) { showFailure(view, R.string.settings_obd_gatt_unsupported, failure) }
+                catch (failure: ObdIdentityException) { showFailure(view, R.string.settings_obd_unrecognized, failure) }
+                catch (failure: Exception) { showFailure(view, R.string.settings_obd_failed, failure) }
+                finally {
+                    powerObserver.cancel()
+                    if (binding === view && operation === this@operation.coroutineContext[Job]) {
+                        view.btnObdDisconnect.isEnabled = false
+                    }
                 }
             }
         }
@@ -295,46 +308,35 @@ internal class SettingsObdController(
     }
 
     internal fun formatProbeResult(name: String, result: ObdProbeResult): String {
-        return if (result.ecuConnected) {
-            val parts = mutableListOf<String>()
-            result.metrics.voltage?.let { parts += String.format(java.util.Locale.US, "%.1fV", it) }
-            result.metrics.rpm?.let { parts += "$it RPM" }
-            result.metrics.coolantTempC?.let { parts += "$it°C" }
-            result.metrics.speedKmh?.let { parts += "$it km/h" }
-            result.metrics.engineLoadPercent?.let { parts += "${it.toInt()}% carga" }
-            val metricsSummary = if (parts.isNotEmpty()) " (${parts.joinToString(" · ")})" else ""
-
-            if (result.failureReason != null) {
-                activity.getString(
-                    R.string.settings_obd_ecu_partial,
-                    name,
-                    result.identity,
-                    reasonString(result.failureReason),
-                    metricsSummary
-                )
+        val voltage = result.metrics.voltage?.let { String.format(java.util.Locale.US, "%.1fV", it) }
+        val failure = result.failureReason
+        if (result.ecuConnected) {
+            val parts = listOfNotNull(
+                voltage,
+                result.metrics.rpm?.let { "$it RPM" },
+                result.metrics.coolantTempC?.let { "$it°C" },
+                result.metrics.speedKmh?.let { "$it km/h" },
+                result.metrics.engineLoadPercent?.let { "${it.toInt()}% carga" }
+            )
+            val summary = if (parts.isEmpty()) "" else " (${parts.joinToString(" · ")})"
+            return if (failure == null) {
+                activity.getString(R.string.settings_obd_ecu_ok, name, result.identity, summary)
             } else {
-                activity.getString(R.string.settings_obd_ecu_ok, name, result.identity, metricsSummary)
+                activity.getString(R.string.settings_obd_ecu_partial, name, result.identity, reasonString(failure), summary)
             }
-        } else if (result.failureReason == EcuFailureReason.NEGATIVE_RESPONSE) {
-            val detail = if (result.metrics.voltage != null) {
-                " · ${String.format(java.util.Locale.US, "%.1fV", result.metrics.voltage)}"
-            } else {
-                ""
-            }
-            activity.getString(R.string.settings_obd_ecu_rejected, name, result.identity, detail)
-        } else if (result.failureReason == EcuFailureReason.ADAPTER_TIMEOUT) {
-            val detail = activity.getString(R.string.settings_obd_fail_timeout)
-            activity.getString(R.string.settings_obd_adapter_offline, name, result.identity, detail)
-        } else {
-            val failureText = result.failureReason?.let { reasonString(it) }
-                ?: activity.getString(R.string.settings_obd_fail_no_data)
-            val detail = if (result.metrics.voltage != null) {
-                "$failureText · ${String.format(java.util.Locale.US, "%.1fV", result.metrics.voltage)}"
-            } else {
-                failureText
-            }
-            activity.getString(R.string.settings_obd_ecu_offline, name, result.identity, detail)
         }
+
+        if (failure == EcuFailureReason.NEGATIVE_RESPONSE) {
+            return activity.getString(R.string.settings_obd_ecu_rejected, name, result.identity, voltage?.let { " · $it" }.orEmpty())
+        }
+        val template = when (failure) {
+            EcuFailureReason.SEND_TIMEOUT -> R.string.settings_obd_adapter_send_failed
+            EcuFailureReason.ADAPTER_TIMEOUT -> R.string.settings_obd_adapter_offline
+            else -> R.string.settings_obd_ecu_offline
+        }
+        val reason = reasonString(failure ?: EcuFailureReason.NO_DATA)
+        val detail = if (voltage == null) reason else "$reason · $voltage"
+        return activity.getString(template, name, result.identity, detail)
     }
 
     private fun reasonString(reason: EcuFailureReason): String = when (reason) {
@@ -345,6 +347,7 @@ internal class SettingsObdController(
         EcuFailureReason.NEGATIVE_RESPONSE -> activity.getString(R.string.settings_obd_fail_negative_response)
         EcuFailureReason.TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
         EcuFailureReason.ADAPTER_TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
+        EcuFailureReason.SEND_TIMEOUT -> activity.getString(R.string.settings_obd_fail_send_timeout)
         EcuFailureReason.UNKNOWN -> activity.getString(R.string.settings_obd_fail_unknown)
     }
 
@@ -357,6 +360,8 @@ internal class SettingsObdController(
     }
 
     companion object {
+        private val operationLock = Mutex()
+
         internal fun applyObdIcon(row: TextView, visible: Boolean, lightTheme: Boolean) {
             val icon = if (visible) {
                 ContextCompat.getDrawable(row.context, if (lightTheme) R.drawable.obd_b else R.drawable.obd_w)?.apply {

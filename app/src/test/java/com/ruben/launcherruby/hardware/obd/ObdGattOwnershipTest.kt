@@ -49,9 +49,9 @@ class ObdGattOwnershipTest {
         try {
             probe = launch { ObdProbe.run(transport, ObdTrace(), {}, {}) }
             runCurrent()
-            probe.join()
             assertTrue(triggered.get())
             shadowOf(Looper.getMainLooper()).idleFor(1_000, TimeUnit.MILLISECONDS)
+            probe.join()
             assertTrue("Opened GATT escaped both connect and finally close", shadowOf(shadowOf(device).bluetoothGatts.single()).isClosed)
         } finally {
             transport.close()

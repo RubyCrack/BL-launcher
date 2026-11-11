@@ -99,9 +99,12 @@ class ObdProbeTest {
         catch (_: kotlinx.coroutines.TimeoutCancellationException) { }
         assertTrue(silent.closed)
         val oversized = Port("X".repeat(4097))
-        try { ObdProbe.run(oversized, ObdTrace(), {}, {}); fail() }
+        val trace = ObdTrace()
+        try { ObdProbe.run(oversized, trace, {}, {}); fail() }
         catch (_: IOException) { }
         assertTrue(oversized.closed)
+        assertTrue(trace.snapshot().contains("RX_LIMIT"))
+        assertFalse(trace.snapshot().contains("RX 58"))
     }
 
     @Test fun cancellationWhileConnectingAlsoClosesThePort() = runTest {
@@ -216,6 +219,24 @@ class ObdProbeTest {
         } catch (_: IOException) { }
         assertNull("Probe must not report ECU connected when connection fails", result)
         assertTrue(port.closed)
+    }
+
+    @Test fun capabilityWriteTimeoutIsNotAnEcuResponseTimeout() = runTest {
+        for (blockWrite in listOf(true, false)) {
+            val replies = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>", "12.5V>")
+            val port = object : ObdTransport by replies {
+                override suspend fun write(bytes: ByteArray) {
+                    if (blockWrite && bytes.toString(Charsets.US_ASCII) == "0100\r") awaitCancellation()
+                    replies.write(bytes)
+                }
+            }
+            val trace = ObdTrace()
+            var result: ObdProbeResult? = null
+            ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
+            assertEquals(if (blockWrite) EcuFailureReason.SEND_TIMEOUT else EcuFailureReason.TIMEOUT, result?.failureReason)
+            assertEquals(blockWrite, trace.snapshot().contains("TX_TIMEOUT command=0100"))
+            assertTrue(replies.closed)
+        }
     }
 
     @Test fun voltageTimeoutAbortsSessionImmediatelyWithoutQuerying0100() = runTest {

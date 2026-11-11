@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ObdHexDecoderTest {
+    @Test fun splitHexByteIsRejected() {
+        assertNull(ObdHexDecoder.decodeRpm("41 0 C0 FA0"))
+        assertEquals(1000, ObdHexDecoder.decodeRpm("410C0FA0"))
+        assertEquals(0, ObdHexDecoder.supportedPidMask("41 00 00 00 00 00"))
+    }
+
+    @Test fun invalidNewSequenceDoesNotJoinPreviousEcu() {
+        assertNull(ObdHexDecoder.extractHexBytes("0: 41 00 BE 3E\r0: ZZ\r1: B8 11\r>", "00", 4))
+    }
 
     @Test
     fun parseVoltageExtractsNumericValueFromVariousFormats() {
@@ -67,15 +76,15 @@ class ObdHexDecoderTest {
         // Byte 0: 0xBE = 1011 1110 -> PIDs 01, 03, 04, 05, 06, 07 supported; 02, 08 unsupported
         // Byte 1: 0x3E = 0011 1110 -> PIDs 0B, 0C, 0D, 0E, 0F supported; 09, 0A, 10 unsupported
         val rawPid00 = "41 00 BE 3E B8 11"
-        assertTrue(ObdHexDecoder.isPidSupported(rawPid00, "04")) // Engine Load (bit 4 of byte 0)
-        assertTrue(ObdHexDecoder.isPidSupported(rawPid00, "05")) // Coolant Temp (bit 3 of byte 0)
-        assertTrue(ObdHexDecoder.isPidSupported(rawPid00, "0C")) // RPM (bit 4 of byte 1)
-        assertTrue(ObdHexDecoder.isPidSupported(rawPid00, "0D")) // Speed (bit 3 of byte 1)
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x04)) // Engine Load (bit 4 of byte 0)
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x05)) // Coolant Temp (bit 3 of byte 0)
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x0C)) // RPM (bit 4 of byte 1)
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x0D)) // Speed (bit 3 of byte 1)
 
-        assertFalse(ObdHexDecoder.isPidSupported(rawPid00, "02")) // Freeze frame DTC
-        assertFalse(ObdHexDecoder.isPidSupported(rawPid00, "08"))
-        assertFalse(ObdHexDecoder.isPidSupported(rawPid00, "09"))
-        assertFalse(ObdHexDecoder.isPidSupported(rawPid00, "FF")) // Out of 01-20 range
+        assertFalse(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x02)) // Freeze frame DTC
+        assertFalse(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x08))
+        assertFalse(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0x09))
+        assertFalse(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(rawPid00), 0xFF)) // Out of 01-20 range
     }
 
     @Test
@@ -169,16 +178,16 @@ class ObdHexDecoderTest {
     fun isPidSupportedCombinesCapabilitiesAcrossMultipleEcus() {
         // ECU 1 (e.g. TCM) only supports Speed (PID 0D: byte 1 bit 3 = 0x08)
         // ECU 2 (e.g. Engine ECM) supports RPM (PID 0C: byte 1 bit 4 = 0x10), Coolant (PID 05), Load (PID 04)
-        val multiEcuPids00 = "41 00 00 08 00 00\r41 00 BE 3E B8 11\r>"
+        val multiEcuPids00 = "41 00 00 08 00 00\r41 00 BE 36 B8 11\r>"
 
         // RPM is supported by ECU 2 (not ECU 1)
-        assertTrue(ObdHexDecoder.isPidSupported(multiEcuPids00, "0C"))
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(multiEcuPids00), 0x0C))
         // Coolant is supported by ECU 2 (not ECU 1)
-        assertTrue(ObdHexDecoder.isPidSupported(multiEcuPids00, "05"))
-        // Speed is supported by ECU 1 (and ECU 2)
-        assertTrue(ObdHexDecoder.isPidSupported(multiEcuPids00, "0D"))
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(multiEcuPids00), 0x05))
+        // Speed is supported only by ECU 1
+        assertTrue(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(multiEcuPids00), 0x0D))
         // Unsupported PID across both (e.g. PID 02 Freeze Frame DTC: bit 6 of byte 0)
-        assertFalse(ObdHexDecoder.isPidSupported(multiEcuPids00, "02"))
+        assertFalse(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(multiEcuPids00), 0x02))
     }
 
     @Test
@@ -187,7 +196,7 @@ class ObdHexDecoderTest {
         // containing '41 00' at offset 2 must NOT be treated as a positive 0100 response
         val malformedNegativeResponse = "7F 01 41 00 BE 1F AA BB\r>"
         assertNull(ObdHexDecoder.extractHexBytes(malformedNegativeResponse, "00", 4))
-        assertFalse(ObdHexDecoder.isPidSupported(malformedNegativeResponse, "0C"))
+        assertFalse(ObdHexDecoder.isPidSupported(ObdHexDecoder.supportedPidMask(malformedNegativeResponse), 0x0C))
 
         // Standard negative response: 7F 01 11 (Service Not Supported)
         val nrc11 = "7F 01 11\r>"

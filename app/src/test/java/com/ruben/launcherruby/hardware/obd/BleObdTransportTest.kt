@@ -283,8 +283,11 @@ class BleObdTransportTest {
         try {
             runCurrent()
             val gatt = shadowOf(device).bluetoothGatts.single()
-            job.cancel(); job.join()
+            job.cancel()
+            runCurrent()
+            assertFalse(job.isCompleted)
             shadowOf(Looper.getMainLooper()).idleFor(1_000, TimeUnit.MILLISECONDS)
+            job.join()
             assertTrue(shadowOf(gatt).isClosed)
             shadowOf(device).simulateGattConnectionChange(0, BluetoothProfile.STATE_CONNECTED)
             assertTrue(job.isCancelled)

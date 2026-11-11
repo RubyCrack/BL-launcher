@@ -14,6 +14,7 @@ import android.os.Looper
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
@@ -28,6 +29,7 @@ internal class BleObdTransport(
     private val events = Channel<String>(16)
     private val input = Channel<ByteArray>(64)
     private val handler = Handler(Looper.getMainLooper())
+    private val closed = CompletableDeferred<Unit>()
     private val closeDeadline = Runnable { finishClose() }
     @Volatile private var failure: IOException? = null
     private var connectionStarted = false
@@ -183,6 +185,8 @@ internal class BleObdTransport(
         shutdown(IOException("Transport closed"))
     }
 
+    override suspend fun awaitClosed() { closed.await() }
+
     @Synchronized private fun shutdown(error: IOException, disconnected: Boolean = false) {
         if (failure != null) {
             if (disconnected) finishClose()
@@ -194,7 +198,11 @@ internal class BleObdTransport(
         input.close(error)
         events.cancel()
         input.cancel()
-        val opened = gatt ?: return
+        val opened = gatt
+        if (opened == null) {
+            closed.complete(Unit)
+            return
+        }
         notifications?.let { runCatching { opened.setCharacteristicNotification(it, false) } }
         notifications = null
         output = null
@@ -212,6 +220,7 @@ internal class BleObdTransport(
         gatt = null
         handler.removeCallbacks(closeDeadline)
         runCatching { opened.close() }
+        closed.complete(Unit)
     }
 
     internal data class BleUartProfile(val service: UUID, val tx: UUID, val rx: UUID)

@@ -58,8 +58,9 @@ class ClassicObdTransportTest {
     @Implements(BluetoothSocket::class)
     class Socket {
         @RealObject private lateinit var socket: BluetoothSocket
-        @Volatile var isClosed = false
+        @Volatile var closeCount = 0
             private set
+        val isClosed get() = closeCount > 0
 
         companion object {
             var entered = CountDownLatch(1)
@@ -86,7 +87,7 @@ class ClassicObdTransportTest {
             override fun write(value: Int) = blocked()
         } else written
         @Implementation fun close() {
-            isClosed = true
+            closeCount++
             closed = true
             released.countDown()
         }
@@ -192,6 +193,6 @@ class ClassicObdTransportTest {
             transport.write("ATI\r".toByteArray())
             assertArrayEquals("ATI\r".toByteArray(), Socket.written.toByteArray())
         } finally { transport.close(); transport.close() }
-        assertTrue(Socket.closed)
+        assertEquals(1, Shadow.extract<Socket>(checkNotNull(Device.secureSocket)).closeCount)
     }
 }
