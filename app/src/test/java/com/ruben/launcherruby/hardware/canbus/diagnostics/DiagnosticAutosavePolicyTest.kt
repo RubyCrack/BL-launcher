@@ -27,6 +27,27 @@ class DiagnosticAutosavePolicyTest {
     }
 
     @Test
+    fun `folder labels in autosave metadata cannot change recovery markers`() {
+        val started = "12:00:00.100 +0ms queueDelayMs=0 SESSION_START"
+        val backup = "12:00:00.200 +100ms queueDelayMs=1 AUTO_BACKUP_RESULT status=SESSION_STOP_MANUAL EXPORT_SYNCED_PREFERRED"
+        val pending = "12:00:00.300 +recovery EXPORT_PENDING_PREFERRED"
+        val injectedRetry = "12:00:00.400 +200ms AUTO_BACKUP_RESULT status=EXPORT_RETRY_SUCCEEDED"
+        val retry = "12:00:00.500 +recovery EXPORT_RETRY_PENDING attempt=2"
+        val interrupted = classifyDiagnosticSession(sequenceOf(started, pending, retry, backup, injectedRetry))
+        assertTrue(interrupted.needsInterruptionRecovery)
+        assertTrue(interrupted.needsPreferredRetry)
+        assertEquals(2, interrupted.pendingExportAttempt)
+        assertTrue(interrupted.protectsLocalCopy)
+
+        val completed = classifyDiagnosticSession(sequenceOf(
+            started, "12:00:00.600 +300ms SESSION_STOP_MANUAL",
+            "12:00:00.700 +recovery EXPORT_SYNCED_PREFERRED",
+            "12:00:00.800 +recovery EXPORT_RETRY_SUCCEEDED"
+        ))
+        assertFalse(completed.protectsLocalCopy)
+    }
+
+    @Test
     fun `verified recovery is not exported as interrupted again`() {
         val disposition = classifyDiagnosticSession(
             sequenceOf(

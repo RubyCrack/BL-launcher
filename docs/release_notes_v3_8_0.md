@@ -5,7 +5,7 @@ versionCode: 59
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.969 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
+> Validada con **2.973 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
 
 ---
 
@@ -89,6 +89,7 @@ versionCode: 59
 - **Fix:** Restauración limpia del selector de perfiles (`MainActivity`) ante fallos de persistencia en disco (`IOException`), cancelando la puerta de transición.
 - **Fix:** Purga garantizada de fondos y avatares huérfanos inspeccionando físicamente `filesDir` tras fallos en reseteos previos.
 - **Fix:** Aislamiento de exportaciones diagnósticas SAF en ejecutor dedicado de 2 hilos con timeout de 10 s para evitar bloqueos del despachador de disco.
+- **Fix:** La exportación USB de CAN y rendimiento verifica la longitud mediante el descriptor si el proveedor SAF omite el tamaño. Informa de la carpeta elegida tras verificar la copia. Los fallos de retención o limpieza del checkpoint conservan el destino confirmado. Si se interrumpe una copia nueva, se intenta retirar el archivo parcial y se conserva el original local. La recuperación CAN reconoce los marcadores por el tipo de evento para que el nombre del destino no altere el estado de la sesión.
 - **Fix:** Exportación directa de trazas de diagnóstico OBD a la carpeta configurada en almacenamiento externo/USB (ej. `canPerf`), homologando el destino con los registros CAN y de rendimiento. Se capturan excepciones de E/S con aviso visual al usuario y fallback asistido mediante selector SAF (`DrivingActionGuard`) si el destino no está disponible.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
@@ -112,7 +113,7 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-11):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.969 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-11):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.973 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.

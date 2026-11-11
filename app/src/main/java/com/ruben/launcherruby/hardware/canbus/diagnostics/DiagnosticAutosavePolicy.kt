@@ -50,6 +50,9 @@ internal object DiagnosticSessionMarkers {
     const val EXPORT_RETRY_SUCCEEDED = "EXPORT_RETRY_SUCCEEDED"
 }
 
+private val diagnosticLinePrefix = Regex("""^\d{2}:\d{2}:\d{2}\.\d{3} \+(?:\d+ms(?: queueDelayMs=\d+)?|recovery) """)
+private val retryAttemptField = Regex("""\battempt=(\S+)""")
+
 internal fun classifyDiagnosticSession(lines: Sequence<String>): DiagnosticSessionDisposition {
     var started = false
     var completed = false
@@ -57,18 +60,18 @@ internal fun classifyDiagnosticSession(lines: Sequence<String>): DiagnosticSessi
     var exportRetryAttempt: Int? = null
 
     lines.forEach { line ->
-        when {
-            line.contains(DiagnosticSessionMarkers.START) -> started = true
-            line.contains(DiagnosticSessionMarkers.CLEAN_STOP) ||
-                line.contains(DiagnosticSessionMarkers.RECOVERY_EXPORTED) -> completed = true
-            line.contains(DiagnosticSessionMarkers.PREFERRED_PENDING) -> preferredPending = true
-            line.contains(DiagnosticSessionMarkers.PREFERRED_SYNCED) -> preferredPending = false
-            line.contains(DiagnosticSessionMarkers.EXPORT_RETRY_PENDING) -> {
-                val raw = Regex("\\bEXPORT_RETRY_PENDING(?:\\s+attempt=([^\\s]+))?").find(line)
-                    ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                exportRetryAttempt = raw.coerceAtLeast(0)
+        val markerStart = diagnosticLinePrefix.find(line)?.range?.let { it.last + 1 } ?: 0
+        val markerEnd = line.indexOf(' ', markerStart).takeIf { it >= 0 } ?: line.length
+        when (line.substring(markerStart, markerEnd)) {
+            DiagnosticSessionMarkers.START -> started = true
+            DiagnosticSessionMarkers.CLEAN_STOP, DiagnosticSessionMarkers.RECOVERY_EXPORTED -> completed = true
+            DiagnosticSessionMarkers.PREFERRED_PENDING -> preferredPending = true
+            DiagnosticSessionMarkers.PREFERRED_SYNCED -> preferredPending = false
+            DiagnosticSessionMarkers.EXPORT_RETRY_PENDING -> {
+                val attempt = retryAttemptField.find(line, markerEnd)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                exportRetryAttempt = attempt.coerceAtLeast(0)
             }
-            line.contains(DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED) -> exportRetryAttempt = null
+            DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED -> exportRetryAttempt = null
         }
     }
 

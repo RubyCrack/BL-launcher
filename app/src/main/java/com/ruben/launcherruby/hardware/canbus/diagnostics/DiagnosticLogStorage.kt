@@ -138,11 +138,13 @@ internal object DiagnosticLogStorage {
         finalExport: DiagnosticExportResult
     ) {
         if (finalExport.destination == DiagnosticExportDestination.PREFERRED && !finalExport.usedFallback) {
-            preferredTreeStatus(context)?.takeIf { it.available }?.let { tree ->
-                findTreeChild(context, tree.uri, checkpointName)?.let { uri ->
-                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            runCatching {
+                preferredTreeStatus(context)?.takeIf { it.available }?.let { tree ->
+                    findTreeChild(context, tree.uri, checkpointName)?.let { uri ->
+                        DocumentsContract.deleteDocument(context.contentResolver, uri)
+                    }
                 }
-            }
+            }.onFailure { android.util.Log.w("DiagnosticLogStorage", "No se pudo limpiar el checkpoint SAF", it) }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { MediaStoreExporter.deleteByName(context, checkpointName) }
@@ -186,7 +188,7 @@ internal object DiagnosticLogStorage {
                     destination = DiagnosticExportDestination.PREFERRED,
                     usedFallback = false,
                     preferredConfigured = true,
-                    message = "Guardado y verificado en carpeta elegida"
+                    message = "Guardado y verificado en carpeta elegida: ${preferredTree.label}"
                 )
             }
             preferredResult.getOrNull()?.let { return it }
@@ -342,28 +344,36 @@ internal object DiagnosticLogStorage {
         val resolver = context.contentResolver
         val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
-        val destination = findTreeChild(context, treeUri, source.name) ?: checkNotNull(
+        val existing = findTreeChild(context, treeUri, source.name)
+        val destination = existing ?: checkNotNull(
             DocumentsContract.createDocument(resolver, parentUri, "text/plain", source.name)
         ) { "No se pudo crear el archivo en la carpeta elegida" }
-        checkNotNull(resolver.openOutputStream(destination, "wt")) { "No se pudo abrir el destino" }.use { output ->
-            source.inputStream().use { input -> input.copyTo(output) }
-        }
-        val destinationBytes = queryDocumentSize(resolver, destination)
-        check(hasVerifiedByteCount(source.length(), destinationBytes)) {
-            "Verificación SAF fallida: origen=${source.length()} destino=${destinationBytes ?: "desconocido"}"
-        }
-        // Prune only files sharing this file's prefix (canbus_, performance_, …) so each
-        // category keeps its own quota. Perf keeps the agreed 10; CAN keeps MAX_LOG_FILES.
-        // Provider dates can be zero; retain the verified document by identity.
-        if (source.name.startsWith("performance_")) {
-            pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES, DocumentsContract.getDocumentId(destination))
-        } else if (source.name.startsWith("canbus_")) {
-            pruneCanTreeLogs(context, treeUri, DocumentsContract.getDocumentId(destination))
-        } else {
-            AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
-                pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES, DocumentsContract.getDocumentId(destination))
+        try {
+            checkNotNull(resolver.openOutputStream(destination, "wt")) { "No se pudo abrir el destino" }.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
             }
+            val destinationBytes = queryDocumentSize(resolver, destination)
+                ?: resolver.openFileDescriptor(destination, "r")?.use { it.statSize.takeIf { size -> size >= 0L } }
+            val sourceBytes = source.length()
+            check(hasVerifiedByteCount(sourceBytes, destinationBytes)) {
+                "Verificación SAF fallida: origen=$sourceBytes destino=${destinationBytes ?: "desconocido"}"
+            }
+        } catch (error: Exception) {
+            if (existing == null) runCatching { DocumentsContract.deleteDocument(resolver, destination) }
+            throw error
         }
+
+        // Retention is best-effort once the copy is verified; a listing failure cannot trigger another export.
+        runCatching {
+            val destinationId = DocumentsContract.getDocumentId(destination)
+            when {
+                source.name.startsWith("performance_") -> pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES, destinationId)
+                source.name.startsWith("canbus_") -> pruneCanTreeLogs(context, treeUri, destinationId)
+                else -> AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
+                    pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES, destinationId)
+                }
+            }
+        }.onFailure { android.util.Log.w("DiagnosticLogStorage", "No se pudo aplicar la retención SAF", it) }
     }
 
     private fun findTreeChild(context: Context, treeUri: Uri, name: String): Uri? {
