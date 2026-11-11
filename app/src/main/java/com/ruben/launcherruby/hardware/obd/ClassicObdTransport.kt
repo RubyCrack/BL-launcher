@@ -53,7 +53,7 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
         }
     }
 
-    override suspend fun read(): ByteArray = withTimeout(TRANSFER_TIMEOUT_MS) {
+    override suspend fun read(): ByteArray = withTimeout(READ_TIMEOUT_MS) {
         io {
             val bytes = ByteArray(256)
             val count = (socket?.inputStream ?: throw IOException("No socket")).read(bytes)
@@ -85,6 +85,7 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
     private companion object {
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val TRANSFER_TIMEOUT_MS = 5_000L
+        const val READ_TIMEOUT_MS = 10_000L
         val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
     }
 }

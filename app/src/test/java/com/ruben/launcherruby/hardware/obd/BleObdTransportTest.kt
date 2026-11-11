@@ -255,6 +255,7 @@ class BleObdTransportTest {
                 "ATZ" to "ATZ\rELM327 v2.3\r>",
                 "ATE0" to "OK>",
                 "ATL0" to "OK>",
+                "ATH0" to "OK>",
                 "ATSP0" to "OK>"
             )) {
                 assertArrayEquals("$command\r".toByteArray(), shadow.latestWrittenBytes)

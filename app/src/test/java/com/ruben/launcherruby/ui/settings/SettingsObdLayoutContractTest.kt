@@ -16,6 +16,13 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
+import com.ruben.launcherruby.hardware.obd.ObdConnectionKind
+import com.ruben.launcherruby.hardware.obd.ObdDevice
+import com.ruben.launcherruby.hardware.obd.ObdTrace
+import com.ruben.launcherruby.hardware.obd.ObdProbeResult
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +45,47 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsObdLayoutContractTest {
+    @Test fun rejectedConnectionDoesNotDisplayConnecting() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val profiles = ProfilePrefsManager(activity)
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, profiles), guard, {}, {})
+        val binding = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        @Suppress("UNCHECKED_CAST")
+        val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
+            isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        }
+        val original = power.value
+        try {
+            profiles.putBoolean(Prefs.Key.OBD_ENABLED, true)
+            controller.bind(binding)
+            val previousTrace = ObdTrace().apply { event("previous session") }
+            val traceField = controller.javaClass.getDeclaredField("trace").apply { isAccessible = true }
+            traceField.set(controller, previousTrace)
+            power.value = McuState(powerAwake = false)
+            val before = binding.obdStatus.text.toString()
+            val connect = controller.javaClass.getDeclaredMethod("connect", ObdDevice::class.java, ObdConnectionKind::class.java)
+                .apply { isAccessible = true }
+            val device = ObdDevice("00:11:22:33:44:55", "OBD", null, false)
+            connect.invoke(controller, device, ObdConnectionKind.BLE)
+            runCurrent()
+            assertEquals(before, binding.obdStatus.text.toString())
+            assertSame(previousTrace, traceField.get(controller))
+            power.value = McuState(powerAwake = true)
+            controller.javaClass.getDeclaredField("scope").apply { isAccessible = true }.set(controller, null)
+            connect.invoke(controller, device, ObdConnectionKind.BLE)
+            runCurrent()
+            assertEquals(before, binding.obdStatus.text.toString())
+            assertSame(previousTrace, traceField.get(controller))
+        } finally {
+            power.value = original
+            controller.pause(); guard.close(); profiles.remove(Prefs.Key.OBD_ENABLED)
+            owner.pause().stop().destroy(); runCurrent(); Dispatchers.resetMain()
+        }
+    }
+
     @Test fun obdActivationPersistsAndDisablesActionsWithoutStartingAnySearch() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val activityOwner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
@@ -175,5 +223,201 @@ class SettingsObdLayoutContractTest {
             if (!activity.isDestroyed) activityOwner.pause().stop().destroy()
             Dispatchers.resetMain()
         }
+    }
+    @Test fun formatProbeResultRendersLiveMetricsAndOfflineDetailAccurately() {
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val online = ObdProbeResult(
+            identity = "vGate iCar Pro",
+            ecuConnected = true,
+            metrics = com.ruben.launcherruby.hardware.obd.ObdLiveMetrics(
+                voltage = 12.4f,
+                rpm = 850,
+                speedKmh = 0,
+                coolantTempC = 82,
+                engineLoadPercent = 25.0f
+            )
+        )
+        val textOnline = controller.formatProbeResult("Adaptador OBD", online)
+        assertTrue(textOnline.contains("Adaptador OBD"))
+        assertTrue(textOnline.contains("vGate iCar Pro"))
+        assertTrue("Must indicate ECU responded with a finite sample", textOnline.contains("ECU respondió · lectura puntual"))
+        assertFalse("Must not claim ongoing active connection", textOnline.contains("ECU conectada"))
+        assertTrue(textOnline.contains("12.4V"))
+        assertTrue(textOnline.contains("850 RPM"))
+        assertTrue(textOnline.contains("82°C"))
+        assertTrue(textOnline.contains("0 km/h"))
+
+        val offline = ObdProbeResult(
+            identity = "ELM327 v1.5",
+            ecuConnected = false,
+            metrics = com.ruben.launcherruby.hardware.obd.ObdLiveMetrics(voltage = 12.1f),
+            failureReason = com.ruben.launcherruby.hardware.obd.EcuFailureReason.NO_DATA
+        )
+        val textOffline = controller.formatProbeResult("Adaptador OBD", offline)
+        assertTrue(textOffline.contains("ECU sin respuesta"))
+        assertTrue(textOffline.contains("contacto apagado / sin datos"))
+        assertTrue(textOffline.contains("12.1V"))
+    }
+
+    @Test fun formatProbeResultDisplaysIncompleteQueryWhenTimeoutOccursWithPartialMetrics() {
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val partial = ObdProbeResult(
+            identity = "vGate iCar Pro",
+            ecuConnected = true,
+            metrics = com.ruben.launcherruby.hardware.obd.ObdLiveMetrics(
+                voltage = 12.4f,
+                rpm = 850
+            ),
+            failureReason = com.ruben.launcherruby.hardware.obd.EcuFailureReason.TIMEOUT
+        )
+        val text = controller.formatProbeResult("Adaptador OBD", partial)
+        assertTrue("Must indicate ECU responded with discrete sample", text.contains("ECU respondió · lectura puntual"))
+        assertFalse("Must not claim ongoing active connection", text.contains("ECU conectada"))
+        assertTrue("Must communicate query was incomplete / timed out", text.contains("incompleta") || text.contains("tiempo de espera"))
+        assertTrue("Must display partial voltage", text.contains("12.4V"))
+        assertTrue("Must display partial RPM", text.contains("850 RPM"))
+        assertFalse("Must not claim unconditional success", text.endsWith("ECU respondió · lectura puntual (12.4V · 850 RPM)"))
+    }
+
+    @Test fun formatProbeResultDisplaysNegativeResponseWhenEcuRejectsQuery() {
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val result = ObdProbeResult(
+            identity = "ELM327 v1.5",
+            ecuConnected = false,
+            metrics = com.ruben.launcherruby.hardware.obd.ObdLiveMetrics(voltage = 12.4f),
+            failureReason = com.ruben.launcherruby.hardware.obd.EcuFailureReason.NEGATIVE_RESPONSE
+        )
+        val text = controller.formatProbeResult("Adaptador OBD", result)
+        assertTrue("Must indicate query was rejected by ECU", text.contains("consulta rechazada por la ECU"))
+        assertFalse("Must not contradict by saying ECU had no response", text.contains("ECU sin respuesta"))
+        assertFalse("Must not falsely claim CAN error", text.contains("error de bus CAN"))
+        assertTrue(text.contains("12.4V"))
+    }
+
+    @Test fun formatProbeResultPresentsNegativeResponse7F0112Accurately() = kotlinx.coroutines.test.runTest {
+        val port = object : com.ruben.launcherruby.hardware.obd.ObdTransport {
+            private val replies = ArrayDeque(listOf(
+                "ATZ\rELM327 v1.5\r>",
+                "OK>", "OK>", "OK>", "OK>",
+                "12.4V>",
+                "7F 01 12>"
+            ))
+            var closed = false
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) = Unit
+            override suspend fun read(): ByteArray = replies.removeFirstOrNull()?.toByteArray() ?: kotlinx.coroutines.awaitCancellation()
+            override fun close() { closed = true }
+        }
+
+        var result: ObdProbeResult? = null
+        com.ruben.launcherruby.hardware.obd.ObdProbe.run(port, com.ruben.launcherruby.hardware.obd.ObdTrace(), queryEcu = true, onResult = { result = it })
+
+        assertNotNull(result)
+        assertFalse(result!!.ecuConnected)
+        assertEquals(com.ruben.launcherruby.hardware.obd.EcuFailureReason.NEGATIVE_RESPONSE, result!!.failureReason)
+        assertTrue(port.closed)
+
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val text = controller.formatProbeResult("Adaptador OBD", result!!)
+        assertTrue("Must indicate query was rejected by ECU", text.contains("consulta rechazada por la ECU"))
+        assertFalse("Must not contradict itself by saying ECU had no response", text.contains("ECU sin respuesta"))
+        assertFalse("Must not claim bus CAN error", text.contains("error de bus CAN"))
+        assertTrue(text.contains("12.4V"))
+    }
+
+    @Test fun formatProbeResultDisplaysIncompleteQueryWhenPidQueryFailsWithCanError() {
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val partial = ObdProbeResult(
+            identity = "ELM327 v1.5",
+            ecuConnected = true,
+            metrics = com.ruben.launcherruby.hardware.obd.ObdLiveMetrics(voltage = 12.5f),
+            failureReason = com.ruben.launcherruby.hardware.obd.EcuFailureReason.CAN_ERROR
+        )
+        val text = controller.formatProbeResult("Adaptador OBD", partial)
+        assertTrue("Must indicate ECU responded with discrete sample", text.contains("ECU respondió · lectura puntual"))
+        assertFalse("Must not claim ongoing active connection", text.contains("ECU conectada"))
+        assertTrue("Must indicate incomplete query", text.contains("consulta incompleta"))
+        assertTrue("Must display failure cause", text.contains("error de bus CAN"))
+        assertTrue("Must display partial voltage", text.contains("12.5V"))
+        assertFalse("Must not claim unconditional success", text.endsWith("ECU respondió · lectura puntual (12.5V)"))
+    }
+
+    @Test fun formatProbeResultReflectsFiniteSampleAfterTransportClosure() = kotlinx.coroutines.test.runTest {
+        val port = object : com.ruben.launcherruby.hardware.obd.ObdTransport {
+            private val replies = ArrayDeque(listOf(
+                "ATZ\rELM327 v1.5\r>",
+                "OK>", "OK>", "OK>", "OK>",
+                "12.5V>",
+                "41 00 BE 3E B8 11>",
+                "41 0C 0F A0>",
+                "41 05 78>",
+                "41 0D 00>",
+                "41 04 80>"
+            ))
+            var closed = false
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) = Unit
+            override suspend fun read(): ByteArray = replies.removeFirstOrNull()?.toByteArray() ?: kotlinx.coroutines.awaitCancellation()
+            override fun close() { closed = true }
+        }
+
+        var result: ObdProbeResult? = null
+        com.ruben.launcherruby.hardware.obd.ObdProbe.run(port, com.ruben.launcherruby.hardware.obd.ObdTrace(), queryEcu = true, onResult = { result = it })
+
+        assertTrue("Transport must be closed after probe finishes", port.closed)
+        assertNotNull(result)
+        assertTrue(result!!.ecuConnected)
+
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val text = controller.formatProbeResult("Adaptador OBD", result!!)
+        assertTrue("Must communicate that ECU responded with a finite sample", text.contains("ECU respondió · lectura puntual"))
+        assertFalse("Must not claim ongoing active connection", text.contains("ECU conectada"))
+        assertTrue(text.contains("12.5V"))
+        assertTrue(text.contains("1000 RPM"))
+    }
+
+    @Test fun formatProbeResultDisplaysAdapterTimeoutWithoutAttributingFaultToEcu() = kotlinx.coroutines.test.runTest {
+        val port = object : com.ruben.launcherruby.hardware.obd.ObdTransport {
+            private val replies = ArrayDeque(listOf(
+                "ATZ\rELM327 v1.5\r>",
+                "OK>", "OK>", "OK>", "OK>"
+            ))
+            var closed = false
+            val sent = mutableListOf<String>()
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) { sent += bytes.toString(Charsets.US_ASCII) }
+            override suspend fun read(): ByteArray = replies.removeFirstOrNull()?.toByteArray() ?: kotlinx.coroutines.awaitCancellation()
+            override fun close() { closed = true }
+        }
+
+        var result: ObdProbeResult? = null
+        com.ruben.launcherruby.hardware.obd.ObdProbe.run(port, com.ruben.launcherruby.hardware.obd.ObdTrace(), queryEcu = true, onResult = { result = it })
+
+        assertNotNull(result)
+        assertFalse(result!!.ecuConnected)
+        assertEquals(com.ruben.launcherruby.hardware.obd.EcuFailureReason.ADAPTER_TIMEOUT, result!!.failureReason)
+        assertTrue(port.closed)
+        assertFalse("Must not query 0100 after ATRV timeout", port.sent.contains("0100\r"))
+
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+
+        val text = controller.formatProbeResult("Adaptador OBD", result!!)
+        assertTrue("Must indicate adapter did not respond", text.contains("adaptador sin respuesta"))
+        assertTrue("Must display timeout cause", text.contains("tiempo de espera agotado"))
+        assertFalse("Must not falsely attribute fault to ECU", text.contains("ECU sin respuesta"))
+        assertFalse("Must not claim ECU responded", text.contains("ECU"))
     }
 }

@@ -38,6 +38,7 @@ class ClassicObdTransportTest {
         companion object {
             val attempts = CopyOnWriteArrayList<String>()
             var secureSocket: BluetoothSocket? = null
+            var insecureSocket: BluetoothSocket? = null
         }
 
         @Implementation override fun createRfcommSocketToServiceRecord(uuid: UUID): BluetoothSocket {
@@ -47,14 +48,19 @@ class ClassicObdTransportTest {
 
         @Implementation fun createInsecureRfcommSocketToServiceRecord(uuid: UUID): BluetoothSocket {
             attempts += "insecure"
-            assertTrue("Rejected socket must close before fallback", Socket.closedSockets.contains(secureSocket))
-            return Shadow.newInstanceOf(BluetoothSocket::class.java)
+            val secure = secureSocket
+            val isSecureClosed = secure != null && Shadow.extract<Socket>(secure).isClosed
+            assertTrue("Rejected socket must close before fallback", isSecureClosed)
+            return Shadow.newInstanceOf(BluetoothSocket::class.java).also { insecureSocket = it }
         }
     }
 
     @Implements(BluetoothSocket::class)
     class Socket {
         @RealObject private lateinit var socket: BluetoothSocket
+        @Volatile var isClosed = false
+            private set
+
         companion object {
             var entered = CountDownLatch(1)
             var released = CountDownLatch(1)
@@ -62,7 +68,6 @@ class ClassicObdTransportTest {
             var blockWrite = false
             @Volatile var closed = false
             var rejectSecure = false
-            val closedSockets = CopyOnWriteArrayList<BluetoothSocket>()
             var written = ByteArrayOutputStream()
         }
         private fun blocked(): Nothing {
@@ -80,7 +85,11 @@ class ClassicObdTransportTest {
         @Implementation fun getOutputStream(): OutputStream = if (blockWrite) object : OutputStream() {
             override fun write(value: Int) = blocked()
         } else written
-        @Implementation fun close() { closedSockets += socket; closed = true; released.countDown() }
+        @Implementation fun close() {
+            isClosed = true
+            closed = true
+            released.countDown()
+        }
     }
 
     private fun reset(connect: Boolean) {
@@ -90,9 +99,9 @@ class ClassicObdTransportTest {
         Socket.blockWrite = false
         Socket.closed = false
         Socket.rejectSecure = false
-        Socket.closedSockets.clear()
         Device.attempts.clear()
         Device.secureSocket = null
+        Device.insecureSocket = null
         Socket.written = ByteArrayOutputStream()
     }
 
@@ -115,6 +124,7 @@ class ClassicObdTransportTest {
         } finally {
             transport.close()
             owner.cancel()
+            owner.coroutineContext[Job]?.children?.forEach { it.join() }
         }
     }
     @Test fun cancellationClosesBlockedConnectWithoutLeakingExceptions() { cancellation(true) }
@@ -128,15 +138,22 @@ class ClassicObdTransportTest {
         try {
             transport.connect()
             assertEquals(listOf("secure", "insecure"), Device.attempts)
-            assertEquals(1, Socket.closedSockets.size)
+            val secure = Device.secureSocket
+            val insecure = Device.insecureSocket
+            assertNotNull(secure)
+            assertNotNull(insecure)
+            assertTrue("Rejected secure socket must be closed", Shadow.extract<Socket>(secure!!).isClosed)
+            assertFalse("Insecure socket must remain open", Shadow.extract<Socket>(insecure!!).isClosed)
             transport.write("ATI\r".toByteArray())
             assertArrayEquals("ATI\r".toByteArray(), Socket.written.toByteArray())
         } finally { transport.close() }
-        assertEquals(2, Socket.closedSockets.size)
+        val insecure = Device.insecureSocket
+        assertNotNull(insecure)
+        assertTrue("Insecure socket must be closed after transport close", Shadow.extract<Socket>(insecure!!).isClosed)
     }
 
     @Test fun blockedConnectClosesAtTenSeconds() = timeout(connect = true, deadlineMs = 10_000)
-    @Test fun blockedReadClosesAtFiveSeconds() = timeout(connect = false, deadlineMs = 5_000)
+    @Test fun blockedReadClosesAtTenSeconds() = timeout(connect = false, deadlineMs = 10_000)
 
     private fun timeout(connect: Boolean, deadlineMs: Long) = runTest {
         reset(connect)

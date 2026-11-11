@@ -13,7 +13,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObdProbeTest {
     @Test fun identificationCompletesAndClosesWithoutConsumingUnsolicitedData() = runTest {
-        val port = Port("ATZ\rELM327 v2.3\r>", "OK>", "OK>", "OK>", "unsolicited")
+        val port = Port("ATZ\rELM327 v2.3\r>", "OK>", "OK>", "OK>", "OK>", "unsolicited")
         val trace = ObdTrace()
         val job = launch { ObdProbe.run(port, trace, {}, {}) }
         try {
@@ -66,10 +66,10 @@ class ObdProbeTest {
         runCurrent()
         assertEquals(listOf("ATZ\r", "ATE0\r"), sent)
         assertNull(identity)
-        for (reply in listOf("ATE0\rOK\r>", "OK\r>", "OK\r>")) fragments.send(reply)
+        for (reply in listOf("ATE0\rOK\r>", "OK\r>", "OK\r>", "OK\r>")) fragments.send(reply)
         job.join()
         assertEquals("ELM327 v2.3", identity)
-        assertEquals(listOf("ATZ\r", "ATE0\r", "ATL0\r", "ATSP0\r"), sent)
+        assertEquals(listOf("ATZ\r", "ATE0\r", "ATL0\r", "ATH0\r", "ATSP0\r"), sent)
     }
 
     @Test fun rejectedConfigurationStopsTheSequenceAndClosesTheTransport() = runTest {
@@ -127,5 +127,163 @@ class ObdProbeTest {
         trace.event("socket 00:11:22:33:44:55\nfailed")
         assertFalse(trace.snapshot().contains("00:11:22:33:44:55"))
         assertTrue(trace.snapshot().contains("socket [device] failed"))
+    }
+
+    @Test fun ecuProbeExtractsLiveMetricsWhenEcuIsOnline() = runTest {
+        val port = Port(
+            "ATZ\rELM327 v1.5\r>",
+            "OK>", "OK>", "OK>", "OK>",
+            "12.5V>",
+            "SEARCHING...\r41 00 BE 3E B8 11>",
+            "41 0C 0F A0>",
+            "41 05 78>",
+            "41 0D 00>",
+            "41 04 80>"
+        )
+        val trace = ObdTrace()
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertTrue(result!!.ecuConnected)
+        assertEquals("ELM327 v1.5", result!!.identity)
+        assertEquals(12.5f, result!!.metrics.voltage!!, 0.01f)
+        assertEquals(1000, result!!.metrics.rpm)
+        assertEquals(80, result!!.metrics.coolantTempC)
+        assertEquals(0, result!!.metrics.speedKmh)
+        assertEquals(50.2f, result!!.metrics.engineLoadPercent!!, 0.1f)
+        assertTrue(trace.snapshot().contains("ECU_ONLINE"))
+        assertTrue(trace.snapshot().contains("ECU_METRICS"))
+        assertTrue(port.closed)
+    }
+
+    @Test fun ecuProbeReportsOfflineWhenEcuReturnsNoData() = runTest {
+        val port = Port(
+            "ATZ\rELM327 v2.1\r>",
+            "OK>", "OK>", "OK>", "OK>",
+            "12.1V>",
+            "SEARCHING...\rNO DATA>"
+        )
+        val trace = ObdTrace()
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertFalse(result!!.ecuConnected)
+        assertEquals("ELM327 v2.1", result!!.identity)
+        assertEquals(12.1f, result!!.metrics.voltage!!, 0.01f)
+        assertEquals(EcuFailureReason.NO_DATA, result!!.failureReason)
+        assertTrue(trace.snapshot().contains("ECU_OFFLINE"))
+        assertTrue(port.closed)
+    }
+
+    @Test fun ecuProbeHandlesUnableToConnectGracefully() = runTest {
+        val port = Port(
+            "ATZ\rVGATE v1.5\r>",
+            "OK>", "OK>", "OK>", "OK>",
+            "11.8V>",
+            "UNABLE TO CONNECT>"
+        )
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertFalse(result!!.ecuConnected)
+        assertEquals("VGATE v1.5", result!!.identity)
+        assertEquals(EcuFailureReason.UNABLE_TO_CONNECT, result!!.failureReason)
+        assertTrue(port.closed)
+    }
+
+    @Test fun fatalIOExceptionDuringPidQueryAbortsProbeWithoutClaimingEcuConnected() = runTest {
+        val port = object : ObdTransport {
+            private val replies = ArrayDeque(listOf(
+                "ATZ\rELM327 v1.5\r>",
+                "OK>", "OK>", "OK>", "OK>",
+                "12.5V>",
+                "41 00 BE 3E B8 11>"
+            ))
+            var closed = false
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) {
+                if (bytes.toString(Charsets.US_ASCII).startsWith("010C")) {
+                    throw IOException("Bluetooth connection dropped")
+                }
+            }
+            override suspend fun read(): ByteArray = replies.removeFirstOrNull()?.toByteArray() ?: awaitCancellation()
+            override fun close() { closed = true }
+        }
+        var result: ObdProbeResult? = null
+        try {
+            ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
+            fail("Expected IOException on disconnect")
+        } catch (_: IOException) { }
+        assertNull("Probe must not report ECU connected when connection fails", result)
+        assertTrue(port.closed)
+    }
+
+    @Test fun voltageTimeoutAbortsSessionImmediatelyWithoutQuerying0100() = runTest {
+        // 5 setup replies: ATZ, ATE0, ATL0, ATH0, ATSP0. No reply for ATRV.
+        val port = Port(
+            "ATZ\rELM327 v1.5\r>",
+            "OK>", "OK>", "OK>", "OK>"
+        )
+        val trace = ObdTrace()
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertFalse(result!!.ecuConnected)
+        assertEquals(EcuFailureReason.ADAPTER_TIMEOUT, result!!.failureReason)
+        assertEquals(listOf("ATZ\r", "ATE0\r", "ATL0\r", "ATH0\r", "ATSP0\r", "ATRV\r"), port.sent)
+        assertFalse("Session must not continue to 0100 after ATRV timeout", port.sent.contains("0100\r"))
+        assertTrue(trace.snapshot().contains("reason=adapter_timeout"))
+        assertTrue(port.closed)
+    }
+
+    @Test fun telemetryPidTimeoutTerminatesSessionWithoutQueryingRemainingPids() = runTest {
+        // Replies for setup, ATRV, 0100 (supports 0C, 05, 0D, 04).
+        // 010C times out (no reply provided for 010C).
+        val port = Port(
+            "ATZ\rELM327 v1.5\r>",
+            "OK>", "OK>", "OK>", "OK>",
+            "12.5V>",
+            "41 00 BE 3E B8 11>" // Supports 0C, 05, 0D, 04
+        )
+        val trace = ObdTrace()
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertTrue(result!!.ecuConnected)
+        assertEquals(EcuFailureReason.TIMEOUT, result!!.failureReason)
+        assertEquals(12.5f, result!!.metrics.voltage!!, 0.01f)
+        assertNull(result!!.metrics.rpm)
+        // Sent commands must contain 010C, but MUST NOT contain 0105, 010D, 0104
+        assertTrue(port.sent.contains("010C\r"))
+        assertFalse("Must not query 0105 after 010C timeout", port.sent.contains("0105\r"))
+        assertFalse("Must not query 010D after 010C timeout", port.sent.contains("010D\r"))
+        assertFalse("Must not query 0104 after 010C timeout", port.sent.contains("0104\r"))
+        assertTrue(port.closed)
+    }
+
+    @Test fun ecuProbeReportsPartialResultWhenPidQueriesFailWithCanError() = runTest {
+        val port = Port(
+            "ATZ\rELM327 v1.5\r>",
+            "OK>", "OK>", "OK>", "OK>",
+            "12.5V>",
+            "41 00 BE 3E B8 11>", // Supports 0C, 05, 0D, 04
+            "CAN ERROR\r>",
+            "CAN ERROR\r>",
+            "CAN ERROR\r>",
+            "CAN ERROR\r>"
+        )
+        val trace = ObdTrace()
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertTrue("ECU was connected during 0100 query", result!!.ecuConnected)
+        assertEquals("ELM327 v1.5", result!!.identity)
+        assertEquals(12.5f, result!!.metrics.voltage!!, 0.01f)
+        assertNull(result!!.metrics.rpm)
+        assertNull(result!!.metrics.coolantTempC)
+        assertNull(result!!.metrics.speedKmh)
+        assertNull(result!!.metrics.engineLoadPercent)
+        assertEquals("PID failure reason must be captured", EcuFailureReason.CAN_ERROR, result!!.failureReason)
+        assertTrue(port.closed)
     }
 }

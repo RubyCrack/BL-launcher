@@ -3,6 +3,8 @@ package com.ruben.launcherruby.hardware.obd
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.content.Intent
+import android.os.Looper
 import android.bluetooth.le.ScanRecord
 import android.bluetooth.le.ScanResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,5 +66,28 @@ class ObdDiscoveryTest {
         assertTrue(adapter.isDiscovering)
         job.cancel(); job.join()
         assertFalse(adapter.isDiscovering)
+    }
+
+    @Test fun classicJoinsExistingDiscoveryAndIgnoresStaleFinishedEvent() = runTest {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setEnabled(true)
+        assertTrue(adapter.startDiscovery())
+        val context = RuntimeEnvironment.getApplication()
+        val found = mutableListOf<ObdDevice>()
+        val job = launch { ObdDiscovery(context).scan(ObdConnectionKind.CLASSIC, found::add) }
+        runCurrent()
+        context.sendBroadcast(Intent(BluetoothAdapter.ACTION_DISCOVERY_FINISHED))
+        shadowOf(Looper.getMainLooper()).idle()
+        runCurrent()
+        assertTrue("A stale completion must not end an active discovery", job.isActive)
+        val device = adapter.getRemoteDevice("00:11:22:33:44:77")
+        shadowOf(device).setType(BluetoothDevice.DEVICE_TYPE_CLASSIC)
+        context.sendBroadcast(Intent(BluetoothDevice.ACTION_FOUND).putExtra(BluetoothDevice.EXTRA_DEVICE, device))
+        shadowOf(Looper.getMainLooper()).idle()
+        runCurrent()
+        assertTrue(found.any { it.address == device.address })
+        job.cancel(); job.join()
+        assertTrue("Cancellation must not stop another owner's discovery", adapter.isDiscovering)
+        adapter.cancelDiscovery()
     }
 }

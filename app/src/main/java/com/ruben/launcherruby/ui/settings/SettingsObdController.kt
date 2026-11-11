@@ -100,6 +100,7 @@ internal class SettingsObdController(
     fun pause() {
         binding?.let(::releaseView)
         generation++
+        identifiedDevices.clear()
         operation?.cancel()
         operation = null
         owner?.cancel()
@@ -134,6 +135,7 @@ internal class SettingsObdController(
         disconnect()
         kind = value
         devices.clear()
+        identifiedDevices.clear()
         view.obdDevices.removeAllViews()
         view.obdEmpty.visibility = android.view.View.VISIBLE
         view.obdStatus.setText(R.string.settings_obd_ready)
@@ -166,12 +168,12 @@ internal class SettingsObdController(
                 return
             }
         } catch (_: SecurityException) { view.obdStatus.setText(R.string.settings_obd_permission_help); return }
-        devices.clear()
-        view.obdDevices.removeAllViews()
-        view.obdEmpty.visibility = android.view.View.VISIBLE
-        view.obdStatus.setText(R.string.settings_obd_scanning)
         val selectedKind = kind
         startOperation(view) {
+            devices.clear()
+            view.obdDevices.removeAllViews()
+            view.obdEmpty.visibility = android.view.View.VISIBLE
+            view.obdStatus.setText(R.string.settings_obd_scanning)
             discovery.scan(selectedKind) { device ->
                 if (binding === view && kind == selectedKind) addDevice(view, device)
             }
@@ -217,25 +219,34 @@ internal class SettingsObdController(
         val view = binding ?: return
         if (!obdEnabled()) return
         val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
-        view.obdStatus.text = activity.getString(R.string.settings_obd_connecting, name)
-        trace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
-            event("SESSION transport=$selectedKind")
-        }
         startOperation(view) {
+            val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
+                event("SESSION transport=$selectedKind")
+            }
+            trace = sessionTrace
+            view.obdStatus.text = activity.getString(R.string.settings_obd_connecting, name)
             val remote = discovery.adapter?.getRemoteDevice(device.address) ?: error("Bluetooth unavailable")
             val transport = when (selectedKind) {
                 ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote)
-                ObdConnectionKind.BLE -> BleObdTransport(activity, remote, trace::event)
+                ObdConnectionKind.BLE -> BleObdTransport(activity, remote, sessionTrace::event)
             }
-            ObdProbe.run(transport, trace,
+            ObdProbe.run(
+                port = transport,
+                trace = sessionTrace,
                 onLinked = { if (binding === view) view.obdStatus.text = activity.getString(R.string.settings_obd_linked, name) },
                 onIdentity = {
                     if (binding === view) {
                         identifiedDevices += device.address
                         addDevice(view, device)
-                        view.obdStatus.text = activity.getString(R.string.settings_obd_identity, name, it)
                     }
-                })
+                },
+                queryEcu = true,
+                onResult = { result ->
+                    if (binding === view) {
+                        view.obdStatus.text = formatProbeResult(name, result)
+                    }
+                }
+            )
         }
     }
 
@@ -253,6 +264,9 @@ internal class SettingsObdController(
             }
             val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
                 JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
+                if (binding === view && operation === this@operation.coroutineContext[Job]) {
+                    view.obdStatus.setText(R.string.settings_obd_disconnected)
+                }
                 this@operation.cancel()
             }
             if (binding === view) view.btnObdDisconnect.isEnabled = true
@@ -265,7 +279,9 @@ internal class SettingsObdController(
             catch (failure: Exception) { showFailure(view, R.string.settings_obd_failed, failure) }
             finally {
                 powerObserver.cancel()
-                if (binding === view) view.btnObdDisconnect.isEnabled = false
+                if (binding === view && operation === this@operation.coroutineContext[Job]) {
+                    view.btnObdDisconnect.isEnabled = false
+                }
             }
         }
         operation = next
@@ -276,6 +292,60 @@ internal class SettingsObdController(
     private fun showFailure(view: TabConnectionsObdBinding, message: Int, failure: Exception) {
         trace.event("ERROR ${failure.javaClass.simpleName}: ${failure.message}")
         if (binding === view) view.obdStatus.setText(message)
+    }
+
+    internal fun formatProbeResult(name: String, result: ObdProbeResult): String {
+        return if (result.ecuConnected) {
+            val parts = mutableListOf<String>()
+            result.metrics.voltage?.let { parts += String.format(java.util.Locale.US, "%.1fV", it) }
+            result.metrics.rpm?.let { parts += "$it RPM" }
+            result.metrics.coolantTempC?.let { parts += "$it°C" }
+            result.metrics.speedKmh?.let { parts += "$it km/h" }
+            result.metrics.engineLoadPercent?.let { parts += "${it.toInt()}% carga" }
+            val metricsSummary = if (parts.isNotEmpty()) " (${parts.joinToString(" · ")})" else ""
+
+            if (result.failureReason != null) {
+                activity.getString(
+                    R.string.settings_obd_ecu_partial,
+                    name,
+                    result.identity,
+                    reasonString(result.failureReason),
+                    metricsSummary
+                )
+            } else {
+                activity.getString(R.string.settings_obd_ecu_ok, name, result.identity, metricsSummary)
+            }
+        } else if (result.failureReason == EcuFailureReason.NEGATIVE_RESPONSE) {
+            val detail = if (result.metrics.voltage != null) {
+                " · ${String.format(java.util.Locale.US, "%.1fV", result.metrics.voltage)}"
+            } else {
+                ""
+            }
+            activity.getString(R.string.settings_obd_ecu_rejected, name, result.identity, detail)
+        } else if (result.failureReason == EcuFailureReason.ADAPTER_TIMEOUT) {
+            val detail = activity.getString(R.string.settings_obd_fail_timeout)
+            activity.getString(R.string.settings_obd_adapter_offline, name, result.identity, detail)
+        } else {
+            val failureText = result.failureReason?.let { reasonString(it) }
+                ?: activity.getString(R.string.settings_obd_fail_no_data)
+            val detail = if (result.metrics.voltage != null) {
+                "$failureText · ${String.format(java.util.Locale.US, "%.1fV", result.metrics.voltage)}"
+            } else {
+                failureText
+            }
+            activity.getString(R.string.settings_obd_ecu_offline, name, result.identity, detail)
+        }
+    }
+
+    private fun reasonString(reason: EcuFailureReason): String = when (reason) {
+        EcuFailureReason.NO_DATA -> activity.getString(R.string.settings_obd_fail_no_data)
+        EcuFailureReason.UNABLE_TO_CONNECT -> activity.getString(R.string.settings_obd_fail_unable_to_connect)
+        EcuFailureReason.BUS_INIT_ERROR -> activity.getString(R.string.settings_obd_fail_bus_init)
+        EcuFailureReason.CAN_ERROR -> activity.getString(R.string.settings_obd_fail_can_error)
+        EcuFailureReason.NEGATIVE_RESPONSE -> activity.getString(R.string.settings_obd_fail_negative_response)
+        EcuFailureReason.TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
+        EcuFailureReason.ADAPTER_TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
+        EcuFailureReason.UNKNOWN -> activity.getString(R.string.settings_obd_fail_unknown)
     }
 
     private fun disconnect() {

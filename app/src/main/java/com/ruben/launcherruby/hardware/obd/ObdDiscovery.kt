@@ -61,7 +61,10 @@ internal class ObdDiscovery(context: Context) {
                     bluetooth.bondedDevices.filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }.forEach { found(it, null) }
                     val receiver = object : BroadcastReceiver() {
                         override fun onReceive(context: Context, intent: Intent) {
-                            if (intent.action == BluetoothAdapter.ACTION_DISCOVERY_FINISHED) { close(); return }
+                            if (intent.action == BluetoothAdapter.ACTION_DISCOVERY_FINISHED) {
+                                if (!bluetooth.isDiscovering) close()
+                                return
+                            }
                             @Suppress("DEPRECATION")
                             val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
                             if (device.type == BluetoothDevice.DEVICE_TYPE_LE) return
@@ -74,13 +77,16 @@ internal class ObdDiscovery(context: Context) {
                     ContextCompat.registerReceiver(context, receiver, IntentFilter(BluetoothDevice.ACTION_FOUND).apply {
                         addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
                     }, ContextCompat.RECEIVER_EXPORTED)
+                    var ownsDiscovery = false
                     try {
-                        if (bluetooth.isDiscovering) bluetooth.cancelDiscovery()
-                        if (!bluetooth.startDiscovery()) throw IOException("Classic discovery rejected")
+                        if (!bluetooth.isDiscovering) {
+                            if (!bluetooth.startDiscovery()) throw IOException("Classic discovery rejected")
+                            ownsDiscovery = true
+                        }
                         awaitClose { }
                     } finally {
                         context.unregisterReceiver(receiver)
-                        runCatching { bluetooth.cancelDiscovery() }
+                        if (ownsDiscovery) runCatching { bluetooth.cancelDiscovery() }
                     }
                 }
             }.collect(onDevice)

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.app.Application
 import android.view.LayoutInflater
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.hardware.obd.ObdProbe
 import com.ruben.launcherruby.hardware.obd.ObdTrace
@@ -61,9 +62,11 @@ class SettingsObdPowerTest {
             start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(1, started)
+            view.obdStatus.text = "Connecting"
             power.value = McuState(powerAwake = false)
             runCurrent()
             assertTrue("ACC_OFF must close the active transport through probe finally", closed)
+            assertEquals(RuntimeEnvironment.getApplication().getString(R.string.settings_obd_disconnected), view.obdStatus.text.toString())
             start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(1, started)
