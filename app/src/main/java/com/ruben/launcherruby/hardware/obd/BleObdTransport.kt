@@ -39,7 +39,7 @@ internal class BleObdTransport(
     @Volatile private var failure: IOException? = null
     private var connectionStarted = false
     // Platform dispatcher owns the handle and all calls that can enter Binder.
-    private var hasAcquiredGatt = false
+    @Volatile private var hasAcquiredGatt = false
     @Volatile private var gatt: BluetoothGatt? = null
     private var output: BluetoothGattCharacteristic? = null
     @Volatile private var notifications: BluetoothGattCharacteristic? = null
@@ -76,13 +76,14 @@ internal class BleObdTransport(
             when (state) {
                 BluetoothProfile.STATE_DISCONNECTED -> dispatchPlatform {
                     if (gatt === g) finishClose()
+                    else closeDetachedGatt(g)
                 }
                 BluetoothProfile.STATE_CONNECTED -> dispatchPlatform {
                     if (gatt === g) {
                         if (runCatching { g.disconnect() }.isFailure) finishClose()
                     } else if (hasAcquiredGatt && gatt == null) {
                         runCatching { g.disconnect() }
-                        runCatching { g.close() }
+                        closeDetachedGatt(g)
                     }
                 }
             }
@@ -204,6 +205,10 @@ internal class BleObdTransport(
         handler.removeCallbacks(closeDeadline)
         runCatching { opened.close() }
         closed.complete(Unit)
+    }
+
+    private fun closeDetachedGatt(g: BluetoothGatt) {
+        if (hasAcquiredGatt && gatt == null) runCatching { g.close() }
     }
 
     internal data class BleUartProfile(val service: UUID, val tx: UUID, val rx: UUID)

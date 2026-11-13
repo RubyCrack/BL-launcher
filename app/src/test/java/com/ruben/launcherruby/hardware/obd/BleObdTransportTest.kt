@@ -80,6 +80,35 @@ class BleObdTransportTest {
         }
     }
 
+    @Test fun lateDisconnectClosesGattRegisteredAfterCloseDeadline() = runTest {
+        val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:86")
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
+        try {
+            val (gatt, _) = openTransport(device, transport)
+            val shadow = shadowOf(gatt)
+            val callback = shadow.gattCallback
+            shadow.setGattCallback(null)
+            transport.close()
+            runCurrent()
+            shadowOf(Looper.getMainLooper()).idleFor(1_000, TimeUnit.MILLISECONDS)
+            runCurrent()
+            assertTrue(shadow.isClosed)
+
+            // Model Android 9 completing native registration after close() saw no client ID.
+            shadow.javaClass.getDeclaredField("isClosed").apply {
+                isAccessible = true
+                setBoolean(shadow, false)
+            }
+            callback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
+            runCurrent()
+
+            assertTrue("The late callback must unregister its now-registered native client", shadow.isClosed)
+        } finally {
+            transport.close()
+            runCurrent()
+        }
+    }
+
     private fun TestScope.openTransport(
         device: BluetoothDevice,
         transport: BleObdTransport
