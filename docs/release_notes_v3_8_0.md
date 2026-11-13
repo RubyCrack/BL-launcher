@@ -1,11 +1,11 @@
-versionCode: 59
+versionCode: 60
 
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.973 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR de esta auditoría requieren comprobación física.
+> Validada con **2.992 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -25,6 +25,7 @@ versionCode: 59
 - **Feat / HMI:** Formateador nativo de notas de versión (`OtaNotesFormatter`) que traduce la descripción de GitHub Releases a texto enriquecido (`Spanned`) eliminando caracteres Markdown crudos (`#`, `---`, `**`, `> [!NOTE]`), limpiando metadatos (`versionCode:`) y aplicando viñetas, negritas, cursivas y cabeceras legibles en pantalla.
 
 ### ⚡ Energía MCU, Reposo y Multimedia
+- **Fix:** Los saltos de emisora OEM se descartan durante ACC_OFF y si la revisión de potencia cambia antes del fallback; la conversión de carátulas fallida se memoriza para evitar repetir trabajo y presión de memoria en cada publicación.
 - **Fix (auditoría STR/Animaciones):** ACC_OFF cancela y restaura inmediatamente el barrido de agujas de bienvenida, oculta las ondas de radio y silencia los gradientes y ecualizadores animados para mantener un consumo estricto de 0 FPS en reposo.
 - **Fix (auditoría STR):** ACC_OFF detiene watchdog y receptores de telemetría, polling ICar y multimedia/radio, sensores GPS/fusión y sesiones de diagnóstico OBD. Al despertar se revalidan los binders; CAN/ICar conservan un listener sano y System restablece su binding sin adelantar el arranque diferido.
 - **Fix:** Los registros ICar completados se conservan individualmente: una suspensión durante el registro reanuda solo los pendientes. Las revisiones de potencia descartan resultados anteriores al reposo y las reconexiones pendientes quedan canceladas.
@@ -55,6 +56,7 @@ versionCode: 59
 - **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo sin alterar velocímetro ni RPM.
 
 ### 🔌 Conectividad y hardware OBD2
+- **Fix:** BLE retira el estado de conexión al cerrar antes del trabajo Binder serializado y descarta callbacks que no pertenecen a la característica/GATT vigente. SPP conserva la cancelación del socket y las escrituras seguras durante el cierre.
 - Classic SPP comparte un plazo de 10 segundos entre la conexión segura y un único fallback inseguro ante rechazo de E/S. El transporte limita las escrituras a 5 segundos y las lecturas a 10, con plazos de consulta más cortos en el sondeo. La cancelación cierra el socket para interrumpir el bloqueo. El desbloqueo depende del firmware Bluetooth de la radio.
 - BLE limita las escrituras a 20 bytes, descarta colas al cerrar, retira la suscripción local RX y desconecta antes de liberar GATT. El cierre espera el callback hasta 1 segundo de tiempo activo de Main. Un callback tardío de Android 9 vuelve a liberar el cliente sin abrir otra conexión. [Código de BluetoothGatt en Android 9](https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android-9.0.0_r1/core/java/android/bluetooth/BluetoothGatt.java)
 - El diagnóstico inicializa el adaptador con `ATZ` → `ATE0` → `ATL0` → `ATH0` → `ATSP0`. En Ajustes, lee el voltaje del adaptador e intenta una consulta puntual de los PID Mode 01 admitidos por la ECU. Cada intercambio admite hasta 4 KiB y la consulta inicial de capacidades dispone de 8 segundos. Ajustes muestra los resultados parciales y la sesión se cierra al terminar. [Ficha de ELM327](https://www.elmelectronics.com/wp-content/uploads/2017/01/ELM327DS.pdf)
@@ -92,6 +94,7 @@ versionCode: 59
 - **Fix:** Aislamiento de exportaciones diagnósticas SAF en ejecutor dedicado de 2 hilos con timeout de 10 s para evitar bloqueos del despachador de disco.
 - **Fix:** La exportación USB de CAN y rendimiento verifica la longitud mediante el descriptor si el proveedor SAF omite el tamaño. Informa de la carpeta elegida tras verificar la copia. Los fallos de retención o limpieza del checkpoint conservan el destino confirmado. Si se interrumpe una copia nueva, se intenta retirar el archivo parcial y se conserva el original local. La recuperación CAN reconoce los marcadores por el tipo de evento para que el nombre del destino no altere el estado de la sesión.
 - **Fix:** Exportación directa de trazas de diagnóstico OBD a la carpeta configurada en almacenamiento externo/USB (ej. `canPerf`), homologando el destino con los registros CAN y de rendimiento. Se capturan excepciones de E/S con aviso visual al usuario y fallback asistido mediante selector SAF (`DrivingActionGuard`) si el destino no está disponible.
+- **Fix:** Las exportaciones CAN/SAF y MediaStore verifican la copia antes de reemplazar el destino y conservan el original ante fallos de escritura o limpieza.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Extracción de curvas cinemáticas en `UiMotionInterpolators` con interpolador automotriz inercial `PathInterpolator(0.2f, 0f, 0f, 1f)` en tacómetro y velocímetro, y `Decelerate` en micro-interacciones táctiles.
@@ -114,7 +117,7 @@ versionCode: 59
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-11):** `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest` — **BUILD SUCCESSFUL; 2.973 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-13):** `./gradlew testDebugUnitTest --offline --console=plain` — **BUILD SUCCESSFUL; 2.992 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
