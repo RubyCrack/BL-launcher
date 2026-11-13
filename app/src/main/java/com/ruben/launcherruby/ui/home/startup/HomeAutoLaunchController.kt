@@ -271,12 +271,11 @@ class HomeAutoLaunchController(
             val unchanged = withContext(DispatcherProvider.telemetry) {
                 stayedInApp(target.packageName, target.openedAtMs)
             }
-            if (!hostAvailable() || isLauncherForeground() || unchanged == false || (plan != null && !isCurrent(plan))) {
-                CanBusDiagnosticLogger.log("AUTO_RETURN_SKIP reason=$reason foreground_changed=true")
+            if (!hostAvailable() || isLauncherForeground() || (plan != null && !isCurrent(plan))) return
+            if (unchanged != true) {
+                CanBusDiagnosticLogger.log("AUTO_RETURN_SKIP reason=$reason foreground=${if (unchanged == null) "unknown" else "changed"}")
                 return
             }
-            // shortcut: without Usage Access retain timed return; require it for strict external-app tracking.
-            if (unchanged == null) CanBusDiagnosticLogger.log("AUTO_RETURN_FOREGROUND_UNKNOWN reason=$reason")
         }
         val intent = Intent(appContext, HomeActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

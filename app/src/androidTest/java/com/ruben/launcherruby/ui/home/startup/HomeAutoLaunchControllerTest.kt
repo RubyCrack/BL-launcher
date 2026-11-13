@@ -337,14 +337,14 @@ class HomeAutoLaunchControllerTest {
         }
     }
 
-    @Test fun knownForegroundChangeCancelsReturnButMissingUsageDoesNotLoseSingleAppReturn() {
+    @Test fun timedReturnRequiresConfirmationOfTheOriginalForegroundApp() {
         for (unchanged in listOf(false, null, true)) Fixture().use { f ->
             f.foreground = false
             f.stayedInApp = unchanged
             instrumentation.runOnMainSync { f.scheduleReturn() }
             android.os.SystemClock.sleep(300L)
             instrumentation.waitForIdleSync()
-            assertEquals(if (unchanged == false) 0 else 1, f.opened)
+            assertEquals(if (unchanged == true) 1 else 0, f.opened)
         }
     }
 

@@ -258,7 +258,7 @@
     <string name="settings_apps_help">Elige la aplicación asociada a cada función del launcher. Las asignaciones se guardan para el perfil actual.</string>
     <string name="settings_automation_title">Automatización</string>
     <string name="settings_automation_help">Configura el inicio automático de apps, el regreso a Inicio y la protección térmica del perfil actual.</string>
-    <string name="settings_auto_return_help">Tiempo de espera para volver a Inicio tras el inicio inteligente de apps. No es un temporizador general de inactividad.</string>
+    <string name="settings_auto_return_help">Vuelve a Inicio tras el arranque automático si la app abierta sigue en primer plano. Requiere acceso de uso.</string>
     <string name="settings_auto_start_help">Intenta abrir o reanudar las apps en este orden cuando Inicio está preparado y en primer plano. Sin seleccionar omite esa posición.</string>
     <string name="settings_android_widget_pending">La integración de widgets Android está pendiente; esta preferencia aún no cambia Inicio.</string>
     <string name="settings_change_app">Cambiar</string>
