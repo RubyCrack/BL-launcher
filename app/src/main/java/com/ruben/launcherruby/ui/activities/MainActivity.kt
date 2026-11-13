@@ -31,12 +31,6 @@ import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.ui.common.UiMotionInterpolators
-import com.ruben.launcherruby.utils.JancarMcuEventMonitor
-import com.ruben.launcherruby.core.events.LauncherEventBus
-import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -59,16 +53,12 @@ class MainActivity : AppCompatActivity() {
 
     private var esPrimerInicio = true
     private var animando = false
-    private var respirandoActivo = false
-    private var animadorRespiracion: Runnable? = null
-    private val breathingHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val fmtDiaSemana by lazy { SimpleDateFormat("EEEE", Locale.getDefault()) }
     private val fmtMes       by lazy { SimpleDateFormat("MMMM",    Locale.getDefault()) }
 
     private lateinit var profilePhotoController: MainProfilePhotoController
     private var autoLaunchJob: Job? = null
-    private var powerMotionJob: Job? = null
     private lateinit var profileLaunchController: MainProfileLaunchController
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,16 +145,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             restaurarEstadoVisual()
         }
-        iniciarRespiracion()
-        powerMotionJob?.cancel()
-        powerMotionJob = lifecycleScope.launch {
-            combine(JancarMcuEventMonitor.state, LauncherEventBus.health) { power, health ->
-                power.powerAwake && ThermalRenderBudget.intervalMs(health.thermalLevel) != null
-            }.distinctUntilChanged().collect { awake ->
-                if (awake && !animando) iniciarRespiracion() else pararRespiracion()
-            }
-        }
-
         cargarDatos()
         actualizarFecha()
         aplicarTemaGlobal()
@@ -174,20 +154,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() { super.onPause(); powerMotionJob?.cancel(); powerMotionJob = null; cancelarNavegacionPendiente() }
+    override fun onPause() { super.onPause(); cancelarNavegacionPendiente() }
     override fun onStop()  { super.onStop(); cancelarNavegacionPendiente() }
 
     override fun onDestroy() {
-        powerMotionJob?.cancel()
         legalNoticeController.dismiss()
         cancelarNavegacionPendiente()
-        if (::binding.isInitialized) {
-            pararRespiracion()
-        } else {
-            animadorRespiracion?.let(breathingHandler::removeCallbacks)
-            animadorRespiracion = null
-            respirandoActivo = false
-        }
 
         if (::profilePhotoController.isInitialized) profilePhotoController.release()
 
@@ -276,7 +248,6 @@ class MainActivity : AppCompatActivity() {
         binding.fecha.alpha = 1f
         binding.contenedorAcciones.alpha = 1f; binding.contenedorAcciones.translationY = 0f
         binding.txtAutoLaunchCountdown.visibility = View.GONE
-        pararRespiracion()
     }
 
     private fun ejecutarAnimacionEntrada() {
@@ -294,13 +265,12 @@ class MainActivity : AppCompatActivity() {
         binding.bloqueInfo.translationY = -50f; binding.bloqueInfo.alpha = 0f
         binding.contenedorAcciones.translationY = 50f; binding.contenedorAcciones.alpha = 0f
 
-        binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(500).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
-        binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(500).setStartDelay(80).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
+        binding.btnPapa.animate().translationX(0f).alpha(1f).setDuration(240).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
+        binding.btnRuben.animate().translationX(0f).alpha(1f).setDuration(240).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
 
-        binding.bloqueInfo.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(200).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
-        binding.contenedorAcciones.animate().translationY(0f).alpha(1f).setDuration(600).setStartDelay(300).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
+        binding.bloqueInfo.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
+        binding.contenedorAcciones.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
 
-        iniciarRespiracion()
         iniciarCuentaAtrasAutoLaunch()
     }
 
@@ -344,7 +314,6 @@ class MainActivity : AppCompatActivity() {
         profileLaunchGate.cancelSelection()
         animando = false
         if (::binding.isInitialized) {
-            pararRespiracion()
             binding.animatedBgMain.pausarAnimador()
             binding.btnPapa.animate().cancel()
             binding.btnRuben.animate().cancel()
@@ -376,45 +345,6 @@ class MainActivity : AppCompatActivity() {
             else -> ProfilePrefsManager.PROFILE_NONE
         }
 
-    private fun iniciarRespiracion() {
-        if (!motionConfig().ambient || !android.animation.ValueAnimator.areAnimatorsEnabled() ||
-            !JancarMcuEventMonitor.state.value.powerAwake ||
-            ThermalRenderBudget.intervalMs(LauncherEventBus.health.value.thermalLevel) == null) {
-            pararRespiracion()
-            return
-        }
-        if (isDestroyed || isFinishing || respirandoActivo) return
-        respirandoActivo = true
-        val startedAt = android.os.SystemClock.uptimeMillis()
-        // Cache the profile group only while its alpha is moving.
-        binding.contenedorPerfiles.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        animadorRespiracion = object : Runnable {
-            override fun run() {
-                if (!respirandoActivo || animadorRespiracion !== this) return
-                val interval = ThermalRenderBudget.intervalMs(LauncherEventBus.health.value.thermalLevel)
-                if (interval == null || !JancarMcuEventMonitor.state.value.powerAwake ||
-                    !android.animation.ValueAnimator.areAnimatorsEnabled() || !binding.contenedorPerfiles.isShown) {
-                    pararRespiracion()
-                    return
-                }
-                val phase = (android.os.SystemClock.uptimeMillis() - startedAt) % 8_000L
-                val leg = if (phase <= 4_000L) phase else 8_000L - phase
-                binding.contenedorPerfiles.alpha = 1f - 0.25f * leg / 4_000f
-                breathingHandler.postDelayed(this, interval)
-            }
-        }.also { breathingHandler.post(it) }
-    }
-
-    private fun pararRespiracion() {
-        respirandoActivo = false
-        animadorRespiracion?.let(breathingHandler::removeCallbacks)
-        animadorRespiracion = null
-        binding.contenedorPerfiles.setLayerType(View.LAYER_TYPE_NONE, null)
-        binding.contenedorPerfiles.alpha = 1f
-        binding.contenedorPerfiles.scaleX = 1f
-        binding.contenedorPerfiles.scaleY = 1f
-    }
-
     private fun beginProfileSelection(
         selectedView: View,
         hiddenView: View,
@@ -435,7 +365,6 @@ class MainActivity : AppCompatActivity() {
     ) {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
         animando = true
-        pararRespiracion()
         if (!motionConfig().transitions || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             // Sin transiciones: fijamos el estado final de forma instantánea (no es
             // movimiento) para que el toque tenga confirmación visual, no solo TTS.
@@ -448,9 +377,9 @@ class MainActivity : AppCompatActivity() {
             launchSelectedProfileIfAllowed(perfil, selectionToken)
             return
         }
-        glow.animate().alpha(0.8f).setDuration(300).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
-        vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(400).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
-        vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(500).setInterpolator(UiMotionInterpolators.automotive).withLayer().withEndAction {
+        glow.animate().alpha(0.8f).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
+        vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
+        vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withLayer().withEndAction {
             launchSelectedProfileIfAllowed(perfil, selectionToken)
         }.start()
     }
@@ -461,7 +390,6 @@ class MainActivity : AppCompatActivity() {
         if (!::binding.isInitialized) inflarUI()
         cancelarAutoLaunchCountdown()
         restaurarEstadoVisual()
-        iniciarRespiracion()
     }
 
     private fun ejecutarLanzamiento(perfil: String) {

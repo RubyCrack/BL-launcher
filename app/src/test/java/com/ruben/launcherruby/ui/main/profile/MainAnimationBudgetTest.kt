@@ -5,8 +5,6 @@ import android.app.Application
 import android.os.Looper
 import android.view.View
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.core.events.LauncherEventBus
-import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.activities.MainActivity
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -20,34 +18,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class MainAnimationBudgetTest {
-    @Test fun profileBreathingIsBoundedToTheThermalFrameInterval() = fixture(true) { main ->
-        for (method in listOf("pararRespiracion", "iniciarRespiracion")) {
-            main.javaClass.getDeclaredMethod(method).apply { isAccessible = true }.invoke(main)
-        }
-        shadowOf(Looper.getMainLooper()).idle()
+    @Test fun profileGroupStaysOpaqueWithoutAHardwareLayerEvenWhenMotionIsOn() = fixture(true) { main ->
         val group = main.findViewById<View>(R.id.contenedorPerfiles)
-        val alpha = group.alpha
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(32))
-        assertEquals(alpha, group.alpha, 0f)
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1))
-        assertTrue(group.alpha < alpha)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        assertEquals(1f, group.alpha, 0f)
+        assertEquals(View.LAYER_TYPE_NONE, group.layerType)
     }
 
-    @Test fun disabledSystemMotionDoesNotStartProfileBreathing() = fixture(false) { main ->
-        assertNull(field(main, "animadorRespiracion"))
-        assertFalse(field(main, "respirandoActivo") as Boolean)
-    }
-
-    @Test fun accOffStopsBreathingWithoutWaitingForActivityPause() = fixture(true) { main ->
-        assertNotNull(field(main, "animadorRespiracion"))
-        power.value = power.value.copy(powerAwake = false, powerRevision = power.value.powerRevision + 1)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertNull(field(main, "animadorRespiracion"))
-        assertFalse(field(main, "respirandoActivo") as Boolean)
+    @Test fun disabledSystemMotionShowsBothProfilesImmediately() = fixture(false) { main ->
+        for (id in listOf(R.id.btnPapa, R.id.btnRuben)) {
+            val button = main.findViewById<View>(id)
+            assertEquals(1f, button.alpha, 0f)
+            assertEquals(0f, button.translationX, 0f)
+        }
     }
 
     private fun fixture(enabled: Boolean, test: (MainActivity) -> Unit) {
@@ -57,8 +45,7 @@ class MainAnimationBudgetTest {
             .putString(Prefs.Key.PERFIL_POR_DEFECTO, "NONE")
             .putString(Prefs.Key.MOTION_MODE, "high").commit()
         val original = power.value
-        val health = LauncherEventBus.health.value
-        LauncherEventBus.updateThermal(ThermalLevel.NORMAL, null)
+        val previousScale = ValueAnimator.getDurationScale()
         power.value = McuState()
         setScale(if (enabled) 1f else 0f)
         val fixture = Robolectric.buildActivity(MainActivity::class.java, MainActivity.profileSelectorIntent(app))
@@ -67,16 +54,13 @@ class MainAnimationBudgetTest {
         finally {
             fixture.pause().stop().destroy()
             power.value = original
-            LauncherEventBus.updateThermal(health.thermalLevel, health.thermalTempC)
-            setScale(1f)
+            setScale(previousScale)
         }
     }
 
     private fun setScale(scale: Float) = ValueAnimator::class.java
         .getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
         .apply { isAccessible = true }.invoke(null, scale)
-    private fun field(main: MainActivity, name: String): Any? = MainActivity::class.java
-        .getDeclaredField(name).run { isAccessible = true; get(main) }
     @Suppress("UNCHECKED_CAST")
     private val power get() = JancarMcuEventMonitor::class.java.getDeclaredField("_state")
         .run { isAccessible = true; get(null) as MutableStateFlow<McuState> }

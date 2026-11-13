@@ -20,9 +20,8 @@ class MainDrawerLifecycleContractTest {
         "com.ruben.launcherruby.ui.activities.$activity", signature
     )
 
-    @Test fun selectorCancellationStopsBothAmbientAnimators() {
+    @Test fun selectorCancellationStopsTheAnimatedBackground() {
         val cancel = method("MainActivity", "private final void cancelarNavegacionPendiente();")
-        assertTrue(cancel.contains("pararRespiracion:"))
         assertTrue(cancel.contains("AnimatedGradientView.pausarAnimador:"))
         for (callback in listOf("onPause", "onStop")) {
             assertTrue(method("MainActivity", "protected void $callback();")
