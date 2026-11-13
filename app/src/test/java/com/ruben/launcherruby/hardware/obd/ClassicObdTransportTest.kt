@@ -69,6 +69,7 @@ class ClassicObdTransportTest {
             var blockWrite = false
             @Volatile var closed = false
             var rejectSecure = false
+            var beforeClose: () -> Unit = {}
             var written = ByteArrayOutputStream()
         }
         private fun blocked(): Nothing {
@@ -87,6 +88,7 @@ class ClassicObdTransportTest {
             override fun write(value: Int) = blocked()
         } else written
         @Implementation fun close() {
+            beforeClose()
             closeCount++
             closed = true
             released.countDown()
@@ -100,6 +102,7 @@ class ClassicObdTransportTest {
         Socket.blockWrite = false
         Socket.closed = false
         Socket.rejectSecure = false
+        Socket.beforeClose = {}
         Device.attempts.clear()
         Device.secureSocket = null
         Device.insecureSocket = null
@@ -118,7 +121,10 @@ class ClassicObdTransportTest {
         }
         try {
             assertTrue("Blocking I/O started", Socket.entered.await(5, TimeUnit.SECONDS))
-            withTimeout(5_000) { job.cancelAndJoin() }
+            withTimeout(5_000) {
+                job.cancelAndJoin()
+                transport.awaitClosed()
+            }
             assertTrue(Socket.closed)
             assertTrue(job.isCancelled)
             assertTrue("No leaked resume exception: $failures", failures.isEmpty())
@@ -147,7 +153,10 @@ class ClassicObdTransportTest {
             assertFalse("Insecure socket must remain open", Shadow.extract<Socket>(insecure!!).isClosed)
             transport.write("ATI\r".toByteArray())
             assertArrayEquals("ATI\r".toByteArray(), Socket.written.toByteArray())
-        } finally { transport.close() }
+        } finally {
+            transport.close()
+            transport.awaitClosed()
+        }
         val insecure = Device.insecureSocket
         assertNotNull(insecure)
         assertTrue("Insecure socket must be closed after transport close", Shadow.extract<Socket>(insecure!!).isClosed)
@@ -172,18 +181,43 @@ class ClassicObdTransportTest {
             assertFalse(Socket.closed)
             advanceTimeBy(1)
             runCurrent()
-            assertTrue("Socket must close at the deadline", Socket.closed)
             assertTrue(runCatching { operation.await() }.exceptionOrNull() is TimeoutCancellationException)
+            transport.awaitClosed()
+            assertTrue("Socket must close at the deadline", Socket.closed)
             assertEquals(listOf("secure"), Device.attempts)
         } finally {
             transport.close()
             operation.cancelAndJoin()
+            transport.awaitClosed()
         }
     }
 
     private fun newTransport() = ClassicObdTransport(
         BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55")
     )
+
+    @Test fun closeRequestReturnsWhileThePlatformCloseIsBlocked() = runBlocking {
+        reset(false)
+        val transport = newTransport()
+        transport.connect()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        Socket.beforeClose = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val request = async(Dispatchers.Default) { transport.close() }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            withTimeout(1_000) { request.await() }
+            assertFalse(Socket.closed)
+        } finally {
+            release.countDown()
+            request.join()
+            transport.awaitClosed()
+        }
+        assertTrue(Socket.closed)
+    }
 
     @Test fun writesReachSocketAndCloseIsIdempotent() = runBlocking {
         reset(false)
@@ -192,7 +226,11 @@ class ClassicObdTransportTest {
             transport.connect()
             transport.write("ATI\r".toByteArray())
             assertArrayEquals("ATI\r".toByteArray(), Socket.written.toByteArray())
-        } finally { transport.close(); transport.close() }
+        } finally {
+            transport.close()
+            transport.close()
+            transport.awaitClosed()
+        }
         assertEquals(1, Shadow.extract<Socket>(checkNotNull(Device.secureSocket)).closeCount)
     }
 }

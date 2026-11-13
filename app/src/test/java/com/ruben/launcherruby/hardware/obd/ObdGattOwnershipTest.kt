@@ -7,15 +7,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,23 +26,23 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalCoroutinesApi::class)
 @Suppress("DEPRECATION")
 class ObdGattOwnershipTest {
-    @Test fun cancellationAfterMainOpenBeforeCallerResumeDoesNotLoseGatt() = runTest {
+    @Test fun cancellationAfterOpenBeforeFirstCallbackDoesNotLoseGatt() = runTest {
         val delegate = StandardTestDispatcher(testScheduler)
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:88")
         lateinit var probe: Job
         val triggered = AtomicBoolean()
-        Dispatchers.setMain(object : CoroutineDispatcher() {
+        val platform = object : CoroutineDispatcher() {
             override fun dispatch(context: CoroutineContext, block: Runnable) {
                 delegate.dispatch(context) {
                     block.run()
-                    // Cancel after connectGatt returns, before its result reaches the caller.
+                    // Cancel after connectGatt returns, while the connection callback is pending.
                     if (shadowOf(device).bluetoothGatts.isNotEmpty() && triggered.compareAndSet(false, true)) {
                         probe.cancel()
                     }
                 }
             }
-        })
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        }
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = platform)
         try {
             probe = launch { ObdProbe.run(transport, ObdTrace(), {}, {}) }
             runCurrent()
@@ -56,7 +53,6 @@ class ObdGattOwnershipTest {
         } finally {
             transport.close()
             shadowOf(device).bluetoothGatts.forEach { it.close() }
-            Dispatchers.resetMain()
         }
     }
 

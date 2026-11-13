@@ -14,27 +14,33 @@ import android.os.Looper
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.io.IOException
 import java.util.UUID
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
 @SuppressLint("MissingPermission")
 @Suppress("DEPRECATION")
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class BleObdTransport(
     context: Context,
     private val device: BluetoothDevice,
-    private val diagnostic: (String) -> Unit = {}
+    private val diagnostic: (String) -> Unit = {},
+    private val platform: CoroutineDispatcher = DispatcherProvider.io.limitedParallelism(1)
 ) : ObdTransport {
     private val context = context.applicationContext
     private val events = Channel<String>(16)
     private val input = Channel<ByteArray>(64)
     private val handler = Handler(Looper.getMainLooper())
     private val closed = CompletableDeferred<Unit>()
-    private val closeDeadline = Runnable { finishClose() }
+    private val closeDeadline = Runnable { dispatchPlatform(::finishClose) }
     @Volatile private var failure: IOException? = null
     private var connectionStarted = false
+    // Platform dispatcher owns the handle and all calls that can enter Binder.
     private var hasAcquiredGatt = false
-    private var gatt: BluetoothGatt? = null
+    @Volatile private var gatt: BluetoothGatt? = null
     private var output: BluetoothGattCharacteristic? = null
     @Volatile private var notifications: BluetoothGattCharacteristic? = null
 
@@ -56,11 +62,8 @@ internal class BleObdTransport(
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) =
             acknowledge("written", status)
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            val expected = synchronized(this@BleObdTransport) {
-                if (failure != null) return
-                notifications
-            } ?: return
-            if (characteristic.uuid != expected.uuid) return
+            if (failure != null) return
+            if (g !== gatt || characteristic !== notifications) return
             val bytes = characteristic.value?.copyOf() ?: return
             if (!input.trySend(bytes).isSuccess) shutdown(IOException("GATT input queue overflow"))
         }
@@ -69,18 +72,18 @@ internal class BleObdTransport(
     @Synchronized private fun connectionChanged(g: BluetoothGatt, status: Int, state: Int) {
         val disconnected = state == BluetoothProfile.STATE_DISCONNECTED
         if (failure != null) {
-            if (!hasAcquiredGatt) return
             // API 28 may register the native client after a close with no client ID.
-            val detached = gatt == null
             when (state) {
-                BluetoothProfile.STATE_DISCONNECTED -> {
-                    gatt = g
-                    finishClose()
+                BluetoothProfile.STATE_DISCONNECTED -> dispatchPlatform {
+                    if (gatt === g) finishClose()
                 }
-                BluetoothProfile.STATE_CONNECTED -> {
-                    gatt = g
-                    // A callback after the deadline gets one immediate teardown, without a new wait.
-                    if (runCatching { g.disconnect() }.isFailure || detached) finishClose()
+                BluetoothProfile.STATE_CONNECTED -> dispatchPlatform {
+                    if (gatt === g) {
+                        if (runCatching { g.disconnect() }.isFailure) finishClose()
+                    } else if (hasAcquiredGatt && gatt == null) {
+                        runCatching { g.disconnect() }
+                        runCatching { g.close() }
+                    }
                 }
             }
         } else if (disconnected) {
@@ -106,67 +109,46 @@ internal class BleObdTransport(
         }
     }
 
-    private suspend fun connectAndSubscribe() {
-        val opened = withContext(DispatcherProvider.main) {
-            checkOpen()
-            val created = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-                ?: throw IOException("connectGatt returned null")
-            // Own the handle before the cancellable return to the caller's dispatcher.
-            synchronized(this) {
-                hasAcquiredGatt = true
-                gatt = created
-                failure?.let {
-                    runCatching { created.disconnect() }
-                    finishClose()
-                    throw it
-                }
-            }
-            created
-        }
+    private suspend fun connectAndSubscribe() = withContext(platform) {
+        checkOpen()
+        val opened = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            ?: throw IOException("connectGatt returned null")
+        // Store the handle before any suspension; the same dispatcher owns its teardown.
+        hasAcquiredGatt = true
+        gatt = opened
         expect("connected")
-        synchronized(this) {
-            checkOpen()
-            if (!opened.discoverServices()) throw IOException("GATT discovery rejected")
-        }
+        if (!opened.discoverServices()) throw IOException("GATT discovery rejected")
         expect("services")
         opened.services.forEach { service ->
             diagnostic("GATT_SERVICE ${service.uuid}")
             service.characteristics.forEach { diagnostic("GATT_CHAR ${it.uuid} properties=${it.properties}") }
         }
         val (tx, rx) = selectUart(opened.services) ?: throw ObdUnsupportedGattException()
-        synchronized(this) {
-            checkOpen()
-            val cccd = rx.getDescriptor(CCCD) ?: throw ObdUnsupportedGattException()
-            if (!opened.setCharacteristicNotification(rx, true)) throw IOException("GATT notifications rejected")
-            notifications = rx
-            cccd.value = if (rx.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            } else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            if (!opened.writeDescriptor(cccd)) throw IOException("GATT CCCD write rejected")
-        }
+        checkOpen()
+        val cccd = rx.getDescriptor(CCCD) ?: throw ObdUnsupportedGattException()
+        if (!opened.setCharacteristicNotification(rx, true)) throw IOException("GATT notifications rejected")
+        notifications = rx
+        cccd.value = if (rx.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
+            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        } else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        checkOpen()
+        if (!opened.writeDescriptor(cccd)) throw IOException("GATT CCCD write rejected")
         expect("subscribed")
-        synchronized(this) {
-            checkOpen()
-            output = tx
-        }
+        output = tx
     }
 
-    override suspend fun write(bytes: ByteArray) {
-        val tx = synchronized(this) {
-            checkOpen()
-            output ?: throw IOException("GATT UART unavailable")
-        }
+    override suspend fun write(bytes: ByteArray) = withContext(platform) {
+        checkOpen()
+        val tx = output ?: throw IOException("GATT UART unavailable")
         // The default ATT MTU is 23: keep writes within its 20-byte payload on API 28.
         for (offset in bytes.indices step 20) {
-            synchronized(this) {
-                checkOpen()
-                val opened = gatt ?: throw IOException("GATT closed")
-                tx.writeType = if (tx.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
-                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                } else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                tx.value = bytes.copyOfRange(offset, minOf(offset + 20, bytes.size))
-                if (!opened.writeCharacteristic(tx)) throw IOException("GATT write rejected")
-            }
+            checkOpen()
+            val opened = gatt ?: throw IOException("GATT closed")
+            tx.writeType = if (tx.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            } else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            tx.value = bytes.copyOfRange(offset, minOf(offset + 20, bytes.size))
+            if (!opened.writeCharacteristic(tx)) throw IOException("GATT write rejected")
             expect("written")
         }
     }
@@ -188,26 +170,27 @@ internal class BleObdTransport(
     override suspend fun awaitClosed() { closed.await() }
 
     @Synchronized private fun shutdown(error: IOException, disconnected: Boolean = false) {
-        if (failure != null) {
-            if (disconnected) finishClose()
-            return
-        }
+        if (failure != null) return
         failure = error
         // Close with the transport error, then discard queued completions and fragments.
         events.close(error)
         input.close(error)
         events.cancel()
         input.cancel()
-        val opened = gatt
-        if (opened == null) {
-            closed.complete(Unit)
-            return
+        dispatchPlatform {
+            val opened = gatt
+            if (opened == null) {
+                closed.complete(Unit)
+            } else {
+                notifications?.let { runCatching { opened.setCharacteristicNotification(it, false) } }
+                notifications = null
+                output = null
+                if (disconnected) finishClose() else disconnectForClose(opened)
+            }
         }
-        notifications?.let { runCatching { opened.setCharacteristicNotification(it, false) } }
-        notifications = null
-        output = null
-        if (disconnected) finishClose() else disconnectForClose(opened)
     }
+
+    private fun dispatchPlatform(block: () -> Unit) = platform.dispatch(EmptyCoroutineContext, block)
 
     private fun disconnectForClose(opened: BluetoothGatt) {
         // shortcut: wait at most 1 s of Main uptime for OEM disconnect, tune with real radio traces.
@@ -215,7 +198,7 @@ internal class BleObdTransport(
         if (runCatching { opened.disconnect() }.isFailure || !deadlineScheduled) finishClose()
     }
 
-    @Synchronized private fun finishClose() {
+    private fun finishClose() {
         val opened = gatt ?: return
         gatt = null
         handler.removeCallbacks(closeDeadline)

@@ -12,15 +12,12 @@ import android.bluetooth.BluetoothProfile
 import android.os.Looper
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.test.resetMain
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,29 +32,28 @@ import org.robolectric.Shadows.shadowOf
 @Suppress("DEPRECATION")
 class BleObdTransportTest {
     @Test fun unexpectedDisconnectDiscardsBufferedInputAndClosesGatt() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:77")
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
         try {
             val (gatt, rx) = openTransport(device, transport)
             val callback = shadowOf(gatt).gattCallback
             rx.value = "buffered>".toByteArray()
             callback.onCharacteristicChanged(gatt, rx)
             callback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
+            runCurrent()
             assertTrue(shadowOf(gatt).isClosed)
             val failure = runCatching { transport.read() }.exceptionOrNull()
             assertTrue(failure is IOException)
             assertEquals("GATT disconnected status=133", failure?.message)
         } finally {
             transport.close()
-            Dispatchers.resetMain()
+            runCurrent()
         }
     }
 
     @Test fun missingDisconnectCallbackClosesGattAtBoundedDeadline() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:87")
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
         try {
             val (gatt, _) = openTransport(device, transport)
             val shadow = shadowOf(gatt)
@@ -65,19 +61,22 @@ class BleObdTransportTest {
             shadow.setGattCallback(null)
             transport.close()
             transport.close()
+            runCurrent()
             val looper = shadowOf(Looper.getMainLooper())
             looper.idleFor(999, TimeUnit.MILLISECONDS)
             assertFalse(shadow.isClosed)
             looper.idleFor(1, TimeUnit.MILLISECONDS)
+            runCurrent()
             assertTrue(shadow.isClosed)
 
             // API 28 may finish native registration after close ran with no client ID.
             shadow.setGattCallback(callback)
             shadow.notifyConnection(device.address)
+            runCurrent()
             assertFalse("A late native connection must be disconnected", shadow.isConnected)
         } finally {
             transport.close()
-            Dispatchers.resetMain()
+            runCurrent()
         }
     }
 
@@ -102,7 +101,7 @@ class BleObdTransportTest {
 
     @Test fun explicitCloseReportsTransportIOException() = runTest {
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:99")
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
         transport.close()
         try {
             transport.read()
@@ -112,10 +111,34 @@ class BleObdTransportTest {
         }
     }
 
+    @Test fun closeRetiresInputBeforeDispatchingPlatformDisconnect() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:97")
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = dispatcher)
+        try {
+            val (gatt, rx) = openTransport(device, transport)
+            val shadow = shadowOf(gatt)
+            val callback = shadow.gattCallback
+            transport.close()
+
+            assertTrue("Platform disconnect must run after close returns", shadow.isConnected)
+            rx.value = "late>".toByteArray()
+            callback.onCharacteristicChanged(gatt, rx)
+            assertEquals("Transport closed", runCatching { transport.read() }.exceptionOrNull()?.message)
+
+            runCurrent()
+            transport.awaitClosed()
+            assertFalse(shadow.isConnected)
+            assertTrue(shadow.isClosed)
+        } finally {
+            transport.close()
+            runCurrent()
+        }
+    }
+
     @Test fun notificationDeliveryObservesSubscribedCharacteristicAndIgnoresMismatchedOrPostClose() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:AA")
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
         try {
             val (gatt, rx) = openTransport(device, transport)
             val shadow = shadowOf(gatt)
@@ -134,6 +157,14 @@ class BleObdTransportTest {
             callback.onCharacteristicChanged(gatt, otherChar)
             runCurrent()
 
+            val sameUuid = Characteristic(rx.uuid, Characteristic.PROPERTY_NOTIFY, 0).apply {
+                value = "other service".toByteArray()
+            }
+            callback.onCharacteristicChanged(gatt, sameUuid)
+            rx.value = "subscribed".toByteArray()
+            callback.onCharacteristicChanged(gatt, rx)
+            assertArrayEquals("subscribed".toByteArray(), transport.read())
+
             // 3. Close the transport; subsequent notifications are dropped cleanly without throwing
             transport.close()
             runCurrent()
@@ -144,7 +175,7 @@ class BleObdTransportTest {
             assertTrue(failure is IOException)
         } finally {
             transport.close()
-            Dispatchers.resetMain()
+            runCurrent()
         }
     }
 
@@ -232,12 +263,11 @@ class BleObdTransportTest {
     }
 
     @Test fun iosNamedDeviceUsesDiscoveredGattAndClosesAfterIdentification() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val adapter = BluetoothAdapter.getDefaultAdapter()
         shadowOf(adapter).setEnabled(true)
         val device = adapter.getRemoteDevice("00:11:22:33:44:55")
         shadowOf(device).setName("IOS-Vlink")
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
         var identity: String? = null
         val job = launch { ObdProbe.run(transport, ObdTrace(), {}, { identity = it }) }
         try {
@@ -271,14 +301,13 @@ class BleObdTransportTest {
             shadow.gattCallback.onCharacteristicChanged(gatt, rx)
             assertFalse(job.isCancelled)
         } finally {
-            job.cancel(); transport.close(); Dispatchers.resetMain()
+            job.cancel(); transport.close(); runCurrent()
         }
     }
 
     @Test fun cancellationBeforeGattConnectionCallbackClosesTheHandle() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:66")
-        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device)
+        val transport = BleObdTransport(RuntimeEnvironment.getApplication(), device, platform = StandardTestDispatcher(testScheduler))
         val job = launch { ObdProbe.run(transport, ObdTrace(), {}, {}) }
         try {
             runCurrent()
@@ -291,6 +320,6 @@ class BleObdTransportTest {
             assertTrue(shadowOf(gatt).isClosed)
             shadowOf(device).simulateGattConnectionChange(0, BluetoothProfile.STATE_CONNECTED)
             assertTrue(job.isCancelled)
-        } finally { job.cancel(); transport.close(); Dispatchers.resetMain() }
+        } finally { job.cancel(); transport.close(); runCurrent() }
     }
 }
