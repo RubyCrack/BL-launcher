@@ -1,9 +1,11 @@
 package com.ruben.launcherruby.hardware.canbus.diagnostics
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.os.Environment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -17,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -58,6 +61,28 @@ class DiagnosticFailedExportRetentionTest {
         assertFalse(result.verified)
         assertEquals(DiagnosticExportDestination.DOWNLOADS, result.destination)
         assertTrue(result.message, result.message.startsWith("Error al exportar OBD:"))
+    }
+
+    @Test fun invalidReplacementKeepsThePreviousDownload() {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application).grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        DiagnosticLogStorage.useDefaultExportFolder(application)
+        val source = File(application.cacheDir, "canbus_checkpoint.txt").apply { writeText("verified") }
+        assertTrue(DiagnosticLogStorage.export(application, source).verified)
+
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val destination = File(downloads, "BlackBird/CanBusLogs/${source.name}")
+        source.writeText("replacement")
+        val incomplete = object : File(source.path) {
+            override fun length(): Long = source.length() + 1
+        }
+
+        assertFalse(DiagnosticLogStorage.export(application, incomplete).success)
+        assertEquals("verified", destination.readText())
+        assertEquals(listOf(source.name), destination.parentFile!!.list()!!.toList())
+
+        assertTrue(DiagnosticLogStorage.export(application, source).verified)
+        assertEquals("replacement", destination.readText())
     }
 
     @Test fun failedOemExportsStillBoundInternalCopiesAndPreserveCurrent() {

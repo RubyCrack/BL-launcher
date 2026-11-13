@@ -14,7 +14,7 @@ internal class ChangedOrHeartbeatGate(private val heartbeatMs: Long) {
             lastAt == null || nowMs - lastAt >= heartbeatMs
         if (!shouldLog) {
             suppressed++
-            return Decision(shouldLog = false)
+            return SUPPRESSED
         }
 
         val decision = Decision(shouldLog = true, suppressed = suppressed)
@@ -29,5 +29,9 @@ internal class ChangedOrHeartbeatGate(private val heartbeatMs: Long) {
         lastSignature = null
         lastLoggedAtMs = null
         suppressed = 0
+    }
+
+    private companion object {
+        val SUPPRESSED = Decision(shouldLog = false)
     }
 }

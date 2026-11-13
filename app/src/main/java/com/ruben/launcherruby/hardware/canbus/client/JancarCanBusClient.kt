@@ -488,21 +488,23 @@ object JancarCanBusClient {
             )
         }
 
-        val update = DashboardDiagnosticData(
-            tripOneKm = odo.takeIf { it >= 0 } ?: UNKNOWN_INT,
-            rangeKm = range.takeIf { it >= 0 } ?: UNKNOWN_INT,
-            ambientStored = ambient
-        )
-        val merged = dashboardDiagnostics.updateAndGet { current -> current.merge(update) }
+        val merged = dashboardDiagnostics.updateAndGet { current ->
+            current.merge(
+                tripOneKm = if (odo >= 0) odo else UNKNOWN_INT,
+                rangeKm = if (range >= 0) range else UNKNOWN_INT,
+                ambientStored = ambient
+            )
+        }
         if (isCallback) {
             CanBusDiagnosticLogger.recordDashboardCallback(now)
         }
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             val rawCanDebug = rawCanLoggingEnabled()
-            val decision = dashboardLogGate.evaluate(merged.toTripLog(), now, rawCanDebug)
+            val tripLog = merged.toTripLog()
+            val decision = dashboardLogGate.evaluate(tripLog, now, rawCanDebug)
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
-                    "PSA_TRIP ${merged.toTripLog()} " +
+                    "PSA_TRIP $tripLog " +
                         "sampleElapsedMs=$now suppressed=${decision.suppressed} " +
                         "source=${if (isCallback) "dashboard_callback" else "dashboard_getter"} " +
                         "logMode=${if (rawCanDebug) "raw_debug" else "state_change_or_10s_heartbeat"}"

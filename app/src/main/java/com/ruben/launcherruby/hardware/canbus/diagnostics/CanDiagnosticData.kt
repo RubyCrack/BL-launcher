@@ -17,17 +17,23 @@ internal data class DashboardDiagnosticData(
     val rangeKm: Int = UNKNOWN_INT,
     val ambientStored: Float = UNKNOWN_FLOAT
 ) {
-    fun merge(update: DashboardDiagnosticData): DashboardDiagnosticData =
-        DashboardDiagnosticData(
-            tripOneKm = update.tripOneKm.knownOr(tripOneKm),
-            rangeKm = update.rangeKm.knownOr(rangeKm),
-            ambientStored = update.ambientStored.knownOr(ambientStored)
-        )
+    @Volatile private var tripLog: String? = null
 
-    fun toTripLog(): String =
+    fun merge(tripOneKm: Int, rangeKm: Int, ambientStored: Float): DashboardDiagnosticData {
+        val trip = tripOneKm.knownOr(this.tripOneKm)
+        val range = rangeKm.knownOr(this.rangeKm)
+        val ambient = ambientStored.knownOr(this.ambientStored)
+        if (trip == this.tripOneKm && range == this.rangeKm &&
+            ambient.toBits() == this.ambientStored.toBits()
+        ) return this
+        return DashboardDiagnosticData(trip, range, ambient)
+    }
+
+    fun toTripLog(): String = tripLog ?: (
         "trip1Km=${tripOneKm.asDiagnosticLogValue()} " +
             "rangeKm=${rangeKm.asDiagnosticLogValue()} " +
             "ambientC=${ambientStored.toAmbientCelsius().asDiagnosticLogValue()}"
+        ).also { tripLog = it }
 }
 
 internal class FuelSampleDiagnosticGate(
@@ -51,7 +57,7 @@ internal class FuelSampleDiagnosticGate(
         val lastAt = lastEmittedAtMs
         if (lastAt != null && nowMs - lastAt < sampleIntervalMs) {
             callbacksSuppressed++
-            return Decision(shouldLog = false)
+            return SUPPRESSED
         }
 
         val decision = Decision(
@@ -72,6 +78,7 @@ internal class FuelSampleDiagnosticGate(
 
     private companion object {
         const val DEFAULT_SAMPLE_INTERVAL_MS = 1_000L
+        val SUPPRESSED = Decision(shouldLog = false)
     }
 }
 

@@ -18,6 +18,9 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_", "bl-obd-")
 
@@ -132,6 +135,7 @@ internal object DiagnosticLogStorage {
         }
     }
 
+    @Synchronized
     fun deleteCheckpointCopies(
         context: Context,
         checkpointName: String,
@@ -169,7 +173,7 @@ internal object DiagnosticLogStorage {
     }
 
     @WorkerThread
-    // Dedicated logger/export executors also enter here; a dispatcher cannot serialize those callers.
+    // Serialize publication with checkpoint cleanup across callers on different executors.
     @Synchronized
     fun export(
         context: Context,
@@ -345,23 +349,34 @@ internal object DiagnosticLogStorage {
         val treeDocumentId = DocumentsContract.getTreeDocumentId(treeUri)
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocumentId)
         val existing = findTreeChild(context, treeUri, source.name)
-        val destination = existing ?: checkNotNull(
-            DocumentsContract.createDocument(resolver, parentUri, "text/plain", source.name)
+        val staged = checkNotNull(
+            DocumentsContract.createDocument(
+                resolver, parentUri, "text/plain",
+                if (existing == null) source.name else exportCopyName("pending", source.name)
+            )
         ) { "No se pudo crear el archivo en la carpeta elegida" }
-        try {
-            checkNotNull(resolver.openOutputStream(destination, "wt")) { "No se pudo abrir el destino" }.use { output ->
-                source.inputStream().use { input -> input.copyTo(output) }
+        val destination = publishDiagnosticCopy(
+            staged = staged,
+            previous = existing,
+            name = source.name,
+            prepare = { uri ->
+                writeDiagnosticCopy(resolver, source, uri)
+                val bytes = queryDocumentSize(resolver, uri) ?: readableFileSize(resolver, uri)
+                verifyDiagnosticCopy(source, bytes, "SAF")
+            },
+            rename = { uri, name -> renameTreeCopy(resolver, uri, name) },
+            publish = { uri ->
+                if (existing == null) uri else renameTreeCopy(resolver, uri, source.name)
+            },
+            verifyPublished = { uri ->
+                check(queryString(resolver, uri, DocumentsContract.Document.COLUMN_DISPLAY_NAME) == source.name) {
+                    "El proveedor SAF no publicó el nombre solicitado"
+                }
+            },
+            delete = { uri ->
+                check(DocumentsContract.deleteDocument(resolver, uri)) { "No se pudo borrar la copia SAF" }
             }
-            val destinationBytes = queryDocumentSize(resolver, destination)
-                ?: resolver.openFileDescriptor(destination, "r")?.use { it.statSize.takeIf { size -> size >= 0L } }
-            val sourceBytes = source.length()
-            check(hasVerifiedByteCount(sourceBytes, destinationBytes)) {
-                "Verificación SAF fallida: origen=$sourceBytes destino=${destinationBytes ?: "desconocido"}"
-            }
-        } catch (error: Exception) {
-            if (existing == null) runCatching { DocumentsContract.deleteDocument(resolver, destination) }
-            throw error
-        }
+        )
 
         // Retention is best-effort once the copy is verified; a listing failure cannot trigger another export.
         runCatching {
@@ -375,6 +390,11 @@ internal object DiagnosticLogStorage {
             }
         }.onFailure { android.util.Log.w("DiagnosticLogStorage", "No se pudo aplicar la retención SAF", it) }
     }
+
+    private fun renameTreeCopy(resolver: ContentResolver, uri: Uri, name: String): Uri =
+        checkNotNull(DocumentsContract.renameDocument(resolver, uri, name)) {
+            "No se pudo renombrar el archivo en la carpeta elegida"
+        }
 
     private fun findTreeChild(context: Context, treeUri: Uri, name: String): Uri? {
         val resolver = context.contentResolver
@@ -474,9 +494,22 @@ internal object DiagnosticLogStorage {
         val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val destinationDir = File(downloadDir, "BlackBird/CanBusLogs").apply { mkdirs() }
         check(destinationDir.isDirectory) { "No se pudo crear la carpeta de Descargas" }
-        val destination = source.copyTo(File(destinationDir, source.name), overwrite = true)
-        check(hasVerifiedByteCount(source.length(), destination.length())) {
-            "Verificación de Descargas fallida: origen=${source.length()} destino=${destination.length()}"
+        val staged = File.createTempFile(".blackbird-", ".tmp", destinationDir)
+        try {
+            source.inputStream().use { input -> staged.outputStream().use { input.copyTo(it) } }
+            val sourceBytes = source.length()
+            val stagedBytes = staged.length()
+            check(hasVerifiedByteCount(sourceBytes, stagedBytes)) {
+                "Verificación de Descargas fallida: origen=$sourceBytes destino=$stagedBytes"
+            }
+            Files.move(
+                staged.toPath(),
+                File(destinationDir, source.name).toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } finally {
+            staged.delete()
         }
         pruneOldLogs(destinationDir)
         AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
@@ -494,6 +527,65 @@ internal object DiagnosticLogStorage {
     private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"
 }
 
+private fun exportCopyName(stage: String, name: String): String = "blackbird-$stage-${UUID.randomUUID()}-$name"
+
+private fun writeDiagnosticCopy(resolver: ContentResolver, source: File, destination: Uri) {
+    checkNotNull(resolver.openOutputStream(destination, "wt")) { "No se pudo abrir el destino" }.use { output ->
+        source.inputStream().use { input -> input.copyTo(output) }
+    }
+}
+
+private fun readableFileSize(resolver: ContentResolver, uri: Uri): Long? =
+    resolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { size -> size >= 0L } }
+
+private fun verifyDiagnosticCopy(source: File, destinationBytes: Long?, provider: String) {
+    val sourceBytes = source.length()
+    check(hasVerifiedByteCount(sourceBytes, destinationBytes)) {
+        "Verificación $provider fallida: origen=$sourceBytes destino=${destinationBytes ?: "desconocido"}"
+    }
+}
+
+private fun queryString(resolver: ContentResolver, uri: Uri, column: String): String? =
+    resolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+
+// shortcut: interruption between moves can leave a named backup; add recovery if field logs show orphaned copies.
+private inline fun publishDiagnosticCopy(
+    staged: Uri,
+    previous: Uri?,
+    name: String,
+    prepare: (Uri) -> Unit,
+    rename: (Uri, String) -> Uri,
+    publish: (Uri) -> Uri,
+    verifyPublished: (Uri) -> Unit,
+    delete: (Uri) -> Unit
+): Uri {
+    var candidate = staged
+    var backup: Uri? = null
+    try {
+        prepare(staged)
+        if (previous != null) backup = rename(previous, exportCopyName("backup", name))
+        candidate = publish(candidate)
+        verifyPublished(candidate)
+    } catch (failure: Exception) {
+        runCatching { delete(candidate) }.onFailure { failure.addSuppressed(it) }
+        backup?.let { uri ->
+            runCatching { rename(uri, name) }.onFailure {
+                failure.addSuppressed(it)
+                android.util.Log.w("DiagnosticLogStorage", "La copia anterior sigue en $uri", it)
+            }
+        }
+        throw failure
+    }
+
+    backup?.let { uri ->
+        runCatching { delete(uri) }
+            .onFailure { android.util.Log.w("DiagnosticLogStorage", "No se pudo limpiar la copia anterior", it) }
+    }
+    return candidate
+}
+
 @RequiresApi(Build.VERSION_CODES.Q)
 private object MediaStoreExporter {
     private const val MIME_TYPE_TEXT = "text/plain"
@@ -502,43 +594,70 @@ private object MediaStoreExporter {
 
     fun exportWithMediaStore(context: Context, source: File) {
         val resolver = context.contentResolver
-        deleteByName(context, source.name)
+        val previous = findByName(resolver, source.name)
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, source.name)
+            put(MediaStore.Downloads.DISPLAY_NAME, exportCopyName("pending", source.name))
             put(MediaStore.Downloads.MIME_TYPE, MIME_TYPE_TEXT)
             put(MediaStore.Downloads.RELATIVE_PATH, DOWNLOAD_RELATIVE_PATH)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        val uri = checkNotNull(
+        val staged = checkNotNull(
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         ) { "MediaStore no pudo crear el archivo" }
 
-        try {
-            checkNotNull(resolver.openOutputStream(uri)) { "No se pudo abrir el destino" }.use { output ->
-                source.inputStream().use { input -> input.copyTo(output) }
+        val destination = publishDiagnosticCopy(
+            staged = staged,
+            previous = previous,
+            name = source.name,
+            prepare = { uri ->
+                writeDiagnosticCopy(resolver, source, uri)
+                verifyDiagnosticCopy(source, readableFileSize(resolver, uri), "MediaStore")
+            },
+            rename = { uri, name ->
+                setName(resolver, uri, name, publish = false)
+                uri
+            },
+            publish = { uri ->
+                setName(resolver, uri, source.name, publish = true)
+                uri
+            },
+            verifyPublished = { uri -> verifyPublication(resolver, uri, source.name) },
+            delete = { uri ->
+                check(resolver.delete(uri, null, null) == 1) { "MediaStore no pudo borrar la copia" }
             }
-            resolver.update(uri, ContentValues().apply {
-                put(MediaStore.Downloads.IS_PENDING, 0)
-            }, null, null)
-            val destinationBytes = resolver.query(
-                uri,
-                arrayOf(MediaStore.Downloads.SIZE),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                if (!cursor.moveToFirst() || cursor.isNull(0)) null else cursor.getLong(0)
-            }
-            check(hasVerifiedByteCount(source.length(), destinationBytes)) {
-                "Verificación MediaStore fallida: origen=${source.length()} " +
-                    "destino=${destinationBytes ?: "desconocido"}"
-            }
-            pruneMediaStoreLogs(context, ContentUris.parseId(uri))
-        } catch (error: Exception) {
-            resolver.delete(uri, null, null)
-            throw error
-        }
+        )
+        runCatching { pruneMediaStoreLogs(context, ContentUris.parseId(destination)) }
+            .onFailure { android.util.Log.w("DiagnosticLogStorage", "No se pudo aplicar la retención MediaStore", it) }
     }
+
+    private fun setName(resolver: ContentResolver, uri: Uri, name: String, publish: Boolean) {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            if (publish) put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        check(resolver.update(uri, values, null, null) == 1) { "MediaStore no pudo publicar el archivo" }
+    }
+
+    private fun verifyPublication(resolver: ContentResolver, uri: Uri, name: String) {
+        val published = resolver.query(
+            uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.IS_PENDING), null, null, null
+        )?.use { cursor ->
+            cursor.moveToFirst() && cursor.getString(0) == name && !cursor.isNull(1) && cursor.getInt(1) == 0
+        }
+        check(published == true) { "MediaStore no publicó el archivo con el nombre solicitado" }
+    }
+
+    private fun findByName(resolver: ContentResolver, name: String): Uri? =
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.RELATIVE_PATH}=? AND ${MediaStore.Downloads.DISPLAY_NAME}=?",
+            arrayOf("$DOWNLOAD_RELATIVE_PATH/", name),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0))
+            else null
+        }
 
     fun deleteByName(context: Context, name: String) {
         val resolver = context.contentResolver

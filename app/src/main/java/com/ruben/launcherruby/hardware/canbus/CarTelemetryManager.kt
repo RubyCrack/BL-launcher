@@ -176,7 +176,8 @@ class CarTelemetryManager(
         private set
     @Volatile private var lastObdSpeedEventMs: Long = 0L
     @Volatile private var lastObdRpmEventMs: Long = 0L
-    @Volatile private var lastObdSignalTimes: Map<String, Long> = emptyMap()
+    // Owned by stateLock, including reads by the timeout reducer.
+    private val lastObdSignalTimes = HashMap<String, Long>(16)
 
     fun resolvedSpeedSnapshot(): VehicleSpeedSnapshot? = synchronized(stateLock) {
         refreshTelemetrySourceIfStale()
@@ -297,7 +298,7 @@ class CarTelemetryManager(
                     lastObdEventMs = 0L
                     lastObdSpeedEventMs = 0L
                     lastObdRpmEventMs = 0L
-                    lastObdSignalTimes = emptyMap()
+                    lastObdSignalTimes.clear()
                     current = CarTelemetryStateReducer.clearObdTelemetry(current)
                 }
             }
@@ -484,7 +485,7 @@ class CarTelemetryManager(
             val parsed = TorqueTelemetryParser.parse(old, keys, values)
             if (parsed.signals.isEmpty()) return@updateState old
             lastObdEventMs = now
-            lastObdSignalTimes = lastObdSignalTimes + parsed.signals.associateWith { now }
+            for (signal in parsed.signals) lastObdSignalTimes[signal] = now
             if ("SPEED" in parsed.signals) lastObdSpeedEventMs = now
             if ("RPM" in parsed.signals) lastObdRpmEventMs = now
             CarTelemetryStateReducer.resolvePriorities(
@@ -551,7 +552,7 @@ class CarTelemetryManager(
         lastObdEventMs = 0L
         lastObdSpeedEventMs = 0L
         lastObdRpmEventMs = 0L
-        lastObdSignalTimes = emptyMap()
+        lastObdSignalTimes.clear()
         pendingState = null
         _state.value = CarTelemetryStateReducer.resolvePriorities(
             CarTelemetryStateReducer.clearObdTelemetry(CarTelemetryStateReducer.clearCanTelemetry(_state.value)),
@@ -610,12 +611,8 @@ class CarTelemetryManager(
     /** Shared OBD values are discarded outside Torque modes, so their clocks cannot regain ownership. */
     private fun discardSharedObdClocksWhenTorqueDisabled(source: String) {
         if (allowsTorque(source)) return
-        val clocks = lastObdSignalTimes
-        if (!clocks.containsKey("COOLANT") && !clocks.containsKey("VOLTAGE")) return
-        lastObdSignalTimes = HashMap(clocks).also {
-            it.remove("COOLANT")
-            it.remove("VOLTAGE")
-        }
+        lastObdSignalTimes.remove("COOLANT")
+        lastObdSignalTimes.remove("VOLTAGE")
     }
 
     private fun isObdSignalFresh(name: String, nowMs: Long): Boolean =

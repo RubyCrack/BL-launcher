@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -90,12 +91,23 @@ class CanDiagnosticDataTest {
     @Test
     fun `partial dashboard update preserves known values without inventing unsupported telemetry`() {
         val previous = DashboardDiagnosticData(tripOneKm = 9999, rangeKm = 740, ambientStored = 73f)
-        val merged = previous.merge(DashboardDiagnosticData(rangeKm = 720))
+        val merged = previous.merge(UNKNOWN_INT, 720, Float.NaN)
         assertEquals(9999, merged.tripOneKm)
         assertEquals(720, merged.rangeKm)
         assertEquals(73f, merged.ambientStored)
         assertEquals("trip1Km=9999 rangeKm=720 ambientC=33.0", merged.toTripLog())
         assertEquals("trip1Km=-- rangeKm=-- ambientC=--", DashboardDiagnosticData().toTripLog())
+    }
+
+    @Test
+    fun `identical dashboard frames reuse their diagnostic data and formatted text`() {
+        val current = DashboardDiagnosticData(tripOneKm = 9999, rangeKm = 740, ambientStored = 73f)
+        val line = current.toTripLog()
+        val same = current.merge(9999, 740, 73f)
+        assertSame(current, same)
+        assertSame(line, same.toTripLog())
+        assertSame(current, current.merge(UNKNOWN_INT, UNKNOWN_INT, Float.NaN))
+        assertTrue(current.merge(9999, 741, 73f).toTripLog().contains("rangeKm=741"))
     }
 
     @Test

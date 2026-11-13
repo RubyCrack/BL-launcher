@@ -98,7 +98,8 @@ class DashboardSignalGapTrackerTest {
         assertEquals(1, first.size)
         assertTrue(first.single().startsWith("DASHBOARD_SIGNAL_FIRST_CALLBACK"))
         assertTrue(tracker.check(token = 7L, nowElapsedMs = 8_999L).isEmpty())
-        assertTrue(tracker.onDashboardCallback(token = 7L, callbackElapsedMs = 8_999L)
-            .none { it.startsWith("DASHBOARD_SIGNAL_GAP_") })
+        assertTrue(tracker.onDashboardCallback(token = 7L, callbackElapsedMs = 8_999L).isEmpty())
+        assertTrue(tracker.check(token = 7L, nowElapsedMs = 13_998L).isEmpty())
+        assertTrue(tracker.check(token = 7L, nowElapsedMs = 13_999L).single().contains("origin=last_callback"))
     }
 }

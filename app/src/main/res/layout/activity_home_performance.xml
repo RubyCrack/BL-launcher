@@ -1,52 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    activity_home_performance.xml — Optimizado para MediaTek AC8257 / PowerVR GE8300
-    ═══════════════════════════════════════════════════════════════════════════════════
-    CAMBIOS RESPECTO A LA VERSIÓN ORIGINAL:
-    ─────────────────────────────────────────────────────────────────────────────────
-    [FIX-1] MaterialCardView → ConstraintLayout raíz directo.
-            MaterialCardView añade una capa de composición extra (RoundRectClipProxy)
-            y activa clipping con antialias por hardware en la GE8300. Con 0dp de
-            elevation no aporta sombra real, y el borde se replica con un simple
-            background drawable. Elimina 1 nivel de anidamiento y el overdraw del
-            ripple/clip interno.
-
-    [FIX-2] ConstraintLayout intermedio del grid eliminado.
-            El grid 2×3 de CircularGaugeView estaba dentro de un ConstraintLayout
-            anidado sin propósito funcional. Las constraints se definen ahora
-            directamente en el ConstraintLayout raíz usando chain + barrier.
-            Reduce el árbol de vistas en 1 nivel y elimina un measure/layout pass
-            extra que en el AC8257 cuesta ~2-4ms.
-
-    [FIX-3] LinearLayout de RPM/label → eliminado.
-            El LinearLayout centrado sobre el tacómetro forzaba un layout pass
-            independiente con wrap_content en ambas dimensiones. Sustituido por
-            dos TextView con constraints directas en el padre (AngularTachoView
-            ya dibuja el canvas completo; los TextView flotan encima con z-order).
-
-    [FIX-4] wrap_content en TextViews de RPM → tamaños fijos.
-            wrap_content obliga a measure en cada frame si el texto cambia
-            (lo hace por cada trama CAN). Sustituido por match_constraint (0dp)
-            con maxWidth fijo para evitar re-layout por cambio de cifras.
-
-    [FIX-5] cardElevation=0dp + cardCornerRadius=24dp en MaterialCardView
-            generaba un ClipPath de esquinas redondeadas por software en API 28
-            (el path clipping en GE8300 no está acelerado completamente).
-            Ahora el fondo del card se realiza con un ShapeDrawable vectorial
-            en background, sin ningún path clip activo en tiempo de render.
-
-    [FIX-6] AnimatedGradientView ocupa match_parent sobre el root ConstraintLayout.
-            Esto causa overdraw nivel 1 en toda la pantalla antes de dibujar
-            nada más. Si la vista anima un gradiente, la GE8300 ejecuta un fill
-            completo de ~1080×720 px en cada frame solo para el fondo. Mantenida
-            porque es parte del diseño, pero aislada con setWillNotDraw(false)
-            controlado desde código. El background del root se elimina (#050505
-            queda como windowBackground en el theme para evitar la doble pasada).
-
-    [FIX-7] Guideline de 45% mantenida (correcto y sin coste de renderizado).
-
-    [FIX-8] bottomDock con height fijo 80dp mantenido. Correcto.
-    ─────────────────────────────────────────────────────────────────────────────────
+    Mantener tacómetro, métricas y dock en el ConstraintLayout raíz.
+    Los contenedores intermedios y el clipping del tacómetro añaden trabajo en AC8257.
+    El fondo de ventana evita dibujar un segundo fondo a pantalla completa.
 -->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"

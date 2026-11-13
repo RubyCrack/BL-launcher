@@ -29,7 +29,7 @@ class DiagnosticSafRetentionTest {
         provider.attachInfo(context, ProviderInfo().apply { authority = "test.exports" })
         ShadowContentResolver.registerProviderInternal("test.exports", provider)
         val source = File(context.cacheDir, "performance_current.txt").apply { writeText("current report") }
-        val current = provider.add(source.name, 0L)
+        provider.add(source.name, 0L)
         repeat(10) { provider.add("performance_old_$it.txt", 100L + it) }
         val tree = DocumentsContract.buildTreeDocumentUri("test.exports", "root")
 
@@ -38,8 +38,7 @@ class DiagnosticSafRetentionTest {
 
         assertTrue(result.message, result.success && result.verified)
         assertEquals(DiagnosticExportDestination.PREFERRED, result.destination)
-        assertTrue("Verified export must still exist after retention", current.exists())
-        assertEquals(source.readText(), current.readText())
+        assertEquals(source.readText(), provider.documents.getValue(source.name).first.readText())
         assertEquals(10, provider.documents.size)
         assertFalse(provider.documents.containsKey("performance_old_0.txt"))
     }
@@ -85,6 +84,53 @@ class DiagnosticSafRetentionTest {
         assertEquals(source.readText(), provider.documents.getValue(source.name).first.readText())
     }
 
+    @Test fun replacementWriteFailurePreservesThePreviousCopy() {
+        val (provider, source, tree) = exportFixture()
+        val previous = provider.add(source.name, 0L)
+        provider.failWrite = true
+
+        assertFalse(export(source, tree).syncedToPreferred)
+        assertEquals("old report", previous.readText())
+        assertEquals(setOf(source.name), provider.documents.keys)
+    }
+
+    @Test fun failedPublishRestoresThePreviousCopy() {
+        val (provider, source, tree) = exportFixture()
+        provider.add(source.name, 0L)
+        provider.failPublish = true
+
+        assertFalse(export(source, tree).syncedToPreferred)
+        assertEquals("old report", provider.documents.getValue(source.name).first.readText())
+        assertEquals(setOf(source.name), provider.documents.keys)
+
+        provider.failPublish = false
+        assertTrue(export(source, tree).syncedToPreferred)
+        assertEquals(source.readText(), provider.documents.getValue(source.name).first.readText())
+        assertEquals(setOf(source.name), provider.documents.keys)
+    }
+
+    @Test fun providerWithoutRenameLeavesTheExistingDocumentUntouched() {
+        val (provider, source, tree) = exportFixture()
+        val previous = provider.add(source.name, 0L)
+        provider.rejectRename = true
+
+        assertFalse(export(source, tree).syncedToPreferred)
+        assertEquals("old report", previous.readText())
+        assertEquals(setOf(source.name), provider.documents.keys)
+    }
+
+    @Test fun failedRestoreKeepsThePreviousBytesInTheBackupDocument() {
+        val (provider, source, tree) = exportFixture()
+        provider.add(source.name, 0L)
+        provider.failPublish = true
+        provider.failRestore = true
+
+        assertFalse(export(source, tree).syncedToPreferred)
+        val backup = provider.documents.entries.single()
+        assertTrue(backup.key.startsWith("blackbird-backup-"))
+        assertEquals("old report", backup.value.first.readText())
+    }
+
     private fun exportFixture(): Triple<Provider, File, Uri> {
         val context = RuntimeEnvironment.getApplication()
         val provider = Provider(File(context.cacheDir, "saf-export").apply { mkdirs() })
@@ -103,6 +149,9 @@ class DiagnosticSafRetentionTest {
         var omitSize = false
         var failRetention = false
         var failWrite = false
+        var failPublish = false
+        var failRestore = false
+        var rejectRename = false
         private var openedForWrite = false
         fun add(name: String, modified: Long): File = File(directory, name).apply {
             writeText("old report")
@@ -152,6 +201,23 @@ class DiagnosticSafRetentionTest {
                 val parent = requireNotNull(extras?.getParcelable<Uri>("uri"))
                 add(name, 0L)
                 Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(parent, name)) }
+            }
+            "android:renameDocument" -> {
+                val uri = requireNotNull(extras?.getParcelable<Uri>("uri"))
+                val name = requireNotNull(extras.getString(DocumentsContract.Document.COLUMN_DISPLAY_NAME))
+                val oldName = DocumentsContract.getDocumentId(uri)
+                val (file, modified) = documents.getValue(oldName)
+                check(name !in documents)
+                if (rejectRename || (failRestore && oldName.startsWith("blackbird-backup-")) ||
+                    (failPublish && file.readText() == "complete recording")
+                ) {
+                    throw java.io.FileNotFoundException("USB cannot publish")
+                }
+                val renamed = File(directory, name)
+                check(file.renameTo(renamed))
+                documents.remove(oldName)
+                documents[name] = renamed to modified
+                Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(uri, name)) }
             }
             "android:deleteDocument" -> {
                 val uri = requireNotNull(extras?.getParcelable<Uri>("uri"))

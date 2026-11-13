@@ -8,7 +8,7 @@ internal class DashboardSignalGapTracker(
 
     private var sessionToken: Long? = null
     private var sessionStartElapsedMs: Long? = null
-    private var lastCallbackElapsedMs: Long? = null
+    private var lastCallbackElapsedMs = NO_CALLBACK
     private var activeGapOrigin: GapOrigin? = null
 
     init {
@@ -19,7 +19,7 @@ internal class DashboardSignalGapTracker(
     fun startSession(token: Long, sessionStartElapsedMs: Long) {
         this.sessionToken = token
         this.sessionStartElapsedMs = sessionStartElapsedMs
-        lastCallbackElapsedMs = null
+        lastCallbackElapsedMs = NO_CALLBACK
         activeGapOrigin = null
     }
 
@@ -38,7 +38,15 @@ internal class DashboardSignalGapTracker(
     fun onDashboardCallback(token: Long, callbackElapsedMs: Long): List<String> {
         if (!isCurrent(token)) return emptyList()
         val sessionStart = sessionStartElapsedMs ?: return emptyList()
-        val firstCallback = lastCallbackElapsedMs == null
+        val previousCallback = lastCallbackElapsedMs
+        val firstCallback = previousCallback == NO_CALLBACK
+        if (!firstCallback && activeGapOrigin == null &&
+            elapsedSince(callbackElapsedMs, previousCallback) < gapThresholdMs
+        ) {
+            lastCallbackElapsedMs = callbackElapsedMs
+            return emptyList()
+        }
+
         val origin = currentOrigin() ?: return emptyList()
         val events = mutableListOf<String>()
 
@@ -70,7 +78,7 @@ internal class DashboardSignalGapTracker(
         if (!isCurrent(token)) return emptyList()
         sessionToken = null
         sessionStartElapsedMs = null
-        lastCallbackElapsedMs = null
+        lastCallbackElapsedMs = NO_CALLBACK
         activeGapOrigin = null
         return emptyList()
     }
@@ -78,7 +86,7 @@ internal class DashboardSignalGapTracker(
     private fun isCurrent(token: Long): Boolean = sessionToken == token
 
     private fun currentOrigin(): GapOrigin? = when (val lastCallback = lastCallbackElapsedMs) {
-        null -> sessionStartElapsedMs?.let { GapOrigin(it, "session_start") }
+        NO_CALLBACK -> sessionStartElapsedMs?.let { GapOrigin(it, "session_start") }
         else -> GapOrigin(lastCallback, "last_callback")
     }
 
@@ -95,5 +103,6 @@ internal class DashboardSignalGapTracker(
 
     private companion object {
         const val DEFAULT_GAP_THRESHOLD_MS = 5_000L
+        const val NO_CALLBACK = Long.MIN_VALUE
     }
 }
