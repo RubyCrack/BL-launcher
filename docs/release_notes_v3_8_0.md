@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.000 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.005 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -16,7 +16,6 @@ versionCode: 60
 - **Recuperación:** HTTP 416 reinicia una sola vez sin Range; errores transitorios como HTTP 503 conservan el parcial. El descriptor del parcial ejecuta `sync()` también ante cancelación o fallo de E/S antes de cerrarse.
 - **Safety OTA:** Diálogo, generación del intent del instalador y avisos emergentes requieren velocidad reciente exactamente de 0 km/h; se revalida tras verificar el APK y al entregar el aviso en Main. Se conservan las notificaciones pasivas de progreso.
 - **Caché:** La comprobación automática limpia APKs ya instalados; la verificación rechaza y elimina APKs inválidos sin perder parciales recuperables. La poda de APKs antiguos conserva parciales y metadatos válidos.
-- **Validación OTA 2026-11-05:** `testDebugUnitTest compileDebugAndroidTestKotlin` — BUILD SUCCESSFUL, 2.884 pruebas unitarias, 0 fallos/errores/omitidas y fixture instrumentado compilado. Contratos públicos y JSON preservados, sin dependencias nuevas; `OtaUpdater.kt` queda en 635 líneas (+11 necesarias para reserva, sincronización y limpieza, bajo el límite de 650). No se han ejecutado pruebas físicas de corte de alimentación eMMC ni instalación en la radio.
 - **Feat:** Preparación y descarga automática en segundo plano tras el arranque (`switchPrepareUpdates`) con notificaciones persistentes de progreso y aviso al completar.
 - **Feat:** Reanudación offline por cabecera HTTP Range y restauración atómica en pausa tras cortes de contacto o arranques en garajes sin cobertura.
 - **Safety:** Verificación obligatoria de vehículo detenido (`DrivingActionGuard`) y ciclo de vida de actividad (`RESUMED`) antes de abrir el instalador del APK.
@@ -54,6 +53,7 @@ versionCode: 60
 - **Feat:** Soporte dinámico de unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los totales acumulados internamente en kilómetros.
 - **HMI:** Tipografía de unidades ampliada a 12 sp para lectura clara de un vistazo en pantallas de 1024×600.
 - **Safety:** Pausa inmediata de la integración del ordenador de viaje ante cortes de contacto (`!powerAwake`) y descarte de intervalos residuales previos al reposo.
+- **Safety / Fix:** El barrido de agujas de bienvenida (`HomeNeedleSweepController`) exige velocidad confirmada exactamente en 0 km/h; lecturas desconocidas o desconectadas (`null` o `-1`) bloquean el barrido para impedir activaciones accidentales con el vehículo en marcha.
 - **Perf:** Escalonamiento térmico en instrumentación (`CircularGaugeView` y tacómetro) con cadencias de 30 FPS en normal, 20 FPS en `WARM` y 0 FPS en reposo/pausa.
 - **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo sin alterar velocímetro ni RPM.
 
@@ -101,9 +101,11 @@ versionCode: 60
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Extracción de curvas cinemáticas en `UiMotionInterpolators` con interpolador automotriz inercial `PathInterpolator(0.2f, 0f, 0f, 1f)` en tacómetro y velocímetro, y `Decelerate` en micro-interacciones táctiles.
 - **Perf:** Delegación a capas aceleradas por hardware (`withLayer()`) en las animaciones de escala y traslación del dock, selector de perfiles y pestañas de ajustes.
-- **Perf:** Acotación de la animación continua de respiración de perfiles en `MainActivity` mediante `Handler` regulado por `ThermalRenderBudget`, pausándose de forma atómica en reposo STR o sobrecalentamiento.
+- **Perf:** Eliminación completa del bucle de animación de respiración de perfiles en `MainActivity` y sus suscripciones a eventos de potencia y térmicos, liberando el hilo principal en reposo. Reducción de las animaciones de entrada y selección de perfiles a un presupuesto automotriz ágil de 160–240 ms.
 - **Safety:** Normalización de rotación de rumbo por arco corto (*shortest-arc interpolation*) en el velocímetro clásico, erradicando giros de 350° al cruzar el norte.
-- **A11y:** Respeto estricto al estado de animaciones del sistema (`ValueAnimator.areAnimatorsEnabled()`), aplicando fijación directa de valores (*snap*) sin ciclos de CPU residuales.
+- **A11y:** Respeto estricto al estado de animaciones del sistema (`ValueAnimator.areAnimatorsEnabled()`), aplicando fijación directa de valores (*snap*) sin ciclos de CPU residuales en componentes del salpicadero y en la píldora de selección del menú lateral (`SettingsSidebarController`).
+- **Safety / Fix:** El temporizador de retorno a Inicio (`HomeAutoLaunchController`) exige confirmación positiva mediante acceso de uso (`unchanged == true`) de que la app lanzada sigue en primer plano. Sin permiso o ante un cambio de app, el retorno automático se cancela para no interrumpir al usuario mientras conduce.
+- **Refactor (Ciclo de Vida Inicio):** Desacoplamiento de la gestión de la caché de preferencias en `HomeStartupTasks` durante la reanudación (`beginResumePreferences`/`endResumePreferences`), e independización de la destrucción de `HomeActivity` (`homeDestroyPrepared`) para garantizar la liberación de controladores aunque el dashboard se retire previamente. En reanudaciones diferidas (ej. marcha atrás activa), `HomeResumeCoordinator.cancelPartialResume` cancela de forma segura la reanudación parcial de multimedia y carátulas.
 - **HMI:** Estandarización de todos los diálogos del launcher con `LauncherDialogBuilder` (cabecera unificada, ancho al 88% y bordes redondeados).
 - **HMI:** Espaciado simétrico de 12 dp en la cuadrícula del Salpicadero Clásico y acabado carbón mate antirreflejos tintado al 4% en modo estilizado.
 - **Perf:** Purga de la capa estática de bitmaps en `CircularGaugeView` (`staticLayer`), delegando el renderizado directo al motor HWUI de Android y ahorrando memoria en el heap gráfico.
@@ -119,7 +121,7 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-13):** `./gradlew testDebugUnitTest --offline --console=plain` — **BUILD SUCCESSFUL; 3.000 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-13):** `./gradlew testDebugUnitTest --offline --console=plain` — **BUILD SUCCESSFUL; 3.005 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
