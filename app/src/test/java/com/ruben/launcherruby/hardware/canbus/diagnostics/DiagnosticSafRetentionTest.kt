@@ -106,12 +106,16 @@ class DiagnosticSafRetentionTest {
     }
 
     @Test fun checkpointCleanupNeverDeletesDirectoryMatchingTheCheckpointName() {
-        val (provider, _, _) = exportFixture()
+        val (provider, _, tree) = exportFixture()
+        val context = RuntimeEnvironment.getApplication()
+        context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        DiagnosticLogStorage.setExportFolder(context, tree)
+        assertTrue(DiagnosticLogStorage.preferredTreeStatus(context)?.available == true)
         val directory = provider.addDirectory("checkpoint.txt")
         val nested = File(directory, "keep.txt").apply { writeText("keep me") }
 
         DiagnosticLogStorage.deleteCheckpointCopies(
-            RuntimeEnvironment.getApplication(), "checkpoint.txt",
+            context, "checkpoint.txt",
             DiagnosticExportResult(true, true, DiagnosticExportDestination.PREFERRED, false, true, "ok")
         )
 
