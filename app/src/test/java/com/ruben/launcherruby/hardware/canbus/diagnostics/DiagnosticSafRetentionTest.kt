@@ -94,6 +94,43 @@ class DiagnosticSafRetentionTest {
         assertEquals(setOf(source.name), provider.documents.keys)
     }
 
+    @Test fun exportNeverReplacesDirectoryMatchingTheDestinationName() {
+        val (provider, source, tree) = exportFixture()
+        val directory = provider.addDirectory(source.name)
+        val nested = File(directory, "keep.txt").apply { writeText("keep me") }
+
+        export(source, tree)
+
+        assertTrue(directory.isDirectory)
+        assertEquals("keep me", nested.readText())
+    }
+
+    @Test fun checkpointCleanupNeverDeletesDirectoryMatchingTheCheckpointName() {
+        val (provider, _, _) = exportFixture()
+        val directory = provider.addDirectory("checkpoint.txt")
+        val nested = File(directory, "keep.txt").apply { writeText("keep me") }
+
+        DiagnosticLogStorage.deleteCheckpointCopies(
+            RuntimeEnvironment.getApplication(), "checkpoint.txt",
+            DiagnosticExportResult(true, true, DiagnosticExportDestination.PREFERRED, false, true, "ok")
+        )
+
+        assertTrue(directory.isDirectory)
+        assertEquals("keep me", nested.readText())
+    }
+
+    @Test fun retentionNeverDeletesDirectoryNamedLikeCanLog() {
+        val (provider, source, tree) = exportFixture()
+        val directory = provider.addDirectory("canbus_directory.txt")
+        val nested = File(directory, "keep.txt").apply { writeText("keep me") }
+        repeat(95) { provider.add("canbus_old_$it.txt", it.toLong()) }
+
+        assertTrue(export(source, tree).syncedToPreferred)
+
+        assertTrue(directory.isDirectory)
+        assertEquals("keep me", nested.readText())
+    }
+
     @Test fun failedPublishRestoresThePreviousCopy() {
         val (provider, source, tree) = exportFixture()
         provider.add(source.name, 0L)
@@ -157,6 +194,10 @@ class DiagnosticSafRetentionTest {
             writeText("old report")
             documents[name] = this to modified
         }
+        fun addDirectory(name: String): File = File(directory, name).apply {
+            mkdirs()
+            documents[name] = this to 0L
+        }
         override fun onCreate() = true
         override fun getType(uri: Uri) = "text/plain"
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): MatrixCursor {
@@ -179,6 +220,8 @@ class DiagnosticSafRetentionTest {
                 cursor.addRow(columns.map { column -> when (column) {
                     DocumentsContract.Document.COLUMN_DOCUMENT_ID -> name
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME -> name
+                    DocumentsContract.Document.COLUMN_MIME_TYPE -> if (item.first.isDirectory)
+                        DocumentsContract.Document.MIME_TYPE_DIR else "text/plain"
                     DocumentsContract.Document.COLUMN_LAST_MODIFIED -> item.second
                     DocumentsContract.Document.COLUMN_SIZE -> item.first.length().takeUnless { omitSize }
                     else -> null
@@ -221,7 +264,7 @@ class DiagnosticSafRetentionTest {
             }
             "android:deleteDocument" -> {
                 val uri = requireNotNull(extras?.getParcelable<Uri>("uri"))
-                documents.remove(DocumentsContract.getDocumentId(uri))?.first?.delete()
+                documents.remove(DocumentsContract.getDocumentId(uri))?.first?.deleteRecursively()
                 Bundle()
             }
             else -> error("Unexpected call $method")

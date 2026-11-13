@@ -402,14 +402,19 @@ internal object DiagnosticLogStorage {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocumentId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
         )
         return resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeTypeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
             var match: Uri? = null
             while (match == null && cursor.moveToNext()) {
                 if (cursor.getString(nameColumn) == name) {
+                    check(cursor.getString(mimeTypeColumn) != DocumentsContract.Document.MIME_TYPE_DIR) {
+                        "El destino SAF ya existe como carpeta"
+                    }
                     match = DocumentsContract.buildDocumentUriUsingTree(
                         treeUri,
                         cursor.getString(idColumn)
@@ -438,16 +443,20 @@ internal object DiagnosticLogStorage {
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
         )
         val documents = mutableListOf<Triple<String, String, Long>>()
         resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val modifiedColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val mimeTypeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
             while (cursor.moveToNext()) {
                 val name = cursor.getString(nameColumn)
-                if (name.startsWith(prefix) && name.endsWith(".txt")) {
+                if (cursor.getString(mimeTypeColumn) != DocumentsContract.Document.MIME_TYPE_DIR &&
+                    name.startsWith(prefix) && name.endsWith(".txt")
+                ) {
                     documents += Triple(cursor.getString(idColumn), name, cursor.getLong(modifiedColumn))
                 }
             }
