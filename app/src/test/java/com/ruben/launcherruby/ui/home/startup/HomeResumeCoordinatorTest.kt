@@ -183,8 +183,14 @@ class HomeResumeCoordinatorTest {
     @Test
     fun reverseSuppressionFailureDefersAndReportsInsteadOfCrashingResume() {
         val port = RecordingPort().apply { reverse = true; failSuppression = true }
-        assertEquals(HomeResumeResult.DEFERRED, HomeResumeCoordinator(port).resume())
+        val coordinator = HomeResumeCoordinator(port)
+        assertEquals(HomeResumeResult.DEFERRED, coordinator.resume())
         assertEquals(1, port.failures)
+        assertTrue(port.calls.indexOf("album_resume") < port.calls.indexOf("cancel_partial_resume"))
+        assertEquals(1, port.calls.count { it == "cancel_partial_resume" })
+        port.failSuppression = false
+        assertEquals(HomeResumeResult.RESUMED, coordinator.resume())
+        assertEquals(1, port.calls.count { it == "cancel_partial_resume" })
     }
 
     private class RecordingPort : HomeResumePort {
@@ -230,6 +236,7 @@ class HomeResumeCoordinatorTest {
         override fun resumeAlbum() { calls += "album_resume" }
         override fun reapplyAlbum() { calls += "album_reapply" }
         override fun suppressForReverse() { calls += "reverse_suppression"; mapRunning = false; if (failSuppression) error("suppression unavailable") }
+        override fun cancelPartialResume() { calls += "cancel_partial_resume" }
         override fun onFailure(operation: String, error: Exception) { failures++ }
     }
 }

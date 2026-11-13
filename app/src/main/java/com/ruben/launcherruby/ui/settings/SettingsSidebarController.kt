@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.widget.TextView
 import android.view.animation.OvershootInterpolator
@@ -36,11 +37,11 @@ class SettingsSidebarController(
     fun select(section: SettingsSection) {
         if (!selectionState.select(section)) return
         val activeButton = buttonsBySection.getValue(section)
-        val transitionsEnabled = MotionSettingsManager.config(profilePrefs).transitions
 
         pendingPillUpdate?.let(binding.sidebar::removeCallbacks)
         val update = Runnable {
             pendingPillUpdate = null
+            val transitionsEnabled = ValueAnimator.areAnimatorsEnabled() && MotionSettingsManager.config(profilePrefs).transitions
             applySelectionPill(activeButton, transitionsEnabled)
             val scroll = binding.sidebarScrollView
             val target = when {

@@ -552,45 +552,44 @@ class HomeActivity : AppCompatActivity() {
         super.onResume()
         ScreenBrightnessPolicy.apply(window, profilePrefs)
         if (!dashboardCoordinator.isAttached) return
-        if ((dashboardCoordinator.isAttached) && !isFinishing) {
+        if (!isFinishing) {
             autoLaunchController.onHomeResumed()
             dashboardCoordinator.musicManager.cancelAutoResumeReturn()
         }
-        dashboardCoordinator.prefsRefreshedDuringResume = false
-        dashboardCoordinator.resumeCoordinatorInProgress = true
-        val result = try {
-            startupTasks.resume.resume()
+        startupTasks.beginResumePreferences()
+        try {
+            val result = startupTasks.resume.resume()
+            if (result == HomeResumeResult.RECREATE) {
+                recreate()
+                return
+            }
+            if (result == HomeResumeResult.RESUMED) {
+                (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
+                mediaCoordinator.hostResumed = true
+                DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
+                views.tachoViewCard?.setMotionActive(true)
+                startupTasks.refreshPreferenceSnapshot()
+                mediaCoordinator.updateMiniEqualizerMotion()
+                mediaCoordinator.radioWaveController.onResume()
+                mediaCoordinator.vinylController.onResume()
+                dashboardCoordinator.themeMotionController.onResume()
+                dashboardCoordinator.phoneCardController.onResume()
+                dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = true)
+            } else {
+                mediaCoordinator.hostResumed = false
+                mediaCoordinator.updateMiniEqualizerMotion()
+                DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+                views.tachoViewCard?.setMotionActive(false)
+                dashboardCoordinator.activeDashboard?.pause()
+                mediaCoordinator.radioWaveController.detener()
+                mediaCoordinator.vinylController.onPause()
+                dashboardCoordinator.themeMotionController.onPause()
+                dashboardCoordinator.phoneCardController.stop()
+                startupTasks.stages.onPaused()
+                pauseSensorsAndMap()
+            }
         } finally {
-            dashboardCoordinator.resumeCoordinatorInProgress = false
-        }
-        if (result == HomeResumeResult.RECREATE) {
-            recreate()
-            return
-        }
-        if (result == HomeResumeResult.RESUMED) {
-            (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
-            mediaCoordinator.hostResumed = true
-            DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
-            views.tachoViewCard?.setMotionActive(true)
-            if (!dashboardCoordinator.prefsRefreshedDuringResume) prefsCache.refresh()
-            mediaCoordinator.updateMiniEqualizerMotion()
-            mediaCoordinator.radioWaveController.onResume()
-            mediaCoordinator.vinylController.onResume()
-            dashboardCoordinator.themeMotionController.onResume()
-            dashboardCoordinator.phoneCardController.onResume()
-            dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = true)
-        } else {
-            mediaCoordinator.hostResumed = false
-            mediaCoordinator.updateMiniEqualizerMotion()
-            DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
-            views.tachoViewCard?.setMotionActive(false)
-            dashboardCoordinator.activeDashboard?.pause()
-            mediaCoordinator.radioWaveController.detener()
-            mediaCoordinator.vinylController.onPause()
-            dashboardCoordinator.themeMotionController.onPause()
-            dashboardCoordinator.phoneCardController.stop()
-            startupTasks.stages.onPaused()
-            pauseSensorsAndMap()
+            startupTasks.endResumePreferences()
         }
     }
 
@@ -678,8 +677,11 @@ class HomeActivity : AppCompatActivity() {
         autoLaunchController.onStartupFocusChanged(hasWindowFocus() && startupPermissionsControllerRef?.isPending != true)
     }
 
+    private var homeDestroyPrepared = false
+
     private fun prepareHomeDestroy() {
-        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return
+        if (!dashboardCoordinator.isAttached || homeDestroyPrepared) return
+        homeDestroyPrepared = true
         BestEffortCleanupRunner.run(
             { mediaCoordinator.destroyLibrary() },
             { DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false) },
@@ -691,7 +693,7 @@ class HomeActivity : AppCompatActivity() {
             { mediaCoordinator.musicTextController.clear() },
             { navigationController.clear() },
             {
-                profileSwitchController.close()
+                profileSwitchControllerRef?.close()
                 profileSwitchControllerRef = null
             }
         )?.let { throw it }

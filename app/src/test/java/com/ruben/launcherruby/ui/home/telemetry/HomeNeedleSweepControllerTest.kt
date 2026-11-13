@@ -5,6 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeNeedleSweepControllerTest {
+    @Test fun unknownOrInvalidSpeedInhibitsTheSweep() {
+        assertFalse(HomeNeedleSweepController.allowsSweep(null, false, ThermalLevel.NORMAL, true))
+        assertFalse(HomeNeedleSweepController.allowsSweep(-1, false, ThermalLevel.NORMAL, true))
+    }
+
     @Test fun anyPositiveSpeedInhibitsTheSweep() {
         for (speed in listOf(1, 2, 30, 120)) {
             assertFalse(HomeNeedleSweepController.allowsSweep(speed, false, ThermalLevel.NORMAL, true))

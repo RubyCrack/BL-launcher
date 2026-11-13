@@ -24,6 +24,7 @@ internal interface HomeResumePort {
     fun resumeAlbum()
     fun reapplyAlbum()
     fun suppressForReverse()
+    fun cancelPartialResume()
     fun onFailure(operation: String, error: Exception)
 }
 
@@ -98,6 +99,13 @@ internal class HomeResumeCoordinator(private val port: HomeResumePort) {
             } catch (error: Exception) {
                 reportFailure("reverse", error)
                 result = HomeResumeResult.DEFERRED
+            }
+        }
+        if (result == HomeResumeResult.DEFERRED) {
+            try {
+                port.cancelPartialResume()
+            } catch (error: Exception) {
+                reportFailure("cancel_partial_resume", error)
             }
         }
         return result

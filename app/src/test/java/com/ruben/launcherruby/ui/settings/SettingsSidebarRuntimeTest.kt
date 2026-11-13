@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
+import android.animation.ValueAnimator
 import android.app.Application
 import android.content.res.Configuration
 import android.os.Looper
@@ -64,6 +65,26 @@ class SettingsSidebarRuntimeTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, scroll.scrollY)
     }
+
+    @Test fun systemMotionOffRevealsSelectionImmediatelyWithProfileMotionOn() =
+        withSidebar(MotionSettingsManager.MODE_MEDIUM) { binding, controller, _ ->
+            val setter = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            val previousScale = ValueAnimator.getDurationScale()
+            try {
+                controller.select(SettingsSection.FUNCTIONS)
+                shadowOf(Looper.getMainLooper()).idle()
+                setter.invoke(null, 0f)
+                controller.select(SettingsSection.ADVANCED)
+                shadowOf(Looper.getMainLooper()).idle()
+                val active = binding.btnMenuAdvanced
+                assertEquals(active.bottom - binding.sidebarScrollView.height, binding.sidebarScrollView.scrollY)
+                assertEquals(active.y, binding.sidebarSelectionPill.translationY, 0f)
+                assertEquals(1f, binding.sidebarSelectionPill.alpha, 0f)
+            } finally {
+                setter.invoke(null, previousScale)
+            }
+        }
 
     @Test fun rapidSelectionsCancelEarlierScrollWithoutMovingAnAlreadyVisibleButton() {
         for ((mode, section) in listOf(

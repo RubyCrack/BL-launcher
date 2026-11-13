@@ -9,6 +9,7 @@ import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
@@ -20,6 +21,27 @@ internal class HomeStartupTasks(activity: HomeActivity) {
     private var stopped = false
     private var stagesRef: HomeStagedStartupController? = null
     private var resumeRef: HomeResumeCoordinator? = null
+    // Null outside a resume, so each cold stage reads its own snapshot.
+    private var preferencesRefreshedDuringResume: Boolean? = null
+
+    fun beginResumePreferences() {
+        preferencesRefreshedDuringResume = false
+    }
+
+    fun endResumePreferences() {
+        preferencesRefreshedDuringResume = null
+    }
+
+    fun refreshPreferenceSnapshot() {
+        if (preferencesRefreshedDuringResume == true) return
+        activity.prefsCache.refresh()
+        if (preferencesRefreshedDuringResume != null) preferencesRefreshedDuringResume = true
+    }
+
+    private fun refreshFunctionalState() {
+        refreshPreferenceSnapshot()
+        activity.dashboardCoordinator.applyFunctionalHomeState()
+    }
 
     val resume: HomeResumeCoordinator
         get() {
@@ -57,7 +79,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                 override fun restoreSecondary() = restoreStartupSecondaryState()
                 override fun applyWarmPresentation() = applyWarmResumeState()
                 override fun refreshTelemetrySource() = activity.telemetryCoordinator.refreshTelemetrySource()
-                override fun refreshPreferences() = activity.dashboardCoordinator.refreshFunctionalHomeState()
+                override fun refreshPreferences() = refreshFunctionalState()
                 override fun applyTheme() = activity.dashboardCoordinator.themeMotionController.applyTheme(activity.prefsCache.uiTheme)
                 override fun notifyAlbumProfile() = activity.mediaCoordinator.albumArtController.onActiveProfileChanged()
                 override fun resumeAlbum() {
@@ -65,6 +87,12 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                 }
                 override fun reapplyAlbum() = activity.mediaCoordinator.albumArtController.reaplicarFondoMusicalActual()
                 override fun suppressForReverse() = activity.dashboardCoordinator.aplicarEstadoMarchaAtras(true)
+                override fun cancelPartialResume() {
+                    BestEffortCleanupRunner.run(
+                        { activity.dashboardCoordinator.musicManager.onHomeForegroundChanged(false) },
+                        { activity.mediaCoordinator.pauseArtworkIfBound() }
+                    )?.let { throw it }
+                }
                 override fun onFailure(operation: String, error: Exception) {
                     PerfProbe.mark("Home.resume.$operation.failed:${error.javaClass.simpleName}")
                     Log.e("HomeActivity", "Home resume $operation failed", error)
@@ -195,7 +223,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
     ) = StartupOperation(name, action)
 
     private fun essentialRuntimeOperations(prefix: String): List<StartupOperation> = listOf(
-        startupOperation("$prefix.functional_state") { activity.dashboardCoordinator.refreshFunctionalHomeState() },
+        startupOperation("$prefix.functional_state", ::refreshFunctionalState),
         startupOperation("$prefix.thermal_budget") {
             activity.telemetryCoordinator.thermalBudget.reaplicarSinMovimiento()
         },
@@ -226,10 +254,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
     }
 
     private fun applyWarmResumeState() {
-        if (!activity.dashboardCoordinator.prefsRefreshedDuringResume) {
-            activity.prefsCache.refresh()
-            activity.dashboardCoordinator.prefsRefreshedDuringResume = activity.dashboardCoordinator.resumeCoordinatorInProgress
-        }
+        refreshPreferenceSnapshot()
         activity.telemetryCoordinator.setWatchdogEnabled(activity.prefsCache.thermalWatchdogOn)
         activity.dashboardCoordinator.synchronizeArtworkAccentSelection()
         activity.dashboardCoordinator.publishFrameMetricsSection()

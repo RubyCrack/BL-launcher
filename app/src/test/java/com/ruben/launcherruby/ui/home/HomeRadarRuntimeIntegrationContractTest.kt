@@ -123,8 +123,16 @@ class HomeRadarRuntimeIntegrationContractTest {
     @Test
     fun profileRefreshReappliesRadarPreferenceToTheExistingRuntime() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.homePresentationMethod("private final void refreshFunctionalHomeState();"),
-            JavapBytecode.invocation("HomePrefsCache.refresh:"),
+            JavapBytecode.methodNamed(JavapBytecode.HOME_STARTUP, "refreshFunctionalState"),
+            JavapBytecode.invocation("refreshPreferenceSnapshot:"),
+            JavapBytecode.invocation("HomeDashboardCoordinator.applyFunctionalHomeState")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.methodNamed(JavapBytecode.HOME_STARTUP, "refreshPreferenceSnapshot"),
+            JavapBytecode.invocation("HomePrefsCache.refresh:")
+        )
+        JavapBytecode.assertInOrder(
+            JavapBytecode.methodNamed(JavapBytecode.HOME_DASHBOARD, "applyFunctionalHomeState"),
             JavapBytecode.invocation("Output.getOnTelemetryPreferencesChanged:"),
             JavapBytecode.invocation("Function0.invoke:")
         )

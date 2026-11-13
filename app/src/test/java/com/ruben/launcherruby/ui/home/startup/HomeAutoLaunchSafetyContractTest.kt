@@ -26,7 +26,7 @@ class HomeAutoLaunchSafetyContractTest {
     fun selectorRedirectPreservesTheBootGuardAndSkipsUiTeardown() {
         val destroy = home.substringAfter("private fun prepareHomeDestroy() {")
             .substringBefore("private var runtimeDetached")
-        val earlyExit = destroy.indexOf("if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return")
+        val earlyExit = destroy.indexOf("if (!dashboardCoordinator.isAttached || homeDestroyPrepared) return")
         assertTrue("Home without a binding must exit before creating controllers", earlyExit >= 0)
         assertTrue(earlyExit < destroy.indexOf("dashboardCoordinator.prepareDestroy()"))
         assertTrue(home.contains("{ prepareHomeDestroy() }"))

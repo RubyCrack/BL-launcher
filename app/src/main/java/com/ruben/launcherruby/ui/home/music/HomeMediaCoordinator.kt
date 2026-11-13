@@ -179,6 +179,7 @@ internal class HomeMediaCoordinator {
 
     fun onDrivingStateChanged() { spotifyLibraryControllerRef?.onDrivingStateChanged() }
     fun pauseLibrary() { spotifyLibraryControllerRef?.onPause() }
+    internal fun pauseArtworkIfBound() { albumArtControllerRef?.onPause() }
     fun destroyLibrary() {
         val library = spotifyLibraryControllerRef
         spotifyLibraryControllerRef = null

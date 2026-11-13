@@ -171,10 +171,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal var lastArtworkAccentProfile: String? = null
 
-    internal var resumeCoordinatorInProgress = false
-
-    internal var prefsRefreshedDuringResume = false
-
     internal var graphicsPresentationInProgress = false
 
     internal val classicDashboard get() = activeDashboard as? HomeClassicDashboardController
@@ -489,11 +485,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         if (selectionChanged) output?.suppressArtworkTheme?.invoke()
     }
 
-    internal fun refreshFunctionalHomeState() {
-        if (!resumeCoordinatorInProgress || !prefsRefreshedDuringResume) {
-            prefsCache.refresh()
-            if (resumeCoordinatorInProgress) prefsRefreshedDuringResume = true
-        }
+    internal fun applyFunctionalHomeState() {
         output?.onTelemetryPreferencesChanged?.invoke()
         applyStaticProfileState()
         refreshDrivingMotion()
@@ -662,7 +654,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val gpsSpeed = gps.speedKmh.takeIf {
             gps.lastFixAtMs > 0L && SystemClock.elapsedRealtime() - gps.lastFixAtMs in 0 until 5_000L
         }
-        val speed = maxOf(viewModel.telemetryUiState.value.speed ?: 0, gpsSpeed ?: 0)
+        val vehicleSpeed = viewModel.carManager.state.value.speedKmh
+        val speed = maxOf(vehicleSpeed ?: -1, gpsSpeed ?: -1)
         return HomeNeedleSweepController.allowsSweep(
             speedKmh = speed,
             reverseActive = JancarMcuEventMonitor.state.value.reverseActive,

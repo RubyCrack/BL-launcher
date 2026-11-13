@@ -88,7 +88,7 @@ internal class HomeNeedleSweepController(
             reverseActive: Boolean,
             thermalLevel: ThermalLevel,
             motionAllowed: Boolean
-        ): Boolean = (speedKmh ?: 0) <= 0 && !reverseActive && thermalLevel == ThermalLevel.NORMAL && motionAllowed
+        ): Boolean = speedKmh == 0 && !reverseActive && thermalLevel == ThermalLevel.NORMAL && motionAllowed
 
         private const val MAX_RPM = 8_000
         private const val SWEEP_UP_DURATION_MS = 800L
