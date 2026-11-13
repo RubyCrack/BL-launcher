@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **2.997 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.000 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -43,6 +43,8 @@ versionCode: 60
 - **Feat:** Servidor loopback local moderno para autenticación OAuth de Spotify con paleta oscura, confirmación visual y retorno asistido.
 - **Visual:** Viñeta perimetral ovalada al 47% de opacidad para fundir suavemente la carátula con la superficie sin cortes rectangulares duros.
 - **Fix:** Desacoplamiento estricto entre el fondo global del salpicadero y la paleta de carátula musical. Cuando el usuario selecciona «Tema», el fondo de la pantalla principal conserva la paleta del tema sin ser sobrescrito por la reproducción musical, manteniendo el degradado dinámico de la carátula en el contenedor del reproductor en los tres diseños (Classic, Card y Performance).
+- **Fix (HMI / Accesibilidad):** Los saltos temporales accesibles consecutivos en la barra de progreso musical (`HomeMusicProgressController`) toman como referencia la posición renderizada en tiempo real (`accessiblePosition`) en lugar del estado asíncrono no confirmado. Se incorpora un job de auto-confirmación (`SEEK_CONFIRM_TIMEOUT_MS = 2.500 ms`) que restaura limpiamente la posición real reportada si el reproductor demora la emisión del callback, eliminando saltos visuales desincronizados.
+- **Fix (Spotify):** Distinción de estado `playAccepted` en la biblioteca de Spotify (`HomeSpotifyLibraryModel`); si el comando de reproducción fue aceptado (`204`) pero la lectura inmediata posterior de confirmación de estado falla por red transitoria, se muestra un aviso explícito al usuario en vez de marcar erróneamente el envío como fallido. La resolución del nombre de la playlist activa se desacopla para no bloquear la paginación ni los controles de la biblioteca ante demoras de red.
 
 ### 🏎️ Salpicadero de Rendimiento y Telemetría
 - **Fix (auditoría):** Caducidad de velocidad y frescura de la media de consumo con reloj monotónico; el reloj civil queda limitado a la fecha del historial persistido. Regresión de salto NTP de +2 horas cubierta sin modificar el formato guardado.
@@ -117,7 +119,7 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-13):** `./gradlew testDebugUnitTest --offline --console=plain` — **BUILD SUCCESSFUL; 2.997 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-13):** `./gradlew testDebugUnitTest --offline --console=plain` — **BUILD SUCCESSFUL; 3.000 pruebas, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
