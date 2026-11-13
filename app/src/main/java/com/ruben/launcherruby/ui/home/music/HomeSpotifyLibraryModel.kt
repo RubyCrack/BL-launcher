@@ -22,6 +22,7 @@ internal class HomeSpotifyLibraryModel(
     private var operation: Job? = null
     private var identityWatcher: Job? = null
     private var detailOperation: Job? = null
+    private var contextNameOperation: Job? = null
     fun open(profileId: String, tab: SpotifyLibraryTab = SpotifyLibraryTab.PLAYLISTS) {
         if (state.value.visible && profile == profileId && state.value.tab == tab) return
         stopWork(); SpotifyConfig.requireProfile(profileId)
@@ -58,6 +59,7 @@ internal class HomeSpotifyLibraryModel(
         val selected = profile ?: return
         val request = version
         val previous = state.value
+        if (readPlayback) contextNameOperation?.cancel()
         mutable.value = previous.copy(loading = true, failure = null)
         operation = scope.launch {
             var availableState = previous
@@ -80,13 +82,18 @@ internal class HomeSpotifyLibraryModel(
                 if (page.offset != offset || (page.hasNext && page.items.size != 20)) {
                     throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
                 }
-                availableState = previous.copy(total = page.total,
+                availableState = previous.copy(total = page.total, contextLabel = state.value.contextLabel,
                     rows = (if (offset == 0) page.items else previous.rows.take(offset) + page.items).take(page.total),
                     nextOffset = (offset + 20).takeIf { page.hasNext && it <= 100_000 })
                 val playbackValue = playback?.getOrThrow()
-                val label = if (playbackValue == null) previous.contextLabel else playbackValue.playlistId?.let {
-                    repository.contextName(selected, it)?.let { name -> "Playlist actual: $name" } ?: "Playlist actual no disponible"
-                } ?: "Sin playlist activa"
+                val playlistId = playbackValue?.playlistId
+                val knownName = playlistId?.let { id -> availableState.rows.firstOrNull { it?.id == id }?.name }
+                val label = when {
+                    playbackValue == null -> availableState.contextLabel
+                    playlistId == null -> "Sin playlist activa"
+                    knownName != null -> "Playlist actual: $knownName"
+                    else -> "Playlist actual no disponible"
+                }
                 if (!valid(request, selected)) return@launch
                 mutable.value = availableState.copy(loading = false, contextLabel = label,
                     currentTrackId = if (readPlayback) playbackValue?.trackId else previous.currentTrackId,
@@ -95,8 +102,26 @@ internal class HomeSpotifyLibraryModel(
                     canPlay = canControl && (playbackValue?.controllable ?: previous.canPlay),
                     failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED else if (playbackValue != null && !playbackValue.controllable) SpotifyFailure.NO_ACTIVE_DEVICE else if (playbackValue == null) previous.failure else null,
                     showAccountAction = !canControl, showPreviousData = if (readPlayback) false else previous.showPreviousData)
+                if (playlistId != null && knownName == null) loadContextName(selected, playlistId)
             } catch (e: CancellationException) { throw e }
             catch (e: SpotifyRequestException) { publishFailure(request, selected, e.failure, availableState) }
+        }
+    }
+
+    private fun loadContextName(selected: String, playlistId: String) {
+        val accountIdentity = identity
+        contextNameOperation = scope.launch {
+            val name = try {
+                repository.contextName(selected, playlistId)
+            } catch (_: SpotifyRequestException) {
+                null
+            } ?: return@launch
+            val latest = state.value
+            if (profile == selected && accounts.generation(selected) == accountIdentity &&
+                latest.currentPlaylistId == playlistId
+            ) {
+                mutable.value = latest.copy(contextLabel = "Playlist actual: $name")
+            }
         }
     }
     fun openPlaylist(playlistId: String) {
@@ -106,7 +131,7 @@ internal class HomeSpotifyLibraryModel(
         version++; operation?.cancel(); operation = null
         detailOperation?.cancel(); detailOperation = null
         mutable.value = current.copy(selectedPlaylist = playlist, tracks = emptyList(), trackTotal = 0,
-            nextTrackOffset = null, detailFailure = null, loading = false, loadingTracks = false)
+            nextTrackOffset = null, detailFailure = null, loading = false, loadingTracks = false, playAccepted = false)
         loadTracks(0, false)
     }
     fun backToLibrary() {
@@ -115,7 +140,8 @@ internal class HomeSpotifyLibraryModel(
         version++; detailOperation?.cancel(); detailOperation = null
         operation?.cancel(); operation = null
         mutable.value = current.copy(selectedPlaylist = null, tracks = emptyList(), trackTotal = 0,
-            nextTrackOffset = null, loading = false, loadingTracks = false, detailFailure = null, sending = false)
+            nextTrackOffset = null, loading = false, loadingTracks = false, detailFailure = null, sending = false,
+            playAccepted = false)
     }
     private fun loadTracks(offset: Int, force: Boolean) {
         val current = state.value
@@ -149,6 +175,7 @@ internal class HomeSpotifyLibraryModel(
                 val canControl = accounts.canControlPlayback(selected)
                 val playback = repository.playback(selected, true)
                 if (valid(request, selected)) mutable.value = state.value.copy(loading = false,
+                    playAccepted = false, showPreviousData = false,
                     currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId, deviceName = playback.deviceName,
                     canPlay = canControl && playback.controllable, showAccountAction = !canControl,
                     failure = if (!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED
@@ -168,11 +195,13 @@ internal class HomeSpotifyLibraryModel(
         if (!current.visible || current.sending || !current.canPlay || operation?.isActive == true) return
         if (position != null && current.tracks.getOrNull(position)?.playable != true) return
         val request = version
-        mutable.value = current.copy(sending = true, failure = null)
+        mutable.value = current.copy(sending = true, failure = null, playAccepted = false)
         operation = scope.launch {
+            var accepted = false
             try {
                 if (position == null) repository.play(selected, playlist.id)
                 else repository.playTrack(selected, playlist.id, position)
+                accepted = true
                 if (!valid(request, selected)) return@launch
                 // Confirm once after ACK; the command is never retried on a read failure.
                 val playback = repository.playback(selected, true)
@@ -182,7 +211,7 @@ internal class HomeSpotifyLibraryModel(
                     failure = if (playback.controllable) null else SpotifyFailure.NO_ACTIVE_DEVICE)
             } catch (e: CancellationException) { throw e }
             catch (e: SpotifyRequestException) {
-                if (valid(request, selected)) publishFailure(request, selected, e.failure, state.value)
+                publishFailure(request, selected, e.failure, state.value.copy(playAccepted = accepted))
             }
         }
     }
@@ -254,6 +283,7 @@ internal class HomeSpotifyLibraryModel(
     }
     private fun stopWork() {
         version++; identityWatcher?.cancel(); identityWatcher = null
+        contextNameOperation?.cancel(); contextNameOperation = null
         operation?.cancel(); operation = null; detailOperation?.cancel(); detailOperation = null; profile = null
     }
 }

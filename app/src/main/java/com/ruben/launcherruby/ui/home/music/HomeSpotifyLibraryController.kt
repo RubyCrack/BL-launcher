@@ -283,6 +283,9 @@ internal class HomeSpotifyLibraryController(
         ui.spotifyQueueArtist.isVisible=isQueue && current!=null
         val message=when {
             detail && state.sending -> activity.getString(R.string.spotify_playlist_sending)
+            detail && state.playAccepted && state.loading -> activity.getString(R.string.spotify_playlist_checking_playback)
+            detail && state.playAccepted && state.failure != null && !state.showAccountAction ->
+                activity.getString(R.string.spotify_playlist_read_after_play_failed)
             detail && state.loadingTracks -> activity.getString(R.string.spotify_tracks_loading)
             detail && state.failure!=null -> activity.getString(failureString(state.failure,false))
             detail && state.detailFailure!=null -> activity.getString(failureString(state.detailFailure,false))

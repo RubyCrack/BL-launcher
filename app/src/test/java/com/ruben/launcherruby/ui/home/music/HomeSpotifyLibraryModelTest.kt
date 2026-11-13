@@ -8,6 +8,30 @@ import org.junit.Test
 
 class HomeSpotifyLibraryModelTest {
     private suspend fun settle() { repeat(20) { yield() } }
+
+    @Test fun slowOrFailedPlaylistNameDoesNotBlockTheLibraryOrPlayback() = runBlocking {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
+            context = SpotifyPlaybackContext(true, true, "1111111111111111111111")
+            nameGate = CompletableDeferred()
+            nameFailure = SpotifyRequestException(SpotifyFailure.NETWORK)
+        }
+        val accounts = SpotifyLibraryRepositoryTest().accounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        try {
+            model.open("PAPA"); settle()
+            assertEquals(1, gateway.names)
+            assertEquals(20, model.state.value.rows.size)
+            assertTrue(model.state.value.canPlay)
+            assertFalse(model.state.value.loading)
+            model.loadMore(); settle()
+            assertEquals(40, model.state.value.rows.size)
+            gateway.nameGate!!.complete(Unit); settle()
+            assertNull(model.state.value.failure)
+            assertTrue(model.state.value.canPlay)
+        } finally {
+            model.close()
+        }
+    }
     @Test fun openShowsTwentyItemsAndNextAppendsOnlyOnDemand() = runBlocking {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
@@ -236,8 +260,10 @@ class HomeSpotifyLibraryModelTest {
         model.playTrack(1); settle()
         assertEquals(1, gateway.trackPlays.size); assertFalse(model.state.value.sending)
         assertEquals(SpotifyFailure.NETWORK, model.state.value.failure)
+        assertTrue(model.state.value.playAccepted)
         gateway.playbackFailure = null; model.refresh(); settle()
         assertNull(model.state.value.failure); assertTrue(model.state.value.canPlay)
+        assertFalse(model.state.value.playAccepted)
         assertEquals(1, gateway.trackPlays.size); model.close()
     }
     @Test fun detailRefreshRestoresPlaybackAfterDeviceAppearsEvenWhenTracksAreForbidden() = runBlocking {

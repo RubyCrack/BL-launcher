@@ -208,6 +208,8 @@
     <string name="spotify_queue_count">%1$d en cola · Desliza para ver más</string>
     <string name="spotify_queue_accepted">Salto enviado · Cola consultada</string>
     <string name="spotify_queue_read_after_skip_failed">Salto enviado · Actualiza la cola</string>
+    <string name="spotify_playlist_read_after_play_failed">Reproducción enviada · Actualiza el estado</string>
+    <string name="spotify_playlist_checking_playback">Comprobando reproducción…</string>
     <string name="spotify_queue_unavailable">Elemento no disponible</string>
     <string name="spotify_queue_missing">La cola no está disponible</string>
     <string name="spotify_queue_permission">Vuelve a conectar Spotify para controlar la reproducción.</string>

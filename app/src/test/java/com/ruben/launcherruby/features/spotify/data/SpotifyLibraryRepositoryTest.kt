@@ -14,6 +14,7 @@ class SpotifyLibraryRepositoryTest {
         var playbackGate: CompletableDeferred<Unit>? = null
         var playbackFailure: SpotifyRequestException? = null
         var nameFailure: SpotifyRequestException? = null
+        var nameGate: CompletableDeferred<Unit>? = null
         var playGate: CompletableDeferred<Unit>? = null
         var queueCalls=0; var skips=0
         var queueValue=SpotifyQueue(SpotifyQueueItem("Actual","Artista"),listOf(SpotifyQueueItem("Siguiente","Artista")))
@@ -34,7 +35,12 @@ class SpotifyLibraryRepositoryTest {
             return SpotifyPlaylistPage(offset, 100, (offset until offset + 20).map { SpotifyPlaylist(it.toString().padStart(22, '0'), "Playlist $it") }, offset < 80)
         }
         override suspend fun playback(accessToken: String): SpotifyPlaybackContext { playbackCalls++; playbackGate?.await(); playbackFailure?.let { throw it }; return context }
-        override suspend fun playlistName(accessToken: String, playlistId: String): String { names++; nameFailure?.let { throw it }; return "Outside page" }
+        override suspend fun playlistName(accessToken: String, playlistId: String): String {
+            names++
+            nameGate?.await()
+            nameFailure?.let { throw it }
+            return "Outside page"
+        }
         override suspend fun play(accessToken: String, playlistId: String) { plays++; playGate?.await() }
         override suspend fun queue(accessToken: String): SpotifyQueue {
             queueCalls++; queueGate?.await(); queueFailure?.let { throw it }; return queueValue
