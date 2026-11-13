@@ -132,7 +132,6 @@ internal class MapRadarOverlayCoordinator(
         latestLocation = Location(location)
         // shortcut: refresh after 250 m; tune with real radar density and frame traces.
         if (selectionLocation?.distanceTo(location)?.let { it < 250f } == true) return
-        selectionLocation = Location(location)
         refreshVisibleRecords(state.latestRecords, force = false)
     }
 
@@ -178,6 +177,7 @@ internal class MapRadarOverlayCoordinator(
     private fun refreshVisibleRecords(records: List<RadarRecord>, force: Boolean) {
         if (!state.canPublish) return
         val location = latestLocation
+        selectionLocation = location
         val selected = if (location == null) {
             emptyList()
         } else {

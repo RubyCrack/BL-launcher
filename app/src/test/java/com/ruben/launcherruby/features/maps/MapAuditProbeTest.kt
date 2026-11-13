@@ -14,6 +14,7 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.every
+import io.mockk.clearMocks
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,5 +86,26 @@ class MapAuditProbeTest {
         overlay.updateLocation(point(40.009))
         overlay.updateLocation(point(40.0091))
         verify(exactly = 1) { renderer.actualizar(map, listOf(radar)) }
+    }
+
+    @Test fun catalogRefreshResetsMovementAnchorBeforeDirectionReversal() {
+        val renderer = mockk<RadarOverlayManager>(relaxed = true)
+        val map = mockk<GoogleMap>(relaxed = true)
+        val overlay = MapRadarOverlayCoordinator(renderer)
+        val radar = RadarRecord(2L, 0.044, 0.0, "Test radar")
+        fun point(latitude: Double) = Location("gps").apply { this.latitude = latitude; longitude = 0.0 }
+
+        overlay.updateLocation(point(0.0))
+        overlay.attachMap(map)
+        overlay.resume()
+        overlay.updateLocation(point(0.0022))
+        clearMocks(renderer)
+        overlay.updateRecords(listOf(radar))
+        verify(exactly = 1) { renderer.actualizar(map, listOf(radar)) }
+
+        clearMocks(renderer)
+        overlay.updateLocation(point(-0.0022))
+
+        verify(exactly = 1) { renderer.actualizar(map, emptyList()) }
     }
 }
