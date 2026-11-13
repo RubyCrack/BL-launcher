@@ -49,6 +49,8 @@ class HomeMusicProgressController(
     private val seekTo: (Long, MusicManager.MusicState) -> Boolean
 ) {
     private var progressJob: Job? = null
+    private var seekConfirmationJob: Job? = null
+    private var renderedPositionMs = -1L
     private var progressSeekingByUser = false
     private var playbackIdentity: MusicPlaybackIdentity? = null
     private var gestureIdentity: MusicPlaybackIdentity? = null
@@ -89,25 +91,45 @@ class HomeMusicProgressController(
             clearTimeline()
             return
         }
-        // coerceAtMost(s.duracion) garantiza actual ≤ duracion; no se necesita if adicional.
         val nowMs = SystemClock.elapsedRealtime()
-        val estimated = PlaybackPositionEstimator.estimate(
-            positionMs = s.posicion,
-            durationMs = s.duracion,
-            status = s.playbackStatus,
-            playbackSpeed = s.playbackSpeed,
-            positionUpdatedAtMs = s.positionUpdatedAtMs,
-            fallbackUpdatedAtMs = lastTimestamp(),
-            nowMs = nowMs
-        )
-        val actual = (pendingSeek.displayOverride(s.posicion, nowMs) ?: estimated).coerceIn(0L, s.duracion)
-        renderProgressSurface(s.duracion.toInt(), actual.toInt())
-        setTimelineText(views.txtTimeCurrent, formatearTiempo(actual))
-        setTimelineText(views.txtTimeTotal, formatearTiempo(s.duracion))
+        val pending = pendingSeek.displayOverride(s.posicion, nowMs)
+        val actual = if (pending != null) pending else {
+            seekConfirmationJob?.cancel()
+            seekConfirmationJob = null
+            PlaybackPositionEstimator.estimate(
+                positionMs = s.posicion,
+                durationMs = s.duracion,
+                status = s.playbackStatus,
+                playbackSpeed = s.playbackSpeed,
+                positionUpdatedAtMs = s.positionUpdatedAtMs,
+                fallbackUpdatedAtMs = lastTimestamp(),
+                nowMs = nowMs
+            )
+        }
+        renderTimeline(actual, s.duracion)
+    }
+
+    private fun showPendingSeek(targetMs: Long, durationMs: Long) {
+        seekConfirmationJob?.cancel()
+        pendingSeek.start(targetMs, SystemClock.elapsedRealtime())
+        renderTimeline(targetMs, durationMs)
+        seekConfirmationJob = scope.launch(DispatcherProvider.mainImmediate) {
+            delay(SEEK_CONFIRM_TIMEOUT_MS)
+            seekConfirmationJob = null
+            pendingSeek.reset()
+            if (!isActivityGone()) currentState()?.let(::actualizarBarrasProgreso)
+        }
+    }
+
+    private fun resetPendingSeek() {
+        seekConfirmationJob?.cancel()
+        seekConfirmationJob = null
+        pendingSeek.reset()
     }
 
     private fun clearTimeline() {
-        pendingSeek.reset()
+        resetPendingSeek()
+        renderedPositionMs = -1L
         views.musicProgress?.progress = 0
         views.musicProgressBlock?.progress = 0
         views.musicProgressRing?.progress = 0
@@ -125,7 +147,7 @@ class HomeMusicProgressController(
         views.musicProgressRing?.isClickable = soportado
         if (!soportado) {
             cancelGesture()
-            pendingSeek.reset()
+            resetPendingSeek()
         }
     }
 
@@ -153,11 +175,12 @@ class HomeMusicProgressController(
             ) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 info.className = SeekBar::class.java.name
-                val state = currentState()
-                val duration = state?.duracion ?: 0L
+                val state = currentState() ?: return
+                val duration = state.duracion
                 if (duration <= 0L) return
 
-                val position = state?.posicion?.coerceIn(0L, duration) ?: 0L
+                synchronizePlaybackIdentity(state)
+                val position = accessiblePosition(state)
                 info.rangeInfo = AccessibilityNodeInfoCompat.RangeInfoCompat.obtain(
                     AccessibilityNodeInfoCompat.RangeInfoCompat.RANGE_TYPE_INT,
                     0f,
@@ -177,19 +200,19 @@ class HomeMusicProgressController(
                 if (super.performAccessibilityAction(host, action, args)) return true
                 val state = currentState() ?: return false
                 if (!isSeekProgresoActivo(state)) return false
+                synchronizePlaybackIdentity(state)
+                val position = accessiblePosition(state)
                 val step = maxOf(state.duracion / ACCESSIBILITY_SEEK_STEPS, ACCESSIBILITY_MIN_STEP_MS)
                 val targetMs = when (action) {
                     AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD ->
-                        state.posicion + step
+                        position + step
                     AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD ->
-                        state.posicion - step
+                        position - step
                     else -> return false
                 }.coerceIn(0L, state.duracion)
 
-                synchronizePlaybackIdentity(state)
                 if (!seekTo(targetMs, state)) return false
-                pendingSeek.start(targetMs, SystemClock.elapsedRealtime())
-                mostrarPreviewSeek(targetMs, state.duracion)
+                showPendingSeek(targetMs, state.duracion)
                 host.performClick()
                 return true
             }
@@ -200,7 +223,7 @@ class HomeMusicProgressController(
         val state = currentState()
         if (state == null || !isSeekProgresoActivo(state)) {
             cancelGesture()
-            pendingSeek.reset()
+            resetPendingSeek()
             return false
         }
         synchronizePlaybackIdentity(state)
@@ -215,21 +238,18 @@ class HomeMusicProgressController(
                 gestureIdentity = playbackIdentity
                 gestureView = view
                 view.parent?.requestDisallowInterceptTouchEvent(true)
-                mostrarPreviewSeek(targetMs, state.duracion)
+                renderTimeline(targetMs, state.duracion)
                 true
             }
             MotionEvent.ACTION_MOVE -> {
-                mostrarPreviewSeek(targetMs, state.duracion)
+                renderTimeline(targetMs, state.duracion)
                 true
             }
             MotionEvent.ACTION_UP -> {
-                mostrarPreviewSeek(targetMs, state.duracion)
                 cancelGesture()
                 view.performClick()
                 if (seekTo(targetMs, state)) {
-                    val now = SystemClock.elapsedRealtime()
-                    pendingSeek.start(targetMs, now)
-                    mostrarPreviewSeek(targetMs, state.duracion)
+                    showPendingSeek(targetMs, state.duracion)
                 } else actualizarBarrasProgreso(currentState() ?: state)
                 true
             }
@@ -257,10 +277,13 @@ class HomeMusicProgressController(
         return (duracion * fraction).toLong().coerceIn(0L, duracion)
     }
 
-    private fun mostrarPreviewSeek(positionMs: Long, durationMs: Long) {
-        if (durationMs <= 0L) return
-        renderProgressSurface(durationMs.toInt(), positionMs.coerceIn(0L, durationMs).toInt())
-        setTimelineText(views.txtTimeCurrent, formatearTiempo(positionMs))
+    private fun accessiblePosition(state: MusicManager.MusicState): Long =
+        (if (renderedPositionMs >= 0L) renderedPositionMs else state.posicion).coerceIn(0L, state.duracion)
+
+    private fun renderTimeline(positionMs: Long, durationMs: Long) {
+        renderedPositionMs = positionMs.coerceIn(0L, durationMs)
+        renderProgressSurface(durationMs.toInt(), renderedPositionMs.toInt())
+        setTimelineText(views.txtTimeCurrent, formatearTiempo(renderedPositionMs))
         setTimelineText(views.txtTimeTotal, formatearTiempo(durationMs))
     }
 
@@ -300,7 +323,8 @@ class HomeMusicProgressController(
         progressJob = null
         cancelGesture()
         playbackIdentity = null
-        pendingSeek.reset()
+        renderedPositionMs = -1L
+        resetPendingSeek()
     }
 
     fun detach() {
@@ -320,8 +344,9 @@ class HomeMusicProgressController(
         val identity = state.playbackIdentity()
         if (identity == playbackIdentity) return
         playbackIdentity = identity
+        renderedPositionMs = -1L
         cancelGesture()
-        pendingSeek.reset()
+        resetPendingSeek()
     }
 
     private fun cancelGesture() {

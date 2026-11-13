@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import android.app.Application
 import android.content.Context
 import android.os.SystemClock
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -25,7 +26,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -138,6 +141,32 @@ class HomeMusicProgressAccessibilityContractTest {
         assertFalse(ViewCompat.performAccessibilityAction(views.musicProgressRing!!,
             AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
         assertTrue(seeks.isEmpty())
+    }
+
+    @Test fun unconfirmedPausedSeekRestoresReportedPositionWithoutAnotherPublication() {
+        val ring = views.musicProgressRing!!
+        assertTrue(ViewCompat.performAccessibilityAction(ring,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        assertEquals(6_000, ring.progress)
+        shadowOf(Looper.getMainLooper()).idleFor(2_499, TimeUnit.MILLISECONDS)
+        assertEquals(6_000, ring.progress)
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MILLISECONDS)
+        assertEquals(1_000, ring.progress)
+    }
+
+    @Test fun consecutiveAccessibleSeeksStartFromTheDisplayedPosition() {
+        val ring = views.musicProgressRing!!
+        val main = shadowOf(Looper.getMainLooper())
+        assertTrue(ViewCompat.performAccessibilityAction(ring,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        main.idleFor(1_000, TimeUnit.MILLISECONDS)
+        assertTrue(ViewCompat.performAccessibilityAction(ring,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        assertEquals(listOf(6_000L, 11_000L), seeks)
+        main.idleFor(1_500, TimeUnit.MILLISECONDS)
+        assertEquals(11_000, ring.progress)
+        main.idleFor(1_000, TimeUnit.MILLISECONDS)
+        assertEquals(1_000, ring.progress)
     }
 
     @Test fun primaryPointerLiftMustNotSeekWithAnotherFinger() {
