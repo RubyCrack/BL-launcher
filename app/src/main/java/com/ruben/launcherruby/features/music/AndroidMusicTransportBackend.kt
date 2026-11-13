@@ -7,6 +7,7 @@ import android.os.Handler
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
 internal class AndroidMusicTransportBackend(
     context: Context,
@@ -90,11 +91,14 @@ internal class AndroidMusicTransportBackend(
     override fun requestRefresh() = onRefreshRequested()
 
     private val currentRadioSeekSnapshot: () -> MusicNativeRadioSeekSnapshot = {
+        val power = JancarMcuEventMonitor.state.value
         MusicNativeRadioSeekSnapshot(
             lifecycleGeneration = currentLifecycleGeneration(),
             mediaSource = currentMediaSource(),
             sessionToken = currentSessionToken(),
-            profileId = currentProfileId()
+            profileId = currentProfileId(),
+            powerAwake = power.powerAwake,
+            powerRevision = power.powerRevision
         )
     }
 

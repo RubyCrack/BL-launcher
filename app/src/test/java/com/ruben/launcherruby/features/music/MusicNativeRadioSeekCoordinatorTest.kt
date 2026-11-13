@@ -80,6 +80,23 @@ class MusicNativeRadioSeekCoordinatorTest {
     }
 
     @Test
+    fun `sleep and a complete power cycle retire radio seek and its fallback`() {
+        val fixture = Fixture()
+        fixture.live = fixture.live.copy(powerAwake = false, powerRevision = 1L)
+        fixture.coordinator.seek(forward = true, originalController = "controller")
+        assertTrue(fixture.requestCalls.isEmpty())
+        assertEquals(0, fixture.feedbackStarts)
+
+        fixture.live = fixture.live.copy(powerAwake = true)
+        fixture.coordinator.seek(forward = true, originalController = "controller")
+        fixture.failRequest()
+        fixture.live = fixture.live.copy(powerRevision = 2L)
+        fixture.drainMain()
+        assertTrue(fixture.serviceStarts.isEmpty())
+        assertTrue(fixture.controllerFallbacks.isEmpty())
+    }
+
+    @Test
     fun `duplicate failures and sync reject plus callback are consumed once`() {
         val duplicate = Fixture(requestAccepted = true)
         duplicate.coordinator.seek(forward = true, originalController = "controller")
@@ -147,7 +164,9 @@ class MusicNativeRadioSeekCoordinatorTest {
             lifecycleGeneration = 1L,
             mediaSource = 1,
             sessionToken = "session",
-            profileId = "PAPA"
+            profileId = "PAPA",
+            powerAwake = true,
+            powerRevision = 0L
         )
         val mainQueue = ArrayDeque<() -> Unit>()
         val serviceStarts = mutableListOf<Boolean>()

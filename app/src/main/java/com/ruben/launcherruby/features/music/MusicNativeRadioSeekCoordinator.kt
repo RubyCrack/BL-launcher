@@ -12,7 +12,9 @@ internal data class MusicNativeRadioSeekSnapshot(
     val lifecycleGeneration: Long,
     val mediaSource: Int,
     val sessionToken: Any?,
-    val profileId: String?
+    val profileId: String?,
+    val powerAwake: Boolean,
+    val powerRevision: Long
 )
 
 /** Coordinates Binder failure and the external FmService fallback without Android dependencies. */
@@ -40,12 +42,14 @@ internal class MusicNativeRadioSeekCoordinator<C>(
     /** Starts one seek attempt after the caller route has established native-radio validity. */
     fun seek(forward: Boolean, originalController: C?) {
         val lease = synchronized(lock) {
+            val snapshot = currentSnapshot()
+            if (!snapshot.powerAwake) return
             val id = ++nextRequestId
             activeRequestId = id
             consumedFailureRequestId = null
             RequestLease(
                 id = id,
-                snapshot = currentSnapshot(),
+                snapshot = snapshot,
                 originalController = originalController,
                 forward = forward
             )

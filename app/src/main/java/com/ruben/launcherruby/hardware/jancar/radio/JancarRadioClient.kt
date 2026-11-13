@@ -214,6 +214,7 @@ object JancarRadioClient {
 
     /** Starts bounded UI feedback for either the Binder seek or its service fallback. */
     fun beginSeekFeedback(): Unit = synchronized(bindingLock) {
+        if (!JancarMcuEventMonitor.state.value.powerAwake) return
         val generation = connectionGeneration
         val nowMs = android.os.SystemClock.elapsedRealtime()
         seekTracker.start(_snapshot.value.freqRaw, nowMs)
@@ -268,9 +269,20 @@ object JancarRadioClient {
 
     /** Solicita búsqueda de emisora en el servicio OEM; el FmService queda como fallback externo. */
     fun requestSeek(forward: Boolean, onFailure: () -> Unit = {}): Boolean {
-        val currentBinder = binder ?: return false
-        val frequency = _snapshot.value.freqRaw.takeIf { it != UNKNOWN_INT } ?: return false
+        val power = JancarMcuEventMonitor.state.value
+        if (!power.powerAwake) return false
+        val (currentBinder, frequency, generation) = synchronized(bindingLock) {
+            val owner = binder ?: return false
+            val freq = _snapshot.value.freqRaw.takeIf { it != UNKNOWN_INT } ?: return false
+            Triple(owner, freq, connectionGeneration)
+        }
         scope.launch {
+            val stillCurrent = synchronized(bindingLock) {
+                val currentPower = JancarMcuEventMonitor.state.value
+                currentPower.powerAwake && currentPower.powerRevision == power.powerRevision &&
+                    binder === currentBinder && connectionGeneration == generation
+            }
+            if (!stillCurrent) return@launch
             val code = if (forward) TRANSACTION_SCAN_UP else TRANSACTION_SCAN_DOWN
             val accepted = transactUnit(currentBinder, code) { data -> data.writeInt(frequency) }
             CanBusDiagnosticLogger.log(

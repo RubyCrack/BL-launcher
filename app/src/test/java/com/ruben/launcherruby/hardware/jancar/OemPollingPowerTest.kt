@@ -77,12 +77,14 @@ class OemPollingPowerTest {
         val source = field(JancarMediaSourceClient, "_source").get(null) as MutableStateFlow<Int>
         val savedSource = source.value
         var reads = 0
+        var seeks = 0
         val tuner = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 data.enforceInterface("com.jancar.services.radio.IRadio")
                 reply!!.writeNoException()
                 when (code) {
                     4 -> { reads++; reply.writeInt(95_450) }
+                    8 -> seeks++
                     6, 32 -> reply.writeInt(1)
                     22 -> { data.readInt(); reply.writeString("Station") }
                     else -> error("Unexpected tuner transaction: $code")
@@ -98,15 +100,26 @@ class OemPollingPowerTest {
             client.javaClass.getDeclaredMethod("startPolling").apply { isAccessible = true }.invoke(client)
             runCurrent()
             assertEquals(1, reads)
+            assertTrue(client.requestSeek(forward = true))
             power.value = power.value.copy(powerAwake = false, powerRevision = 1L)
-            runCurrent()
-            advanceTimeBy(60_000); runCurrent()
-            assertEquals(1, reads)
-            client.javaClass.getDeclaredMethod("readRadio").apply { isAccessible = true }.invoke(client)
-            assertEquals(1, reads)
+            assertFalse(client.requestSeek(forward = true))
             power.value = power.value.copy(powerAwake = true)
             runCurrent()
-            assertEquals(2, reads)
+            assertEquals(0, seeks)
+
+            power.value = power.value.copy(powerAwake = false, powerRevision = 2L)
+            runCurrent()
+            val readsBeforeSleep = reads
+            advanceTimeBy(60_000); runCurrent()
+            assertEquals(readsBeforeSleep, reads)
+            client.javaClass.getDeclaredMethod("readRadio").apply { isAccessible = true }.invoke(client)
+            assertEquals(readsBeforeSleep, reads)
+            power.value = power.value.copy(powerAwake = true)
+            runCurrent()
+            assertEquals(readsBeforeSleep + 1, reads)
+            assertTrue(client.requestSeek(forward = true))
+            runCurrent()
+            assertEquals(1, seeks)
             source.value = -1
             runCurrent()
             val inactiveReads = reads

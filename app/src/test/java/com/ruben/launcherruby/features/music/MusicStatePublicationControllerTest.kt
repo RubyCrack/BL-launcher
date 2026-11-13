@@ -20,8 +20,9 @@ class MusicStatePublicationControllerTest {
         stateSink = stateFlow,
         publicationSink = publicationFlow,
         applyOptimism = { state -> state.copy(titulo = "optimistic:${state.titulo}") },
-        logMetadataTransition = { packageName, origin, status ->
-            logs += "$packageName|$origin|$status"
+        logMetadataTransition = { packageName, publication ->
+            val state = publication.state
+            logs += "$packageName|${state.metadataOrigin}|${state.playbackStatus}|${publication.source.revision}"
         }
     )
 
@@ -76,7 +77,7 @@ class MusicStatePublicationControllerTest {
         assertEquals("optimistic:Track", publicationFlow.value.source.title)
         assertEquals(1L, publicationFlow.value.source.revision)
         assertNull(publicationFlow.value.artwork)
-        assertEquals(listOf("com.spotify.music|MEDIA_SESSION|PLAYING"), logs)
+        assertEquals(listOf("com.spotify.music|MEDIA_SESSION|PLAYING|1"), logs)
     }
 
     @Test fun bluetoothFallback_clearsArtworkAndLogsPreferredPackage() {
@@ -96,7 +97,7 @@ class MusicStatePublicationControllerTest {
         assertEquals("com.jancar.bluetooth", publicationFlow.value.source.packageName)
         assertEquals(1L, publicationFlow.value.source.revision)
         assertNull(publicationFlow.value.artwork)
-        assertEquals(listOf("com.jancar.bluetooth|OEM_BLUETOOTH|PLAYING"), logs)
+        assertEquals(listOf("com.jancar.bluetooth|OEM_BLUETOOTH|PLAYING|1"), logs)
     }
 
     @Test fun sequentialPublications_keepStateAndTrackIdentityFromTheSameRevision() {

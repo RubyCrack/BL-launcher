@@ -216,6 +216,7 @@ class MusicManager(
         displayedPlaying = { _state.value.reproduciendo },
         emitPlaying = { playing -> _state.update { it.copy(reproduciendo = playing) } }
     )
+    private val metadataDiagnostics = MusicMetadataDiagnostics()
     private val statePublisher = MusicStatePublicationController(
         publicationLock = publicationLock,
         currentGeneration = { lifecycleGeneration.get() },
@@ -225,7 +226,14 @@ class MusicManager(
             val displayed = optimisticPlaybackCoordinator.applyOptimism(state.reproduciendo)
             if (displayed == state.reproduciendo) state else state.copy(reproduciendo = displayed)
         },
-        logMetadataTransition = ::logMetadataTransition
+        logMetadataTransition = { packageName, publication ->
+            if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                val token = CanBusDiagnosticLogger.activeSessionToken
+                metadataDiagnostics.event(token, packageName, publication.state, publication.source.revision)?.let {
+                    CanBusDiagnosticLogger.log("MUSIC_METADATA elapsedMs=${SystemClock.elapsedRealtime()} $it")
+                }
+            }
+        }
     )
 
     // El controlador serializa los callbacks Binder en Main.
@@ -324,9 +332,6 @@ class MusicManager(
         scopeProvider = { scope },
         currentSession = { autoResumeSession(controladorActivo) }
     )
-    private var lastMetadataDiagnostic: String? = null
-    private var metadataDiagnosticToken = -1L
-    private var metadataDiagnosticEvents = 0
     private val nativeSourceCoordinator: MusicNativeSourceCoordinator = MusicNativeSourceCoordinator(
         scopeProvider = { scope },
         isCurrentGeneration = { it == lifecycleGeneration.get() },
@@ -446,7 +451,7 @@ class MusicManager(
             stateBuilder.reset()
             playbackSnapshotResolver.reset()
             optimisticPlaybackCoordinator.reset()
-            lastMetadataDiagnostic = null
+            metadataDiagnostics.clearLastEvent()
             resetSessionArtwork()
             oemAlbumArt.reset()
             invalidatePerfilCache()
@@ -981,28 +986,6 @@ class MusicManager(
         publicarEstado(lifecycleGeneration.get())
         if (expectedState.playbackIdentity() != _state.value.playbackIdentity()) return false
         return seekTo(positionMs)
-    }
-
-    private fun logMetadataTransition(
-        packageName: String,
-        origin: MetadataOrigin,
-        status: PlaybackStatus
-    ) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
-        if (metadataDiagnosticToken != CanBusDiagnosticLogger.activeSessionToken) {
-            metadataDiagnosticToken = CanBusDiagnosticLogger.activeSessionToken
-            metadataDiagnosticEvents = 0
-            lastMetadataDiagnostic = null
-        }
-        if (metadataDiagnosticEvents >= 120) return
-        val state = _state.value
-        val diagnostic = "pkg=${packageName.ifBlank { "--" }} origin=$origin status=$status " +
-            "revision=${_artworkPublication.value.source.revision} titlePresent=${state.titulo.isNotBlank()} " +
-            "artistPresent=${state.artista.isNotBlank()} nextKnown=${state.nextTrack != null}"
-        if (diagnostic == lastMetadataDiagnostic) return
-        lastMetadataDiagnostic = diagnostic
-        metadataDiagnosticEvents++
-        CanBusDiagnosticLogger.log("MUSIC_METADATA elapsedMs=${SystemClock.elapsedRealtime()} $diagnostic")
     }
 
     private fun obtenerNombreApp(packageName: String): String =

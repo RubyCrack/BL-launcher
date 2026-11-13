@@ -22,6 +22,7 @@ class AlbumArtProcessor(
     private var job: Job? = null
     private var token: Any? = null
     private var ultimaCaratulaUris: List<String> = emptyList()
+    private var conversionFailed = false
 
     /** URI loaders transfer an owned, bounded image; published output belongs to consumers. */
     fun artwork(
@@ -31,7 +32,7 @@ class AlbumArtProcessor(
     ): Bitmap? {
         val raw = src?.takeUnless { it.isRecycled }
         if (raw == null && uris.isEmpty()) { reset(); return null }
-        if (raw != null && matches(raw) && (ultimaCaratulaProcesada != null || job?.isActive == true))
+        if (raw != null && matches(raw) && (conversionFailed || ultimaCaratulaProcesada != null || job?.isActive == true))
             return ultimaCaratulaProcesada
         // A failed URI is retried on metadata/context change, never on every playback tick.
         if (raw == null && ultimaCaratulaRaw == null && ultimaCaratulaUris == uris && token != null)
@@ -55,14 +56,15 @@ class AlbumArtProcessor(
                 } catch (_: RuntimeException) { null
                 } catch (_: OutOfMemoryError) { null }
                 ensureActive()
-                if (output != null) withContext(deliveryDispatcher) {
+                if (raw != null || output != null) withContext(deliveryDispatcher) {
                     if (token === request && (raw == null || (!raw.isRecycled && raw.generationId == generation &&
                         raw.width == width && raw.height == height))
                     ) {
                         ultimaCaratulaProcesada = output
+                        conversionFailed = raw != null && output == null
                         output = null
                         job = null
-                        onReady()
+                        if (ultimaCaratulaProcesada != null) onReady()
                     }
                 }
             } finally {
@@ -92,6 +94,7 @@ class AlbumArtProcessor(
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
         ultimaCaratulaUris = emptyList()
+        conversionFailed = false
     }
 
     private fun matches(src: Bitmap): Boolean = src === ultimaCaratulaRaw &&

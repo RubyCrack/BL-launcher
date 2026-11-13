@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.features.music
 
-import com.ruben.launcherruby.features.music.policy.MetadataOrigin
-import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -16,7 +14,7 @@ internal class MusicStatePublicationController(
     private val stateSink: MutableStateFlow<MusicManager.MusicState>,
     private val publicationSink: MutableStateFlow<MusicArtworkPublication>,
     private val applyOptimism: (MusicManager.MusicState) -> MusicManager.MusicState,
-    private val logMetadataTransition: (String, MetadataOrigin, PlaybackStatus) -> Unit
+    private val logMetadataTransition: (String, MusicArtworkPublication) -> Unit
 ) {
     private val artworkRevisionState = MusicArtworkRevisionState()
 
@@ -32,8 +30,8 @@ internal class MusicStatePublicationController(
             val publishedState = applyOptimism(state)
             // Artwork consumers must observe the corresponding state first.
             stateSink.value = publishedState
-            publishArtwork(packageName, publishedState, artwork)
-            logMetadataTransition(packageName, publishedState.metadataOrigin, publishedState.playbackStatus)
+            val publication = publishArtwork(packageName, publishedState, artwork)
+            logMetadataTransition(packageName, publication)
         }
     }
 
@@ -60,7 +58,7 @@ internal class MusicStatePublicationController(
         packageName: String,
         state: MusicManager.MusicState,
         artwork: android.graphics.Bitmap?
-    ) {
+    ): MusicArtworkPublication {
         val resolvedPackageName = state.paqueteApp.ifBlank { packageName }
         val revision = artworkRevisionState.revisionFor(
             MusicArtworkSemanticIdentity(
@@ -76,7 +74,7 @@ internal class MusicStatePublicationController(
                 }
             )
         )
-        publicationSink.value = MusicArtworkPublication(
+        val publication = MusicArtworkPublication(
             source = MusicArtworkSource(
                 packageName = resolvedPackageName,
                 title = state.titulo,
@@ -87,5 +85,7 @@ internal class MusicStatePublicationController(
             state = state,
             artwork = artwork
         )
+        publicationSink.value = publication
+        return publication
     }
 }
