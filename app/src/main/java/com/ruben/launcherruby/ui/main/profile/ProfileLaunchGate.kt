@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.main.profile
 internal class ProfileLaunchGate {
     private var generation = 0L
     private var activeToken: Long? = null
+    val isSelectionActive: Boolean get() = activeToken != null
 
     fun beginSelection(): Long? {
         if (activeToken != null) return null
@@ -19,7 +20,7 @@ internal class ProfileLaunchGate {
         isResumed: Boolean,
         isFinishing: Boolean,
         isDestroyed: Boolean,
-        selectionActive: Boolean
+        selectionActive: Boolean = isSelectionActive
     ): Boolean = token == activeToken &&
         isResumed &&
         !isFinishing &&

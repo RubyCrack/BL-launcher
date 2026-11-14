@@ -174,6 +174,12 @@ class ProfilePrefsManager(context: Context) {
 
         // FIX 2: array mutable → List inmutable. Antes: PROFILES[0] = "X" era posible.
         val PROFILES: List<String> = listOf(PROFILE_PAPA, PROFILE_RUBEN)
+
+        fun normalizeDefaultProfile(profileId: String?): String = when (profileId) {
+            PROFILE_PAPA -> PROFILE_PAPA
+            PROFILE_RUBEN -> PROFILE_RUBEN
+            else -> PROFILE_NONE
+        }
     }
 }
 

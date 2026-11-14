@@ -39,22 +39,6 @@ internal class MainProfileLaunchController(
         launchJob?.cancel()
         launchJob = null
     }
-    private val recoveryExecutor = MainProfileLaunchRecoveryExecutor(
-        persistInternalPackage = { preferenceKey ->
-            withContext(DispatcherProvider.storage) {
-                if (prefs.replaceStringsSync(mapOf(preferenceKey to activity.packageName)) == null) {
-                    throw IOException("Cannot save launcher package")
-                }
-            }
-        },
-        showMissingPackageWarning = { missingPackage ->
-            AlertUtils.show(
-                activity,
-                activity.getString(R.string.app_no_instalada_fallback, missingPackage)
-            )
-        },
-        launchInternalHome = ::launchHome
-    )
 
     fun launchProfile(
         profile: String,
@@ -87,27 +71,31 @@ internal class MainProfileLaunchController(
 
     private suspend fun launchExternalOrRecover(preferenceKey: String, packageName: String) {
         val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
-        when (
-            MainProfileLaunchRecoveryPolicy.resolve(launchIntentAvailable = launchIntent != null)
-        ) {
-            MainProfileLaunchRecoveryAction.LAUNCH_EXTERNAL -> {
-                launchIntent ?: return recoveryExecutor.recover(preferenceKey, packageName)
-                try {
-                    launchIntent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    )
-                    activity.startActivity(launchIntent)
-                    activity.finish()
-                } catch (_: ActivityNotFoundException) {
-                    recoveryExecutor.recover(preferenceKey, packageName)
-                } catch (_: SecurityException) {
-                    recoveryExecutor.recover(preferenceKey, packageName)
-                }
-            }
-            MainProfileLaunchRecoveryAction.FALLBACK_INTERNAL_HOME -> {
-                recoveryExecutor.recover(preferenceKey, packageName)
+            ?: return recoverInternalHome(preferenceKey, packageName)
+        try {
+            launchIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+            activity.startActivity(launchIntent)
+            activity.finish()
+        } catch (_: ActivityNotFoundException) {
+            recoverInternalHome(preferenceKey, packageName)
+        } catch (_: SecurityException) {
+            recoverInternalHome(preferenceKey, packageName)
+        }
+    }
+
+    private suspend fun recoverInternalHome(preferenceKey: String, missingPackage: String) {
+        withContext(DispatcherProvider.storage) {
+            if (prefs.replaceStringsSync(mapOf(preferenceKey to activity.packageName)) == null) {
+                throw IOException("Cannot save launcher package")
             }
         }
+        AlertUtils.show(
+            activity,
+            activity.getString(R.string.app_no_instalada_fallback, missingPackage)
+        )
+        launchHome()
     }
 
     private fun launchHome(reuseHome: Boolean = false) {

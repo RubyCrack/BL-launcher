@@ -13,6 +13,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class ProfilePhotoSlot {
+    PAPA,
+    RUBEN
+}
+
+internal data class ProfilePhotoSource(
+    val path: String,
+    val modifiedMs: Long,
+    val sizeBytes: Long,
+    val targetPx: Int
+)
+
 internal class MainProfilePhotoController(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.artwork,
@@ -23,7 +35,7 @@ internal class MainProfilePhotoController(
         val bitmap: Bitmap
     )
 
-    private val gate = MainProfilePhotoRequestGate()
+    private val generations = LongArray(ProfilePhotoSlot.values().size)
     private val jobs = arrayOfNulls<Job>(ProfilePhotoSlot.values().size)
     private val cache = arrayOfNulls<CacheEntry>(ProfilePhotoSlot.values().size)
     private data class Request(val path: String?, val targetPx: Int, val target: ImageView)
@@ -38,14 +50,15 @@ internal class MainProfilePhotoController(
         targetIsCurrent: () -> Boolean
     ) {
         if (path == null || targetPx <= 0) {
-            cancel(slot)
+            // Detach the ImageView from any cached bitmap before recycling it.
             if (targetIsCurrent()) imageView.setImageResource(fallbackRes)
+            cancel(slot)
             return
         }
         val request = Request(path, targetPx, imageView)
         if (pending[slot.ordinal] == request && jobs[slot.ordinal]?.isActive == true) return
         jobs[slot.ordinal]?.cancel()
-        gate.cancel(slot)
+        generations[slot.ordinal]++
         lateinit var job: Job
         job = scope.launch(start = CoroutineStart.LAZY) {
             var decoded: Bitmap? = null
@@ -55,7 +68,7 @@ internal class MainProfilePhotoController(
                     if (targetIsCurrent()) replaceWithFallback(slot, imageView, fallbackRes)
                     return@launch
                 }
-                val ticket = gate.begin(slot, source)
+                val generation = ++generations[slot.ordinal]
                 val cached = cache[slot.ordinal]
                 if (cached != null && cached.source == source && !cached.bitmap.isRecycled) {
                     if (targetIsCurrent()) imageView.setImageBitmap(cached.bitmap)
@@ -65,7 +78,9 @@ internal class MainProfilePhotoController(
                     decoded = decode(source.path, source.targetPx)
                     sourceFor(path, targetPx)
                 }
-                if (!gate.isCurrent(ticket, currentSource) || !targetIsCurrent()) return@launch
+                if (generations[slot.ordinal] != generation || currentSource != source || !targetIsCurrent()) {
+                    return@launch
+                }
                 val bitmap = decoded
                 if (bitmap == null) {
                     replaceWithFallback(slot, imageView, fallbackRes)
@@ -94,7 +109,7 @@ internal class MainProfilePhotoController(
             jobs[slot.ordinal]?.cancel()
             jobs[slot.ordinal] = null
             pending[slot.ordinal] = null
-            gate.cancel(slot)
+            generations[slot.ordinal]++
             recycleCache(slot)
         }
     }
@@ -103,7 +118,7 @@ internal class MainProfilePhotoController(
         jobs[slot.ordinal]?.cancel()
         jobs[slot.ordinal] = null
         pending[slot.ordinal] = null
-        gate.cancel(slot)
+        generations[slot.ordinal]++
         recycleCache(slot)
     }
 

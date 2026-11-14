@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
     private val profileLaunchGate = ProfileLaunchGate()
 
     private var esPrimerInicio = true
-    private var animando = false
 
     private val fmtDiaSemana by lazy { SimpleDateFormat("EEEE", Locale.getDefault()) }
     private val fmtMes       by lazy { SimpleDateFormat("MMMM",    Locale.getDefault()) }
@@ -137,9 +136,16 @@ class MainActivity : AppCompatActivity() {
             if (isFinishing || profileLaunchController.isLaunchPending) return
             inflarUI()
         }
-        window.ocultarBarrasSistema()
-        animando = false
+        profileLaunchGate.cancelSelection()
+        renderVisibleSelector()
+        if (initialLegalNoticePending) {
+            initialLegalNoticePending = false
+            legalNoticeController.show(prefs)
+        }
+    }
 
+    private fun renderVisibleSelector() {
+        window.ocultarBarrasSistema()
         if (esPrimerInicio) {
             esPrimerInicio = false
         } else {
@@ -148,10 +154,6 @@ class MainActivity : AppCompatActivity() {
         cargarDatos()
         actualizarFecha()
         aplicarTemaGlobal()
-        if (initialLegalNoticePending) {
-            initialLegalNoticePending = false
-            legalNoticeController.show(prefs)
-        }
     }
 
     override fun onPause() { super.onPause(); cancelarNavegacionPendiente() }
@@ -279,22 +281,23 @@ class MainActivity : AppCompatActivity() {
             cancelarAutoLaunchCountdown()
             return
         }
-        val perfilPredeterminado = resolverPerfilPorDefectoAutoLaunch()
+        val perfilPredeterminado = perfilPorDefecto()
         if (perfilPredeterminado == ProfilePrefsManager.PROFILE_NONE) {
             cancelarAutoLaunchCountdown()
             return
         }
 
+        val displayName = profileDisplayName(perfilPredeterminado)
         autoLaunchJob?.cancel()
         autoLaunchJob = lifecycleScope.launch {
             for (i in AUTO_LAUNCH_SECONDS downTo 1) {
-                if (!isActive || isFinishing || isDestroyed || animando) return@launch
-                binding.txtAutoLaunchCountdown.text = getString(R.string.profile_auto_launch_countdown, perfilPredeterminado, i)
+                if (!isActive || isFinishing || isDestroyed || profileLaunchGate.isSelectionActive) return@launch
+                binding.txtAutoLaunchCountdown.text = getString(R.string.profile_auto_launch_countdown, displayName, i)
                 binding.txtAutoLaunchCountdown.visibility = View.VISIBLE
                 delay(1000L)
             }
             binding.txtAutoLaunchCountdown.visibility = View.GONE
-            if (isActive && !isFinishing && !isDestroyed && !animando) {
+            if (isActive && !isFinishing && !isDestroyed && !profileLaunchGate.isSelectionActive) {
                 ejecutarLanzamiento(perfilPredeterminado)
             }
         }
@@ -308,19 +311,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun cancelSelectorAnimators() {
+        if (!::binding.isInitialized) return
+        binding.btnPapa.animate().cancel()
+        binding.btnRuben.animate().cancel()
+        binding.glowPapa.animate().cancel()
+        binding.glowRuben.animate().cancel()
+        binding.bloqueInfo.animate().cancel()
+        binding.contenedorAcciones.animate().cancel()
+    }
+
     private fun cancelarNavegacionPendiente() {
         if (::profileLaunchController.isInitialized) profileLaunchController.cancelPendingLaunch()
         cancelarAutoLaunchCountdown()
         profileLaunchGate.cancelSelection()
-        animando = false
         if (::binding.isInitialized) {
             binding.animatedBgMain.pausarAnimador()
-            binding.btnPapa.animate().cancel()
-            binding.btnRuben.animate().cancel()
-            binding.glowPapa.animate().cancel()
-            binding.glowRuben.animate().cancel()
-            binding.bloqueInfo.animate().cancel()
-            binding.contenedorAcciones.animate().cancel()
+            cancelSelectorAnimators()
         }
     }
 
@@ -329,21 +336,15 @@ class MainActivity : AppCompatActivity() {
             token = selectionToken,
             isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
             isFinishing = isFinishing,
-            isDestroyed = isDestroyed,
-            selectionActive = animando
+            isDestroyed = isDestroyed
         )
         if (canLaunch) ejecutarLanzamiento(perfil)
     }
 
-    private fun resolverPerfilPorDefectoAutoLaunch(): String =
-        perfilPorDefecto()
-
     private fun perfilPorDefecto(): String =
-        when (prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)) {
-            ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
-            ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
-            else -> ProfilePrefsManager.PROFILE_NONE
-        }
+        ProfilePrefsManager.normalizeDefaultProfile(
+            prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)
+        )
 
     private fun beginProfileSelection(
         selectedView: View,
@@ -364,7 +365,6 @@ class MainActivity : AppCompatActivity() {
         selectionToken: Long
     ) {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.mark("profileTap:$perfil") // PerfProbe (temporary diagnostic)
-        animando = true
         if (!motionConfig().transitions || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
             // Sin transiciones: fijamos el estado final de forma instantánea (no es
             // movimiento) para que el toque tenga confirmación visual, no solo TTS.
@@ -386,10 +386,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun recuperarSelectorTrasError() {
         profileLaunchGate.cancelSelection()
-        animando = false
         if (!::binding.isInitialized) inflarUI()
         cancelarAutoLaunchCountdown()
-        restaurarEstadoVisual()
+        cancelSelectorAnimators()
+        esPrimerInicio = false
+        renderVisibleSelector()
     }
 
     private fun ejecutarLanzamiento(perfil: String) {
@@ -398,9 +399,17 @@ class MainActivity : AppCompatActivity() {
         profileLaunchController.launchProfile(perfil, activateSession = true)
     }
 
+    private fun profileDisplayName(profile: String): String = when (profile) {
+        ProfilePrefsManager.PROFILE_PAPA -> prefs.getString(Prefs.Key.NOMBRE_PAPA, null)
+            ?.takeIf { it.isNotBlank() } ?: getString(R.string.nombre_papa_default)
+        ProfilePrefsManager.PROFILE_RUBEN -> prefs.getString(Prefs.Key.NOMBRE_RUBEN, null)
+            ?.takeIf { it.isNotBlank() } ?: getString(R.string.nombre_ruben_default)
+        else -> profile
+    }
+
     private fun cargarDatos() {
-        binding.txtNombrePapa.text  = prefs.getString(Prefs.Key.NOMBRE_PAPA,  getString(R.string.nombre_papa_default))
-        binding.txtNombreRuben.text = prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default))
+        binding.txtNombrePapa.text = profileDisplayName(ProfilePrefsManager.PROFILE_PAPA)
+        binding.txtNombreRuben.text = profileDisplayName(ProfilePrefsManager.PROFILE_RUBEN)
         cargarFotoLocal(
             prefs.getString(Prefs.Key.FOTO_PAPA, null),
             binding.imgPerfilPapa,

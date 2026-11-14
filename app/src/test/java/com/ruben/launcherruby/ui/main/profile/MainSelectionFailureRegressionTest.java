@@ -65,6 +65,7 @@ public class MainSelectionFailureRegressionTest {
         app.getSharedPreferences(Prefs.FILE, 0).edit()
                 .putBoolean(Prefs.Key.LEGAL_NOTICE_ACKNOWLEDGED_V1, true)
                 .putString(Prefs.Key.PERFIL_POR_DEFECTO, "NONE")
+                .putString(Prefs.Key.NOMBRE_PAPA, "Carlos")
                 .putString(Prefs.Key.MOTION_MODE, "off").commit();
         app.fail = directLaunch;
         Intent intent = directLaunch ? MainActivity.Companion.launchProfileIntent(app, "PAPA")
@@ -81,6 +82,8 @@ public class MainSelectionFailureRegressionTest {
             assertTrue("The failed save must be exercised", app.failedWrites.get() > 0);
             assertNotNull("Failure must leave the selector visible", main.findViewById(R.id.btnRuben));
             assertEquals(1f, main.findViewById(R.id.btnRuben).getAlpha(), 0f);
+            assertEquals(0f, main.findViewById(R.id.btnRuben).getTranslationX(), 0f);
+            assertEquals("Carlos", ((android.widget.TextView) main.findViewById(R.id.txtNombrePapa)).getText().toString());
 
             app.fail = false;
             main.findViewById(R.id.btnRuben).performClick();

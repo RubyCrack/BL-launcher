@@ -22,6 +22,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.prefs.replaceStringsSync
+import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.main.profile.MainProfilePhotoController
 import com.ruben.launcherruby.ui.main.profile.ProfilePhotoSelectionController
@@ -46,7 +47,11 @@ class AdminActivity : AppCompatActivity() {
     private val photoController by lazy { MainProfilePhotoController(lifecycleScope) }
     private val photoSelectionController by lazy {
         ProfilePhotoSelectionController(applicationContext, prefs, lifecycleScope, ::showPhoto,
-            onFailure = { AlertUtils.show(this, getString(R.string.admin_photo_save_error)) })
+            onFailure = {
+                if (!isFinishing && !isDestroyed) {
+                    AlertUtils.show(this, getString(R.string.admin_photo_save_error))
+                }
+            })
     }
 
     // ── Selectores de foto ───────────────────────────────────────────────────
@@ -105,6 +110,16 @@ class AdminActivity : AppCompatActivity() {
         aplicarTema()
     }
 
+    override fun onPause() {
+        super.onPause()
+        binding.animatedBackground.pausarAnimador()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        binding.animatedBackground.pausarAnimador()
+    }
+
     override fun onDestroy() {
         photoSelectionController.release()
         photoController.release()
@@ -114,6 +129,11 @@ class AdminActivity : AppCompatActivity() {
     private fun aplicarTema() {
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, emptyList())
+        if (MotionSettingsManager.config(profilePrefs).ambient) {
+            binding.animatedBackground.reanudarAnimador()
+        } else {
+            binding.animatedBackground.pausarAnimador()
+        }
     }
 
     private fun configurarListeners() {
@@ -160,6 +180,7 @@ class AdminActivity : AppCompatActivity() {
      * Optimización v4.7: Corre en hilo de fondo para no bloquear el inicio.
      */
     private suspend fun escanearLaunchersHome() {
+        val blackbirdLabel = getString(R.string.admin_launcher_blackbird)
         val tempLista = withContext(DispatcherProvider.telemetry) {
             val intentHome = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
             val launchers = packageManager
@@ -169,12 +190,12 @@ class AdminActivity : AppCompatActivity() {
             launchers.map { info ->
                 val pkg = info.activityInfo.packageName
                 val nombre = if (pkg == packageName) {
-                    getString(R.string.admin_launcher_blackbird)
+                    blackbirdLabel
                 } else {
                     info.loadLabel(packageManager).toString().uppercase()
                 }
                 nombre to pkg
-            }.sortedWith(compareBy({ it.first != getString(R.string.admin_launcher_blackbird) }, { it.first }))
+            }.sortedWith(compareBy({ it.first != blackbirdLabel }, { it.first }))
         }
 
         opcionesLauncher = tempLista
@@ -276,12 +297,7 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun resolverPerfilPorDefecto(valor: String?): String =
-        when (valor) {
-            ProfilePrefsManager.PROFILE_PAPA -> ProfilePrefsManager.PROFILE_PAPA
-            ProfilePrefsManager.PROFILE_RUBEN -> ProfilePrefsManager.PROFILE_RUBEN
-            ProfilePrefsManager.PROFILE_NONE -> ProfilePrefsManager.PROFILE_NONE
-            else -> ProfilePrefsManager.PROFILE_NONE
-        }
+        ProfilePrefsManager.normalizeDefaultProfile(valor)
 
     private companion object {
         // Foto de perfil = contenedor de 160dp en activity_admin.xml.

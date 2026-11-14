@@ -12,7 +12,7 @@ internal object MainProfileLaunchPolicy {
     fun isSupportedProfile(profile: String): Boolean = profile in ProfilePrefsManager.PROFILES
 
     fun packagePreferenceKey(profile: String): String =
-        if (profile == "PAPA") Prefs.Key.PKG_PAPA else Prefs.Key.PKG_RUBEN
+        if (profile == ProfilePrefsManager.PROFILE_PAPA) Prefs.Key.PKG_PAPA else Prefs.Key.PKG_RUBEN
 
     fun resolveTarget(
         configuredPackage: String?,
