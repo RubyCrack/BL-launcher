@@ -19,6 +19,7 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
     @Volatile private var closed = false
     private val closeFinished = CompletableDeferred<Unit>()
     @Volatile private var socket: BluetoothSocket? = null
+    private var pendingSocketOperations = 0
 
     override suspend fun connect() {
         try {
@@ -38,17 +39,26 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
     }
 
     private suspend fun connectSocket(insecure: Boolean) = io {
-        val opened = if (insecure) device.createInsecureRfcommSocketToServiceRecord(SPP)
-            else device.createRfcommSocketToServiceRecord(SPP)
-        val acquired = synchronized(this) {
-            if (closed) false else {
-                socket = opened
-                true
-            }
+        synchronized(this) {
+            if (closed) throw IOException("Transport closed")
+            pendingSocketOperations++
         }
-        if (!acquired) {
-            opened.close()
-            throw IOException("Transport closed")
+        val opened = try {
+            val created = if (insecure) device.createInsecureRfcommSocketToServiceRecord(SPP)
+                else device.createRfcommSocketToServiceRecord(SPP)
+            val acquired = synchronized(this) {
+                if (closed) false else {
+                    socket = created
+                    true
+                }
+            }
+            if (!acquired) {
+                created.close()
+                throw IOException("Transport closed")
+            }
+            created
+        } finally {
+            finishSocketOperation()
         }
         opened.connect()
     }
@@ -84,19 +94,20 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
         val previous = synchronized(this) {
             if (closed) return
             closed = true
-            socket.also { socket = null }
+            socket.also {
+                socket = null
+                if (it != null) pendingSocketOperations++
+                else if (pendingSocketOperations == 0) closeFinished.complete(Unit)
+            }
         }
-        if (previous == null) {
-            closeFinished.complete(Unit)
-            return
-        }
+        if (previous == null) return
 
         // Cancellation can run on Main while the socket worker is blocked in I/O.
         DispatcherProvider.io.dispatch(EmptyCoroutineContext) {
             try {
                 runCatching { previous.close() }
             } finally {
-                closeFinished.complete(Unit)
+                finishSocketOperation()
             }
         }
     }
@@ -106,8 +117,19 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
     }
 
     private fun closeRejectedSocket() {
-        val previous = synchronized(this) { socket.also { socket = null } }
-        runCatching { previous?.close() }
+        val previous = synchronized(this) {
+            socket.also {
+                socket = null
+                if (it != null) pendingSocketOperations++
+            }
+        } ?: return
+        try { runCatching { previous.close() } }
+        finally { finishSocketOperation() }
+    }
+
+    @Synchronized private fun finishSocketOperation() {
+        pendingSocketOperations--
+        if (closed && pendingSocketOperations == 0) closeFinished.complete(Unit)
     }
 
     private companion object {

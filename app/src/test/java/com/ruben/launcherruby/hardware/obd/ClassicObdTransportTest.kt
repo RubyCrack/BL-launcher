@@ -39,10 +39,12 @@ class ClassicObdTransportTest {
             val attempts = CopyOnWriteArrayList<String>()
             var secureSocket: BluetoothSocket? = null
             var insecureSocket: BluetoothSocket? = null
+            var beforeCreate: () -> Unit = {}
         }
 
         @Implementation override fun createRfcommSocketToServiceRecord(uuid: UUID): BluetoothSocket {
             attempts += "secure"
+            beforeCreate()
             return Shadow.newInstanceOf(BluetoothSocket::class.java).also { secureSocket = it }
         }
 
@@ -106,6 +108,7 @@ class ClassicObdTransportTest {
         Device.attempts.clear()
         Device.secureSocket = null
         Device.insecureSocket = null
+        Device.beforeCreate = {}
         Socket.written = ByteArrayOutputStream()
     }
 
@@ -195,6 +198,81 @@ class ClassicObdTransportTest {
     private fun newTransport() = ClassicObdTransport(
         BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55")
     )
+
+    @Test fun closeWaitsForSocketCreationAndRetiresTheReturnedSocket() = runBlocking {
+        reset(false)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        Device.beforeCreate = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val transport = newTransport()
+        val job = launch(Dispatchers.Default) { runCatching { transport.connect() } }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            transport.close()
+            assertNull(withTimeoutOrNull(100) { transport.awaitClosed(); true })
+            release.countDown()
+            withTimeout(5_000) { transport.awaitClosed(); job.join() }
+            assertTrue(Shadow.extract<Socket>(checkNotNull(Device.secureSocket)).isClosed)
+        } finally {
+            release.countDown()
+            transport.close()
+            job.join()
+        }
+    }
+
+    @Test fun closeWaitsForRejectedSocketRetirement() = runBlocking {
+        reset(false)
+        Socket.rejectSecure = true
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        Socket.beforeClose = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val transport = newTransport()
+        val job = launch(Dispatchers.Default) { runCatching { transport.connect() } }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            transport.close()
+            assertNull(withTimeoutOrNull(100) { transport.awaitClosed(); true })
+            release.countDown()
+            withTimeout(5_000) { transport.awaitClosed(); job.join() }
+            assertTrue(Shadow.extract<Socket>(checkNotNull(Device.secureSocket)).isClosed)
+            assertEquals(listOf("secure"), Device.attempts)
+        } finally {
+            release.countDown()
+            transport.close()
+            job.join()
+        }
+    }
+
+    @Test fun failedSocketCreationReleasesCloseWaiter() = runBlocking {
+        reset(false)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        Device.beforeCreate = {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            throw IOException("Creation failed")
+        }
+        val transport = newTransport()
+        val job = launch(Dispatchers.Default) { runCatching { transport.connect() } }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            transport.close()
+            assertNull(withTimeoutOrNull(100) { transport.awaitClosed(); true })
+            release.countDown()
+            withTimeout(5_000) { transport.awaitClosed(); job.join() }
+            assertNull(Device.secureSocket)
+        } finally {
+            release.countDown()
+            transport.close()
+            job.join()
+        }
+    }
 
     @Test fun closeRequestReturnsWhileThePlatformCloseIsBlocked() = runBlocking {
         reset(false)
