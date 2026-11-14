@@ -35,11 +35,18 @@ class HomeCardDashboardController(
 
     override fun setSpeedUnit(inKm: Boolean) {
         speedInKm = inKm
+        lastRenderedSpeedInKm = null
         views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
         renderSpeed(speedSource.speedKmh)
     }
 
+    private var lastRenderedSpeedKmh: Int? = null
+    private var lastRenderedSpeedInKm: Boolean? = null
+
     private fun renderSpeed(speedKmh: Int?) {
+        if (lastRenderedSpeedInKm == speedInKm && lastRenderedSpeedKmh == speedKmh) return
+        lastRenderedSpeedInKm = speedInKm
+        lastRenderedSpeedKmh = speedKmh
         views.txtVelocidad?.setTextIfChanged(HomeTelemetryFormatter.formatSpeed(speedKmh, speedInKm))
     }
     private var mapContentInflated = false
@@ -226,6 +233,7 @@ class HomeCardDashboardController(
         cachedRpmText = null
         cachedRpmBorderColor = null
         lastTachoUpdateMs = 0L
+        lastRenderedSpeedInKm = null
         renderSpeed(speedSource.speedKmh)
     }
 

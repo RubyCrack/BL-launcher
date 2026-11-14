@@ -51,8 +51,17 @@ class HomeClassicDashboardController(
     }
 
     override fun invalidateTelemetryCache() {
+        lastRangeKm = null
+        lastConsumption = null
+        lastAverage = null
+        hasRenderedVehicleReadings = false
         renderSpeed(speedSource.speedKmh)
     }
+
+    private var hasRenderedVehicleReadings = false
+    private var lastRangeKm: Int? = null
+    private var lastConsumption: InstantConsumptionReading? = null
+    private var lastAverage: com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionReading? = null
 
     override fun renderSweep(rpm: Int, speed: Int?) {}
 
@@ -88,32 +97,42 @@ class HomeClassicDashboardController(
         consumption: InstantConsumptionReading?,
         average: com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionReading? = null
     ) {
-        val range = com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter.formatRange(rangeKm).takeUnless { it == "--" } ?: "— km"
-        if (binding.txtClassicRange.text.toString() != range) binding.txtClassicRange.text = range
-        val fuel = consumption?.let {
-            (if (it.validation == ConsumptionValidation.UNVALIDATED) "≈ " else "") +
-                String.format(java.util.Locale.getDefault(), "%.1f L/100 km", it.litersPer100Km)
-        } ?: "— L/100 km"
-        if (binding.txtClassicConsumption.text.toString() != fuel) binding.txtClassicConsumption.text = fuel
+        if (!hasRenderedVehicleReadings || lastRangeKm != rangeKm) {
+            lastRangeKm = rangeKm
+            val range = com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter.formatRange(rangeKm).takeUnless { it == "--" } ?: "— km"
+            if (binding.txtClassicRange.text.toString() != range) binding.txtClassicRange.text = range
+        }
         val context = binding.root.context
-        binding.txtClassicAverageLabel.setText(when {
-            average?.historical == true -> R.string.classic_average_historical
-            average?.estimated == true -> R.string.classic_average_estimated
-            else -> R.string.classic_average_title
-        })
-        val mean = average?.let { context.getString(if (it.estimated) R.string.classic_average_value else R.string.classic_average_reported_value, it.litersPer100Km) }
-            ?: context.getString(R.string.classic_average_empty)
-        if (binding.txtClassicAverage.text.toString() != mean) binding.txtClassicAverage.text = mean
-        binding.txtClassicAverage.contentDescription = average?.let {
-            context.getString(if (it.estimated) R.string.classic_average_description else R.string.classic_average_reported_description, mean,
-                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.recordedAtMs)))
-        } ?: context.getString(R.string.classic_average_unavailable)
-        val help = binding.root.context.getString(when (consumption?.source) {
-            ConsumptionSource.TORQUE -> R.string.classic_consumption_torque_help
-            ConsumptionSource.RAISE_PSA -> R.string.classic_consumption_can_help
-            null -> R.string.classic_consumption_unavailable_help
-        })
-        if (binding.classicConsumptionCell.tooltipText != help) binding.classicConsumptionCell.tooltipText = help
+        if (!hasRenderedVehicleReadings || lastConsumption != consumption) {
+            lastConsumption = consumption
+            val fuel = consumption?.let {
+                (if (it.validation == ConsumptionValidation.UNVALIDATED) "≈ " else "") +
+                    String.format(java.util.Locale.getDefault(), "%.1f L/100 km", it.litersPer100Km)
+            } ?: "— L/100 km"
+            if (binding.txtClassicConsumption.text.toString() != fuel) binding.txtClassicConsumption.text = fuel
+            val help = context.getString(when (consumption?.source) {
+                ConsumptionSource.TORQUE -> R.string.classic_consumption_torque_help
+                ConsumptionSource.RAISE_PSA -> R.string.classic_consumption_can_help
+                null -> R.string.classic_consumption_unavailable_help
+            })
+            if (binding.classicConsumptionCell.tooltipText != help) binding.classicConsumptionCell.tooltipText = help
+        }
+        if (!hasRenderedVehicleReadings || lastAverage != average) {
+            lastAverage = average
+            binding.txtClassicAverageLabel.setText(when {
+                average?.historical == true -> R.string.classic_average_historical
+                average?.estimated == true -> R.string.classic_average_estimated
+                else -> R.string.classic_average_title
+            })
+            val mean = average?.let { context.getString(if (it.estimated) R.string.classic_average_value else R.string.classic_average_reported_value, it.litersPer100Km) }
+                ?: context.getString(R.string.classic_average_empty)
+            if (binding.txtClassicAverage.text.toString() != mean) binding.txtClassicAverage.text = mean
+            binding.txtClassicAverage.contentDescription = average?.let {
+                context.getString(if (it.estimated) R.string.classic_average_description else R.string.classic_average_reported_description, mean,
+                    java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.recordedAtMs)))
+            } ?: context.getString(R.string.classic_average_unavailable)
+        }
+        hasRenderedVehicleReadings = true
     }
 
     override fun bindShell() {

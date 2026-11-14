@@ -60,6 +60,17 @@ class HomeCruisePanelController(
         binding.txtArtistCruise.isSelected = true
     }
 
+    fun unbind() {
+        onMusicStripVisibilityChanged = null
+        binding.cruiseMusicStripPerf.setOnClickListener(null)
+        binding.btnPrevCruise.setOnClickListener(null)
+        binding.btnNextCruise.setOnClickListener(null)
+        binding.btnShuffleCruise.setOnClickListener(null)
+        binding.btnRepeatCruise.setOnClickListener(null)
+        binding.txtTitleCruise.isSelected = false
+        binding.txtArtistCruise.isSelected = false
+    }
+
     /** Título/artista desde el mismo MusicUiState que el widget card. */
     fun onMusicUi(uiState: MusicUiState) {
         val key = "${uiState.tituloMostrable}|${uiState.subtituloMostrable}"

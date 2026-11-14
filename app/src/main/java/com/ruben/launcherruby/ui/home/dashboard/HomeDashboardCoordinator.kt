@@ -527,7 +527,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun finishDeferredViewBindings() {
         output?.bindDeferredMedia?.invoke()
-        accentViews = buildAccentViews()
         applyThemeAccents()
     }
 
@@ -766,7 +765,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             { performanceSafetyControllerRef?.clear() },
             { nightModeControllerRef?.clear() },
             { activeDashboard?.destroy() },
-            { cruisePanel?.setMusicStripVisibilityListener(null) }
+            { cruisePanel?.setMusicStripVisibilityListener(null) },
+            { cruisePanel?.unbind() }
         )?.let { throw it }
     }
 

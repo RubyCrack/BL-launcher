@@ -63,19 +63,26 @@ class HomePerformanceDashboardController(
 
     override fun setSpeedUnit(inKm: Boolean) {
         speedInKm = inKm
+        lastRenderedSpeedInKm = null
         views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
+        renderTripUnitLabels()
         renderSpeed(speedSource.speedKmh)
         renderTrip()
     }
 
+    private var lastRenderedSpeedKmh: Int? = null
+    private var lastRenderedSpeedInKm: Boolean? = null
+
     private fun renderSpeed(speedKmh: Int?) {
+        if (lastRenderedSpeedInKm == speedInKm && lastRenderedSpeedKmh == speedKmh) return
+        lastRenderedSpeedInKm = speedInKm
+        lastRenderedSpeedKmh = speedKmh
         views.txtVelocidad?.setTextIfChanged(HomeTelemetryFormatter.formatSpeed(speedKmh, speedInKm))
     }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         renderTacho(state.rpm, nowMs)
         onTelemetry(state)
-        renderInstantConsumption(nowMs)
     }
 
     override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
@@ -92,7 +99,9 @@ class HomePerformanceDashboardController(
         cacheTripTime = null
         cacheDoorStatus = null
         cacheLightsStatus = null
+        lastRenderedSpeedInKm = null
         renderSpeed(speedSource.speedKmh)
+        renderTrip()
     }
 
     private var lastTachoUpdateMs = 0L
@@ -146,6 +155,8 @@ class HomePerformanceDashboardController(
         views.safeRouteViewPerformance = binding.safeRouteViewPerformance
         views.txtKmh = binding.root.findViewById(R.id.txtKmh)
         bindGauges()
+        renderTripUnitLabels()
+        renderTrip()
     }
 
     fun renderTacho(rpm: Int, nowMs: Long) {
@@ -298,10 +309,6 @@ class HomePerformanceDashboardController(
             cacheAvgCons = avgText
         }
 
-        // El viaje avanza en un pulso independiente de los cambios del estado CAN/OBD.
-        // Renderizar aquí mantiene los valores al día al reconstruir la pantalla.
-        renderTrip()
-
         // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
         val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
         if (doorText != cacheDoorStatus) {
@@ -321,11 +328,14 @@ class HomePerformanceDashboardController(
         }
     }
 
-    private fun renderTrip() {
+    private fun renderTripUnitLabels() {
         binding.txtTripDistanceUnitPerf.setTextIfChanged(root.context.getString(
             R.string.trip_distance_unit, if (speedInKm) "km" else "mi"))
         binding.txtTripAvgUnitPerf.setTextIfChanged(root.context.getString(
             R.string.trip_average_unit, HomeTelemetryFormatter.speedUnit(speedInKm)))
+    }
+
+    private fun renderTrip() {
         val tripDistText = HomeTelemetryFormatter.formatTripDistance(tripComputer.distanceKm, speedInKm)
         if (tripDistText != cacheTripDist) {
             binding.txtTripDistPerf.text = tripDistText

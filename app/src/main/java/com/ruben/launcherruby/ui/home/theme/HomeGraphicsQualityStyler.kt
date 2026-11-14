@@ -111,24 +111,37 @@ internal object HomeGraphicsQualityStyler {
             it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 34f)
             val params = it.layoutParams as? ConstraintLayout.LayoutParams
             if (params != null) {
-                params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                params.height = dp(root, 56f)
-                params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                params.startToEnd = ConstraintLayout.LayoutParams.UNSET
-                params.endToStart = ConstraintLayout.LayoutParams.UNSET
-                params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-                it.layoutParams = params
+                val targetHeight = dp(root, 56f)
+                if (params.width != ViewGroup.LayoutParams.WRAP_CONTENT ||
+                    params.height != targetHeight ||
+                    params.startToStart != ConstraintLayout.LayoutParams.PARENT_ID ||
+                    params.startToEnd != ConstraintLayout.LayoutParams.UNSET ||
+                    params.endToStart != ConstraintLayout.LayoutParams.UNSET ||
+                    params.endToEnd != ConstraintLayout.LayoutParams.PARENT_ID
+                ) {
+                    params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    params.height = targetHeight
+                    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                    params.startToEnd = ConstraintLayout.LayoutParams.UNSET
+                    params.endToStart = ConstraintLayout.LayoutParams.UNSET
+                    params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+                    it.layoutParams = params
+                }
             }
             it.gravity = Gravity.CENTER
         }
         root.findViewById<View>(R.id.txtThermalWarningGlobal)?.let { warning ->
             val params = warning.layoutParams as? ConstraintLayout.LayoutParams
             if (params != null) {
-                params.startToStart = if (enhanced) ConstraintLayout.LayoutParams.PARENT_ID
+                val targetStart = if (enhanced) ConstraintLayout.LayoutParams.PARENT_ID
                     else ConstraintLayout.LayoutParams.UNSET
-                params.endToEnd = if (enhanced) ConstraintLayout.LayoutParams.UNSET
+                val targetEnd = if (enhanced) ConstraintLayout.LayoutParams.UNSET
                     else ConstraintLayout.LayoutParams.PARENT_ID
-                warning.layoutParams = params
+                if (params.startToStart != targetStart || params.endToEnd != targetEnd) {
+                    params.startToStart = targetStart
+                    params.endToEnd = targetEnd
+                    warning.layoutParams = params
+                }
             }
         }
         styleClassicDock(root, enhanced, accentColor)
@@ -305,7 +318,7 @@ internal object HomeGraphicsQualityStyler {
             ResourcesCompat.getFont(clock.context, R.font.inter_bold)
                 ?: Typeface.create("sans-serif", Typeface.BOLD)
         } else {
-            Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            com.ruben.launcherruby.ui.common.UiTypography.condensedBold
         }
         clock.letterSpacing = if (enhanced) CLOCK_LETTER_SPACING else 0f
         clock.gravity = Gravity.CENTER

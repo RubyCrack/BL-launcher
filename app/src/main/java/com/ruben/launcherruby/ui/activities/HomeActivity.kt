@@ -241,9 +241,16 @@ class HomeActivity : AppCompatActivity() {
                         { views.animatedBackground?.pausarAnimador() },
                         { views.musicAnimatedBackground?.pausarAnimador() },
                         { views.phoneAnimatedBackground?.pausarAnimador() },
-                        { (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)?.setAnimationBudget(null) }
+                        { (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)?.setAnimationBudget(null) },
+                        { views.tachoViewCard?.setMotionActive(false) },
+                        { dashboardCoordinator.activeDashboard?.pause() }
                     )?.let { throw it }
                 } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    // Same gate as onResume(): a DEFERRED resume must not restart dashboard motion.
+                    if (mediaCoordinator.hostResumed) {
+                        views.tachoViewCard?.setMotionActive(true)
+                        dashboardCoordinator.activeDashboard?.resume()
+                    }
                     dashboardCoordinator.themeMotionController.applyMotionPreference()
                     mediaCoordinator.updateMiniEqualizerMotion()
                     mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
@@ -537,7 +544,6 @@ class HomeActivity : AppCompatActivity() {
             )
         )
         navigationController.render(NavigationState.state.value)
-        dashboardCoordinator.accentViews = dashboardCoordinator.buildAccentViews()
         dashboardCoordinator.applyThemeAccents()
     }
     override fun onStart() {
