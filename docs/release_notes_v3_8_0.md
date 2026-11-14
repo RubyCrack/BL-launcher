@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.005 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.011 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -44,6 +44,9 @@ versionCode: 60
 - **Fix:** Desacoplamiento estricto entre el fondo global del salpicadero y la paleta de carátula musical. Cuando el usuario selecciona «Tema», el fondo de la pantalla principal conserva la paleta del tema sin ser sobrescrito por la reproducción musical, manteniendo el degradado dinámico de la carátula en el contenedor del reproductor en los tres diseños (Classic, Card y Performance).
 - **Fix (HMI / Accesibilidad):** Los saltos temporales accesibles consecutivos en la barra de progreso musical (`HomeMusicProgressController`) toman como referencia la posición renderizada en tiempo real (`accessiblePosition`) en lugar del estado asíncrono no confirmado. Se incorpora un job de auto-confirmación (`SEEK_CONFIRM_TIMEOUT_MS = 2.500 ms`) que restaura limpiamente la posición real reportada si el reproductor demora la emisión del callback, eliminando saltos visuales desincronizados.
 - **Fix (Spotify):** Distinción de estado `playAccepted` en la biblioteca de Spotify (`HomeSpotifyLibraryModel`); si el comando de reproducción fue aceptado (`204`) pero la lectura inmediata posterior de confirmación de estado falla por red transitoria, se muestra un aviso explícito al usuario en vez de marcar erróneamente el envío como fallido. La resolución del nombre de la playlist activa se desacopla para no bloquear la paginación ni los controles de la biblioteca ante demoras de red.
+- **Fix / Arquitectura (Carátulas y Multimedia):** Ciclo de vida y asentamiento de carátula centralizado en `AlbumArtProcessor.sessionArtwork(...)`. Erradica condiciones de carrera donde fallos en URIs remotas dejaban trabajos asíncronos pendientes; libera inmediatamente metadatos antiguos (`albumArtMetadata`) al asentar resultado y elimina riesgo de colisiones de identidad en bitmaps reciclados (`WeakReference`) comprobando identidad estricta de objeto. Reduce `MusicManager.kt` a 981 líneas (límite < 1.000 líneas).
+- **Perf (UI / Animaciones sin asignación):** Eliminación completa de asignaciones de listeners e interpoladores en cada frame durante barridos y actualizaciones continuas de telemetría en `AngularTachoView`, `CircularGaugeView`, `ClassicSpeedometerView` y `MiniEqualizerView`.
+- **HMI / Arquitectura (Tipografía):** Centralización de fuentes y cachés en `UiTypography`, eliminando búsquedas repetidas en assets o reflexión y garantizando consistencia tipográfica en todo el salpicadero.
 
 ### 🏎️ Salpicadero de Rendimiento y Telemetría
 - **Fix (auditoría):** Caducidad de velocidad y frescura de la media de consumo con reloj monotónico; el reloj civil queda limitado a la fecha del historial persistido. Regresión de salto NTP de +2 horas cubierta sin modificar el formato guardado.
