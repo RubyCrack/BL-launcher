@@ -55,7 +55,14 @@ class DiagnosticProviderIoTest {
         }
         provider.attachInfo(context, ProviderInfo().apply { authority = "test.blocking.exports" })
         ShadowContentResolver.registerProviderInternal("test.blocking.exports", provider)
-        val source = File(context.cacheDir, "diagnostic_blocking.txt").apply { writeText("local report") }
+        val sourceDir = File(context.cacheDir, "blocked-export-${System.nanoTime()}").apply { mkdirs() }
+        val source = File(sourceDir, "diagnostic_blocking.txt").apply {
+            writeText("local report")
+            setLastModified(1L)
+        }
+        repeat(96) { index ->
+            File(sourceDir, "diagnostic_$index.txt").apply { writeText("old"); setLastModified(100L + index) }
+        }
         val status = DiagnosticLogStorage.TreeDestinationStatus(
             DocumentsContract.buildTreeDocumentUri("test.blocking.exports", "root"), true, "test"
         )
@@ -76,6 +83,9 @@ class DiagnosticProviderIoTest {
         }
         try {
             assertTrue(entered.await(3, TimeUnit.SECONDS))
+            DiagnosticLogStorage.pruneAuxiliaryLogs(sourceDir, "diagnostic_")
+            assertTrue("Retention must preserve a source while the provider is blocked", source.isFile)
+            assertEquals(96, sourceDir.listFiles()!!.size)
             if (cancel) export.cancel()
             val profileSave = async(DispatcherProvider.storage) { true }
             assertTrue("Profile persistence must finish while the provider remains blocked",
@@ -88,7 +98,7 @@ class DiagnosticProviderIoTest {
             release.countDown()
             export.cancelAndJoin()
             assertTrue("The provider must finish before its source is removed", finished.await(3, TimeUnit.SECONDS))
-            source.delete()
+            sourceDir.deleteRecursively()
         }
         assertFalse("Late provider completion must not publish a result", published.get())
     }

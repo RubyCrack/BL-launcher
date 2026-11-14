@@ -26,6 +26,31 @@ private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frame
 
 /** Owns destination validation, verified exports and retention; never the session writer. */
 internal object DiagnosticLogStorage {
+    private val pinnedFiles = mutableMapOf<File, Int>()
+    private val publicationLock = Any()
+
+    fun pin(file: File) = synchronized(pinnedFiles) {
+        val key = file.absoluteFile
+        pinnedFiles[key] = (pinnedFiles[key] ?: 0) + 1
+    }
+
+    fun unpin(file: File) = synchronized(pinnedFiles) {
+        val key = file.absoluteFile
+        val count = pinnedFiles[key] ?: return@synchronized
+        if (count == 1) pinnedFiles.remove(key) else pinnedFiles[key] = count - 1
+    }
+
+    fun allocatePinned(directory: File, prefix: String): File = synchronized(pinnedFiles) {
+        DiagnosticFileAllocator.createNewFile(directory, prefix).also { pin(it) }
+    }
+
+    private fun isPinned(file: File): Boolean = synchronized(pinnedFiles) { file.absoluteFile in pinnedFiles }
+
+    private fun deleteUnlessPinned(file: File) = synchronized(pinnedFiles) {
+        if (file.absoluteFile !in pinnedFiles) runCatching { file.delete() }
+        Unit
+    }
+
     private val providerCalls = IsolatedBlockingCallExecutor("DiagnosticProvider", threads = 2)
 
     suspend fun <T : Any> withProviderIo(block: () -> T): T =
@@ -52,6 +77,10 @@ internal object DiagnosticLogStorage {
             .remove(KEY_EXPORT_TREE_URI)
             .apply()
     }
+
+    fun configuredDestinationLabel(context: Context): String =
+        preferredTreeUri(context)?.let { "Carpeta elegida: ${it.lastPathSegment ?: it}" }
+            ?: DEFAULT_DESTINATION_LABEL
 
     @WorkerThread
     fun exportDestinationLabel(context: Context): String {
@@ -83,20 +112,18 @@ internal object DiagnosticLogStorage {
         val byName = logs.associateBy { it.name }
         selectDiagnosticFilesToDelete(
             files = logs.map { file ->
-                val protectFromPruning = if (!protectInterrupted || file.name.endsWith("_autosave.txt")) {
-                    false
-                } else {
+                val protectFromPruning = isPinned(file) ||
+                    (protectInterrupted && !file.name.endsWith("_autosave.txt") &&
                     runCatching {
                         file.useLines { lines ->
                             classifyDiagnosticSession(lines).protectsLocalCopy
                         }
-                    }.getOrDefault(false)
-                }
+                    }.getOrDefault(false))
                 DiagnosticLogFile(file.name, file.lastModified(), protectFromPruning)
             },
             completedLimit = MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
-        ).forEach { candidate -> runCatching { byName[candidate.name]?.delete() } }
+        ).forEach { candidate -> byName[candidate.name]?.let(::deleteUnlessPinned) }
     }
 
     @WorkerThread
@@ -105,7 +132,7 @@ internal object DiagnosticLogStorage {
         val logs = logDir.listFiles { file ->
             file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".txt")
         }?.sortedByDescending { it.lastModified() }.orEmpty()
-        val preserved = (logs.take(1) + logs.filter { it.name == preserveFileName }).toSet()
+        val preserved = (logs.take(1) + logs.filter { it.name == preserveFileName || isPinned(it) }).toSet()
         var remainingFiles = MAX_LOG_FILES - preserved.size
         var remainingBytes = MAX_AUXILIARY_BYTES - preserved.sumOf { it.length() }
         logs.filterNot { it in preserved }.forEach { file ->
@@ -114,7 +141,7 @@ internal object DiagnosticLogStorage {
                 remainingFiles--
                 remainingBytes -= bytes
             } else {
-                runCatching { file.delete() }
+                deleteUnlessPinned(file)
             }
         }
     }
@@ -135,12 +162,11 @@ internal object DiagnosticLogStorage {
         }
     }
 
-    @Synchronized
     fun deleteCheckpointCopies(
         context: Context,
         checkpointName: String,
         finalExport: DiagnosticExportResult
-    ) {
+    ) = synchronized(publicationLock) {
         if (finalExport.destination == DiagnosticExportDestination.PREFERRED && !finalExport.usedFallback) {
             runCatching {
                 preferredTreeStatus(context)?.takeIf { it.available }?.let { tree ->
@@ -174,12 +200,25 @@ internal object DiagnosticLogStorage {
 
     @WorkerThread
     // Serialize publication with checkpoint cleanup across callers on different executors.
-    @Synchronized
     fun export(
         context: Context,
         source: File,
-        preferredTree: TreeDestinationStatus? = preferredTreeStatus(context)
-    ): DiagnosticExportResult {
+        preferredTree: TreeDestinationStatus?
+    ): DiagnosticExportResult = withPinnedSource(source) {
+        synchronized(publicationLock) { exportPinned(context, source, preferredTree) }
+    }
+
+    fun export(context: Context, source: File): DiagnosticExportResult = withPinnedSource(source) {
+        val preferredTree = preferredTreeStatus(context)
+        synchronized(publicationLock) { exportPinned(context, source, preferredTree) }
+    }
+
+    inline fun <T> withPinnedSource(source: File, block: () -> T): T {
+        pin(source)
+        return try { block() } finally { unpin(source) }
+    }
+
+    private fun exportPinned(context: Context, source: File, preferredTree: TreeDestinationStatus?): DiagnosticExportResult {
         val preferredConfigured = preferredTree != null
         var preferredFailure: String? = null
 
@@ -241,11 +280,15 @@ internal object DiagnosticLogStorage {
         val preferredConfigured = preferred != null
         return try {
             val dir = File(context.filesDir, "CanBusLogs").apply { mkdirs() }
-            val file = File(dir, "bl-obd-${System.currentTimeMillis()}.txt")
-            file.writeText(traceContent)
-            val result = export(context.applicationContext, file, preferred)
-            pruneAuxiliaryLogs(dir, "bl-obd-", file.name)
-            result
+            val file = allocatePinned(dir, "bl-obd-${System.currentTimeMillis()}")
+            try {
+                file.writeText(traceContent)
+                val result = export(context.applicationContext, file, preferred)
+                pruneAuxiliaryLogs(dir, "bl-obd-", file.name)
+                result
+            } finally {
+                unpin(file)
+            }
         } catch (error: Throwable) {
             if (error is java.util.concurrent.CancellationException) throw error
             DiagnosticExportResult(

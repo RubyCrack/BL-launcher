@@ -182,11 +182,11 @@ object CanBusDiagnosticLogger {
         }
         DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
         DiagnosticLogStorage.ensureCanCapacity(logDir)
-        val file = DiagnosticFileAllocator.createNewFile(
-            directory = logDir,
-            prefix = "canbus_${recording.id}"
-        )
-        val newWriter = file.bufferedWriter()
+        val file = DiagnosticLogStorage.allocatePinned(logDir, "canbus_${recording.id}")
+        val newWriter = try { file.bufferedWriter() } catch (error: Throwable) {
+            DiagnosticLogStorage.unpin(file)
+            throw error
+        }
         currentFile = file
         currentFileOwnerToken = token
         writer = newWriter
@@ -269,8 +269,11 @@ object CanBusDiagnosticLogger {
             false
         }
         exportExecutor.execute {
-            val exportResult = exportStoppedSession(context, source)
-            recordStoppedSessionExport(context, source, exportResult)
+            val exportResult = try {
+                exportStoppedSession(context, source).also { recordStoppedSessionExport(context, source, it) }
+            } finally {
+                source?.let(DiagnosticLogStorage::unpin)
+            }
             val completed = isCompleteSessionExport(locallyFinalized, exportResult)
             executor.execute {
                 if (sessionAdmission.isCurrent(token)) {
@@ -395,14 +398,15 @@ object CanBusDiagnosticLogger {
             val contextApp = context.applicationContext
             val logDir = File(contextApp.filesDir, LOG_DIR).apply { mkdirs() }
             DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
-            val file = DiagnosticFileAllocator.createNewFile(
-                directory = logDir,
-                prefix = "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
-            )
-            file.writeText(content)
-            val result = exportToDestination(contextApp, file)
-            DiagnosticLogStorage.pruneAuxiliaryLogs(logDir, "diagnostic_", file.name)
-            result.message
+            val file = DiagnosticLogStorage.allocatePinned(logDir, "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}")
+            try {
+                file.writeText(content)
+                val result = exportToDestination(contextApp, file)
+                DiagnosticLogStorage.pruneAuxiliaryLogs(logDir, "diagnostic_", file.name)
+                result.message
+            } finally {
+                DiagnosticLogStorage.unpin(file)
+            }
         }.getOrElse { error ->
             "Error al exportar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
         }
@@ -508,7 +512,7 @@ object CanBusDiagnosticLogger {
         )
         writeLine(
             token,
-            "SESSION_DESTINATION value=${DiagnosticLogStorage.exportDestinationLabel(context).replace(' ', '_')}"
+            "SESSION_DESTINATION value=${DiagnosticLogStorage.configuredDestinationLabel(context).replace(' ', '_')}"
         )
     }
 
@@ -552,6 +556,7 @@ object CanBusDiagnosticLogger {
             runCatching { failedWriter?.close() }
         }
         if (acceptedFailure) {
+            resourceForSession(currentFile, currentFileOwnerToken, token)?.let(DiagnosticLogStorage::unpin)
             cancelPeriodicBackups(token)
             cancelHealthSummaries(token)
             cancelDashboardGapChecks(token)
@@ -729,19 +734,21 @@ object CanBusDiagnosticLogger {
         val context = sessionContext ?: return
         val source = resourceForSession(currentFile, currentFileOwnerToken, token) ?: return
         if (!backupInFlight.compareAndSet(false, true)) return
-        val snapshot = createBackupSnapshotFile(context, source)
+        var snapshot: File? = null
         try {
+            val backup = createBackupSnapshotFile(context, source)
+            snapshot = backup
             check(writeLine(token, reason) && flushWriter(token)) {
                 "No se pudo vaciar el registro activo antes del autoguardado"
             }
-            source.copyTo(snapshot, overwrite = true)
-            val snapshotBytes = snapshot.length()
+            source.copyTo(backup, overwrite = true)
+            val snapshotBytes = backup.length()
             // Serialize checkpoint export before final export; the writer can keep draining CAN.
             exportExecutor.execute {
                 val result = try {
-                    DiagnosticLogStorage.export(context, snapshot)
+                    DiagnosticLogStorage.export(context, backup)
                 } finally {
-                    runCatching { snapshot.delete() }
+                    runCatching { backup.delete() }
                     backupInFlight.set(false)
                 }
                 executor.execute completion@{
@@ -757,7 +764,7 @@ object CanBusDiagnosticLogger {
                 }
             }
         } catch (error: Exception) {
-            runCatching { snapshot.delete() }
+            runCatching { snapshot?.delete() }
             backupInFlight.set(false)
             writeLine(token, "AUTO_BACKUP_RESULT success=false verified=false error=${sanitizeReason(error.message)}")
         }
@@ -790,17 +797,19 @@ object CanBusDiagnosticLogger {
         exportExecutor.execute {
             var generalRetryAvailable = true
             files.forEach { file ->
-                val disposition = runCatching {
-                    file.useLines { lines -> classifyDiagnosticSession(lines) }
-                }.getOrNull() ?: return@forEach
-                when {
-                    disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
-                    disposition.needsExportRetry && generalRetryAvailable -> {
-                        generalRetryAvailable = false
-                        retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
+                DiagnosticLogStorage.withPinnedSource(file) {
+                    val disposition = runCatching {
+                        file.useLines { lines -> classifyDiagnosticSession(lines) }
+                    }.getOrNull() ?: return@forEach
+                    when {
+                        disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
+                        disposition.needsExportRetry && generalRetryAvailable -> {
+                            generalRetryAvailable = false
+                            retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
+                        }
+                        disposition.needsPreferredRetry && DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
+                            retryPreferredExport(context, file)
                     }
-                    disposition.needsPreferredRetry && DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
-                        retryPreferredExport(context, file)
                 }
             }
             executor.execute { DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true) }

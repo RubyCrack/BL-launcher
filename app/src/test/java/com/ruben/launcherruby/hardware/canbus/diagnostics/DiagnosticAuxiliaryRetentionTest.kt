@@ -71,6 +71,34 @@ class DiagnosticAuxiliaryRetentionTest {
         assertTrue(older.exists())
     }
 
+    @Test fun `unflushed active CAN file survives concurrent retention until released`() {
+        val active = DiagnosticLogStorage.allocatePinned(temporaryFolder.root, "canbus_active")
+        active.setLastModified(1L)
+        repeat(96) { index -> createLog("canbus_completed_$index.txt", 100L + index) }
+        try {
+            DiagnosticLogStorage.pruneOldLogs(temporaryFolder.root, protectInterrupted = true)
+            assertTrue(active.exists())
+        } finally {
+            DiagnosticLogStorage.unpin(active)
+        }
+        assertEquals(96, temporaryFolder.root.listFiles()!!.size)
+    }
+
+    @Test fun `overlapping exports retain auxiliary source until every pin is released`() {
+        val source = createLog("diagnostic_source.txt", 1L)
+        repeat(96) { index -> createLog("diagnostic_other_$index.txt", 100L + index) }
+        DiagnosticLogStorage.pin(source)
+        DiagnosticLogStorage.pin(source)
+        try {
+            DiagnosticLogStorage.unpin(source)
+            DiagnosticLogStorage.pruneAuxiliaryLogs(temporaryFolder.root, "diagnostic_")
+            assertTrue(source.exists())
+        } finally {
+            DiagnosticLogStorage.unpin(source)
+        }
+        assertEquals(96, temporaryFolder.root.listFiles()!!.size)
+    }
+
     @Test fun `protected CAN saturation rejects new recording without deleting pending files`() {
         val pending = (0 until 96).map { index ->
             createLog("canbus_$index.txt", index.toLong()).apply {
