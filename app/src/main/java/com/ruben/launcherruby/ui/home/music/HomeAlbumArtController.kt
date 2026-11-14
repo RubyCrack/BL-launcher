@@ -103,9 +103,7 @@ class HomeAlbumArtController(
     )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()
-    private val visualEffectsController = HomeAlbumArtVisualEffectsController(
-        scope = lifecycleScope
-    )
+    private val visualEffectsController = HomeAlbumArtVisualEffectsController(scope = lifecycleScope)
     private val blurResourceOwner = HomeMusicBlurResourceOwner(
         cancelBackdropWork = backdropController::onTrimMemory,
         onVisualEffectsUiHidden = visualEffectsController::onMemoryPressure,
@@ -123,7 +121,6 @@ class HomeAlbumArtController(
                 refreshBackdropForHostPresentationChange()
             }
         }
-
         override fun onViewDetachedFromWindow(view: View) {
             if (view === observedBackdropHost) {
                 removeBackdropHostGlobalLayoutListener()
@@ -135,9 +132,7 @@ class HomeAlbumArtController(
     private var observedBackdropHostTree: ViewTreeObserver? = null
     private var lastBackdropHostShown = false
 
-    init {
-        ensureBackdropHostListener()
-    }
+    init { ensureBackdropHostListener() }
 
     private fun ensureBackdropHostListener() {
         val host = views.musicBackdropHost ?: return
@@ -161,15 +156,13 @@ class HomeAlbumArtController(
 
     private fun registerBackdropHostGlobalLayoutListener(host: View) {
         removeBackdropHostGlobalLayoutListener()
-        val tree = host.viewTreeObserver
-        if (!tree.isAlive) return
+        val tree = host.viewTreeObserver.takeIf { it.isAlive } ?: return
         observedBackdropHostTree = tree
         tree.addOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
     }
 
     private fun removeBackdropHostGlobalLayoutListener() {
-        observedBackdropHostTree?.takeIf { it.isAlive }
-            ?.removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
+        observedBackdropHostTree?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
         observedBackdropHostTree = null
     }
 
@@ -182,8 +175,6 @@ class HomeAlbumArtController(
             if (wasShown) currentRealArtwork()?.let(backdropController::onArtwork)
             return
         }
-        // Global-layout events include text/progress visibility and bounds changes at a fixed host
-        // size. The backdrop request key deduplicates unchanged geometry without new render work.
         if (presentationLifecycle.allowsDecorativeWork) {
             currentRealArtwork()?.let(backdropController::onArtwork)
         }
@@ -191,9 +182,15 @@ class HomeAlbumArtController(
 
     private fun setMusicGradientVisibility(visibility: Int) {
         val global = views.animatedBackground
-        val local = views.musicAnimatedBackground?.takeIf { it !== global }
         global?.visibility = visibility
-        local?.visibility = visibility
+        views.musicAnimatedBackground?.takeIf { it !== global }?.visibility = visibility
+    }
+
+    private fun clearVisualEffectsAndApplyStaticGradient() {
+        visualEffectsController.cancelPalette()
+        paletteController.resetDynamicPalette()
+        setMusicGradientVisibility(if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE)
+        onApplyTheme()
     }
 
     // ── Puntos de entrada públicos ────────────────────────────────────────
@@ -469,7 +466,9 @@ class HomeAlbumArtController(
     }
 
     fun onLowMemory() {
+        asyncCoordinator.onTrimMemory()
         blurResourceOwner.onLowMemory()
+        paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()
     }
@@ -524,11 +523,7 @@ class HomeAlbumArtController(
                 aplicarFondoDinamico(bitmap)
             } else {
                 visualEffectsController.cancelPalette()
-                paletteController.resetDynamicPalette()
-                setMusicGradientVisibility(
-                    if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-                )
-                onApplyTheme()
+                clearVisualEffectsAndApplyStaticGradient()
                 backdropController.reapplyPresentation()
             }
         }
@@ -542,10 +537,8 @@ class HomeAlbumArtController(
             key = key,
             canDeliver = {
                 val token = currentPublicationToken
-                token != null &&
-                    !isActivityDestroyed() &&
-                    handoffState.accepts(request) &&
-                    handoffState.isCurrent(token)
+                token != null && !isActivityDestroyed() &&
+                    handoffState.accepts(request) && handoffState.isCurrent(token)
             }
         ) { cached ->
             val token = currentPublicationToken
@@ -553,13 +546,7 @@ class HomeAlbumArtController(
                 if (!cached.isRecycled) cached.recycle()
                 return@readSnapshot
             }
-            processArtwork(
-                bitmap = cached,
-                state = latestPublication.state,
-                key = key,
-                token = token,
-                isRealArtwork = false
-            )
+            processArtwork(bitmap = cached, state = latestPublication.state, key = key, token = token, isRealArtwork = false)
             programarFallbackCaratula(restartDeadline = true)
         }
     }
@@ -570,18 +557,10 @@ class HomeAlbumArtController(
         token: HomeAlbumArtHandoffState.PublicationToken
     ) {
         if (!handoffState.isCurrent(token)) return
-        if (
-            visibleArtworkOwnership == HomeAlbumArtOwnership.RADIO &&
-            visibleArtworkKey == key &&
-            views.imgAlbum?.drawable != null
-        ) {
-            return
-        }
-        val request = HomeAlbumArtRadioRequest(
-            packageName = packageName,
-            key = key,
-            publicationToken = token
-        )
+        if (visibleArtworkOwnership == HomeAlbumArtOwnership.RADIO &&
+            visibleArtworkKey == key && views.imgAlbum?.drawable != null
+        ) return
+        val request = HomeAlbumArtRadioRequest(packageName = packageName, key = key, publicationToken = token)
         if (packageName.isBlank()) {
             asyncCoordinator.cancelRadioIcon()
             renderRadioIcon(null, key)
@@ -591,10 +570,8 @@ class HomeAlbumArtController(
         asyncCoordinator.requestRadioIcon(
             request = request,
             canDeliver = {
-                !isActivityDestroyed() &&
-                    handoffState.isCurrent(token) &&
-                    handoffState.activeKey == key &&
-                    latestPublication.state.esRadio
+                !isActivityDestroyed() && handoffState.isCurrent(token) &&
+                    handoffState.activeKey == key && latestPublication.state.esRadio
             }
         ) { icon ->
             renderRadioIcon(icon, key)
@@ -607,46 +584,28 @@ class HomeAlbumArtController(
         visibleArtworkKey = key.takeIf { it.isValid }
         visibleArtworkOwnership = HomeAlbumArtOwnership.RADIO
         lastRenderedArtwork = null
-        visualEffectsController.cancelPalette()
-        paletteController.resetDynamicPalette()
-        if (icon != null) {
-            views.imgAlbum?.setImageDrawable(icon)
-        } else {
-            views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
-        }
-        setMusicGradientVisibility(
-            if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-        )
-        onApplyTheme()
+        clearVisualEffectsAndApplyStaticGradient()
+        if (icon != null) views.imgAlbum?.setImageDrawable(icon) else views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         backdropController.onFallback()
         vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
     }
 
     private fun programarFallbackCaratula(restartDeadline: Boolean = false) {
         asyncCoordinator.cancelFallback()
-        if (latestPublication.state.esRadio) {
-            return
-        }
+        if (latestPublication.state.esRadio) return
         val delayMs = fallbackLifecycle.nextDelay(
             hasVisibleArtwork = hasVisibleAlbumArt && views.imgAlbum?.drawable != null &&
-                (latestPublication.state.playbackStatus != PlaybackStatus.PAUSED ||
-                    hasCurrentTrackArtwork()),
+                (latestPublication.state.playbackStatus != PlaybackStatus.PAUSED || hasCurrentTrackArtwork()),
             playbackStatus = latestPublication.state.playbackStatus,
             nowMs = SystemClock.elapsedRealtime(),
             restart = restartDeadline
-        )
-        if (delayMs == null) {
-            return
-        }
+        ) ?: return
         asyncCoordinator.scheduleFallback(
             delayMs = delayMs,
             canDeliver = {
-                val keepVisibleWhilePaused =
-                    hasCurrentTrackArtwork() &&
-                        latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
-                fallbackLifecycle.canDeliver &&
-                    !isActivityDestroyed() &&
-                    !keepVisibleWhilePaused
+                val keepVisibleWhilePaused = hasCurrentTrackArtwork() &&
+                    latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
+                fallbackLifecycle.canDeliver && !isActivityDestroyed() && !keepVisibleWhilePaused
             }
         ) { aplicarPlaceholderMusica() }
     }
@@ -664,13 +623,8 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
-        visualEffectsController.cancelPalette()
-        paletteController.resetDynamicPalette()
+        clearVisualEffectsAndApplyStaticGradient()
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
-        setMusicGradientVisibility(
-            if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-        )
-        onApplyTheme()
         backdropController.onFallback()
     }
 
@@ -681,13 +635,8 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
-        visualEffectsController.cancelPalette()
-        paletteController.resetDynamicPalette()
+        clearVisualEffectsAndApplyStaticGradient()
         views.imgAlbum?.setImageDrawable(null)
-        setMusicGradientVisibility(
-            if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
-        )
-        onApplyTheme()
         if (clearBackdrop) {
             backdropController.onFallback()
         } else {

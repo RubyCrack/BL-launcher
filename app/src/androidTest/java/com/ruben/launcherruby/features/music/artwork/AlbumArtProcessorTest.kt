@@ -64,6 +64,24 @@ class AlbumArtProcessorTest {
         fresh.recycle()
     }
 
+    @Test fun clearedWeakReferenceDoesNotMatchReplacementBitmap() {
+        val raw = bitmap(Color.RED)
+        val replacement = bitmap(Color.BLUE)
+        val processed = processor.scale(raw)!!
+        @Suppress("UNCHECKED_CAST")
+        val ref = processor.javaClass.getDeclaredField("ultimaCaratulaRaw")
+            .apply { isAccessible = true }.get(processor) as java.lang.ref.WeakReference<Bitmap>
+        ref.clear()
+        val fresh = processor.scale(replacement)!!
+        assertNotSame(processed, fresh)
+        assertEquals(replacement.getPixel(0, 0), fresh.getPixel(0, 0))
+        processor.reset()
+        raw.recycle()
+        replacement.recycle()
+        processed.recycle()
+        fresh.recycle()
+    }
+
     private fun bitmap(color: Int) = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         .apply { eraseColor(color) }
 }

@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.media.MediaMetadata
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.*
 
 /** Main owns requests/cache; pixel conversions share one CPU worker. Consumers own published images. */
@@ -14,15 +16,43 @@ class AlbumArtProcessor(
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.main,
     private val processBitmap: (Bitmap) -> Bitmap? = ::convert
 ) {
-    private var ultimaCaratulaRaw: Bitmap? = null
+    private var ultimaCaratulaRaw: WeakReference<Bitmap>? = null
     private var ultimaCaratulaProcesada: Bitmap? = null
+    private var ultimaCaratulaMetadata: MediaMetadata? = null
     private var ultimaCaratulaGeneration = -1
     private var ultimaCaratulaWidth = -1
     private var ultimaCaratulaHeight = -1
     private var job: Job? = null
     private var token: Any? = null
     private var ultimaCaratulaUris: List<String> = emptyList()
-    private var conversionFailed = false
+
+    val hasSettledArtwork: Boolean
+        get() = ultimaCaratulaProcesada != null || (token != null && job == null)
+    val currentArtwork: Bitmap?
+        get() = ultimaCaratulaProcesada
+
+    // Binder can return a new Bitmap on every read; retain metadata only while artwork is in flight.
+    internal fun sessionArtwork(
+        metadata: MediaMetadata?,
+        caratulaRaw: Bitmap?,
+        allowUriFallback: Boolean,
+        scope: CoroutineScope,
+        loadUri: suspend (List<String>) -> Bitmap?
+    ): Bitmap? {
+        if (caratulaRaw == null && hasSettledArtwork) {
+            ultimaCaratulaMetadata = null
+            return ultimaCaratulaProcesada
+        }
+        val activeMetadata = ultimaCaratulaMetadata ?: metadata
+        val raw = caratulaRaw ?: runCatching {
+            activeMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: activeMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        }.getOrNull()
+        val uris = if (allowUriFallback && raw == null) SessionArtworkLoader.uris(activeMetadata) else emptyList()
+        return artwork(raw, scope, uris, loadUri).also {
+            ultimaCaratulaMetadata = if (!hasSettledArtwork && (raw != null || uris.isNotEmpty())) activeMetadata else null
+        }
+    }
 
     /** URI loaders transfer an owned, bounded image; published output belongs to consumers. */
     fun artwork(
@@ -32,10 +62,10 @@ class AlbumArtProcessor(
     ): Bitmap? {
         val raw = src?.takeUnless { it.isRecycled }
         if (raw == null && uris.isEmpty()) { reset(); return null }
-        if (raw != null && matches(raw) && (conversionFailed || ultimaCaratulaProcesada != null || job?.isActive == true))
+        if (raw != null && matches(raw) && (hasSettledArtwork || job?.isActive == true))
             return ultimaCaratulaProcesada
         // A failed URI is retried on metadata/context change, never on every playback tick.
-        if (raw == null && ultimaCaratulaRaw == null && ultimaCaratulaUris == uris && token != null)
+        if (raw == null && ultimaCaratulaRaw == null && ultimaCaratulaUris == uris && (hasSettledArtwork || job?.isActive == true))
             return ultimaCaratulaProcesada
         reset()
         if (raw != null) remember(raw)
@@ -56,15 +86,17 @@ class AlbumArtProcessor(
                 } catch (_: RuntimeException) { null
                 } catch (_: OutOfMemoryError) { null }
                 ensureActive()
-                if (raw != null || output != null) withContext(deliveryDispatcher) {
+                withContext(deliveryDispatcher) {
                     if (token === request && (raw == null || (!raw.isRecycled && raw.generationId == generation &&
                         raw.width == width && raw.height == height))
                     ) {
                         ultimaCaratulaProcesada = output
-                        conversionFailed = raw != null && output == null
+                        ultimaCaratulaMetadata = null
                         output = null
                         job = null
                         if (ultimaCaratulaProcesada != null) onReady()
+                    } else if (token === request) {
+                        reset()
                     }
                 }
             } finally {
@@ -90,19 +122,19 @@ class AlbumArtProcessor(
         job = null
         ultimaCaratulaRaw = null
         ultimaCaratulaProcesada = null
+        ultimaCaratulaMetadata = null
         ultimaCaratulaGeneration = -1
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
         ultimaCaratulaUris = emptyList()
-        conversionFailed = false
     }
 
-    private fun matches(src: Bitmap): Boolean = src === ultimaCaratulaRaw &&
+    private fun matches(src: Bitmap): Boolean = ultimaCaratulaRaw?.get() === src &&
         src.generationId == ultimaCaratulaGeneration && src.width == ultimaCaratulaWidth &&
         src.height == ultimaCaratulaHeight
 
     private fun remember(src: Bitmap) {
-        ultimaCaratulaRaw = src
+        ultimaCaratulaRaw = WeakReference(src)
         ultimaCaratulaGeneration = src.generationId
         ultimaCaratulaWidth = src.width
         ultimaCaratulaHeight = src.height

@@ -90,6 +90,8 @@ internal class SpotifyArtworkLoader(context: Context, private val callFactory: C
         }
     }
 
+    fun trimMemory() = synchronized(lock) { memory.evictAll() }
+
     fun invalidate(profileId: String) {
         val pending = synchronized(lock) {
             epochs[profileId] = (epochs[profileId] ?: 0L) + 1L

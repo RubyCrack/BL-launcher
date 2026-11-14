@@ -89,13 +89,17 @@ class AlbumArtSnapshotStore(context: Context) {
     }.getOrDefault(false)
 
     private fun compressSnapshot(bitmap: Bitmap, destination: File): Boolean {
-        val prepared = scaleForSnapshot(bitmap)
+        val targetSize = AlbumArtSnapshotSizingPolicy.resolve(bitmap.width, bitmap.height) ?: return false
+        val prepared = if (
+            bitmap.config == Bitmap.Config.RGB_565 &&
+            !AlbumArtSnapshotSizingPolicy.requiresCopy(bitmap.width, bitmap.height, targetSize)
+        ) bitmap else scaleForSnapshot(bitmap, targetSize)
         return try {
             FileOutputStream(destination).use { output ->
                 prepared.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
             }
         } finally {
-            if (!prepared.isRecycled) prepared.recycle()
+            if (prepared !== bitmap && !prepared.isRecycled) prepared.recycle()
         }
     }
 
@@ -121,11 +125,6 @@ class AlbumArtSnapshotStore(context: Context) {
         } finally {
             if (!decoded.isRecycled) decoded.recycle()
         }
-    }
-
-    private fun scaleForSnapshot(bitmap: Bitmap): Bitmap {
-        val targetSize = requireNotNull(AlbumArtSnapshotSizingPolicy.resolve(bitmap.width, bitmap.height))
-        return scaleForSnapshot(bitmap, targetSize)
     }
 
     private fun scaleForSnapshot(bitmap: Bitmap, targetSize: AlbumArtSnapshotSize): Bitmap {

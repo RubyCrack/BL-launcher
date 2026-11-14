@@ -15,6 +15,7 @@ internal class SpotifyServices private constructor(context: Context) {
         if (artworkDelegate.isInitialized()) artworkDelegate.value.invalidate(profile)
     })
     val library: SpotifyLibraryRepository get() = libraryDelegate.value
+    fun trimArtworkMemory() { if (artworkDelegate.isInitialized()) artworkDelegate.value.trimMemory() }
     companion object {
         @Volatile private var instance: SpotifyServices? = null
         fun get(context: Context): SpotifyServices = instance ?: synchronized(this) {

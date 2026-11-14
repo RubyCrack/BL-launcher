@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.music.artwork
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.media.MediaMetadata
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -19,6 +20,32 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlbumArtConversionFailureTest {
+    @Test fun recycledInputReleasesMetadataAndAllowsAnotherRequest() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val raw = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val metadata = MediaMetadata.Builder().putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build()
+        var attempts = 0
+        val processor = AlbumArtProcessor(workerDispatcher = dispatcher, deliveryDispatcher = dispatcher,
+            processBitmap = { input ->
+                attempts++
+                if (attempts == 1) input.recycle()
+                null
+            })
+        try {
+            processor.sessionArtwork(metadata, null, true, this) { null }
+            runCurrent()
+            val retained = processor.javaClass.getDeclaredField("ultimaCaratulaMetadata").apply { isAccessible = true }
+            assertNull(retained.get(processor))
+            assertFalse(processor.hasSettledArtwork)
+            val replacement = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+            try {
+                processor.artwork(replacement, this)
+                runCurrent()
+                assertEquals(2, attempts)
+            } finally { replacement.recycle() }
+        } finally { processor.reset(); if (!raw.isRecycled) raw.recycle() }
+    }
+
     @Test fun repeatedPublicationsOnlyRetryFailedConversionAfterResetOrBitmapChange() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var attempts = 0
@@ -79,6 +106,77 @@ class AlbumArtConversionFailureTest {
             firstScope.cancel()
             processor.reset()
             bitmap.recycle()
+        }
+    }
+
+    @Test fun clearedWeakReferenceDoesNotReusePreviousArtworkForNewBitmap() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val outputs = mutableListOf<Bitmap>()
+        val processor = AlbumArtProcessor(
+            workerDispatcher = dispatcher,
+            deliveryDispatcher = dispatcher,
+            processBitmap = { input ->
+                input.copy(Bitmap.Config.RGB_565, false)!!.also(outputs::add)
+            }
+        )
+        val first = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val second = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        try {
+            assertNull(processor.artwork(first, this))
+            runCurrent()
+            val firstProcessed = processor.artwork(first, this)
+            assertNotNull(firstProcessed)
+            assertTrue(processor.hasSettledArtwork)
+
+            @Suppress("UNCHECKED_CAST")
+            val rawRef = processor.javaClass.getDeclaredField("ultimaCaratulaRaw")
+                .apply { isAccessible = true }.get(processor) as java.lang.ref.WeakReference<Bitmap>
+            rawRef.clear()
+
+            assertNull(processor.artwork(second, this))
+            runCurrent()
+            val secondProcessed = processor.artwork(second, this)
+            assertNotNull(secondProcessed)
+            assertNotSame(firstProcessed, secondProcessed)
+            assertEquals(2, outputs.size)
+        } finally {
+            processor.reset()
+            outputs.forEach { if (!it.isRecycled) it.recycle() }
+            first.recycle()
+            second.recycle()
+        }
+    }
+
+    @Test fun failedUriLoadSettlesAndClosesJobWithoutRetryingUntilReset() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var loads = 0
+        val processor = AlbumArtProcessor(
+            workerDispatcher = dispatcher,
+            deliveryDispatcher = dispatcher
+        )
+        val uris = listOf("content://player/missing-art")
+        try {
+            assertNull(processor.artwork(null, this, uris) { loads++; null })
+            assertFalse(processor.hasSettledArtwork)
+
+            runCurrent()
+            assertTrue("Failed URI load must close job and settle", processor.hasSettledArtwork)
+            assertNull(processor.javaClass.getDeclaredField("job").apply { isAccessible = true }.get(processor))
+
+            repeat(5) {
+                assertNull(processor.artwork(null, this, uris) { loads++; null })
+                runCurrent()
+            }
+            assertEquals(1, loads)
+
+            processor.reset()
+            assertFalse(processor.hasSettledArtwork)
+            assertNull(processor.artwork(null, this, uris) { loads++; null })
+            runCurrent()
+            assertEquals(2, loads)
+            assertTrue(processor.hasSettledArtwork)
+        } finally {
+            processor.reset()
         }
     }
 }
