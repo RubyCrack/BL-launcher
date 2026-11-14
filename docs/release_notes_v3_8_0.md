@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.011 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.016 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -59,6 +59,7 @@ versionCode: 60
 - **Safety / Fix:** El barrido de agujas de bienvenida (`HomeNeedleSweepController`) exige velocidad confirmada exactamente en 0 km/h; lecturas desconocidas o desconectadas (`null` o `-1`) bloquean el barrido para impedir activaciones accidentales con el vehículo en marcha.
 - **Perf:** Escalonamiento térmico en instrumentación (`CircularGaugeView` y tacómetro) con cadencias de 30 FPS en normal, 20 FPS en `WARM` y 0 FPS en reposo/pausa.
 - **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo sin alterar velocímetro ni RPM.
+- **Perf / STR:** Desacople del renderizado del ordenador de viaje (`renderTrip`) respecto al bucle de telemetría a 20 Hz, cachés sucias (*dirty checks*) en velocidad (`Performance`/`Card`) y lecturas de consumo/autonomía a 1 Hz (`Classic`), pausa inmediata de relojes del salpicadero al pasar a `ACC_OFF` respetando `hostResumed`, limpieza de *listeners* y marquesinas en `HomeCruisePanelController.unbind()`, y guarda de `LayoutParams` sin relayout redundante en `HomeGraphicsQualityStyler`.
 
 ### 🔌 Conectividad y hardware OBD2
 - **Fix:** BLE retira el estado de conexión al cerrar antes del trabajo Binder serializado y descarta callbacks que no pertenecen a la característica/GATT vigente. SPP conserva la cancelación del socket y las escrituras seguras durante el cierre.
@@ -76,6 +77,7 @@ versionCode: 60
 - **Fix:** La inicialización del mapa espera a ACC_ON y Home reconcilia la pausa tras un ciclo rápido de potencia. Los radares visibles se recalculan tras 250 m de desplazamiento y conservan la posición más reciente para las actualizaciones del catálogo.
 - **Mapas — cadencia:** El ticker del marcador usa un único callback cancelable en Main, conservando 20 FPS normales y 5 FPS en modo calmado, inferiores a los límites de 30/20 FPS. Ya no recibe callbacks a la frecuencia de pantalla para descartar después la mayoría. Se conserva el arco corto 355°→5°, con regresión explícita.
 - **Mapas — STR:** ACC_OFF pausa el mapa sin esperar a `Activity.onPause`; el despertar solo reanuda una vista visible y una actividad RESUMED, fuera de marcha atrás. La limpieza de sensores continúa aunque falle el SDK del mapa. Se conserva la pausa existente al abrir otra actividad y la liberación best-effort de la superficie.
+- **Mapas — Perf / Caché:** Eliminación de copias de `Bundle` OEM GNSS en `LocationFusionAdapter` antes de la predicción a 10 Hz, reemplazo de copias `Location` por coordenadas primitivas en `MapRadarOverlayCoordinator`, ejecución directa en `Main` en `RadarOverlayManager` sin salto de corrutina cuando ya se está en el hilo principal, supresión de asignaciones temporales en `NavigationNotificationTextParser` y `RadarOverlayManager.animarRadarCercano`, y limpieza de lecturas/escrituras redundantes en `RadarCacheStore` y `MapStartupPhaseEmitter`.
 - **GPS en túneles:** SEARCHING/sin satélites no crea un anclaje ni modifica el último rumbo o posición fiables. La precisión de 150 m conserva HOLD; WEAK mantiene su mezcla acotada y la predicción conserva su límite de 12 segundos. Fallback y limpieza de superficie ya cumplían y no requieren otra capa.
 - **Clima — red móvil:** Presupuesto monotónico de fallos de 15/30/60 minutos, con jitter de hasta 60 s y máximo de una hora, sin bucles autónomos de reintento. La ausencia de red anunciada por NetworkCapabilities bloquea HTTP; cambios de ubicación y peticiones forzadas no saltan el backoff.
 - **Clima — STR y caché:** ACC_OFF o una nueva revisión de potencia cancela el Call activo. Se comprueba además la revisión antes de publicar, geocodificar y persistir, evitando respuestas que se adelanten al observador. Caché de 24 horas conservada como último dato, GPS monótono con umbral de 10 km y resultados de ciudad obsoletos descartados; modelos y JSON sin cambios.
