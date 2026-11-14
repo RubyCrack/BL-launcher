@@ -93,39 +93,36 @@ internal object OtaUpdater {
                 val releases = cleanCache(context).filter {
                     channel == OtaChannel.BETA || !it.prerelease
                 }.sortedByDescending { it.versionCode }
+                var recovered: OtaState? = null
                 for (release in releases) {
                     val apk = readyFile(context, release)
                     val partial = partialFile(context, release)
-                    val verifiedFile = when {
-                        verifyApk(context, apk, release) -> apk
-                        verifyApk(context, partial, release) -> partial
-                        else -> null
-                    }
+                    val ready = verifyApk(context, apk, release)
+                    val completePartial = !ready && verifyApk(context, partial, release)
                     currentCoroutineContext().ensureActive()
-                    if (verifiedFile != apk) apk.delete()
-                    val resumable = verifiedFile == null &&
-                        ((partial.isFile && partial.length() < release.size) ||
-                            (!partial.exists() && !apk.exists()))
-                    if (verifiedFile == null && !resumable) {
+                    if (ready || completePartial) {
+                        if (completePartial) promotePartial(partial, apk)
+                        recovered = readyState(release)
+                        break
+                    }
+                    apk.delete()
+                    val downloaded = partial.length()
+                    if (partial.isFile && downloaded in 1 until release.size) {
+                        recovered = pausedState(release, downloaded)
+                        break
+                    }
+                    // A metadata-only entry can recover a download stopped before its first byte.
+                    if (!apk.exists() && (!partial.exists() || partial.isFile && downloaded == 0L)) {
+                        if (recovered == null) recovered = pausedState(release, 0L)
+                    } else {
                         removeCachedRelease(context, release.sha256)
-                        continue
                     }
-                    if (verifiedFile == partial) {
-                        require(partial.renameTo(apk)) { "No se pudo recuperar el APK verificado" }
+                }
+                synchronized(channelLock) {
+                    if (recovered != null && !checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
+                        selectedChannel == channel) {
+                        mutableState.value = recovered
                     }
-                    synchronized(channelLock) {
-                        if (!checkInFlight && state.value.phase == OtaState.Phase.IDLE &&
-                            selectedChannel == channel) {
-                            mutableState.value = OtaState(
-                                if (resumable) OtaState.Phase.PAUSED else OtaState.Phase.READY,
-                                if (resumable) "Descarga pausada. Puedes reanudarla."
-                                else "APK verificado. Listo para instalar.",
-                                if (resumable) (partial.length() * 100 / release.size).toInt() else 100,
-                                release
-                            )
-                        }
-                    }
-                    break
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
@@ -139,6 +136,13 @@ internal object OtaUpdater {
             }
         }
     }
+
+    private fun pausedState(release: OtaRelease, downloaded: Long) = OtaState(
+        OtaState.Phase.PAUSED, "Descarga pausada. Puedes reanudarla.", (downloaded * 100 / release.size).toInt(), release
+    )
+
+    private fun readyState(release: OtaRelease) =
+        OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
 
     suspend fun check(context: Context, startupChannel: OtaChannel? = null): OtaState? = withContext(DispatcherProvider.network) {
         val start = synchronized(channelLock) {
@@ -190,12 +194,10 @@ internal object OtaUpdater {
                 }
             }
             currentCoroutineContext().ensureActive()
-            val result = OtaState(
-                phase,
-                if (phase == OtaState.Phase.READY) "APK verificado. Listo para instalar."
-                else "Nueva versión ${release.versionName}${if (release.prerelease) " · Beta" else " · Estable"} disponible.",
-                if (phase == OtaState.Phase.READY) 100 else 0,
-                release
+            val result = if (phase == OtaState.Phase.READY) readyState(release) else OtaState(
+                phase = phase,
+                message = "Nueva versión ${release.versionName}${if (release.prerelease) " · Beta" else " · Estable"} disponible.",
+                release = release
             )
             mutableState.value = result
             result
@@ -283,14 +285,15 @@ internal object OtaUpdater {
             var partialVerified = false
             try {
                 if (paused) error("Descarga pausada")
-                requireDownloadSpace(partial, (release.size - partial.length()).coerceAtLeast(0L))
-                if (partial.length() == release.size) {
-                    cacheMutex.withLock {
-                        if (verifyApk(context, partial, release)) {
-                            partialVerified = true
-                            completeDownload(context, partial, ready, release)
-                            return@withContext
-                        }
+                cacheMutex.withLock {
+                    if (verifyApk(context, ready, release)) {
+                        completeDownload(context, ready, ready, release)
+                        return@withContext
+                    }
+                    if (verifyApk(context, partial, release)) {
+                        partialVerified = true
+                        completeDownload(context, partial, ready, release)
+                        return@withContext
                     }
                 }
                 var offset = partial.length().takeIf { it < release.size } ?: 0L
@@ -379,16 +382,16 @@ internal object OtaUpdater {
             }
         }
 
-    private suspend fun completeDownload(context: Context, partial: File, ready: File, release: OtaRelease) {
+    private suspend fun completeDownload(context: Context, verified: File, ready: File, release: OtaRelease) {
         currentCoroutineContext().ensureActive()
         if (paused) error("Descarga pausada")
         // Persist recovery information before consuming the only verified payload.
         saveReleaseMetadata(context, release)
         currentCoroutineContext().ensureActive()
         if (paused) error("Descarga pausada")
-        require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
+        if (verified != ready) promotePartial(verified, ready)
         pruneOldDownloads(context, release)
-        mutableState.value = OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
+        mutableState.value = readyState(release)
     }
 
     suspend fun verifiedApk(context: Context): File? = withContext(DispatcherProvider.storage) {
@@ -494,7 +497,8 @@ internal object OtaUpdater {
 
     private fun pruneOldDownloads(context: Context, release: OtaRelease) {
         updateDirectory(context).listFiles()?.forEach { file ->
-            if (file.isFile && file.extension == "apk" && file.name != "${release.sha256}.apk") file.delete()
+            if (file.isFile && file.name.endsWith(".apk") && cacheFileName.matches(file.name) &&
+                file.name != "${release.sha256}.apk") file.delete()
         }
     }
     private fun requireDownloadSpace(partial: File, remaining: Long) = require(
@@ -516,6 +520,15 @@ internal object OtaUpdater {
             output.fd.sync()
         }
         require(temp.renameTo(file)) { "No se pudo guardar el estado de actualización" }
+        syncDirectory(file)
+    }
+
+    private fun promotePartial(partial: File, ready: File) {
+        require(partial.renameTo(ready)) { "No se pudo guardar el APK verificado" }
+        syncDirectory(ready)
+    }
+
+    private fun syncDirectory(file: File) {
         val directory = Os.open(file.parent, OsConstants.O_RDONLY, 0)
         try {
             Os.fsync(directory)

@@ -2,7 +2,13 @@ package com.ruben.launcherruby.core.updater
 
 import android.app.Application
 import android.content.ContextWrapper
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.content.pm.SigningInfo
 import android.system.Os
+import io.mockk.every
+import io.mockk.mockk
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -37,7 +43,10 @@ class OtaPartialRecoveryTest {
     class DirectorySyncOs {
         companion object {
             @JvmStatic @Implementation fun open(path: String, flags: Int, mode: Int) = FileDescriptor()
-            @JvmStatic @Implementation fun fsync(fd: FileDescriptor) = Unit
+            var failOnSync = 0
+            @JvmStatic @Implementation fun fsync(fd: FileDescriptor) {
+                if (failOnSync > 0 && --failOnSync == 0) throw java.io.IOException("directory sync failed")
+            }
             @JvmStatic @Implementation fun close(fd: FileDescriptor) = Unit
         }
     }
@@ -78,7 +87,7 @@ class OtaPartialRecoveryTest {
         directory.deleteRecursively()
     }
 
-    private fun saveMetadata() {
+    private fun saveMetadata(release: OtaRelease = this.release) {
         File(cache, "${release.sha256}.json").writeText(JSONObject()
             .put("tag", release.versionName).put("notes", release.notes).put("url", release.apkUrl)
             .put("size", release.size).put("sha256", release.sha256)
@@ -89,6 +98,60 @@ class OtaPartialRecoveryTest {
         setClient(originalClient.newBuilder().addInterceptor {
             throw AssertionError("Restoration must not consult the network")
         }.build())
+    }
+
+    @Test fun recoveryWithActualBytesTakesPriorityOverMetadataAlone() = runBlocking {
+        saveMetadata()
+        saveMetadata(release.copy(sha256 = "b".repeat(64), notes = "versionCode: 100000"))
+        File(cache, "${release.sha256}.part").writeBytes(bytes.copyOf(25000))
+        rejectNetwork()
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(release, state.value.release)
+        assertEquals(25, state.value.progress)
+    }
+
+    @Test fun failedPromotionSyncKeepsPreviousApkAndRetryUsesTheMovedPayload() = runBlocking {
+        val signers = mockk<SigningInfo> {
+            every { apkContentsSigners } returns arrayOf(Signature(byteArrayOf(42)))
+        }
+        val installed = PackageInfo().apply { longVersionCode = 1; signingInfo = signers }
+        val archive = PackageInfo().apply {
+            packageName = context.packageName
+            longVersionCode = release.versionCode
+            signingInfo = signers
+        }
+        val pm = mockk<PackageManager> {
+            every { getPackageInfo(context.packageName, any<Int>()) } returns installed
+            every { getPackageArchiveInfo(any(), any<Int>()) } returns archive
+        }
+        val signedContext = object : ContextWrapper(context) {
+            override fun getPackageManager() = pm
+        }
+        val ready = File(cache, "${release.sha256}.apk")
+        val previous = File(cache, "${"b".repeat(64)}.apk").apply { writeText("previous APK") }
+        File(cache, "${release.sha256}.part").writeBytes(bytes)
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        rejectNetwork()
+
+        DirectorySyncOs.failOnSync = 2 // Persist metadata, then fail to persist the payload rename.
+        try {
+            OtaUpdater.requestDownload { }
+            OtaUpdater.download(signedContext, release.sha256) { }
+            assertEquals(OtaState.Phase.ERROR, state.value.phase)
+            assertTrue(previous.isFile)
+            assertArrayEquals(bytes, ready.readBytes())
+        } finally {
+            DirectorySyncOs.failOnSync = 0
+        }
+
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(signedContext, release.sha256) { }
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertEquals(ready, OtaUpdater.verifiedApk(signedContext))
+        assertFalse(previous.exists())
     }
 
     @Test fun projectedFreeSpaceBelow128MiBRejectsBeforeMetadataOrHttp() = runTest {
