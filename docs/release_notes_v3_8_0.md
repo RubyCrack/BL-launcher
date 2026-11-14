@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.016 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.023 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -20,6 +20,7 @@ versionCode: 60
 - **Feat:** Reanudación offline por cabecera HTTP Range y restauración atómica en pausa tras cortes de contacto o arranques en garajes sin cobertura.
 - **Safety:** Verificación obligatoria de vehículo detenido (`DrivingActionGuard`) y ciclo de vida de actividad (`RESUMED`) antes de abrir el instalador del APK.
 - **Fix:** Persistencia anticipada con `fsync` de metadatos (`<sha256>.json`) en memoria eMMC antes de solicitar bytes del APK.
+- **Fix / Robustez:** En recuperación de descargas interrumpidas tras reinicio o corte de contacto, `OtaUpdater` prioriza los bytes parciales ya descargados sobre metadatos vacíos o sin bytes de versiones más recientes. La promoción atómica de `.part` a `.apk` se protege contra fallos de `syncDirectory`: si el sincronizado de directorio falla, el APK previo permanece intacto en disco y un reintento posterior reutiliza el archivo ya movido sin corromper el instalador.
 - **Fix:** Inmunidad ante fallos de E/S transitorios en metadatos, reteniendo archivos parciales (`.part`) y evitando limpiezas prematuras de caché.
 - **Feat / HMI:** Formateador nativo de notas de versión (`OtaNotesFormatter`) que traduce la descripción de GitHub Releases a texto enriquecido (`Spanned`) eliminando caracteres Markdown crudos (`#`, `---`, `**`, `> [!NOTE]`), limpiando metadatos (`versionCode:`) y aplicando viñetas, negritas, cursivas y cabeceras legibles en pantalla.
 
@@ -72,6 +73,7 @@ versionCode: 60
 - **Feat / Fix:** Ampliación del catálogo GATT BLE para adaptadores vGate iCar Pro BLE 4.0 / VLINK con servicios primarios `18F0` (`2AF0`/`2AF1`) y `FF12` (`FF14`/`FF15`). La selección exige obligatoriamente la presencia del descriptor de notificación CCCD (`0x2902`) antes de vincular la característica RX, previniendo suscripciones fallidas.
 - **Fix:** Sincronización y visibilidad estricta entre hilos para la característica de notificaciones BLE en `BleObdTransport`. `onCharacteristicChanged` valida bajo bloqueo la referencia activa frente al UUID recibido, descartando de forma limpia notificaciones de características no suscritas o callbacks tardíos tras el cierre del transporte.
 - **Perf / Robustez:** Decodificación de PIDs soportados optimizada mediante máscara de bits en una sola pasada (`supportedPidMask`), parser hexadecimal sin asignación de objetos temporales (`parseHexLine`), aislamiento estricto de timeout de escritura hacia el adaptador (`SEND_TIMEOUT`) vs timeout de respuesta de la ECU, serialización de sesiones concurrentes con `Mutex` y cierre asíncrono ordenado de clientes GATT (`awaitClosed`).
+- **Fix (OBD Classic SPP):** Rastreo atómico de operaciones pendientes sobre sockets Bluetooth (`pendingSocketOperations`). `awaitClosed()` y la cancelación asíncrona esperan de forma ordenada a que la creación del socket y el cierre del socket rechazado finalicen por completo antes de notificar la culminación del cierre, evitando carreras de punteros o sockets huérfanos tras fallos de conexión.
 
 ### 🗺️ Sensores, GPS y Navegación
 - **Fix:** La inicialización del mapa espera a ACC_ON y Home reconcilia la pausa tras un ciclo rápido de potencia. Los radares visibles se recalculan tras 250 m de desplazamiento y conservan la posición más reciente para las actualizaciones del catálogo.
@@ -102,6 +104,7 @@ versionCode: 60
 - **Fix:** La exportación USB de CAN y rendimiento verifica la longitud mediante el descriptor si el proveedor SAF omite el tamaño. Informa de la carpeta elegida tras verificar la copia. Los fallos de retención o limpieza del checkpoint conservan el destino confirmado. Si se interrumpe una copia nueva, se intenta retirar el archivo parcial y se conserva el original local. La recuperación CAN reconoce los marcadores por el tipo de evento para que el nombre del destino no altere el estado de la sesión.
 - **Fix:** Exportación directa de trazas de diagnóstico OBD a la carpeta configurada en almacenamiento externo/USB (ej. `canPerf`), homologando el destino con los registros CAN y de rendimiento. Se capturan excepciones de E/S con aviso visual al usuario y fallback asistido mediante selector SAF (`DrivingActionGuard`) si el destino no está disponible.
 - **Fix:** Las exportaciones CAN/SAF y MediaStore verifican la copia antes de reemplazar el destino y conservan el original ante fallos de escritura o limpieza.
+- **Fix (Diagnóstico CAN):** Mecanismo de fijación en memoria (*pinned files*) en `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned`). Los archivos de registro activos, instantáneas de autoguardado en curso y sesiones en proceso de exportación se anclan para impedir que podas concurrentes (`pruneOldLogs`/`pruneAuxiliaryLogs`) o limpiezas de capacidad eliminen archivos mientras el logger aún está escribiendo o emitiendo datos a SAF/USB.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Extracción de curvas cinemáticas en `UiMotionInterpolators` con interpolador automotriz inercial `PathInterpolator(0.2f, 0f, 0f, 1f)` en tacómetro y velocímetro, y `Decelerate` en micro-interacciones táctiles.
