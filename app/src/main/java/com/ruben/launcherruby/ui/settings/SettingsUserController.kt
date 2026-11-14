@@ -18,7 +18,6 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
-import java.io.File
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -87,14 +86,15 @@ class SettingsUserController(
         )
 
     private fun loadProfilePhoto(profileId: String, imageView: ImageView) {
+        applyFallbackIcon(imageView)
         val path = profilePhotoPath(profileId)
-        if (path != null && File(path).exists()) {
-            imageView.imageTintList = null
-            imageView.setPadding(0, 0, 0, 0)
+        if (!path.isNullOrBlank()) {
             loadImage(path, imageView)
-            return
         }
+    }
 
+    private fun applyFallbackIcon(imageView: ImageView) {
+        imageView.setTag(R.id.settings_image_request, null)
         imageView.setPadding(dp(28), dp(28), dp(28), dp(28))
         imageView.imageTintList = ColorStateList.valueOf(Color.WHITE)
         imageView.setImageResource(R.drawable.ic_sidebar_user)

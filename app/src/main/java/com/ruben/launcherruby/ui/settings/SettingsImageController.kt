@@ -53,7 +53,7 @@ class SettingsImageController(
         binding.imgWallpaperPreview.setTag(R.id.settings_image_request, null)
         binding.imgWallpaperPreview.setImageDrawable(null)
         profilePrefs.getNullableString(Prefs.Key.WALLPAPER_PATH)?.let {
-            if (File(it).exists()) loadImageAsync(it, binding.imgWallpaperPreview)
+            loadImageAsync(it, binding.imgWallpaperPreview)
         }
         actualizarSeleccionWallpaper(binding, settingsUiStyler)
         binding.cardWallpaperDefault.setOnClickListener {
@@ -185,8 +185,11 @@ class SettingsImageController(
         imageView.setTag(R.id.settings_image_request, request)
         lifecycleScope.launch {
             val bitmap = decodeSampledBitmap(path)
-            if (!isActivityDestroyed() && imageView.isAttachedToWindow &&
+            if (bitmap != null && !isActivityDestroyed() && imageView.isAttachedToWindow &&
                 imageView.getTag(R.id.settings_image_request) === request) {
+                // Keep caller's fallback icon/tint/padding intact when decode returns null.
+                imageView.imageTintList = null
+                imageView.setPadding(0, 0, 0, 0)
                 imageView.setImageBitmap(bitmap)
             } else {
                 bitmap?.recycle()
@@ -219,6 +222,7 @@ class SettingsImageController(
         var decoded: Bitmap? = null
         try {
             withContext(artworkDispatcher) {
+                if (!File(path).isFile) return@withContext
                 decoded = runCatching {
                     val options = BitmapFactory.Options().apply {
                         inJustDecodeBounds = true
