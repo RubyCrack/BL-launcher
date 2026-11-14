@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import com.ruben.launcherruby.ui.common.UiMotionInterpolators
+import com.ruben.launcherruby.ui.common.UiTypography
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
@@ -154,16 +155,16 @@ class CircularGaugeView @JvmOverloads constructor(
     private val paintValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         color     = Color.WHITE
-        typeface  = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+        typeface  = UiTypography.condensedBold
     }
     private val paintLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface  = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+        typeface  = UiTypography.condensedBold
     }
     private val paintUnit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         color     = Color.GRAY
-        typeface  = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
+        typeface  = UiTypography.condensedNormal
     }
 
     // ── GRÁFICOS Y SHADERS PRECACHEADOS ──────────────────────────────────
@@ -186,7 +187,6 @@ class CircularGaugeView @JvmOverloads constructor(
     private var lastValueInt     = -1
 
     companion object {
-        private const val FONT_CONDENSED = "sans-serif-condensed"
         private const val UNKNOWN_VALUE_TEXT = "--"
 
         // Lerp ease-out frame-rate independent. Sin Math.pow(), sin JNI.
@@ -205,12 +205,13 @@ class CircularGaugeView @JvmOverloads constructor(
     private val calibrationInterpolator = UiMotionInterpolators.automotive
 
     private val calibrationAnimator: ValueAnimator =
-        ValueAnimator.ofFloat(0f, 100f, 0f).apply {
+        ValueAnimator.ofFloat(0f, 1f).apply {
             duration     = 1800
             interpolator = calibrationInterpolator
             addUpdateListener {
                 if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
-                needleValue = it.animatedValue as Float
+                val f = it.animatedFraction
+                needleValue = minValue + (maxValue - minValue) * (if (f <= 0.5f) f * 2f else (1f - f) * 2f)
                 frameScheduler.request()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -407,7 +408,6 @@ class CircularGaugeView @JvmOverloads constructor(
         isCalibrating   = true
         lastFrameTimeNs = 0L
         calibrationAnimator.cancel()
-        calibrationAnimator.setFloatValues(minValue, maxValue, minValue)
         calibrationAnimator.start()
     }
 

@@ -18,7 +18,6 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 /**
  * RadioWaveView v5.7 — Correct FFT + Continuous Frame Scheduling Edition
@@ -107,6 +106,8 @@ class RadioWaveView @JvmOverloads constructor(
 
         private const val THERMAL_TOP_COLOR = 0xFFFF4500.toInt()
         private const val THERMAL_MID_COLOR = 0xFFFFA500.toInt()
+        private val THERMAL_SHADER_POSITIONS = floatArrayOf(0f, 0.4f, 1f)
+        private val NORMAL_SHADER_POSITIONS = floatArrayOf(0f, 0.85f, 1f)
         private const val TAG = "RadioWaveView"
     }
 
@@ -119,6 +120,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
     private val rect = RectF()
     private val hsvTemp = FloatArray(3)
+    private val shaderColors = IntArray(3)
 
     private var barW    = 0f
     private var gap     = 0f
@@ -175,7 +177,7 @@ class RadioWaveView @JvmOverloads constructor(
         detener()
     }
     private val captureSummaryRunnable = Runnable {
-        if (mode == Mode.VISUALIZER && isRenderingVisible()) {
+        if (mode == Mode.VISUALIZER && isRenderingVisible() && CanBusDiagnosticLogger.isAcceptingEvents) {
             CanBusDiagnosticLogger.log(
                 "RADIO_WAVE_FFT frames=" + fftFrameCount.get() +
                     " energyFrames=" + energyFrameCount.get()
@@ -201,8 +203,9 @@ class RadioWaveView @JvmOverloads constructor(
 
     fun setFrameIntervalMs(intervalMs: Long) {
         require(intervalMs > 0L) { "intervalMs must be positive" }
-        if (frameIntervalMs == intervalMs) return
-        frameIntervalMs = intervalMs.coerceAtLeast(DEFAULT_FRAME_INTERVAL_MS)
+        val coerced = intervalMs.coerceAtLeast(DEFAULT_FRAME_INTERVAL_MS)
+        if (frameIntervalMs == coerced) return
+        frameIntervalMs = coerced
         lastDrawTime = 0L
         lastSimFrameTime = 0L
         cancelPendingVisualizerFrame()
@@ -229,32 +232,23 @@ class RadioWaveView @JvmOverloads constructor(
         val h = height.toFloat()
         if (h <= 0f) return
 
-        Color.colorToHSV(baseColor, hsvTemp)
-
-        if (isThermalGlowEnabled) {
-            paint.shader = LinearGradient(
-                0f, 0f, 0f, h,
-                intArrayOf(THERMAL_TOP_COLOR, THERMAL_MID_COLOR, baseColor),
-                floatArrayOf(0f, 0.4f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        val positions = if (isThermalGlowEnabled) {
+            shaderColors[0] = THERMAL_TOP_COLOR
+            shaderColors[1] = THERMAL_MID_COLOR
+            shaderColors[2] = baseColor
+            THERMAL_SHADER_POSITIONS
         } else {
+            Color.colorToHSV(baseColor, hsvTemp)
             hsvTemp[2] = (hsvTemp[2] * 1.2f).coerceAtMost(1f)
-            val colorTop = Color.HSVToColor(255, hsvTemp)
+            shaderColors[0] = Color.HSVToColor(255, hsvTemp)
 
             hsvTemp[1] = (hsvTemp[1] * 1.1f).coerceAtMost(1f)
             hsvTemp[2] = (hsvTemp[2] * 0.7f).coerceAtLeast(0.2f)
-            val colorBottom = Color.HSVToColor(210, hsvTemp)
-
-            val colorEdge = Color.argb(100, 0, 0, 0)
-
-            paint.shader = LinearGradient(
-                0f, 0f, 0f, h,
-                intArrayOf(colorTop, colorBottom, colorEdge),
-                floatArrayOf(0f, 0.85f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            shaderColors[1] = Color.HSVToColor(210, hsvTemp)
+            shaderColors[2] = Color.argb(100, 0, 0, 0)
+            NORMAL_SHADER_POSITIONS
         }
+        paint.shader = LinearGradient(0f, 0f, 0f, h, shaderColors, positions, Shader.TileMode.CLAMP)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

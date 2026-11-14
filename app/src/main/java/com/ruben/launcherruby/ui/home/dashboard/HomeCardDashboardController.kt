@@ -110,6 +110,7 @@ class HomeCardDashboardController(
         views.txtTimeCurrent = binding.txtTimeCurrent
         views.txtTimeTotal = binding.txtTimeTotal
         views.tachoViewCard = binding.tachoViewCard
+        binding.tachoViewCard.setThermalLevel(com.ruben.launcherruby.core.events.LauncherEventBus.health.value.thermalLevel)
         views.safeRouteViewCard = binding.safeRouteViewCard
         views.phoneWidget = binding.phoneWidget
         views.phoneAnimatedBackground = binding.phoneAnimatedBackground

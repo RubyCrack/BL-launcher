@@ -12,7 +12,6 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.graphics.ColorUtils
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.R
-import kotlin.math.abs
 import kotlin.math.sin
 
 /**
@@ -58,7 +57,7 @@ class MiniEqualizerView @JvmOverloads constructor(
     private var frameScheduled = false
     private val frameRunnable = Runnable {
         frameScheduled = false
-        if (!canAnimate()) staticHeights().copyInto(currentHeights)
+        if (!canAnimate()) applyStaticHeights()
         invalidate()
     }
 
@@ -82,11 +81,16 @@ class MiniEqualizerView @JvmOverloads constructor(
     private fun syncAnimation() {
         cancelFrame()
         lastFrameTime = 0L
-        if (!canAnimate()) staticHeights().copyInto(currentHeights)
+        if (!canAnimate()) applyStaticHeights()
         invalidate()
     }
 
     private fun staticHeights() = if (isPlaying) playingStaticHeights else restingHeights
+
+    private fun applyStaticHeights() {
+        val target = staticHeights()
+        if (!currentHeights.contentEquals(target)) target.copyInto(currentHeights)
+    }
 
     private fun scheduleFrame() {
         if (frameScheduled || !canAnimate()) return
@@ -161,24 +165,15 @@ class MiniEqualizerView @JvmOverloads constructor(
         lastFrameTime = now
 
         val animate = canAnimate()
-        if (!animate) staticHeights().copyInto(currentHeights)
-        val t = now / 1000.0
-
-        var needsAnotherFrame = false
-        val lerpFactor = (dt * 14f).coerceIn(0.05f, 0.5f)
-
-        for (i in 0 until BAR_COUNT) {
-            val targetHeight = if (animate && isPlaying) {
+        if (!animate) {
+            applyStaticHeights()
+        } else {
+            val t = now / 1000.0
+            val lerpFactor = (dt * 14f).coerceIn(0.05f, 0.5f)
+            for (i in 0 until BAR_COUNT) {
                 val wave = sin(t * FREQUENCIES[i] + PHASES[i]).toFloat() * 0.5f + 0.5f
-                minBarHeight + (maxBarHeight - minBarHeight) * wave
-            } else {
-                staticHeights()[i]
-            }
-
-            currentHeights[i] += (targetHeight - currentHeights[i]) * lerpFactor
-
-            if (animate && (isPlaying || abs(currentHeights[i] - restingHeights[i]) > 0.3f * density)) {
-                needsAnotherFrame = true
+                val targetHeight = minBarHeight + (maxBarHeight - minBarHeight) * wave
+                currentHeights[i] += (targetHeight - currentHeights[i]) * lerpFactor
             }
         }
 
@@ -197,7 +192,7 @@ class MiniEqualizerView @JvmOverloads constructor(
             canvas.drawRoundRect(barRect, cornerRadius, cornerRadius, barPaint)
         }
 
-        if (needsAnotherFrame) scheduleFrame() else cancelFrame()
+        if (animate) scheduleFrame() else cancelFrame()
     }
 
     override fun onAttachedToWindow() {

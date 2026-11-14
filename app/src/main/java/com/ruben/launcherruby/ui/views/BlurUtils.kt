@@ -63,10 +63,7 @@ object BlurUtils {
             val bounds = Rect(0, 0, size.width, size.height)
             val canvas = Canvas(renderingBitmap)
             canvas.drawColor(BACKDROP_BASE_COLOR)
-            val artworkPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.92f) })
-            }
-            canvas.drawBitmap(original, sourceRect, bounds, artworkPaint)
+            canvas.drawBitmap(original, sourceRect, bounds, ARTWORK_PAINT)
             // Bound every channel to 76, including white artwork under moving metadata/controls.
             canvas.drawColor(SCRIM_COLOR)
             drawScrim(canvas, size.width.toFloat(), size.height.toFloat(), geometry)
@@ -85,20 +82,29 @@ object BlurUtils {
 
     private fun drawScrim(canvas: Canvas, width: Float, height: Float, geometry: HomeMusicBackdropGeometry) {
         val edgeColor = (HomeMusicBackdropRenderingPolicy.edgeFadeAlpha(geometry.profile) shl 24) or
-            (BACKDROP_BASE_COLOR and 0x00FFFFFF)
-        val clear = BACKDROP_BASE_COLOR and 0x00FFFFFF
+            CLEAR_BACKDROP_COLOR
+        vignetteColors[2] = edgeColor
+        vignetteStops[1] = HomeMusicBackdropRenderingPolicy.vignetteCenterStop(geometry.profile)
+        vignetteMatrix.setScale(width * 0.5f, height * 0.5f)
+        vignetteMatrix.postTranslate(width * 0.5f, height * 0.5f)
         // One broad ellipse avoids the rectangular window formed by intersecting edge strips.
-        val shade = RadialGradient(0f, 0f, 1f, intArrayOf(clear, clear, edgeColor),
-            floatArrayOf(0f, HomeMusicBackdropRenderingPolicy.vignetteCenterStop(geometry.profile), 1f), Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(Matrix().apply {
-                setScale(width * 0.5f, height * 0.5f)
-                postTranslate(width * 0.5f, height * 0.5f)
-            })
+        val shade = RadialGradient(0f, 0f, 1f, vignetteColors, vignetteStops, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(vignetteMatrix)
         }
-        canvas.drawRect(0f, 0f, width, height, Paint(Paint.DITHER_FLAG).apply { shader = shade })
+        SCRIM_PAINT.shader = shade
+        canvas.drawRect(0f, 0f, width, height, SCRIM_PAINT)
+        SCRIM_PAINT.shader = null
     }
 
     private const val TAG = "BlurUtils"
     private const val BACKDROP_BASE_COLOR = 0xFF0D0D0D.toInt()
+    private const val CLEAR_BACKDROP_COLOR = BACKDROP_BASE_COLOR and 0x00FFFFFF
     private const val SCRIM_COLOR = HomeMusicBackdropRenderingPolicy.MIN_SCRIM_ALPHA shl 24
+    private val ARTWORK_PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.92f) })
+    }
+    private val SCRIM_PAINT = Paint(Paint.DITHER_FLAG)
+    private val vignetteMatrix = Matrix()
+    private val vignetteColors = intArrayOf(CLEAR_BACKDROP_COLOR, CLEAR_BACKDROP_COLOR, 0)
+    private val vignetteStops = floatArrayOf(0f, 0.5f, 1f)
 }

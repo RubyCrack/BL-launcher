@@ -34,16 +34,16 @@ internal class HomeNeedleSweepController(
             interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
                 if (!canAnimate() || !ValueAnimator.areAnimatorsEnabled()) { cancelAndRestore(); return@addUpdateListener }
-                val fraction = animator.animatedValue as Float
+                val fraction = animator.animatedFraction
                 applyValues((MAX_RPM * fraction).toInt(), currentReading()?.speed ?: 0)
             }
         }
-        val sweepDown = ValueAnimator.ofFloat(1f, 0f).apply {
+        val sweepDown = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = SWEEP_DOWN_DURATION_MS
             interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
                 if (!canAnimate() || !ValueAnimator.areAnimatorsEnabled()) { cancelAndRestore(); return@addUpdateListener }
-                val fraction = animator.animatedValue as Float
+                val fraction = 1f - animator.animatedFraction
                 val reading = currentReading()
                 val rpm = (MAX_RPM * fraction).toInt().coerceAtLeast(reading?.rpm ?: 0)
                 applyValues(rpm, reading?.speed ?: 0)

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.views
 
 import android.animation.ValueAnimator
 import com.ruben.launcherruby.ui.common.UiMotionInterpolators
+import com.ruben.launcherruby.ui.common.UiTypography
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,7 +10,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
@@ -61,17 +61,17 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private val scaleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = SCALE_TEXT_COLOR
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+        typeface = UiTypography.condensedBold
     }
     private val valueTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+        typeface = UiTypography.condensedBold
     }
     private val unitTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = UNIT_TEXT_COLOR
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
+        typeface = UiTypography.condensedNormal
     }
 
     // ── Subtle Compass Tape Paints ───────────────────────────────────────
@@ -83,12 +83,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private val compassTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(FONT_CONDENSED, Typeface.NORMAL)
+        typeface = UiTypography.condensedNormal
     }
     private val compassNorthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(FONT_CONDENSED, Typeface.BOLD)
+        typeface = UiTypography.condensedBold
     }
     private val zenithPointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accentColor
@@ -153,6 +153,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     fun setMotionActive(active: Boolean) {
         motionActive = active
         if (isAttachedToWindow) syncMotionVisibility()
+        if (active && frameIntervalMs == null) frameScheduler.request()
     }
 
     private fun canRender(): Boolean =
@@ -249,15 +250,13 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             return
         }
 
-        speedAnimator = ValueAnimator.ofFloat(
-            decision.fromFraction,
-            decision.toFraction,
-        ).apply {
+        speedAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = decision.durationMs
             interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
                 if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
-                renderedNeedleFraction = animator.animatedValue as Float
+                renderedNeedleFraction = decision.fromFraction +
+                    (decision.toFraction - decision.fromFraction) * animator.animatedFraction
                 frameScheduler.request()
             }
             start()
@@ -349,18 +348,16 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         // 5. Speed Needle
         canvas.save()
         canvas.clipOutRect(readoutBounds)
-        canvas.save()
         canvas.rotate(
             ARC_START_DEGREES + ARC_SWEEP_DEGREES * renderedNeedleFraction,
             centerX,
             centerY,
         )
         drawNeedle(canvas)
-        canvas.restore()
-
-        // 6. Hub, Digital Speed ("0") and Unit ("km/h") comfortably below scale labels
         canvas.drawCircle(centerX, centerY, hubRadius, hubPaint)
         canvas.restore()
+
+        // 6. Digital Speed ("0") and Unit ("km/h") comfortably below scale labels
         canvas.drawText(displayText, centerX, valueBaseline, valueTextPaint)
         canvas.drawText(unitText, centerX, unitBaseline, unitTextPaint)
     }
@@ -543,7 +540,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
     private companion object {
         private const val PREVIEW_SPEED_KMH = 56
-        private const val FONT_CONDENSED = "sans-serif-condensed"
 
         private const val ARC_START_DEGREES = 180f
         private const val ARC_SWEEP_DEGREES = 180f

@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import com.ruben.launcherruby.ui.common.UiMotionInterpolators
+import com.ruben.launcherruby.ui.common.UiTypography
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
@@ -101,9 +102,6 @@ class AngularTachoView @JvmOverloads constructor(
             invalidate()
         }
 
-    // Throttle de entrada — 20 Hz máximo desde CAN PSA
-    private var lastRpmUpdate = 0L
-
     // ── Paths ─────────────────────────────────────────────────────────────
     private val pathTrack   = Path()
     private val pathFill    = Path()
@@ -118,7 +116,6 @@ class AngularTachoView @JvmOverloads constructor(
     private var lastFillLen   = 0f   // para detectar cambio efectivo de longitud
 
     private val measureMain = PathMeasure()
-    private val measureRed  = PathMeasure()
 
     // ── Geometría precalculada en buildGeometry ───────────────────────────
     private var density      = 1f
@@ -154,11 +151,6 @@ class AngularTachoView @JvmOverloads constructor(
     private var labelR = 0
     private var labelG = 0
     private var labelB = 0
-
-    // ── Tipografía — lazy: solo se crea si buildGeometry se llama ────────
-    private val tfBold: Typeface by lazy {
-        Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    }
 
     // ── Paints ────────────────────────────────────────────────────────────
     private val paintTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -199,14 +191,14 @@ class AngularTachoView @JvmOverloads constructor(
 
     // FIX-G (v14.0): dos instancias de Paint separadas para normal e highlighted.
     private val paintNumberNormal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER; color = COLOR_LABEL
+        textAlign = Paint.Align.CENTER; color = COLOR_LABEL; typeface = UiTypography.condensedBold
     }
     private val paintNumberHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
+        textAlign = Paint.Align.CENTER; typeface = UiTypography.condensedBold
     }
 
     private val paintSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.RIGHT; color = COLOR_SUB
+        textAlign = Paint.Align.RIGHT; color = COLOR_SUB; typeface = UiTypography.condensedBold
     }
 
     // ── Animadores ────────────────────────────────────────────────────────
@@ -221,13 +213,13 @@ class AngularTachoView @JvmOverloads constructor(
     private val smoothInterpolator = UiMotionInterpolators.automotive
 
     // FIX-A (v14.0): calibrationAnimator como campo de clase; nunca se alloca dos veces.
-    private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, MAX_RPM, 0f).apply {
+    private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration     = 1800L
         interpolator = smoothInterpolator
         addUpdateListener {
             if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
-            val newRpm = it.animatedValue as Float
-            rpmDisplay = newRpm
+            val f = it.animatedFraction
+            rpmDisplay = (if (f <= 0.5f) f * 2f else (1f - f) * 2f) * MAX_RPM
             // FIX-J (v14.2): ídem para calibración.
             fillPathDirty = true
             frameScheduler.request()
@@ -259,7 +251,6 @@ class AngularTachoView @JvmOverloads constructor(
         if (!canAnimate() || !demoAllowed) return
         calibrationStarted = true
         calibrationAnimator.cancel()
-        calibrationAnimator.setFloatValues(0f, MAX_RPM, 0f)
         calibrationAnimator.start()
     }
 
@@ -342,7 +333,6 @@ class AngularTachoView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        applyLayerTypeForState()
         syncMotionVisibility()
     }
 
@@ -400,13 +390,9 @@ class AngularTachoView @JvmOverloads constructor(
         textSizeNormal    = 24f * d
         textSizeHighlight = 28f * d
 
-        paintNumberNormal.typeface    = tfBold
         paintNumberNormal.textSize    = textSizeNormal
-        paintNumberHighlight.typeface = tfBold
         paintNumberHighlight.textSize = textSizeHighlight
-
-        paintSub.typeface  = tfBold
-        paintSub.textSize  = 13f * d
+        paintSub.textSize             = 13f * d
 
         // Shaders de glow pre-generados (centro en 0,0; canvas.translate en onDraw)
         glowShaderWhite = RadialGradient(
@@ -435,16 +421,17 @@ class AngularTachoView @JvmOverloads constructor(
         val pt4x = w - padX;  val pt4y = topM + 30f * d
 
         val r = 12f * d
-
-        fun blend(ax: Float, ay: Float, bx: Float, by: Float): Pair<Float, Float> {
-            val l = hypot(bx - ax, by - ay)
-            return Pair(ax + (bx - ax) / l * r, ay + (by - ay) / l * r)
-        }
-
-        val (c1sX, c1sY) = blend(pt2x, pt2y, pt1x, pt1y)
-        val (c1eX, c1eY) = blend(pt2x, pt2y, pt3x, pt3y)
-        val (c2sX, c2sY) = blend(pt3x, pt3y, pt2x, pt2y)
-        val (c2eX, c2eY) = blend(pt3x, pt3y, pt4x, pt4y)
+        val len1 = hypot(pt1x - pt2x, pt1y - pt2y)
+        val c1sX = pt2x + (pt1x - pt2x) / len1 * r
+        val c1sY = pt2y + (pt1y - pt2y) / len1 * r
+        val len2 = hypot(pt3x - pt2x, pt3y - pt2y)
+        val c1eX = pt2x + (pt3x - pt2x) / len2 * r
+        val c1eY = pt2y + (pt3y - pt2y) / len2 * r
+        val c2sX = pt3x + (pt2x - pt3x) / len2 * r
+        val c2sY = pt3y + (pt2y - pt3y) / len2 * r
+        val len3 = hypot(pt4x - pt3x, pt4y - pt3y)
+        val c2eX = pt3x + (pt4x - pt3x) / len3 * r
+        val c2eY = pt3y + (pt4y - pt3y) / len3 * r
 
         pathTrack.reset()
         pathTrack.moveTo(pt1x, pt1y)
@@ -460,7 +447,6 @@ class AngularTachoView @JvmOverloads constructor(
 
         pathRedZone.reset()
         measureMain.getSegment(totalLen * (REDLINE_RPM / MAX_RPM), totalLen, pathRedZone, true)
-        measureRed.setPath(pathRedZone, false)
 
         val tmpPos = FloatArray(2)
 
@@ -697,18 +683,10 @@ class AngularTachoView @JvmOverloads constructor(
         else               -> COLOR_WHITE
     }
 
-    // FIX-A (v13): LayerType — siempre LAYER_TYPE_NONE para vista dinámica
-    private fun applyLayerTypeForState() {
-        if (layerType != LAYER_TYPE_NONE) {
-            setLayerType(LAYER_TYPE_NONE, null)
-        }
-    }
-
     private fun startDemoMode() {
         if (!canAnimate() || !demoAllowed || rpmTarget != 0f || demoActive) return
         calibrationStarted = true
         demoActive = true
-        applyLayerTypeForState()
         // FIX-H (v14.0): reutiliza smoothInterpolator.
         demoAnimator = ValueAnimator.ofFloat(0f, 2500f, 1500f, 4800f, 800f).apply {
             duration     = 6_000L
@@ -729,6 +707,5 @@ class AngularTachoView @JvmOverloads constructor(
         demoActive = false
         demoAnimator?.cancel()
         demoAnimator = null
-        applyLayerTypeForState()
     }
 }

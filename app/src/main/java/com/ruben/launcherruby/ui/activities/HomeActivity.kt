@@ -52,6 +52,7 @@ import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTran
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
@@ -490,6 +491,7 @@ class HomeActivity : AppCompatActivity() {
                 dashboardCoordinator.cancelNeedleSweepIfRestricted()
                 dashboardCoordinator.classicDashboard?.setThermalLevel(level)
                 dashboardCoordinator.perfDashboard?.setThermalLevel(level)
+                views.tachoViewCard?.setThermalLevel(level)
                 mediaCoordinator.vinylController.setThermalLevel(level)
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.setThermalLevel(level)
@@ -637,6 +639,7 @@ class HomeActivity : AppCompatActivity() {
         mapManager?.bajaMemoria()
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             AppIconCache.trim()
+            SpotifyServices.get(applicationContext).trimArtworkMemory()
             mediaCoordinator.albumArtController.onTrimMemory()
         }
     }
@@ -646,6 +649,7 @@ class HomeActivity : AppCompatActivity() {
         if (!dashboardCoordinator.isAttached) return
         mapManager?.bajaMemoria()
         AppIconCache.trim()
+        SpotifyServices.get(applicationContext).trimArtworkMemory()
         mediaCoordinator.albumArtController.onLowMemory()
     }
 

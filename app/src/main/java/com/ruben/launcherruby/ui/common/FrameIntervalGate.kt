@@ -4,15 +4,14 @@ internal class FrameIntervalGate(
     minIntervalMs: Long
 ) {
     private var minIntervalMs = minIntervalMs
-    private var lastFrameMs: Long? = null
+    private var lastFrameMs: Long = Long.MIN_VALUE
 
     init {
         require(minIntervalMs > 0L) { "minIntervalMs must be positive" }
     }
 
     fun shouldRun(nowMs: Long): Boolean {
-        val previous = lastFrameMs
-        if (previous == null || nowMs < previous || nowMs - previous >= minIntervalMs) {
+        if (delayUntilNextFrame(nowMs) == 0L) {
             lastFrameMs = nowMs
             return true
         }
@@ -20,12 +19,12 @@ internal class FrameIntervalGate(
     }
 
     fun reset() {
-        lastFrameMs = null
+        lastFrameMs = Long.MIN_VALUE
     }
 
     fun delayUntilNextFrame(nowMs: Long): Long {
-        val previous = lastFrameMs ?: return 0L
-        if (nowMs < previous) return 0L
+        val previous = lastFrameMs
+        if (previous == Long.MIN_VALUE || nowMs < previous) return 0L
         return (minIntervalMs - (nowMs - previous)).coerceAtLeast(0L)
     }
 

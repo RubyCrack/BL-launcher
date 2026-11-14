@@ -9,9 +9,9 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
+import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import com.ruben.launcherruby.ui.home.dashboard.SafeRouteRadarPresentation
 
 class SafeRouteView @JvmOverloads constructor(
@@ -29,13 +29,10 @@ class SafeRouteView @JvmOverloads constructor(
     )
     private var radarPrimaryText = radarPresentation.primaryText
     private var radarSecondaryText = ""
-    private var canLogActive = false
-    private var perfLogActive = false
-    private var fpsLogActive = false
     private var logBadgeState = SafeRouteLogBadgeState.resolve(false, false, false)
     private var rangeVisible = true
     private var rangeKm = UNKNOWN_RANGE_KM
-    private var rangeText = ""
+    private var rangeText = "-- km"
     private var rangeTextWidth = 0f
     private var compact = false
 
@@ -50,9 +47,8 @@ class SafeRouteView @JvmOverloads constructor(
     private var downInBadge = false
 
     private var density = resources.displayMetrics.density
-    private var badgeHalfWidth = 50f * density
-    private var badgeHalfHeight = 13f * density
-    private var badgeRadius = 13f * density
+    private var drawnBadgeBounds = SafeRouteBadgeBounds.resolve(0f, 0f, density, compact = false)
+    private var cachedTouchBounds: SafeRouteBadgeBounds? = null
 
     // ── Animation & State Feedback ───────────────────────────────────────
     private var currentBadgeColor = COLOR_IDLE
@@ -101,6 +97,7 @@ class SafeRouteView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
+        rangeTextWidth = paintRangeText.measureText(rangeText)
     }
 
     override fun performClick(): Boolean {
@@ -111,10 +108,10 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val bounds = SafeRouteBadgeBounds.resolve(
+        val bounds = cachedTouchBounds ?: SafeRouteBadgeBounds.resolve(
             width.toFloat(), height.toFloat(), density, compact,
             touchPadding = LOG_BADGE_TOUCH_PADDING_DP * density
-        )
+        ).also { cachedTouchBounds = it }
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 downInBadge = bounds.contains(event.x, event.y)
@@ -147,11 +144,17 @@ class SafeRouteView @JvmOverloads constructor(
     private fun animateBadgePress(pressed: Boolean) {
         badgeScaleAnimator?.cancel()
         val target = if (pressed) 0.90f else 1f
-        badgeScaleAnimator = ValueAnimator.ofFloat(badgeScale, target).apply {
+        if (!isAttachedToWindow || !isShown || !ValueAnimator.areAnimatorsEnabled()) {
+            badgeScale = target
+            invalidate()
+            return
+        }
+        val startScale = badgeScale
+        badgeScaleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (pressed) 100L else 200L
-            interpolator = DecelerateInterpolator()
+            interpolator = UiMotionInterpolators.decelerate
             addUpdateListener { anim ->
-                badgeScale = anim.animatedValue as Float
+                badgeScale = startScale + (target - startScale) * anim.animatedFraction
                 invalidate()
             }
             start()
@@ -202,9 +205,6 @@ class SafeRouteView @JvmOverloads constructor(
             positionFresh = positionFresh
         )
         this.radarAhead = radarAhead
-        this.canLogActive = canLogActive
-        this.perfLogActive = perfLogActive
-        this.fpsLogActive = fpsLogActive
 
         val nextBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive, combinedPhase)
         if (nextBadgeState != logBadgeState) {
@@ -213,9 +213,11 @@ class SafeRouteView @JvmOverloads constructor(
             currentBadgeColor = resolveBadgeColor(nextBadgeState.tone)
         }
 
-        this.rangeKm = rangeKm
+        if (this.rangeKm != rangeKm) {
+            this.rangeKm = rangeKm
+            updateRangeText()
+        }
         updateRadarText()
-        updateRangeText()
         updateContentDescription()
         invalidate()
     }
@@ -229,6 +231,13 @@ class SafeRouteView @JvmOverloads constructor(
     private fun animateBadgeStateChange(next: SafeRouteLogBadgeState) {
         val targetColor = resolveBadgeColor(next.tone)
         badgeColorAnimator?.cancel()
+        badgeScaleAnimator?.cancel()
+        logBadgeState = next
+        if (!isAttachedToWindow || !isShown || !ValueAnimator.areAnimatorsEnabled()) {
+            currentBadgeColor = targetColor
+            badgeScale = 1f
+            return
+        }
         badgeColorAnimator = ValueAnimator.ofArgb(currentBadgeColor, targetColor).apply {
             duration = 260L
             addUpdateListener { anim ->
@@ -238,17 +247,15 @@ class SafeRouteView @JvmOverloads constructor(
             start()
         }
 
-        badgeScaleAnimator?.cancel()
         badgeScaleAnimator = ValueAnimator.ofFloat(1f, 1.14f, 1f).apply {
             duration = 320L
-            interpolator = OvershootInterpolator(2.5f)
+            interpolator = BADGE_OVERSHOOT_INTERPOLATOR
             addUpdateListener { anim ->
                 badgeScale = anim.animatedValue as Float
                 invalidate()
             }
             start()
         }
-        logBadgeState = next
     }
 
     fun setRangeVisible(visible: Boolean) {
@@ -288,9 +295,11 @@ class SafeRouteView @JvmOverloads constructor(
         paintRangeStroke.strokeWidth = if (compact) 1.2f * density else 1.5f * density
         updateRadarText()
         updateRangeText()
-        badgeHalfWidth = if (compact) 44f * density else 66f * density
-        badgeHalfHeight = if (compact) 10f * density else 14f * density
-        badgeRadius = if (compact) 10f * density else 14f * density
+        drawnBadgeBounds = SafeRouteBadgeBounds.resolve(w.toFloat(), h.toFloat(), density, compact)
+        cachedTouchBounds = SafeRouteBadgeBounds.resolve(
+            w.toFloat(), h.toFloat(), density, compact,
+            touchPadding = LOG_BADGE_TOUCH_PADDING_DP * density
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -309,7 +318,6 @@ class SafeRouteView @JvmOverloads constructor(
         if (radarPresentation.hasRadar) {
             paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
             canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
-            paintValue.color = Color.WHITE
 
             paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
             canvas.drawText(if (radarAhead) "▲ DELANTE" else "CERCANO", cx, centerY + 15f * d, paintSub)
@@ -319,10 +327,9 @@ class SafeRouteView @JvmOverloads constructor(
         } else {
             paintValue.color = COLOR_SUB
             canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
-            paintValue.color = Color.WHITE
         }
 
-        drawBadge(canvas, w * 0.80f, centerY - 2f * d)
+        drawBadge(canvas)
         drawRange(canvas, w * 0.80f, centerY + 28f * d)
     }
 
@@ -351,14 +358,11 @@ class SafeRouteView @JvmOverloads constructor(
             val valY = (h * 0.42f).coerceIn(68f * d, 92f * d)
             paintValue.color = COLOR_SUB
             canvas.drawText(radarPrimaryText, cx, valY, paintValue)
-            paintValue.color = Color.WHITE
         }
 
         val rangeY = (h * 0.67f).coerceIn(108f * d, 146f * d)
         drawRange(canvas, cx, rangeY)
-
-        val badgeY = h - (30f * d).coerceAtMost(h * 0.18f)
-        drawBadge(canvas, cx, badgeY)
+        drawBadge(canvas)
     }
 
     private fun drawRange(canvas: Canvas, centerX: Float, centerY: Float) {
@@ -369,12 +373,7 @@ class SafeRouteView @JvmOverloads constructor(
         val batteryHeight = if (compact) 12f * d else 16f * d
         val capWidth = if (compact) 2.5f * d else 3.5f * d
         val gap = if (compact) 6f * d else 8f * d
-        val displayText = if (rangeText.isEmpty()) "-- km" else rangeText
-        val textWidth = if (rangeText.isEmpty()) {
-            paintRangeText.measureText(displayText)
-        } else {
-            rangeTextWidth
-        }
+        val textWidth = rangeTextWidth
         val totalWidth = batteryWidth + capWidth + gap + textWidth
         val left = centerX - totalWidth / 2f
         val top = centerY - batteryHeight / 2f
@@ -383,7 +382,6 @@ class SafeRouteView @JvmOverloads constructor(
         val fillInset = if (compact) 2f * d else 3f * d
         val fillLevel = if (valid) (rangeKm / RANGE_VISUAL_FULL_KM).coerceIn(RANGE_VISUAL_MIN_FILL, 1f) else 0f
 
-        paintRangeStroke.color = COLOR_SUB_DIM
         canvas.drawRoundRect(left, top, right, bottom, 4f * d, 4f * d, paintRangeStroke)
         canvas.drawRoundRect(
             right + 1f * d,
@@ -412,7 +410,7 @@ class SafeRouteView @JvmOverloads constructor(
         }
 
         paintRangeText.color = if (valid) Color.WHITE else COLOR_SUB_DIM
-        canvas.drawText(displayText, right + capWidth + gap + textWidth / 2f, centerY + 5.5f * d, paintRangeText)
+        canvas.drawText(rangeText, right + capWidth + gap + textWidth / 2f, centerY + 5.5f * d, paintRangeText)
     }
 
     private fun updateRadarText() {
@@ -436,21 +434,24 @@ class SafeRouteView @JvmOverloads constructor(
         } ?: ""
     }
 
-    private fun drawBadge(canvas: Canvas, centerX: Float, centerY: Float) {
-        val d = density
+    private fun drawBadge(canvas: Canvas) {
+        val bounds = drawnBadgeBounds
+        val centerX = bounds.centerX
+        val centerY = bounds.centerY
+        val radius = bounds.halfHeight
         canvas.save()
         canvas.scale(badgeScale, badgeScale, centerX, centerY)
         paintBadge.color = currentBadgeColor
         canvas.drawRoundRect(
-            centerX - badgeHalfWidth,
-            centerY - badgeHalfHeight,
-            centerX + badgeHalfWidth,
-            centerY + badgeHalfHeight,
-            badgeRadius,
-            badgeRadius,
+            centerX - bounds.halfWidth,
+            centerY - bounds.halfHeight,
+            centerX + bounds.halfWidth,
+            centerY + bounds.halfHeight,
+            radius,
+            radius,
             paintBadge
         )
-        canvas.drawText(logBadgeState.label, centerX, centerY + 5f * d, paintBadgeText)
+        canvas.drawText(logBadgeState.label, centerX, centerY + 5f * density, paintBadgeText)
         canvas.restore()
     }
 
@@ -476,6 +477,7 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private companion object {
+        private val BADGE_OVERSHOOT_INTERPOLATOR = OvershootInterpolator(2.5f)
         private const val COLOR_SUB = 0xB3FFFFFF.toInt()      // 70% — contraste para sol
         private const val COLOR_SUB_DIM = 0x88FFFFFF.toInt()  // 53% — nombre del radar, secundario
         private const val COLOR_ACTIVE = 0xFF4CAF50.toInt()

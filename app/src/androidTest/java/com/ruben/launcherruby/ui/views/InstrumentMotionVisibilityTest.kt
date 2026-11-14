@@ -192,20 +192,20 @@ class InstrumentMotionVisibilityTest {
                 assertEquals("Repeated requests must retain one frame deadline", admittedAt, lastFrame.get(gate))
                 assertEquals(if (view is ClassicSpeedometerView) 34L else 33L, gate.delayUntilNextFrame(admittedAt))
                 parent.visibility = View.GONE
-                assertNull(lastFrame.get(gate))
+                assertEquals(Long.MIN_VALUE, lastFrame.get(gate))
             }
             SystemClock.sleep(80L)
             instrumentation.runOnMainSync {
-                assertNull("Hidden queued delivery must stay cancelled", lastFrame.get(gate))
+                assertEquals("Hidden queued delivery must stay cancelled", Long.MIN_VALUE, lastFrame.get(gate))
                 parent.visibility = View.VISIBLE
                 scheduler.request()
-                assertNotNull(lastFrame.get(gate))
+                assertNotEquals(Long.MIN_VALUE, lastFrame.get(gate))
                 parent.removeView(view)
-                assertNull(lastFrame.get(gate))
+                assertEquals(Long.MIN_VALUE, lastFrame.get(gate))
             }
             SystemClock.sleep(80L)
             instrumentation.runOnMainSync {
-                assertNull("Detached view must not rearm its frame callback", lastFrame.get(gate))
+                assertEquals("Detached view must not rearm its frame callback", Long.MIN_VALUE, lastFrame.get(gate))
             }
         }
     }
