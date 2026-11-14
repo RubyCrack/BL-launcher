@@ -5,16 +5,31 @@ internal object LocationFusionSpeedResolver {
     fun resolve(
         canSample: SpeedSample?,
         gpsSample: SpeedSample?,
-        nowMs: Long
+        nowMs: Long,
+        canMaxAgeMs: Long = CAN_SPEED_MAX_AGE_MS,
+        gpsMaxAgeMs: Long = GPS_SPEED_MAX_AGE_MS
     ): SpeedSample? {
-        return canSample.takeIf { it.isFresh(SpeedSource.CAN, nowMs, CAN_SPEED_MAX_AGE_MS) }
-            ?: gpsSample.takeIf { it.isFresh(SpeedSource.GPS, nowMs, GPS_SPEED_MAX_AGE_MS) }
+        return canSample.takeIf { it.isFresh(SpeedSource.CAN, nowMs, canMaxAgeMs) }
+            ?: gpsSample.takeIf { it.isFresh(SpeedSource.GPS, nowMs, gpsMaxAgeMs) }
     }
 
     fun gpsSampledAtMs(elapsedRealtimeNanos: Long, nowMs: Long): Long {
         if (elapsedRealtimeNanos <= 0L) return 0L
         val sampledAtMs = elapsedRealtimeNanos / NANOS_PER_MILLISECOND
         return sampledAtMs.takeIf { it in 1..nowMs } ?: 0L
+    }
+
+    fun isFresh(
+        sample: SpeedSample,
+        nowMs: Long,
+        canMaxAgeMs: Long = CAN_SPEED_MAX_AGE_MS,
+        gpsMaxAgeMs: Long = GPS_SPEED_MAX_AGE_MS
+    ): Boolean {
+        val maxAgeMs = when (sample.source) {
+            SpeedSource.CAN -> canMaxAgeMs
+            SpeedSource.GPS -> gpsMaxAgeMs
+        }
+        return sample.isFresh(sample.source, nowMs, maxAgeMs)
     }
 
     private fun SpeedSample?.isFresh(
@@ -29,7 +44,7 @@ internal object LocationFusionSpeedResolver {
             ageMs in 0..maxAgeMs
     }
 
-    private const val CAN_SPEED_MAX_AGE_MS = 1_500L
-    private const val GPS_SPEED_MAX_AGE_MS = 2_000L
+    const val CAN_SPEED_MAX_AGE_MS = 1_500L
+    const val GPS_SPEED_MAX_AGE_MS = 2_000L
     private const val NANOS_PER_MILLISECOND = 1_000_000L
 }

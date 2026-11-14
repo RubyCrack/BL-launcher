@@ -189,10 +189,10 @@ internal class RadarCacheStore(
     }
 
     private fun decode(file: File): List<RadarCacheZone>? {
-        if (!file.isFile || file.length() <= 0L || file.length() > MAX_CACHE_FILE_BYTES) return null
+        val length = file.length()
+        if (!file.isFile || length <= 0L || length > MAX_CACHE_FILE_BYTES) return null
         return runCatching {
             val text = file.inputStream().bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-            if (text.toByteArray(StandardCharsets.UTF_8).size > MAX_CACHE_FILE_BYTES) return null
             RadarCacheJson.decode(text)
         }.getOrNull()
     }

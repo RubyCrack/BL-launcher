@@ -142,7 +142,7 @@ internal object NavigationNotificationTextParser {
     private fun isKnownAlert(value: String): Boolean =
         KNOWN_ALERT.containsMatchIn(value) || KNOWN_ALERT_LABEL.matches(value)
 
-    private fun isExplicitArrival(value: String): Boolean = value.lowercase().containsAny(
+    private fun isExplicitArrival(value: String): Boolean = value.containsAny(
         "has llegado",
         "hemos llegado",
         "llegaste a tu destino",
@@ -151,7 +151,8 @@ internal object NavigationNotificationTextParser {
         "arrived at your destination"
     )
 
-    private fun String.containsAny(vararg needles: String): Boolean = needles.any { this.contains(it) }
+    private fun String.containsAny(vararg needles: String): Boolean =
+        needles.any { this.contains(it, ignoreCase = true) }
     private fun String.normalizeSpaces(): String = replace(SPACES, " ").trim()
     private fun letterCount(value: String): Int = value.count(Char::isLetter)
 

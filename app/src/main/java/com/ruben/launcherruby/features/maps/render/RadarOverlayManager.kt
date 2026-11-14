@@ -156,18 +156,25 @@ class RadarOverlayManager(private val context: Context) {
         if (liberado.get()) return
 
         updateJob?.cancel()
-        updateJob = scope.launch {
-            withContext(DispatcherProvider.mainImmediate) {
-                if (liberado.get()) return@withContext
-                attachedMap = WeakReference(map)
-                latestRecords = nuevos.toList()
-                if (icono == null) {
-                    loadRadarIcon()
-                    return@withContext
-                }
-                aplicarDiffEnMain(map, latestRecords)
-            }
+        updateJob = null
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyUpdateOnMain(map, nuevos)
+            return
         }
+        updateJob = scope.launch(DispatcherProvider.mainImmediate) {
+            if (liberado.get()) return@launch
+            applyUpdateOnMain(map, nuevos)
+        }
+    }
+
+    private fun applyUpdateOnMain(map: GoogleMap, nuevos: List<RadarRecord>) {
+        attachedMap = WeakReference(map)
+        latestRecords = nuevos.toList()
+        if (icono == null) {
+            loadRadarIcon()
+            return
+        }
+        aplicarDiffEnMain(map, latestRecords)
     }
 
     /**
@@ -339,22 +346,8 @@ class RadarOverlayManager(private val context: Context) {
 
     fun animarRadarCercano(map: GoogleMap, location: Location) {
         if (liberado.get() || marcadores.isEmpty() || !animacionesDecorativas) return
-        val nearest = findNearestRippleRadar(location) ?: run {
-            clearRadarRipple()
-            return
-        }
-        if (currentRippleRadarId == nearest.id && rippleCircle != null) return
-
-        clearRadarRipple()
-        currentRippleRadarId = nearest.id
-        rippleCircle = createRippleCircle(map, nearest.position)
-        startRippleAnimator()
-    }
-
-    private data class NearbyRippleRadar(val id: Long, val position: LatLng)
-
-    private fun findNearestRippleRadar(location: Location): NearbyRippleRadar? {
-        var nearest: NearbyRippleRadar? = null
+        var nearestId = -1L
+        var nearestPos: LatLng? = null
         var minimumDistance = Double.MAX_VALUE
         val latitude = location.latitude
         val longitude = location.longitude
@@ -365,10 +358,20 @@ class RadarOverlayManager(private val context: Context) {
             val dist = (if (dLat < 0) -dLat else dLat) + (if (dLng < 0) -dLng else dLng)
             if (isCloserRadar(dist, minimumDistance, RADAR_RIPPLE_MAX_DISTANCE_DEG)) {
                 minimumDistance = dist
-                nearest = NearbyRippleRadar(id, info.pos)
+                nearestId = id
+                nearestPos = info.pos
             }
         }
-        return nearest
+        val position = nearestPos ?: run {
+            clearRadarRipple()
+            return
+        }
+        if (currentRippleRadarId == nearestId && rippleCircle != null) return
+
+        clearRadarRipple()
+        currentRippleRadarId = nearestId
+        rippleCircle = createRippleCircle(map, position)
+        startRippleAnimator()
     }
 
     private fun clearRadarRipple() {

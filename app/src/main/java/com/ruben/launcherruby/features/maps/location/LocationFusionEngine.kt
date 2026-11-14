@@ -45,8 +45,8 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         val steeringToRoadWheelRatio: Float = 200f / 38f, // G6: IVICar MAX_STEERING/MAX_WHEEL (≈5.26) — se ajusta por calibración (Q6)
         val steeringMaxAgeMs: Long = 700L,     // G6/review-3: ignora steering más viejo que esto (jitter CAN); congela rumbo
         val maxLateralAccelG: Float = 0.4f,    // G6/review-3: clamp físico de yaw-rate (un volantazo stale no gira el punto)
-        val canSpeedMaxAgeMs: Long = 1_500L,
-        val gpsSpeedMaxAgeMs: Long = 2_000L,
+        val canSpeedMaxAgeMs: Long = LocationFusionSpeedResolver.CAN_SPEED_MAX_AGE_MS,
+        val gpsSpeedMaxAgeMs: Long = LocationFusionSpeedResolver.GPS_SPEED_MAX_AGE_MS,
         // Curva GPS-only (PROPUESTA_CODEX §1): sin steering CAN, deriva el giro del propio
         // historial de bearing GPS para predecir un arco en vez de prolongar la tangente.
         val gpsYawEmaAlpha: Float = 0.4f,      // suavizado del yaw-rate derivado del bearing GPS
@@ -272,16 +272,13 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         Fix(lat, lng, headingDeg, 0f, nowMs, Source.HOLD, FusionState.NO_POSITION)
     } else null
 
-    private fun isSpeedSampleFresh(sample: SpeedSample, nowMs: Long): Boolean {
-        if (!sample.speedMps.isFinite() || sample.speedMps < 0f) return false
-        val ageMs = nowMs - sample.sampledAtMs
-        if (ageMs < 0L) return false
-        val maxAgeMs = when (sample.source) {
-            SpeedSource.CAN -> cfg.canSpeedMaxAgeMs
-            SpeedSource.GPS -> cfg.gpsSpeedMaxAgeMs
-        }
-        return ageMs <= maxAgeMs
-    }
+    private fun isSpeedSampleFresh(sample: SpeedSample, nowMs: Long): Boolean =
+        LocationFusionSpeedResolver.isFresh(
+            sample = sample,
+            nowMs = nowMs,
+            canMaxAgeMs = cfg.canSpeedMaxAgeMs,
+            gpsMaxAgeMs = cfg.gpsSpeedMaxAgeMs
+        )
 
     private fun updateLastReliableGps(
         state: FusionState,

@@ -18,7 +18,6 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.MapManager
-import com.ruben.launcherruby.features.maps.MapStartupUiPolicy
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -268,13 +267,13 @@ class HomeMapPresentationController(
                 publishPhase(phase, failureClass)
                 when (phase) {
                     StartupMapPhase.MAP_READY_CONFIGURED -> refreshFallback()
-                    StartupMapPhase.FAILED,
+                    StartupMapPhase.FAILED -> {
+                        onMapInitializationFailed()
+                        root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
+                        refreshFallback()
+                    }
                     StartupMapPhase.UNAVAILABLE -> onMapInitializationFailed()
                     else -> Unit
-                }
-                if (MapStartupUiPolicy.shouldRefreshFallback(phase)) {
-                    root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
-                    refreshFallback()
                 }
             },
         )

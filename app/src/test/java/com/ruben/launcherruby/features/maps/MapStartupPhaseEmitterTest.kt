@@ -35,10 +35,4 @@ class MapStartupPhaseEmitterTest {
         assertEquals(StartupMapPhase.FAILED, phase)
         assertEquals("IllegalStateException", failure)
     }
-
-    @Test
-    fun onlyFailurePhaseRequiresFallbackRefresh() {
-        assertTrue(MapStartupUiPolicy.shouldRefreshFallback(StartupMapPhase.FAILED))
-        assertFalse(MapStartupUiPolicy.shouldRefreshFallback(StartupMapPhase.MAP_LOADED))
-    }
 }

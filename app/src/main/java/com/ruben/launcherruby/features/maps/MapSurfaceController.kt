@@ -126,15 +126,6 @@ internal class MapSurfaceController(
                 }
             }
 
-            val dashboardType = prefsManager.getString(
-                Prefs.Key.DASHBOARD_TIPO,
-                Prefs.Default.DASHBOARD_TIPO
-            )
-            if (dashboardType != "card") {
-                val leftPaddingPx = (300 * context.resources.displayMetrics.density).toInt()
-                map.setPadding(leftPaddingPx, 0, 0, 0)
-            }
-
             try {
                 map.isMyLocationEnabled = false
             } catch (error: SecurityException) {

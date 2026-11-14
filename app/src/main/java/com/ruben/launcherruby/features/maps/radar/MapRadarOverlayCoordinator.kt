@@ -99,8 +99,10 @@ internal class MapRadarOverlayCoordinator(
 ) {
     private var attachedMap: WeakReference<GoogleMap>? = null
     private val state = MapRadarOverlayState()
-    private var latestLocation: Location? = null
-    private var selectionLocation: Location? = null
+    private var latestLatitude = Double.NaN
+    private var latestLongitude = Double.NaN
+    private var selectionLatitude = Double.NaN
+    private var selectionLongitude = Double.NaN
     private var visibleRecords: List<RadarRecord> = emptyList()
 
     fun attachMap(map: GoogleMap) {
@@ -126,12 +128,17 @@ internal class MapRadarOverlayCoordinator(
 
     fun updateLocation(location: Location) {
         if (!state.acceptsUpdates) return
-        if (!location.latitude.isFinite() || !location.longitude.isFinite() ||
-            location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0
+        val lat = location.latitude
+        val lng = location.longitude
+        if (!lat.isFinite() || !lng.isFinite() ||
+            lat !in -90.0..90.0 || lng !in -180.0..180.0
         ) return
-        latestLocation = Location(location)
+        if (latestLatitude == lat && latestLongitude == lng) return
+        latestLatitude = lat
+        latestLongitude = lng
         // shortcut: refresh after 250 m; tune with real radar density and frame traces.
-        if (selectionLocation?.distanceTo(location)?.let { it < 250f } == true) return
+        if (selectionLatitude.isFinite() &&
+            radarDistanceMeters(selectionLatitude, selectionLongitude, lat, lng) < 250.0) return
         refreshVisibleRecords(state.latestRecords, force = false)
     }
 
@@ -168,20 +175,22 @@ internal class MapRadarOverlayCoordinator(
     fun release() {
         if (!state.release()) return
         attachedMap = null
-        latestLocation = null
-        selectionLocation = null
+        latestLatitude = Double.NaN
+        latestLongitude = Double.NaN
+        selectionLatitude = Double.NaN
+        selectionLongitude = Double.NaN
         visibleRecords = emptyList()
         overlayManager.liberar()
     }
 
     private fun refreshVisibleRecords(records: List<RadarRecord>, force: Boolean) {
         if (!state.canPublish) return
-        val location = latestLocation
-        selectionLocation = location
-        val selected = if (location == null) {
+        selectionLatitude = latestLatitude
+        selectionLongitude = latestLongitude
+        val selected = if (!latestLatitude.isFinite()) {
             emptyList()
         } else {
-            NearbyRadarDisplayPolicy.select(records, location.latitude, location.longitude)
+            NearbyRadarDisplayPolicy.select(records, latestLatitude, latestLongitude)
         }
         if (!force && selected == visibleRecords) return
         visibleRecords = selected

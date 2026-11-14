@@ -80,8 +80,9 @@ class LocationFusionAdapter(
 
         if (fix.source == LocationFusionEngine.Source.HOLD) return null
         if (incomingSpeed != null) lastGpsSpeed = incomingSpeed
-        lastRealLocation = Location(location)
-        return Location(location).apply {
+        val base = Location(location).apply { extras = null }
+        lastRealLocation = base
+        return Location(base).apply {
             latitude = fix.lat
             longitude = fix.lng
             if (location.hasBearing()) bearing = fix.headingDeg

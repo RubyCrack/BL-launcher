@@ -42,7 +42,7 @@ class MapRadarAttachedMapContractTest {
         assertFalse(overlaySource.contains("fun activeRadarCount("))
         assertFalse(overlaySource.contains("RadarRelevancePolicy"))
         assertTrue(source.contains("refreshVisibleRecords(latestRecords, force = true)"))
-        assertTrue(source.contains("NearbyRadarDisplayPolicy.select(records, location.latitude, location.longitude)"))
+        assertTrue(source.contains("NearbyRadarDisplayPolicy.select(records, latestLatitude, latestLongitude)"))
         assertTrue(source.contains("overlayManager.actualizar(map, selected)"))
         assertTrue(source.contains("overlayManager.limpiar()"))
         assertTrue(source.contains("overlayManager.liberar()"))

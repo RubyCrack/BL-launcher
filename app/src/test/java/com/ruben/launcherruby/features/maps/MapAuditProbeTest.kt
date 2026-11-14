@@ -108,4 +108,21 @@ class MapAuditProbeTest {
 
         verify(exactly = 1) { renderer.actualizar(map, emptyList()) }
     }
+
+    @Test fun pausedLocationIsUsedWhenOverlayResumes() {
+        val renderer = mockk<RadarOverlayManager>(relaxed = true)
+        val map = mockk<GoogleMap>(relaxed = true)
+        val overlay = MapRadarOverlayCoordinator(renderer)
+        val radar = RadarRecord(3L, 40.0, -3.0, "Test radar")
+        overlay.updateRecords(listOf(radar))
+        overlay.attachMap(map)
+        overlay.resume()
+        overlay.pause()
+        overlay.updateLocation(Location("gps").apply { latitude = 40.0; longitude = -3.0 })
+        clearMocks(renderer)
+
+        overlay.resume()
+
+        verify(exactly = 1) { renderer.actualizar(map, listOf(radar)) }
+    }
 }
