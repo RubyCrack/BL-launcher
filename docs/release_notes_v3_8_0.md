@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.023 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.020 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -98,7 +98,8 @@ versionCode: 60
 - **Feat:** Resumen dinámico del orden de inicio automático de apps (`txtAutoStartSummary`) en la pestaña de automatización.
 - **Fix:** Detección de denegación permanente de permisos en tiempo de ejecución con redirección asistida a los ajustes del sistema.
 - **Fix:** Watchdog de 10 segundos en escaneo Wi-Fi y botón de 64 dp para abrir la configuración nativa de Android si no hay respuesta del sistema.
-- **Fix:** Restauración limpia del selector de perfiles (`MainActivity`) ante fallos de persistencia en disco (`IOException`), cancelando la puerta de transición.
+- **Fix:** Restauración limpia del selector de perfiles (`MainActivity`) ante fallos de persistencia en disco (`IOException`), cancelando animadores activos y la puerta de transición (`ProfileLaunchGate`) antes de renderizar nombres reales, fotos, fecha, tema y barras de sistema (`renderVisibleSelector()`). La cuenta atrás muestra el nombre visible del perfil.
+- **Refactor / STR (`MainActivity`, `AdminActivity` y Ajustes):** Consolidación de micro-*wrappers* en `ui/main/profile/` (`MainProfileLaunchController`, `MainProfilePhotoController`), desvinculación de vista antes de reciclar bitmaps en caché, gating de `AnimatedGradientView` con `MotionSettingsManager` y pausa en `onPause`/`onStop` dentro de `AdminActivity`. En Ajustes, se elimina la lectura de disco en hilo principal al mostrar avatares o fondos, se conserva el icono de usuario si la foto falta o está corrupta, y la invalidación de caché de wallpaper tras un reseteo (`SettingsResetController`) se ejecuta exclusivamente en `Main`.
 - **Fix:** Purga garantizada de fondos y avatares huérfanos inspeccionando físicamente `filesDir` tras fallos en reseteos previos.
 - **Fix:** Aislamiento de exportaciones diagnósticas SAF en ejecutor dedicado de 2 hilos con timeout de 10 s para evitar bloqueos del despachador de disco.
 - **Fix:** La exportación USB de CAN y rendimiento verifica la longitud mediante el descriptor si el proveedor SAF omite el tamaño. Informa de la carpeta elegida tras verificar la copia. Los fallos de retención o limpieza del checkpoint conservan el destino confirmado. Si se interrumpe una copia nueva, se intenta retirar el archivo parcial y se conserva el original local. La recuperación CAN reconoce los marcadores por el tipo de evento para que el nombre del destino no altere el estado de la sesión.
