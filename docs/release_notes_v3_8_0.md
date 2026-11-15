@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.030 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR, de `MediaSession` y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.030 pruebas unitarias en 538 ficheros (0 fallos)** y **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos; previas a los dos ajustes finales solo de tests)**. Estas pruebas no sustituyen la validación completa en el autorradio físico; los cambios STR, de `MediaSession`, audio y radio OEM requieren comprobación en hardware real.
 
 ---
 
@@ -50,6 +50,10 @@ versionCode: 60
 - **Fix / STR (`CAN`, `ICar`, `ExternCAN` e `ISystem`):** Desacople del `pingBinder()` al despertar de STR hacia `wakeDispatcher` en `JancarCanBusConnectionController` y `JancarCarServiceClient` con guardas `isCurrentWake()` por generación y revisión de potencia para evitar bloqueos de `ACC_OFF`. `JancarExternCanClient` se integra en el ciclo de energía y `ServiceReconnectController` (`BlackBirdApplication`) y reemplaza el cálculo de radar por `nearestObstacle` sin asignaciones. `JancarSystemClient.captureLogcat` / `OemLogcatCapture` emparejan `START`/`STOP` sobre la misma conexión y retienen el bloqueo `busy` hasta que concluye un `STOP` Binder lento o agotado por timeout.
 - **Perf (UI / Animaciones sin asignación):** Eliminación completa de asignaciones de listeners e interpoladores en cada frame durante barridos y actualizaciones continuas de telemetría en `AngularTachoView`, `CircularGaugeView`, `ClassicSpeedometerView` y `MiniEqualizerView`.
 - **HMI / Arquitectura (Tipografía):** Centralización de fuentes y cachés en `UiTypography`, eliminando búsquedas repetidas en assets o reflexión y garantizando consistencia tipográfica en todo el salpicadero.
+- **Fix (Multimedia / `MediaSession`):** Desacoplado el envío IPC de saltos de posición (`seekTo`) fuera del hilo principal (`Main`) en `MusicManager`, `MusicTransportController` y `HomeMusicProgressController`, revalidando generación de ciclo de vida, perfil, fuente activa, revisión de reproducción y estado MCU antes de completar; si el `seek` se rechaza o queda obsoleto, la barra de progreso revierte el estado visual pendiente sin bloquear la UI.
+- **Fix (Multimedia / `MediaSession`):** Eliminado el registro duplicado de `CandidateCallback` en `MusicSessionConnectionController.connect()` retirando los callbacks caducados antes de refrescar los controladores candidatos.
+- **Perf (Multimedia / Carátulas):** Optimizado `SpotifyArtworkLoader` para convertir al formato compacto `Bitmap.Config.RGB_565` también las carátulas PNG pequeñas sin necesidad de reescalado.
+- **Refactor (Multimedia / Selector de apps):** Desacoplado el dispatcher de descubrimiento de paquetes en `HomeMusicAppSelectorController` mediante parámetro inyectable (por defecto `DispatcherProvider.telemetry`).
 
 ### 🏎️ Salpicadero de Rendimiento y Telemetría
 - **Fix (auditoría):** Caducidad de velocidad y frescura de la media de consumo con reloj monotónico; el reloj civil queda limitado a la fecha del historial persistido. Regresión de salto NTP de +2 horas cubierta sin modificar el formato guardado.
@@ -109,6 +113,7 @@ versionCode: 60
 - **Fix:** Exportación directa de trazas de diagnóstico OBD a la carpeta configurada en almacenamiento externo/USB (ej. `canPerf`), homologando el destino con los registros CAN y de rendimiento. Se capturan excepciones de E/S con aviso visual al usuario y fallback asistido mediante selector SAF (`DrivingActionGuard`) si el destino no está disponible.
 - **Fix:** Las exportaciones CAN/SAF y MediaStore verifican la copia antes de reemplazar el destino y conservan el original ante fallos de escritura o limpieza.
 - **Fix (Diagnóstico CAN):** Mecanismo de fijación en memoria (*pinned files*) en `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned`). Los archivos de registro activos, instantáneas de autoguardado en curso y sesiones en proceso de exportación se anclan para impedir que podas concurrentes (`pruneOldLogs`/`pruneAuxiliaryLogs`) o limpiezas de capacidad eliminen archivos mientras el logger aún está escribiendo o emitiendo datos a SAF/USB.
+- **Fix (Diagnóstico OEM / Logcat):** `JancarSystemClient`, `OemLogcatCapture` y `SettingsCanLogController` ahora comprueban que el binder esté despierto antes de preparar la ruta de captura, posponen el aviso visual (`Capturando logcat OEM…`) hasta que la captura arranca de verdad y limpian el fichero vacío residual si el proceso OEM no llega a aceptarla.
 
 ### 🛡️ Ergonomía HMI y Calidad del Código
 - **HMI:** Extracción de curvas cinemáticas en `UiMotionInterpolators` con interpolador automotriz inercial `PathInterpolator(0.2f, 0f, 0f, 1f)` en tacómetro y velocímetro, y `Decelerate` en micro-interacciones táctiles.
@@ -128,14 +133,14 @@ versionCode: 60
 - **Security:** Extracción del identificador de cliente de Spotify desde el código fuente hacia `local.properties` con inyección desacoplada mediante `BuildConfig`.
 - **Refactor:** Simplificación de identificadores de arranque en `AutoLaunchBootGuard` y `BootSessionPolicy` y optimización genérica del parser de caché de radares (`RadarCacheStore`).
 - **Clean:** Purga de componentes legados (`AboutFragment.kt`, `fragment_about.xml`, `bg_toggle_selected.xml`, `ic_spotify_folder.xml`) y constantes por defecto en desuso de `Prefs.Default`.
+- **Fix (HMI / Dashboard Clásico):** Protegido `HomeDashboardCoordinator` al desmontar vistas para no invocar `setOnClickListener(null)`/`setOnLongClickListener(null)` sobre contenedores `AdapterView` (evitando `RuntimeException`), y ajustados `ClassicMusicPanelLayout` y `activity_home.xml` en pantallas compactas (`800×480` / `1024×600`) para conservar espacio táctil y escalar el título sin invadir los controles de reproducción ni la barra de progreso.
 
 ---
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-15):** `./gradlew testDebugUnitTest compileDebugAndroidTestKotlin --offline --console=plain` — **BUILD SUCCESSFUL; 3.030 pruebas unitarias en 539 ficheros, 0 fallos, 0 errores, 0 omitidas.**
-- **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
-- Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
-- APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
-- `graphify update .` completado mediante AST, sin coste de API. El extractor mantiene avisos de extracción parcial en 17 ficheros ajenos a los cambios de producción; no son errores de compilación de Kotlin.
-- Cobertura de regresión completa en reposo MCU, recuperación OTA, sincronización horaria, diálogos modales y aislamiento de perfiles.
+- **Pruebas unitarias (`testDebugUnitTest compileDebugAndroidTestKotlin`):** **BUILD SUCCESSFUL — 3.030 pruebas unitarias en 538 ficheros XML de resultado (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a los dos ajustes finales solo de tests unitarios (`PerfProbeSettingsMonitorContractTest` y `WeatherBlockingCallExecutorTest`).
+- Estas pruebas no sustituyen la validación completa en el autorradio físico ni representan un porcentaje de cobertura del proyecto; la comprobación STR, `MediaSession`, audio y radio OEM sigue requiriendo hardware real.
+- APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. Todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
+- Cobertura de regresión en reposo MCU, recuperación OTA, sincronización horaria, diálogos modales, ergonomía de panel clásico, captura logcat OEM, salto de pista asíncrono y aislamiento de perfiles.
