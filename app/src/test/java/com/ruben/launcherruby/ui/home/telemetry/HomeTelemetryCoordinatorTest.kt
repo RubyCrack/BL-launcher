@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
+import android.app.Application
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
@@ -8,6 +9,8 @@ import com.ruben.launcherruby.ui.home.map.FusionTickerScheduler
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.utils.McuState
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -15,13 +18,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Test
-import sun.misc.Unsafe
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
 class HomeTelemetryCoordinatorTest {
     @Test fun failedPowerOutputStillStopsFusionOnAccOff() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        setField(home, "mapPresentationController", allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>())
+        val presentation = com.ruben.launcherruby.ui.home.map.HomeMapPresentationController()
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { mapPresentationController } returns presentation
+        }
         coordinator.attach(home, HomeTelemetryCoordinator.Output(onPowerChanged = { error("Output failed") }))
         val ticker = RecordingTicker()
         setField(coordinator, "fusionController", fusion(ticker))
@@ -39,8 +48,10 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun powerOutputForwardsOnlyTransitionsAndStopsAfterDetach() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        setField(home, "mapPresentationController", allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>())
+        val presentation = com.ruben.launcherruby.ui.home.map.HomeMapPresentationController()
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { mapPresentationController } returns presentation
+        }
         val received = mutableListOf<Boolean>()
         coordinator.attach(home, HomeTelemetryCoordinator.Output(onPowerChanged = { received += it }))
         val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
@@ -56,12 +67,13 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun failedMapPauseStillStopsTheFusionTickerOnAccOff() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        val presentation = allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>()
+        val presentation = com.ruben.launcherruby.ui.home.map.HomeMapPresentationController()
         val manager = io.mockk.mockk<com.ruben.launcherruby.features.maps.MapManager>(relaxed = true)
         io.mockk.every { manager.pausar() } throws IllegalStateException("SDK pause failed")
         setField(presentation, "manager", manager)
-        setField(home, "mapPresentationController", presentation)
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { mapPresentationController } returns presentation
+        }
         coordinator.attach(home)
         val ticker = RecordingTicker()
         setField(coordinator, "fusionController", fusion(ticker))
@@ -79,11 +91,12 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun accOffPausesTheAttachedMapWithoutWaitingForActivityPause() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        val presentation = allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>()
+        val presentation = com.ruben.launcherruby.ui.home.map.HomeMapPresentationController()
         val manager = io.mockk.mockk<com.ruben.launcherruby.features.maps.MapManager>(relaxed = true)
         setField(presentation, "manager", manager)
-        setField(home, "mapPresentationController", presentation)
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { mapPresentationController } returns presentation
+        }
         coordinator.attach(home)
         val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
             .apply { isAccessible = true }
@@ -94,8 +107,10 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun accOffStopsExistingSensorsWithoutStartingMissingControllers() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        setField(home, "mapPresentationController", allocate<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>())
+        val presentation = com.ruben.launcherruby.ui.home.map.HomeMapPresentationController()
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { mapPresentationController } returns presentation
+        }
         coordinator.attach(home)
         val ticker = RecordingTicker()
         setField(coordinator, "fusionController", fusion(ticker))
@@ -111,12 +126,12 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun attachIsLazyAndRejectsReplacingTheHost() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
+        val home = mockk<HomeActivity>(relaxed = true)
         coordinator.attach(home)
         coordinator.attach(home)
         assertSame(home, field(coordinator, "activity"))
         resourceFields.forEach { assertNull(it, field(coordinator, it)) }
-        assertThrows(IllegalStateException::class.java) { coordinator.attach(allocate()) }
+        assertThrows(IllegalStateException::class.java) { coordinator.attach(mockk<HomeActivity>(relaxed = true)) }
         assertSame(home, field(coordinator, "activity"))
         coordinator.detach()
         assertThrows(IllegalStateException::class.java) { coordinator.attach(home) }
@@ -124,7 +139,7 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun detachCancelsSubscriptionsBeforeReleasingTheHost() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
+        val home = mockk<HomeActivity>(relaxed = true)
         coordinator.attach(home)
         coordinator.updateReverseSnapshot(true)
         val jobs = listOf(Job(), Job(), Job())
@@ -137,7 +152,7 @@ class HomeTelemetryCoordinatorTest {
         val ticker = RecordingTicker()
         setField(coordinator, "fusionController", fusion(ticker))
         setField(coordinator, "budgetController", budget())
-        setField(coordinator, "safetyController", allocate<HomeHmiSafetyController>())
+        setField(coordinator, "safetyController", HomeHmiSafetyController(mockk(relaxed = true), updateThermalPerformance = { _, _ -> }))
 
         coordinator.detach()
         jobs.forEach { assertTrue(it.isCancelled) }
@@ -149,12 +164,12 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun failedTickerCleanupStillDropsAllOwnedReferences() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
+        val home = mockk<HomeActivity>(relaxed = true)
         coordinator.attach(home)
         val ticker = RecordingTicker(fail = true)
         setField(coordinator, "fusionController", fusion(ticker))
         setField(coordinator, "budgetController", budget())
-        setField(coordinator, "safetyController", allocate<HomeHmiSafetyController>())
+        setField(coordinator, "safetyController", HomeHmiSafetyController(mockk(relaxed = true), updateThermalPerformance = { _, _ -> }))
         val observer = Job()
         setField(coordinator, "telemetryObserver", observer)
 
@@ -167,7 +182,7 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun stopSensorsDoesNotInitializeMissingControllers() {
         val coordinator = HomeTelemetryCoordinator()
-        coordinator.attach(allocate())
+        coordinator.attach(mockk<HomeActivity>(relaxed = true))
         coordinator.stopSensors()
         resourceFields.forEach { assertNull(it, field(coordinator, it)) }
         coordinator.detach()
@@ -177,7 +192,7 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun stopSensorsReportsTickerFailureAndLeavesCleanupRetriable() {
         val coordinator = HomeTelemetryCoordinator()
-        coordinator.attach(allocate())
+        coordinator.attach(mockk<HomeActivity>(relaxed = true))
         val ticker = RecordingTicker(fail = true)
         val fusion = fusion(ticker)
         setField(coordinator, "fusionController", fusion)
@@ -200,20 +215,17 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun unregisterOnlyTouchesTheViewModelWhenTelemetryWasRegistered() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        val manager = allocate<CarTelemetryManager>()
-        setField(manager, "receiverLock", Any())
-        val viewModel = allocate<HomeViewModel>()
-        setField(viewModel, "carManager", manager)
+        val manager = mockk<CarTelemetryManager>(relaxed = true)
+        val vm = mockk<HomeViewModel>(relaxed = true) {
+            every { carManager } returns manager
+        }
         var viewModelReads = 0
-        setField(home, "viewModel\$delegate", object : Lazy<HomeViewModel> {
-            override val value: HomeViewModel get() {
-                viewModelReads++
-                assertSame(home, field(coordinator, "activity"))
-                return viewModel
-            }
-            override fun isInitialized() = true
-        })
+        val home = mockk<HomeActivity>(relaxed = true)
+        every { home.viewModel } answers {
+            viewModelReads++
+            assertSame(home, field(coordinator, "activity"))
+            vm
+        }
         coordinator.attach(home)
         coordinator.unregisterTelemetry()
         assertEquals(0, viewModelReads)
@@ -229,15 +241,13 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun failedRegistrationDoesNotClaimOwnershipOrCreateResourcesOnDetach() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
         var viewModelReads = 0
-        setField(home, "viewModel\$delegate", object : Lazy<HomeViewModel> {
-            override val value: HomeViewModel get() {
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { viewModel } answers {
                 viewModelReads++
                 error("Injected registration failure")
             }
-            override fun isInitialized() = false
-        })
+        }
         coordinator.attach(home)
         assertThrows(IllegalStateException::class.java) { coordinator.registerTelemetry() }
         assertFalse(field(coordinator, "telemetryRegistered") as Boolean)
@@ -248,11 +258,13 @@ class HomeTelemetryCoordinatorTest {
 
     @Test fun telemetryOutputForwardsStateAndStopsAfterDetach() {
         val coordinator = HomeTelemetryCoordinator()
-        val home = allocate<HomeActivity>()
-        val viewModel = allocate<HomeViewModel>()
         val state = MutableStateFlow(TelemetryUiState())
-        setField(viewModel, "telemetryUiState", state)
-        setField(home, "viewModel\$delegate", lazyOf(viewModel))
+        val vm = mockk<HomeViewModel>(relaxed = true) {
+            every { telemetryUiState } returns state
+        }
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { viewModel } returns vm
+        }
         val received = mutableListOf<TelemetryUiState>()
         coordinator.attach(home, HomeTelemetryCoordinator.Output(onTelemetryStateChanged = { received += it }))
         val scope = CoroutineScope(Dispatchers.Unconfined + Job())
@@ -272,7 +284,7 @@ class HomeTelemetryCoordinatorTest {
     @Test fun reverseOutputForwardsOnlyTransitionsAndStopsAfterDetach() {
         val coordinator = HomeTelemetryCoordinator()
         val received = mutableListOf<Boolean>()
-        coordinator.attach(allocate(), HomeTelemetryCoordinator.Output(onReverseChanged = { received += it }))
+        coordinator.attach(mockk<HomeActivity>(relaxed = true), HomeTelemetryCoordinator.Output(onReverseChanged = { received += it }))
         val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
             .apply { isAccessible = true }
         method.invoke(coordinator, McuState(reverseActive = true))
@@ -288,7 +300,7 @@ class HomeTelemetryCoordinatorTest {
         val coordinator = HomeTelemetryCoordinator()
         val budget = budget()
         var created = 0
-        coordinator.attach(allocate(), HomeTelemetryCoordinator.Output(createThermalBudget = {
+        coordinator.attach(mockk<HomeActivity>(relaxed = true), HomeTelemetryCoordinator.Output(createThermalBudget = {
             created++
             budget
         }))
@@ -337,14 +349,7 @@ class HomeTelemetryCoordinatorTest {
     private fun setField(target: Any, name: String, value: Any) =
         target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
 
-    // Attach only stores identity; bypass Android's stub constructor without faking production cleanup.
-    private inline fun <reified T> allocate(): T = unsafe.allocateInstance(T::class.java) as T
-
     private companion object {
-        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let {
-            it.isAccessible = true
-            it.get(null) as Unsafe
-        }
         val resourceFields = listOf(
             "telemetryObserver", "mcuObserver", "radarObserver", "radarRuntimeController",
             "locationController", "statusIconsController", "fusionController", "budgetController", "safetyController"

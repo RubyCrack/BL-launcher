@@ -1,9 +1,8 @@
 package com.ruben.launcherruby.core.updater
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
 import android.content.ContextWrapper
-import sun.misc.Unsafe
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.After
 import org.junit.Before
@@ -35,10 +34,8 @@ class OtaDownloadReservationTest {
         assertEquals(release, state.value.release)
     }
 
-    @Test fun checkCannotReplaceReservedReleaseBeforeServiceRuns() = runBlocking {
-        val context = (Unsafe::class.java.getDeclaredField("theUnsafe").apply {
-            isAccessible = true
-        }.get(null) as Unsafe).allocateInstance(ContextWrapper::class.java) as ContextWrapper
+    @Test fun checkCannotReplaceReservedReleaseBeforeServiceRuns() = runTest {
+        val context = ContextWrapper(null)
         OtaUpdater.requestDownload { }
         val reserved = state.value
         OtaUpdater.check(context) // Must return before touching Context or starting network I/O.

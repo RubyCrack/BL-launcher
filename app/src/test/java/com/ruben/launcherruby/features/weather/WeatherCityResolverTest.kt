@@ -1,25 +1,25 @@
 package com.ruben.launcherruby.features.weather
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WeatherCityResolverTest {
-    @org.junit.Test fun restoredCityAvoidsAnotherGeocodeOnlyWithinItsCoordinateCell() = kotlinx.coroutines.runBlocking {
+    @Test fun restoredCityAvoidsAnotherGeocodeOnlyWithinItsCoordinateCell() = runTest {
         var calls = 0
         val resolver = WeatherCityResolver { _, _ -> calls++; "New city" }
         resolver.restore(40.0, -3.0, "Madrid")
-        org.junit.Assert.assertEquals("Madrid", resolver.resolve(40.001, -3.001))
-        org.junit.Assert.assertEquals(0, calls)
-        org.junit.Assert.assertEquals("New city", resolver.resolve(41.0, 2.0))
-        org.junit.Assert.assertEquals(1, calls)
+        assertEquals("Madrid", resolver.resolve(40.001, -3.001))
+        assertEquals(0, calls)
+        assertEquals("New city", resolver.resolve(41.0, 2.0))
+        assertEquals(1, calls)
         resolver.restore(42.0, 3.0, "--")
-        org.junit.Assert.assertNull(resolver.cachedCity(42.0, 3.0))
+        assertNull(resolver.cachedCity(42.0, 3.0))
     }
 
     @Test
-    fun cacheLookupNeverCallsGeocoderAndOnlyReturnsMatchingCell() = runBlocking {
+    fun cacheLookupNeverCallsGeocoderAndOnlyReturnsMatchingCell() = runTest {
         var calls = 0
         val resolver = WeatherCityResolver { _, _ -> calls++; "Madrid" }
         assertNull(resolver.cachedCity(40.4168, -3.7038))
@@ -33,7 +33,7 @@ class WeatherCityResolverTest {
     }
 
     @Test
-    fun failedResolutionDoesNotAssociateOldCityWithNewCell() = runBlocking {
+    fun failedResolutionDoesNotAssociateOldCityWithNewCell() = runTest {
         var answer: String? = "Madrid"
         val resolver = WeatherCityResolver { _, _ -> answer }
         resolver.resolve(40.4168, -3.7038)
@@ -44,7 +44,7 @@ class WeatherCityResolverTest {
     }
 
     @Test
-    fun sameCellUsesCachedCityWithoutCallingGeocoderAgain() = runBlocking {
+    fun sameCellUsesCachedCityWithoutCallingGeocoderAgain() = runTest {
         var calls = 0
         val resolver = WeatherCityResolver { _, _ ->
             calls++
@@ -57,7 +57,7 @@ class WeatherCityResolverTest {
     }
 
     @Test
-    fun geocoderFailureOnDifferentCellReturnsUnknownAndKeepsCacheForReturn() = runBlocking {
+    fun geocoderFailureOnDifferentCellReturnsUnknownAndKeepsCacheForReturn() = runTest {
         var answer: String? = "Madrid"
         val resolver = WeatherCityResolver { _, _ -> answer }
         assertEquals("Madrid", resolver.resolve(40.4168, -3.7038))
@@ -68,7 +68,7 @@ class WeatherCityResolverTest {
     }
 
     @Test
-    fun firstGeocoderFailureUsesUnknownCity() = runBlocking {
+    fun firstGeocoderFailureUsesUnknownCity() = runTest {
         val resolver = WeatherCityResolver { _, _ -> null }
 
         assertEquals("--", resolver.resolve(40.4168, -3.7038))

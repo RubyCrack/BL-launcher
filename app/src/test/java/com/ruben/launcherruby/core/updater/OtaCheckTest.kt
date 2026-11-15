@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.core.updater
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Timeout
@@ -33,7 +34,7 @@ class OtaCheckTest {
         assertEquals(OtaState.Phase.ERROR, OtaState().checkFailed("offline").phase)
     }
 
-    @Test fun cancellationCancelsTheHttpCallAndIgnoresItsLateFailure() = runBlocking {
+    @Test fun cancellationCancelsTheHttpCallAndIgnoresItsLateFailure() = runTest {
         val call = ControlledCall()
         val result = async(start = CoroutineStart.UNDISPATCHED) {
             OtaUpdater.fetchReleaseJson(call.request().url.toString(), 10, Call.Factory { call })
@@ -44,7 +45,7 @@ class OtaCheckTest {
         assertTrue(result.isCancelled)
     }
 
-    @Test fun responseArrivingAfterCancellationStillClosesItsBody() = runBlocking {
+    @Test fun responseArrivingAfterCancellationStillClosesItsBody() = runTest {
         val call = ControlledCall()
         val result = async(start = CoroutineStart.UNDISPATCHED) {
             OtaUpdater.fetchReleaseJson(call.request().url.toString(), 10, Call.Factory { call })
@@ -65,7 +66,7 @@ class OtaCheckTest {
         assertTrue(closed)
     }
 
-    @Test fun responseLimitAndHttpFailureAreStillEnforced() = runBlocking {
+    @Test fun responseLimitAndHttpFailureAreStillEnforced() = runTest {
         supervisorScope {
             for ((code, body) in listOf(200 to "too long", 503 to "")) {
                 val call = ControlledCall()

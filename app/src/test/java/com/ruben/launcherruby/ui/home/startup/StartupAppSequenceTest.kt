@@ -2,7 +2,7 @@ package com.ruben.launcherruby.ui.home.startup
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -30,7 +30,7 @@ class StartupAppSequenceTest {
         suspend fun run(vararg packages: String) = sequence.run(packages.toList()) { completed++ }
     }
 
-    @Test fun secondAppFinishesBeforeTheSequenceCanScheduleItsReturn() = runBlocking {
+    @Test fun secondAppFinishesBeforeTheSequenceCanScheduleItsReturn() = runTest {
         val f = Fixture()
         val target = f.run("music", "maps")
         assertEquals(listOf("music" to 0L, "maps" to 12_000L), f.opened)
@@ -38,73 +38,73 @@ class StartupAppSequenceTest {
         assertEquals(2, f.completed)
     }
 
-    @Test fun singleAppDoesNotNeedSecondLaunchUsageAccessOrTwelveSecondTimer() = runBlocking {
+    @Test fun singleAppDoesNotNeedSecondLaunchUsageAccessOrTwelveSecondTimer() = runTest {
         val f = Fixture().apply { staysInApp = false }
         assertEquals(AutoLaunchTarget("maps", 0L), f.run("maps"))
         assertEquals(0, f.foregroundQueries)
         assertTrue(f.waits.isEmpty())
     }
 
-    @Test fun unknownForegroundKeepsFirstReturnTargetWithoutOpeningTheSecondApp() = runBlocking {
+    @Test fun unknownForegroundKeepsFirstReturnTargetWithoutOpeningTheSecondApp() = runTest {
         val f = Fixture().apply { staysInApp = null }
         assertEquals(AutoLaunchTarget("music", 0L), f.run("music", "maps"))
         assertEquals(listOf("music" to 0L), f.opened)
         assertEquals(1, f.completed)
     }
 
-    @Test fun unknownForegroundDuringPlaybackConfirmationKeepsFirstReturnTarget() = runBlocking {
+    @Test fun unknownForegroundDuringPlaybackConfirmationKeepsFirstReturnTarget() = runTest {
         val f = Fixture().apply { resume = true; onWait = { if (now >= 15_000L) staysInApp = null } }
         assertEquals(AutoLaunchTarget("maps", 0L), f.run("maps", "music"))
         assertEquals(listOf("maps" to 0L), f.opened)
         assertEquals(1, f.completed)
     }
 
-    @Test fun failedBackgroundPlayIsConfirmedBeforeOpeningAndKeepsSecondAppTiming() = runBlocking {
+    @Test fun failedBackgroundPlayIsConfirmedBeforeOpeningAndKeepsSecondAppTiming() = runTest {
         val f = Fixture().apply { resume = true }
         assertEquals(AutoLaunchTarget("maps", 12_000L), f.run("music", "maps"))
         assertEquals(listOf(3_000L, 9_000L), f.waits)
         assertEquals(listOf("music" to 3_000L, "maps" to 12_000L), f.opened)
     }
 
-    @Test fun confirmedBackgroundPlaybackDoesNotOpenMusicOrReturnByItself() = runBlocking {
+    @Test fun confirmedBackgroundPlaybackDoesNotOpenMusicOrReturnByItself() = runTest {
         val f = Fixture().apply { resume = true; playing = true }
         assertNull(f.run("music"))
         assertTrue(f.opened.isEmpty())
         assertEquals(1, f.completed)
     }
 
-    @Test fun secondBackgroundPlaybackKeepsTheFirstAppAsReturnTarget() = runBlocking {
+    @Test fun secondBackgroundPlaybackKeepsTheFirstAppAsReturnTarget() = runTest {
         val f = Fixture().apply { resume = true; playing = true }
         assertEquals(AutoLaunchTarget("maps", 0L), f.run("maps", "music"))
         assertEquals(listOf("maps" to 0L), f.opened)
         assertEquals(2, f.completed)
     }
 
-    @Test fun failedSecondBackgroundPlaybackCanOpenMusicWhileTheFirstAppRemainsVisible() = runBlocking {
+    @Test fun failedSecondBackgroundPlaybackCanOpenMusicWhileTheFirstAppRemainsVisible() = runTest {
         val f = Fixture().apply { resume = true }
         assertEquals(AutoLaunchTarget("music", 15_000L), f.run("maps", "music"))
         assertEquals(listOf("maps" to 0L, "music" to 15_000L), f.opened)
     }
 
-    @Test fun leavingTheFirstAppDuringBackgroundConfirmationPreventsSecondOpeningAndReturn() = runBlocking {
+    @Test fun leavingTheFirstAppDuringBackgroundConfirmationPreventsSecondOpeningAndReturn() = runTest {
         val f = Fixture().apply { resume = true; onWait = { if (now >= 15_000L) staysInApp = false } }
         assertNull(f.run("maps", "music"))
         assertEquals(listOf("maps" to 0L), f.opened)
     }
 
-    @Test fun disablingOrChangingThePlanWhileWaitingStopsTheSecondAppAndReturn() = runBlocking {
+    @Test fun disablingOrChangingThePlanWhileWaitingStopsTheSecondAppAndReturn() = runTest {
         val f = Fixture().apply { onWait = { current = false } }
         assertNull(f.run("music", "maps"))
         assertEquals(listOf("music" to 0L), f.opened)
     }
 
-    @Test fun interveningExternalAppPreventsSecondOpeningAndReturn() = runBlocking {
+    @Test fun interveningExternalAppPreventsSecondOpeningAndReturn() = runTest {
         val f = Fixture().apply { staysInApp = false }
         assertNull(f.run("music", "maps"))
         assertEquals(listOf("music" to 0L), f.opened)
     }
 
-    @Test fun userReturningHomeCancelsTheWholeSuspendedSequence() = runBlocking {
+    @Test fun userReturningHomeCancelsTheWholeSuspendedSequence() = runTest {
         val waiting = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val opened = mutableListOf<String>()

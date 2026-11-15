@@ -13,6 +13,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
@@ -22,7 +23,7 @@ import org.junit.Test
 
 class HomeAlbumArtAsyncCoordinatorTest {
 
-    @Test fun replacingSnapshotReadCancelsFirstOperation() = runBlocking {
+    @Test fun replacingSnapshotReadCancelsFirstOperation() = runTest {
         val firstResult = CompletableDeferred<Bitmap?>()
         var reads = 0
         var firstCancelled = false
@@ -48,7 +49,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(firstCancelled)
     }
 
-    @Test fun duplicateRadioRequestStartsOnlyOneLoad() = runBlocking {
+    @Test fun duplicateRadioRequestStartsOnlyOneLoad() = runTest {
         val loading = CompletableDeferred<Drawable?>()
         val started = CompletableDeferred<Unit>()
         var loads = 0
@@ -69,7 +70,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(loading.complete(null))
     }
 
-    @Test fun sameRadioLoadUsesLatestPublicationDeliveryWithoutRestarting() = runBlocking {
+    @Test fun sameRadioLoadUsesLatestPublicationDeliveryWithoutRestarting() = runTest {
         val loading = CompletableDeferred<Drawable?>()
         val started = CompletableDeferred<Unit>()
         val delivered = CompletableDeferred<Unit>()
@@ -98,7 +99,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertEquals(listOf(2L), deliveredRevisions)
     }
 
-    @Test fun cancelSnapshotReadCancelsPendingOperation() = runBlocking {
+    @Test fun cancelSnapshotReadCancelsPendingOperation() = runTest {
         val started = CompletableDeferred<Unit>()
         var cancelled = false
         val coordinator = coordinator(
@@ -119,7 +120,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(cancelled)
     }
 
-    @Test fun trimMemoryCancelsPendingSnapshotRead() = runBlocking {
+    @Test fun trimMemoryCancelsPendingSnapshotRead() = runTest {
         val started = CompletableDeferred<Unit>()
         var cancelled = false
         val coordinator = coordinator(
@@ -140,7 +141,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(cancelled)
     }
 
-    @Test fun cancelRadioIconRejectsLoadThatCompletesDuringCancellation() = runBlocking {
+    @Test fun cancelRadioIconRejectsLoadThatCompletesDuringCancellation() = runTest {
         val started = CompletableDeferred<Unit>()
         val delivered = mutableListOf<Drawable?>()
         val coordinator = coordinator(
@@ -194,7 +195,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         }
     }
 
-    @Test fun destroyRejectsFallbackDelivery() = runBlocking {
+    @Test fun destroyRejectsFallbackDelivery() = runTest {
         val delivered = mutableListOf<Unit>()
         val coordinator = coordinator()
 
@@ -205,7 +206,7 @@ class HomeAlbumArtAsyncCoordinatorTest {
         assertTrue(delivered.isEmpty())
     }
 
-    @Test fun destroyCancelsPendingRadioAndRejectsLaterRequests() = runBlocking {
+    @Test fun destroyCancelsPendingRadioAndRejectsLaterRequests() = runTest {
         val started = CompletableDeferred<Unit>()
         var loads = 0
         val cancelled = CompletableDeferred<Unit>()

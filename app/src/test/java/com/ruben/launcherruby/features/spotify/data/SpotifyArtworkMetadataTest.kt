@@ -3,7 +3,7 @@ package com.ruben.launcherruby.features.spotify.data
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import okhttp3.Request
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 class SpotifyArtworkMetadataTest {
     private val images = """{"images":[{"url":"http://unsafe.test/art","width":300},{"url":"https://i.scdn.co/large","width":640},{"url":"https://i.scdn.co/thumb","width":300}]}"""
 
-    @Test fun trackPageRequestsAndReadsAlbumArtworkWithoutChangingSlots() = runBlocking {
+    @Test fun trackPageRequestsAndReadsAlbumArtworkWithoutChangingSlots() = runTest {
         val request = slot<Request>()
         val http = mockk<SpotifyHttpClient>()
         coEvery { http.execute(capture(request)) } returns SpotifyHttpResponse(200, """{"offset":0,"total":3,"items":[
@@ -29,7 +29,7 @@ class SpotifyArtworkMetadataTest {
         assertEquals(3, page.items.size)
     }
 
-    @Test fun queueReadsTrackAndEpisodeArtworkAndKeepsUnavailableEntries() = runBlocking {
+    @Test fun queueReadsTrackAndEpisodeArtworkAndKeepsUnavailableEntries() = runTest {
         val http = mockk<SpotifyHttpClient>()
         coEvery { http.execute(any()) } returns SpotifyHttpResponse(200, """{"currently_playing":
             {"type":"track","name":"Current","album":$images},"queue":[

@@ -3,14 +3,14 @@ package com.ruben.launcherruby.hardware.apps
 import com.ruben.launcherruby.models.AppInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 class AppRegistryCacheTest {
     private val original = AppInfo("App", "com.example.app", "com.example.app.Main")
 
-    @Test fun packageChangeDuringDiscoveryCannotPublishAnOutdatedScan() = runBlocking {
+    @Test fun packageChangeDuringDiscoveryCannotPublishAnOutdatedScan() = runTest {
         val cache = AppRegistryCache()
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -37,7 +37,7 @@ class AppRegistryCacheTest {
         assertEquals(cache.state.value, cache.load { error("Clean registry must not scan") })
     }
 
-    @Test fun unchangedLabelsStillPublishTheAffectedPackagesNewIconRevision() = runBlocking {
+    @Test fun unchangedLabelsStillPublishTheAffectedPackagesNewIconRevision() = runTest {
         val cache = AppRegistryCache()
         val other = original.copy(packageName = "com.example.other")
         val before = cache.load { listOf(original, other) }
@@ -49,7 +49,7 @@ class AppRegistryCacheTest {
         assertEquals(before[1], after[1])
     }
 
-    @Test fun concurrentCallersShareDiscovery() = runBlocking {
+    @Test fun concurrentCallersShareDiscovery() = runTest {
         val cache = AppRegistryCache()
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

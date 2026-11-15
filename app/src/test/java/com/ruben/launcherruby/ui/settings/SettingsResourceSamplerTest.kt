@@ -3,7 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import com.ruben.launcherruby.core.diagnostics.performance.SectionStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class SettingsResourceSamplerTest {
@@ -22,7 +22,7 @@ class SettingsResourceSamplerTest {
     }
 
     @Test
-    fun secondSampleAddsCpuPercentageWithoutLosingMemoryOrFrames() = runBlocking {
+    fun secondSampleAddsCpuPercentageWithoutLosingMemoryOrFrames() = runTest {
         val frameStats = frameStats()
         val reader = QueueResourceReader(
             RawSettingsResourceSample(
@@ -55,7 +55,7 @@ class SettingsResourceSamplerTest {
     }
 
     @Test
-    fun unavailableCpuAndNegativeMemoryOnlyClearAffectedFields() = runBlocking {
+    fun unavailableCpuAndNegativeMemoryOnlyClearAffectedFields() = runTest {
         val sampler = SettingsResourceSampler(
             QueueResourceReader(
                 RawSettingsResourceSample(
@@ -79,7 +79,7 @@ class SettingsResourceSamplerTest {
     }
 
     @Test
-    fun externalAppSnapshotIsComposedWithoutChangingResourceSampling() = runBlocking {
+    fun externalAppSnapshotIsComposedWithoutChangingResourceSampling() = runTest {
         val frameStats = frameStats()
         val externalBackend = ExternalMemoryBackend()
         val sampler = SettingsResourceSampler(

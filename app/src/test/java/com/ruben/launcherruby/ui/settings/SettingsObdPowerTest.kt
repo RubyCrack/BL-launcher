@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.app.Application
 import android.view.LayoutInflater
+import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.hardware.obd.ObdProbe
@@ -9,6 +10,7 @@ import com.ruben.launcherruby.hardware.obd.ObdTrace
 import com.ruben.launcherruby.hardware.obd.ObdTransport
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
+import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -20,19 +22,18 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import sun.misc.Unsafe
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsObdPowerTest {
     @Test fun accOffCancelsAnActiveProbeAndRejectsNewOperationsUntilWake() = runTest {
-        val controller = (Unsafe::class.java.getDeclaredField("theUnsafe").run {
-            isAccessible = true; get(null)
-        } as Unsafe).allocateInstance(SettingsObdController::class.java) as SettingsObdController
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
+        val controller = SettingsObdController(activity, mockk(relaxed = true), mockk(relaxed = true), {}, {})
         val view = TabConnectionsObdBinding.inflate(LayoutInflater.from(RuntimeEnvironment.getApplication()))
         fun set(name: String, value: Any) = controller.javaClass.getDeclaredField(name).run {
             isAccessible = true; set(controller, value)

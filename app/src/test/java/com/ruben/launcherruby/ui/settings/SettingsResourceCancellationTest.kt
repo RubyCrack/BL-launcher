@@ -2,11 +2,12 @@ package com.ruben.launcherruby.ui.settings
 
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsResourceCancellationTest {
-    @Test fun samplingKeepsBlockingReadersOffTheCallingThread() = runBlocking {
+    @Test fun samplingKeepsBlockingReadersOffTheCallingThread() = runTest {
         val caller = Thread.currentThread()
         val threads = CopyOnWriteArrayList<Thread>()
         val backend = Backend { threads += Thread.currentThread() }
@@ -19,7 +20,7 @@ class SettingsResourceCancellationTest {
         assertFalse("Blocking resource reads must not run on the caller", threads.any { it === caller })
     }
 
-    @Test fun cancellationDuringRawSamplingDoesNotBeginExternalQueries() = runBlocking {
+    @Test fun cancellationDuringRawSamplingDoesNotBeginExternalQueries() = runTest {
         val calls = CopyOnWriteArrayList<String>()
         lateinit var job: Deferred<SettingsResourceSnapshot>
         val sampler = SettingsResourceSampler(
@@ -32,7 +33,7 @@ class SettingsResourceCancellationTest {
         assertEquals(listOf("raw"), calls)
     }
 
-    @Test fun cancellationDuringExternalQueriesStopsBeforeTheNextQuery() = runBlocking {
+    @Test fun cancellationDuringExternalQueriesStopsBeforeTheNextQuery() = runTest {
         val operations = listOf("processes", "pss", "label:app.1", "label:app.2", "label:app.3")
         for (cancelAt in operations) {
             val calls = mutableListOf<String>()
@@ -53,7 +54,7 @@ class SettingsResourceCancellationTest {
         }
     }
 
-    @Test fun cancelledCachedReadCannotReturnThePreviousSnapshot() = runBlocking {
+    @Test fun cancelledCachedReadCannotReturnThePreviousSnapshot() = runTest {
         val calls = mutableListOf<String>()
         val sampler = SettingsExternalAppMemorySampler(SettingsExternalAppMemoryReader(Backend { calls += it }))
         sampler.sample(0L)

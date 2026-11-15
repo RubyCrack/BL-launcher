@@ -3,7 +3,8 @@ package com.ruben.launcherruby.features.spotify.auth
 import com.ruben.launcherruby.features.spotify.data.SpotifyHttpClient
 import com.ruben.launcherruby.features.spotify.data.SpotifyHttpResponse
 import io.mockk.*
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import okhttp3.Request
 import org.junit.Assert.*
 import org.junit.Test
@@ -31,7 +32,7 @@ class SpotifyUserProfileTest {
             catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, e.failure) }
         }
     }
-    @Test fun profileUsesBearerAndMapsHttpErrors() = runBlocking {
+    @Test fun profileUsesBearerAndMapsHttpErrors() = runTest {
         val http = mockk<SpotifyHttpClient>()
         val gateway = SpotifyTokenGateway(http)
         val request = slot<Request>()

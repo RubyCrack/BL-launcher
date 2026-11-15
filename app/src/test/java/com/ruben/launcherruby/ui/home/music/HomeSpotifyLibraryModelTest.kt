@@ -3,13 +3,17 @@ package com.ruben.launcherruby.ui.home.music
 import com.ruben.launcherruby.features.spotify.data.*
 import com.ruben.launcherruby.features.spotify.auth.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeSpotifyLibraryModelTest {
-    private suspend fun settle() { repeat(20) { yield() } }
+    private fun TestScope.settle() { runCurrent() }
 
-    @Test fun slowOrFailedPlaylistNameDoesNotBlockTheLibraryOrPlayback() = runBlocking {
+    @Test fun slowOrFailedPlaylistNameDoesNotBlockTheLibraryOrPlayback() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
             context = SpotifyPlaybackContext(true, true, "1111111111111111111111")
             nameGate = CompletableDeferred()
@@ -32,7 +36,7 @@ class HomeSpotifyLibraryModelTest {
             model.close()
         }
     }
-    @Test fun openShowsTwentyItemsAndNextAppendsOnlyOnDemand() = runBlocking {
+    @Test fun openShowsTwentyItemsAndNextAppendsOnlyOnDemand() = runTest {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         assertTrue(gateway.offsets.isEmpty())
@@ -45,14 +49,14 @@ class HomeSpotifyLibraryModelTest {
         assertEquals("Playlist 39",model.state.value.rows.last()!!.name)
         model.close()
     }
-    @Test fun closeAndProfileChangeDoNotPublishLateResponses() = runBlocking {
+    @Test fun closeAndProfileChangeDoNotPublishLateResponses() = runTest {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway().apply { gate=CompletableDeferred() }; val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); model.close(); gateway.gate!!.complete(Unit); settle()
         assertFalse(model.state.value.visible); assertTrue(model.state.value.rows.isEmpty())
         model.open("RUBEN"); settle(); assertEquals(20,model.state.value.rows.size); model.close()
     }
-    @Test fun acceptedDetailPlaybackKeepsBrowserOpenAndDoubleTouchDoesNotDuplicateCommand() = runBlocking {
+    @Test fun acceptedDetailPlaybackKeepsBrowserOpenAndDoubleTouchDoesNotDuplicateCommand() = runTest {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); val id=model.state.value.rows.first()!!.id
@@ -60,20 +64,20 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(1,gateway.plays); assertTrue(model.state.value.visible); assertNotNull(model.state.value.selectedPlaylist); assertFalse(model.state.value.sending)
         model.close(); model.open("PAPA"); settle(); assertNull(model.state.value.selectedPlaylist); model.close()
     }
-    @Test fun identityChangeClosesIdleMenuImmediately() = runBlocking {
+    @Test fun identityChangeClosesIdleMenuImmediately() = runTest {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); assertTrue(model.state.value.visible)
         accounts.invalidatePending("PAPA"); settle(); assertFalse(model.state.value.visible); model.close()
     }
-    @Test fun readOnlyAccountShowsReconnectWhileKeepingReadablePlaylists() = runBlocking {
+    @Test fun readOnlyAccountShowsReconnectWhileKeepingReadablePlaylists() = runTest {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts(SpotifyConfig.READ_SCOPES)
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); assertEquals(20,model.state.value.rows.size)
         assertTrue(model.state.value.showAccountAction); assertFalse(model.state.value.canPlay)
         model.openPlaylist(model.state.value.rows.first()!!.id); settle(); model.playSelected(); settle(); assertEquals(0,gateway.plays); model.close()
     }
-    @Test fun failedRefreshPreservesPreviousDataAndDoesNotRetryAutomatically() = runBlocking {
+    @Test fun failedRefreshPreservesPreviousDataAndDoesNotRetryAutomatically() = runTest {
         val fixtures=SpotifyLibraryRepositoryTest(); val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=fixtures.accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); gateway.failure=SpotifyRequestException(SpotifyFailure.NETWORK)
@@ -81,14 +85,14 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(SpotifyFailure.NETWORK,model.state.value.failure); assertTrue(model.state.value.showPreviousData)
         assertEquals(20,model.state.value.rows.size); assertFalse(model.state.value.canPlay); assertEquals(listOf(0,0),gateway.offsets); model.close()
     }
-    @Test fun disconnectedAccountOffersSettingsWithoutAnyApiRequest() = runBlocking {
+    @Test fun disconnectedAccountOffersSettingsWithoutAnyApiRequest() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts(connected=false)
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); assertTrue(model.state.value.visible); assertTrue(model.state.value.showAccountAction)
         assertEquals(SpotifyFailure.RECONNECT_REQUIRED,model.state.value.failure); assertTrue(gateway.offsets.isEmpty()); assertEquals(0,gateway.playbackCalls)
         model.close()
     }
-    @Test fun cachedRowsRemainVisibleWhenPlaybackFailsAfterReopening() = runBlocking {
+    @Test fun cachedRowsRemainVisibleWhenPlaybackFailsAfterReopening() = runTest {
         var now=0L; val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway) { now },accounts)
         model.open("PAPA"); settle(); model.close(); now=3000
@@ -96,7 +100,7 @@ class HomeSpotifyLibraryModelTest {
         model.open("PAPA"); settle(); assertEquals(20,model.state.value.rows.size); assertTrue(model.state.value.showPreviousData)
         assertEquals(SpotifyFailure.NETWORK,model.state.value.failure); assertFalse(model.state.value.canPlay); model.close()
     }
-    @Test fun unavailableContextNameKeepsListsAndAlbumIsNotLabeledAsPlaylist() = runBlocking {
+    @Test fun unavailableContextNameKeepsListsAndAlbumIsNotLabeledAsPlaylist() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway().apply {
             context=SpotifyPlaybackContext(true,true,"1111111111111111111111")
             nameFailure=SpotifyRequestException(SpotifyFailure.FORBIDDEN)
@@ -108,7 +112,7 @@ class HomeSpotifyLibraryModelTest {
         gateway.context=SpotifyPlaybackContext(true,true,null)
         model.refresh(); settle(); assertEquals("Sin playlist activa",model.state.value.contextLabel); model.close()
     }
-    @Test fun stoppedDetailPlaybackCannotPublishOnNewProfileAndPendingDoubleTouchSendsOnce() = runBlocking {
+    @Test fun stoppedDetailPlaybackCannotPublishOnNewProfileAndPendingDoubleTouchSendsOnce() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway().apply { playGate=CompletableDeferred() }; val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); val id=model.state.value.rows.first()!!.id
@@ -116,7 +120,7 @@ class HomeSpotifyLibraryModelTest {
         model.close(); model.open("RUBEN"); settle(); gateway.playGate!!.complete(Unit); settle()
         assertTrue(model.state.value.visible); assertNull(model.state.value.selectedPlaylist); assertFalse(model.state.value.sending); model.close()
     }
-    @Test fun scrollingStopsAtLastBlockWithoutRepeatingPlaybackQueries() = runBlocking {
+    @Test fun scrollingStopsAtLastBlockWithoutRepeatingPlaybackQueries() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.loadMore(); assertTrue(gateway.offsets.isEmpty())
@@ -127,7 +131,7 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(100,model.state.value.rows.size); assertNull(model.state.value.nextOffset)
         assertEquals(1,gateway.playbackCalls); model.close()
     }
-    @Test fun failedLoadMoreKeepsFoldersAndRequiresExplicitRefresh() = runBlocking {
+    @Test fun failedLoadMoreKeepsFoldersAndRequiresExplicitRefresh() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); gateway.failure=SpotifyRequestException(SpotifyFailure.NETWORK)
@@ -139,14 +143,14 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(listOf(0,20,0),gateway.offsets); assertNull(model.state.value.failure); assertTrue(model.state.value.canPlay)
         model.close()
     }
-    @Test fun closingWhileLoadingMoreDropsAllPendingFolders() = runBlocking {
+    @Test fun closingWhileLoadingMoreDropsAllPendingFolders() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); gateway.gate=CompletableDeferred()
         model.loadMore(); settle(); model.close(); gateway.gate!!.complete(Unit); settle()
         assertFalse(model.state.value.visible); assertTrue(model.state.value.rows.isEmpty()); assertNull(model.state.value.nextOffset)
     }
-    @Test fun refreshResetsFoldersAndUpdatesTheCurrentPlaylistHighlight() = runBlocking {
+    @Test fun refreshResetsFoldersAndUpdatesTheCurrentPlaylistHighlight() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway().apply {
             context=SpotifyPlaybackContext(true,true,"0000000000000000000000")
         }
@@ -159,7 +163,7 @@ class HomeSpotifyLibraryModelTest {
         assertNull(model.state.value.currentPlaylistId); assertEquals("Sin playlist activa",model.state.value.contextLabel)
         model.close()
     }
-    @Test fun readOnlyAccountsCanScrollWithoutSendingPlaybackCommands() = runBlocking {
+    @Test fun readOnlyAccountsCanScrollWithoutSendingPlaybackCommands() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway(); val accounts=SpotifyLibraryRepositoryTest().accounts(SpotifyConfig.READ_SCOPES)
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
         model.open("PAPA"); settle(); model.loadMore(); settle()
@@ -168,7 +172,7 @@ class HomeSpotifyLibraryModelTest {
         model.openPlaylist(model.state.value.rows.last()!!.id); settle(); model.playSelected(); settle(); assertEquals(0,gateway.plays)
         model.close()
     }
-    @Test fun noActiveDeviceDoesNotPreventBrowsingTheRemainingFolders() = runBlocking {
+    @Test fun noActiveDeviceDoesNotPreventBrowsingTheRemainingFolders() = runTest {
         val gateway=SpotifyLibraryRepositoryTest.Gateway().apply { context=SpotifyPlaybackContext(false,false,null) }
         val accounts=SpotifyLibraryRepositoryTest().accounts()
         val model=HomeSpotifyLibraryModel(this,SpotifyLibraryRepository(accounts,gateway),accounts)
@@ -177,7 +181,7 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(SpotifyFailure.NO_ACTIVE_DEVICE,model.state.value.failure); assertFalse(model.state.value.canPlay)
         assertEquals(1,gateway.playbackCalls); model.close()
     }
-    @Test fun readOnlyBrowsingOpensDetailWithoutPlayingAndBackRetainsGrid() = runBlocking {
+    @Test fun readOnlyBrowsingOpensDetailWithoutPlayingAndBackRetainsGrid() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway()
         val accounts = SpotifyLibraryRepositoryTest().accounts(SpotifyConfig.READ_SCOPES)
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
@@ -192,7 +196,7 @@ class HomeSpotifyLibraryModelTest {
         assertTrue(model.state.value.tracks.isEmpty()); assertEquals(40, model.state.value.rows.size)
         model.close()
     }
-    @Test fun forbiddenDetailDoesNotDisableHeaderPlayOrCloseTheBrowser() = runBlocking {
+    @Test fun forbiddenDetailDoesNotDisableHeaderPlayOrCloseTheBrowser() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { trackFailure = SpotifyRequestException(SpotifyFailure.FORBIDDEN) }
         val accounts = SpotifyLibraryRepositoryTest().accounts()
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
@@ -203,7 +207,7 @@ class HomeSpotifyLibraryModelTest {
         assertNotNull(model.state.value.selectedPlaylist); assertFalse(model.state.value.sending)
         model.close()
     }
-    @Test fun detailPreservesNullSlotsAndDuplicateTrackPositions() = runBlocking {
+    @Test fun detailPreservesNullSlotsAndDuplicateTrackPositions() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
             trackRows = List(20) { if (it == 0) null else SpotifyTrackItem("1111111111111111111111", "Repeated", "Artist", 1) }
             context = SpotifyPlaybackContext(true, true, "0000000000000000000000", "1111111111111111111111")
@@ -220,7 +224,7 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(2, gateway.playbackCalls); assertTrue(model.state.value.visible)
         model.close()
     }
-    @Test fun backTabAndCloseCancelDetailWithoutPublishingLateTracks() = runBlocking {
+    @Test fun backTabAndCloseCancelDetailWithoutPublishingLateTracks() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { trackGate = CompletableDeferred() }
         val accounts = SpotifyLibraryRepositoryTest().accounts()
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
@@ -235,7 +239,7 @@ class HomeSpotifyLibraryModelTest {
         model.openPlaylist(id); settle(); model.close(); gateway.trackGate!!.complete(Unit); settle()
         assertFalse(model.state.value.visible); assertTrue(model.state.value.tracks.isEmpty())
     }
-    @Test fun profileChangeDuringDetailDropsOldResultsAndPlaybackConfirmation() = runBlocking {
+    @Test fun profileChangeDuringDetailDropsOldResultsAndPlaybackConfirmation() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { trackGate = CompletableDeferred() }
         val accounts = SpotifyLibraryRepositoryTest().accounts()
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
@@ -245,7 +249,7 @@ class HomeSpotifyLibraryModelTest {
         model.openPlaylist(model.state.value.rows[0]!!.id); settle(); accounts.invalidatePending("RUBEN"); settle()
         assertFalse(model.state.value.visible); model.close()
     }
-    @Test fun trackFailureRequiresExplicitRefreshWithoutRepeatingPlaybackCommands() = runBlocking {
+    @Test fun trackFailureRequiresExplicitRefreshWithoutRepeatingPlaybackCommands() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway()
         val accounts = SpotifyLibraryRepositoryTest().accounts()
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
@@ -266,7 +270,7 @@ class HomeSpotifyLibraryModelTest {
         assertFalse(model.state.value.playAccepted)
         assertEquals(1, gateway.trackPlays.size); model.close()
     }
-    @Test fun detailRefreshRestoresPlaybackAfterDeviceAppearsEvenWhenTracksAreForbidden() = runBlocking {
+    @Test fun detailRefreshRestoresPlaybackAfterDeviceAppearsEvenWhenTracksAreForbidden() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { context = SpotifyPlaybackContext(false, false, null) }
         val accounts = SpotifyLibraryRepositoryTest().accounts()
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
@@ -279,7 +283,7 @@ class HomeSpotifyLibraryModelTest {
         assertEquals(SpotifyFailure.FORBIDDEN, model.state.value.detailFailure)
         model.playSelected(); settle(); assertEquals(1, gateway.plays); model.close()
     }
-    @Test fun backDuringDetailPlaybackRefreshDoesNotLeaveGridLoading() = runBlocking {
+    @Test fun backDuringDetailPlaybackRefreshDoesNotLeaveGridLoading() = runTest {
         val gateway = SpotifyLibraryRepositoryTest.Gateway()
         val accounts = SpotifyLibraryRepositoryTest().accounts()
         val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.spotify.data
 
 import com.ruben.launcherruby.features.spotify.auth.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -57,53 +58,53 @@ class SpotifyLibraryRepositoryTest {
         override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
         override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = error("unexpected probe")
     })
-    @Test fun pagesExpireAndProfilesDoNotShareCache() = runBlocking {
+    @Test fun pagesExpireAndProfilesDoNotShareCache() = runTest {
         var now = 0L; val gateway = Gateway(); val repo = SpotifyLibraryRepository(accounts(), gateway) { now }
         assertEquals("Playlist 0", repo.page("PAPA", 0).items.first()!!.name)
         repo.page("PAPA", 0); assertEquals(listOf(0), gateway.offsets)
         repo.page("RUBEN", 0); assertEquals(listOf(0, 0), gateway.offsets)
         now = 300_000; repo.page("PAPA", 0); assertEquals(listOf(0, 0, 0), gateway.offsets)
     }
-    @Test fun cacheRetainsOnlyThreePagesAndPlaybackExpiresInTwoSeconds() = runBlocking {
+    @Test fun cacheRetainsOnlyThreePagesAndPlaybackExpiresInTwoSeconds() = runTest {
         var now = 0L; val gateway = Gateway(); val repo = SpotifyLibraryRepository(accounts(), gateway) { now }
         for (offset in listOf(0,20,40,60,0)) repo.page("PAPA", offset)
         assertEquals(listOf(0,20,40,60,0), gateway.offsets)
         repo.playback("PAPA"); repo.playback("PAPA"); assertEquals(1, gateway.playbackCalls)
         now = 2_000; repo.playback("PAPA"); assertEquals(2, gateway.playbackCalls)
     }
-    @Test fun cachedContextNameAvoidsMetadataRequest() = runBlocking {
+    @Test fun cachedContextNameAvoidsMetadataRequest() = runTest {
         val gateway = Gateway(); val repo = SpotifyLibraryRepository(accounts(), gateway)
         repo.page("PAPA", 0)
         assertEquals("Playlist 0", repo.contextName("PAPA", "0000000000000000000000")); assertEquals(0, gateway.names)
         assertEquals("Outside page", repo.contextName("PAPA", "1111111111111111111111"))
         repo.contextName("PAPA", "1111111111111111111111"); assertEquals(1, gateway.names)
     }
-    @Test fun identityChangeRejectsLateDataAndCache() = runBlocking {
+    @Test fun identityChangeRejectsLateDataAndCache() = runTest {
         val account = accounts(); val gateway = Gateway().apply { gate = CompletableDeferred() }; val repo = SpotifyLibraryRepository(account, gateway)
         val read = async { repo.page("PAPA", 0) }; yield(); account.invalidatePending("PAPA"); gateway.gate!!.complete(Unit)
         try { read.await(); fail("old data accepted") } catch (_: CancellationException) { }
         repo.page("PAPA", 0); assertEquals(listOf(0,0), gateway.offsets)
     }
-    @Test fun queueCacheIsShortLivedProfileScopedAndRefreshable() = runBlocking {
+    @Test fun queueCacheIsShortLivedProfileScopedAndRefreshable() = runTest {
         var now=0L; val gateway=Gateway(); val repo=SpotifyLibraryRepository(accounts(),gateway) { now }
         repo.queue("PAPA"); repo.queue("PAPA"); assertEquals(1,gateway.queueCalls)
         repo.queue("RUBEN"); assertEquals(2,gateway.queueCalls)
         now=2000; repo.queue("PAPA"); repo.queue("PAPA",true); assertEquals(4,gateway.queueCalls)
     }
-    @Test fun playbackCommandsInvalidateCachedQueueAndPlayback() = runBlocking {
+    @Test fun playbackCommandsInvalidateCachedQueueAndPlayback() = runTest {
         val gateway=Gateway(); val repo=SpotifyLibraryRepository(accounts(),gateway)
         repo.queue("PAPA"); repo.playback("PAPA"); repo.skipNext("PAPA")
         repo.queue("PAPA"); repo.playback("PAPA"); assertEquals(2,gateway.queueCalls); assertEquals(2,gateway.playbackCalls)
         repo.play("PAPA","1111111111111111111111"); repo.queue("PAPA"); assertEquals(3,gateway.queueCalls)
     }
-    @Test fun lateQueueCannotEnterTheCacheAfterCredentialChange() = runBlocking {
+    @Test fun lateQueueCannotEnterTheCacheAfterCredentialChange() = runTest {
         val account=accounts(); val gateway=Gateway().apply { queueGate=CompletableDeferred() }
         val repo=SpotifyLibraryRepository(account,gateway)
         val read=async { repo.queue("PAPA") }; yield(); account.invalidatePending("PAPA"); gateway.queueGate!!.complete(Unit)
         try { read.await(); fail("stale queue cached") } catch(_: CancellationException) { }
         repo.queue("PAPA"); assertEquals(2,gateway.queueCalls)
     }
-    @Test fun tracksAreCachedByPlaylistPageProfileAndCredentialIdentity() = runBlocking {
+    @Test fun tracksAreCachedByPlaylistPageProfileAndCredentialIdentity() = runTest {
         val account=accounts(); val gateway=Gateway(); val repo=SpotifyLibraryRepository(account,gateway)
         val a="1111111111111111111111"; val b="2222222222222222222222"
         repo.tracks("PAPA",a,0); repo.tracks("PAPA",a,0); repo.tracks("PAPA",a,20)
@@ -112,7 +113,7 @@ class SpotifyLibraryRepositoryTest {
         account.invalidatePending("PAPA"); repo.tracks("PAPA",a,0)
         assertEquals(5,gateway.trackReads.size)
     }
-    @Test fun lateTrackPageIsRejectedAndPlayPreservesAbsolutePosition() = runBlocking {
+    @Test fun lateTrackPageIsRejectedAndPlayPreservesAbsolutePosition() = runTest {
         val account=accounts(); val gateway=Gateway().apply { trackGate=CompletableDeferred() }
         val repo=SpotifyLibraryRepository(account,gateway); val id="1111111111111111111111"
         val read=async { repo.tracks("PAPA",id,0) }; yield(); account.invalidatePending("PAPA")

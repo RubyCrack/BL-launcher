@@ -4,7 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import com.ruben.launcherruby.features.spotify.SpotifyServices
 import java.time.Duration
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,7 +17,7 @@ import org.robolectric.shadows.ShadowSystemClock
 @Config(sdk = [28], application = Application::class)
 class SpotifyLibraryClockTest {
     @Suppress("UNCHECKED_CAST")
-    @Test fun productionClockExpiresPlaybackQueueAndPagesAcrossDeepSleep() = runBlocking {
+    @Test fun productionClockExpiresPlaybackQueueAndPagesAcrossDeepSleep() = runTest {
         val production = SpotifyServices.get(RuntimeEnvironment.getApplication()).library
         val clock = production.javaClass.getDeclaredField("nowMs").apply { isAccessible = true }.get(production) as () -> Long
         val fixtures = SpotifyLibraryRepositoryTest()

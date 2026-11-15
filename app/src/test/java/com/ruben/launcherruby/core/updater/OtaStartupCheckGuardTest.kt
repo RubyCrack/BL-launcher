@@ -2,7 +2,7 @@ package com.ruben.launcherruby.core.updater
 
 import android.app.Application
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class OtaStartupCheckGuardTest {
-    @Test fun startupCheckCannotReplaceManualStateOrChangedChannel() = runBlocking {
+    @Test fun startupCheckCannotReplaceManualStateOrChangedChannel() = runTest {
         @Suppress("UNCHECKED_CAST")
         val state = OtaUpdater.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
             .get(null) as MutableStateFlow<OtaState>

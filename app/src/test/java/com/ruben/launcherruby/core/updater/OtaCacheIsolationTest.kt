@@ -5,7 +5,7 @@ import android.content.ContextWrapper
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class OtaCacheIsolationTest {
-    @Test fun nonFileMetadataDoesNotBlockAnotherRecoverableDownload() = runBlocking {
+    @Test fun nonFileMetadataDoesNotBlockAnotherRecoverableDownload() = runTest {
         val directory = Files.createTempDirectory("ota-metadata-isolation").toFile()
         val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getFilesDir() = directory

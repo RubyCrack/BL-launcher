@@ -6,7 +6,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,7 +65,7 @@ class HomeMusicBlurResourceOwnerTest {
     }
 
     @Test
-    fun destroyReturnsImmediatelyWhileCancelledBlurFinishesWithoutPublishing() = runBlocking {
+    fun destroyReturnsImmediatelyWhileCancelledBlurFinishesWithoutPublishing() = runTest {
         val dispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val started = CompletableDeferred<Unit>()

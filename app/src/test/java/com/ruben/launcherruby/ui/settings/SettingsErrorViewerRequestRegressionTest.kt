@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Resources
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
@@ -10,8 +11,11 @@ import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import java.io.File
-import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicReference
@@ -26,9 +30,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.junit.rules.TemporaryFolder
-import sun.misc.Unsafe
 
 /** Exercises the real controller coroutine and lifecycle scope around the error viewer. */
 @RunWith(RobolectricTestRunner::class)
@@ -219,14 +223,17 @@ class SettingsErrorViewerRequestRegressionTest {
     ): ProbeResult {
         val io = QueueDispatcher()
         val main = QueueDispatcher()
-        val lifecycle = AuditLifecycle()
         val filesRoot = temporaryFolder.newFolder("error-viewer-files-${fixtureCounter++}")
-        val activity = unsafe.allocateInstance(AuditActivity::class.java) as AuditActivity
-        activity.auditLifecycle = lifecycle
-        activity.filesRoot = filesRoot
-        activity.dialogAttempts = 0
-        activity.finishing = false
-        activity.destroyed = false
+        val activity = AuditActivity().apply {
+            this.filesRoot = filesRoot
+            dialogAttempts = 0
+            finishing = false
+            destroyed = false
+        }
+        val lifecycle = activity.auditLifecycle.apply {
+            state = Lifecycle.State.RESUMED
+            clearObservers()
+        }
         createErrorEntry(filesRoot)
 
         val errors = mutableListOf<Throwable>()
@@ -242,22 +249,23 @@ class SettingsErrorViewerRequestRegressionTest {
             .set(lifecycle, AtomicReference<Any>(scope))
         lifecycle.addObserver(scope as LifecycleObserver)
 
-        val controller = unsafe.allocateInstance(SettingsGeneralController::class.java)
-            as SettingsGeneralController
-        setField(controller, "activity", activity)
+        val controller = SettingsGeneralController(
+            activity,
+            {},
+            {},
+            {},
+            "1.0",
+            mockk(relaxed = true),
+            mockk(relaxed = true)
+        )
         val entry = AppErrorLog.list(activity).single()
         val harness = Harness(activity, controller, lifecycle, io, main, entry, errors)
 
-        // DispatcherProvider.storage is initialized before replacement so the original value can be
-        // restored even though the production field is a Kotlin val.
-        val originalIo = DispatcherProvider.storage
-        val ioField = DispatcherProvider::class.java.getDeclaredField("storage")
-        val ioBase = unsafe.staticFieldBase(ioField)
-        val ioOffset = unsafe.staticFieldOffset(ioField)
-        unsafe.putObjectVolatile(ioBase, ioOffset, io)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.storage } returns io
         try {
             if (list) {
-                val binding = unsafe.allocateInstance(TabGeneralAboutBinding::class.java)
+                val binding = mockk<TabGeneralAboutBinding>(relaxed = true)
                 invokeIfPresent(controller, "onErrorViewerShown")
                 invokePrivate(
                     controller,
@@ -294,7 +302,7 @@ class SettingsErrorViewerRequestRegressionTest {
             if (main.size > 0) main.runAll()
             return ProbeResult(activity.dialogAttempts, errors.toList())
         } finally {
-            unsafe.putObjectVolatile(ioBase, ioOffset, originalIo)
+            unmockkObject(DispatcherProvider)
             context[Job]?.cancel()
         }
     }
@@ -340,14 +348,15 @@ class SettingsErrorViewerRequestRegressionTest {
     }
 
     private fun setField(target: Any, name: String, value: Any) {
-        val field = target.javaClass.getDeclaredField(name).apply { isAccessible = true }
-        unsafe.putObject(target, unsafe.objectFieldOffset(field), value)
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
     }
 
     private class DialogAttempt : RuntimeException("dialog construction reached")
 
     private class AuditActivity : AppCompatActivity() {
-        lateinit var auditLifecycle: AuditLifecycle
+        private var _auditLifecycle: AuditLifecycle? = null
+        val auditLifecycle: AuditLifecycle
+            get() = _auditLifecycle ?: AuditLifecycle().also { _auditLifecycle = it }
         lateinit var filesRoot: File
         var dialogAttempts = 0
         var finishing = false
@@ -368,6 +377,9 @@ class SettingsErrorViewerRequestRegressionTest {
 
         override fun getApplicationContext(): Context = this
 
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+            RuntimeEnvironment.getApplication().getSharedPreferences(name, mode)
+
         override fun getFilesDir(): File = filesRoot
 
         override fun isFinishing(): Boolean = finishing
@@ -376,7 +388,7 @@ class SettingsErrorViewerRequestRegressionTest {
     }
 
     private class AuditLifecycle : Lifecycle() {
-        var state = State.RESUMED
+        var state = State.INITIALIZED
         private val observers = mutableListOf<LifecycleObserver>()
 
         override val currentState: State
@@ -388,6 +400,10 @@ class SettingsErrorViewerRequestRegressionTest {
 
         override fun removeObserver(observer: LifecycleObserver) {
             observers -= observer
+        }
+
+        fun clearObservers() {
+            observers.clear()
         }
 
         fun transition(owner: LifecycleOwner, next: State, event: Event) {
@@ -425,9 +441,5 @@ class SettingsErrorViewerRequestRegressionTest {
 
     private companion object {
         private var fixtureCounter = 0
-        private val unsafe: Unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let { field: Field ->
-            field.isAccessible = true
-            field.get(null) as Unsafe
-        }
     }
 }

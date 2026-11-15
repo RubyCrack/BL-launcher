@@ -5,7 +5,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -13,7 +13,7 @@ import org.junit.Test
 
 class BlurOperationDispatcherTest {
     @Test
-    fun cancelledQueuedWorkDoesNotMutateAndFreshWorkWaitsForRunningWork() = runBlocking {
+    fun cancelledQueuedWorkDoesNotMutateAndFreshWorkWaitsForRunningWork() = runTest {
         val dispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val started = CompletableDeferred<Unit>()
@@ -60,7 +60,7 @@ class BlurOperationDispatcherTest {
     }
 
     @Test
-    fun suspendingRecoveryCompletesBeforeTheNextOperationStarts() = runBlocking {
+    fun suspendingRecoveryCompletesBeforeTheNextOperationStarts() = runTest {
         val dispatcher = QueuedDispatcher()
         val events = mutableListOf<String>()
         val recovered = CompletableDeferred<Unit>()

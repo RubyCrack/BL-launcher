@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.home.music
 
+import android.app.Application
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
@@ -7,14 +9,21 @@ import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
+import io.mockk.every
+import io.mockk.mockk
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.*
 import org.junit.Test
-import sun.misc.Unsafe
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
 class HomeMediaCoordinatorTest {
     @Test fun attachIsLazyAndCannotReplaceOrReuseTheHost() {
         val fixture = fixture()
@@ -158,17 +167,20 @@ class HomeMediaCoordinatorTest {
     )
 
     private fun fixture(): Fixture {
-        // Only Android constructors are bypassed; attach, subscriptions and detach are production code.
-        val home = allocate<HomeActivity>()
+        val context = RuntimeEnvironment.getApplication()
         val views = HomeViews()
-        val manager = allocate<MusicManager>()
-        val model = allocate<HomeViewModel>()
+        val manager = MusicManager(context, ProfilePrefsManager(context))
+        val autoLaunch = mockk<HomeAutoLaunchController>(relaxed = true)
+        val model = mockk<HomeViewModel>(relaxed = true) {
+            every { musicManager } returns manager
+        }
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { this@mockk.views } returns views
+            every { viewModel } returns model
+            every { autoLaunchController } returns autoLaunch
+        }
         val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
         val generation = AtomicLong(7L)
-        setField(home, "views", views)
-        setField(model, "musicManager", manager)
-        setField(home, "viewModel\$delegate", lazyOf(model))
-        setField(home, "autoLaunchDelegate", lazyOf(allocate<HomeAutoLaunchController>()))
         setField(manager, "scope", scope)
         setField(manager, "lifecycleGeneration", generation)
         return Fixture(home, views, manager, scope, generation)
@@ -190,13 +202,7 @@ class HomeMediaCoordinatorTest {
     private fun setField(target: Any, name: String, value: Any) =
         target.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
 
-    private inline fun <reified T> allocate(): T = unsafe.allocateInstance(T::class.java) as T
-
     private companion object {
         val observerFields = listOf("musicObserver", "artworkObserver")
-        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let {
-            it.isAccessible = true
-            it.get(null) as Unsafe
-        }
     }
 }

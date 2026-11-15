@@ -3,12 +3,15 @@ package com.ruben.launcherruby.features.spotify.data
 import com.ruben.launcherruby.features.spotify.auth.SpotifyFailure
 import com.ruben.launcherruby.features.spotify.auth.SpotifyRequestException
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Timeout
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SpotifyHttpClientTest {
     private class FakeCall(val response: Response? = null) : Call {
         var cancelled = false
@@ -27,16 +30,16 @@ class SpotifyHttpClientTest {
         .protocol(Protocol.HTTP_1_1).code(code).message("test").body(body.toResponseBody())
         .apply { retry?.let { header("Retry-After", it) } }.build()
 
-    @Test fun cancellationCancelsActualCall() = runBlocking {
+    @Test fun cancellationCancelsActualCall() = runTest {
         val call = FakeCall()
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
             SpotifyHttpClient(Call.Factory { call }).execute(call.request())
         }
-        yield()
+        runCurrent()
         job.cancelAndJoin()
         assertTrue(call.cancelled)
     }
-    @Test fun noContentAndRetryAfterArePreserved() = runBlocking {
+    @Test fun noContentAndRetryAfterArePreserved() = runTest {
         for (code in listOf(204, 401, 403, 429)) {
             val call = FakeCall(response(code, "", "invalid"))
             val result = SpotifyHttpClient(Call.Factory { call }).execute(call.request())
@@ -45,14 +48,14 @@ class SpotifyHttpClientTest {
             if (code == 429) assertEquals(30L, result.retryAfterSeconds)
         }
     }
-    @Test fun oversizedBodyFailsWithoutPublishingContent() = runBlocking {
+    @Test fun oversizedBodyFailsWithoutPublishingContent() = runTest {
         val call = FakeCall(response(200, "x".repeat(2_000_001)))
         try {
             SpotifyHttpClient(Call.Factory { call }).execute(call.request())
             fail("oversized response accepted")
         } catch (failure: SpotifyRequestException) { assertEquals(SpotifyFailure.INVALID_RESPONSE, failure.failure) }
     }
-    @Test fun unexpectedDestinationIsRejectedBeforeBearerRequest() = runBlocking {
+    @Test fun unexpectedDestinationIsRejectedBeforeBearerRequest() = runTest {
         var calls = 0
         try {
             SpotifyHttpClient(Call.Factory { calls++; error("must not dispatch") })

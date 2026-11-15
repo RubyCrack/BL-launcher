@@ -1,51 +1,100 @@
 package com.ruben.launcherruby.ui.home.navigation
 
-import java.io.File
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import android.app.Application
+import android.view.View
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
 class HomeNavigationControllerContractTest {
 
-    private val controller = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/navigation/HomeNavigationController.kt"
-    ).readText()
-    private val presentation = File(
-        "src/main/java/com/ruben/launcherruby/ui/home/navigation/HomeNavigationPresentation.kt"
-    ).readText()
-    private val activity = File(
-        "src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt"
-    ).readText()
-
     @Test
-    fun navigationControllerOwnsCurrentPresentationContract() {
-        assertTrue(controller.contains("private var views: NavigationViews? = null"))
-        assertTrue(controller.contains("fun bind(views: NavigationViews)"))
-        assertTrue(controller.contains("fun render(state: NavigationState.State)"))
-        assertTrue(presentation.contains("state.distance.ifBlank { \"—\" }"))
-        assertTrue(controller.contains("fun clear()"))
-        assertTrue(controller.contains("views = null"))
-        assertFalse(controller.contains("showLoading"))
-        assertFalse(presentation.contains("showLoading"))
+    fun renderShowsDashForBlankDistanceUpdatesEtaAndHidesWhenInactive() {
+        val context = RuntimeEnvironment.getApplication().apply {
+            setTheme(R.style.Theme_LauncherRuby)
+        }
+        val views = HomeNavigationController.NavigationViews(
+            card = View(context).apply { visibility = View.GONE },
+            progress = ProgressBar(context).apply { visibility = View.VISIBLE },
+            distance = TextView(context),
+            street = TextView(context),
+            turn = ImageView(context),
+            eta = TextView(context)
+        )
+        val controller = HomeNavigationController()
+        controller.bind(views)
+
+        controller.render(
+            NavigationState.State(
+                active = true,
+                distance = " ",
+                instruction = "Gira a la izquierda",
+                maneuver = NavigationState.Maneuver.TURN_LEFT,
+                eta = "12 min"
+            )
+        )
+
+        assertEquals(View.VISIBLE, views.card!!.visibility)
+        assertEquals(View.GONE, views.progress!!.visibility)
+        assertEquals("—", views.distance!!.text.toString())
+        assertEquals("Gira a la izquierda", views.street!!.text.toString())
+        assertEquals("12 min", views.eta!!.text.toString())
+        assertEquals(View.VISIBLE, views.eta!!.visibility)
+        assertEquals(R.drawable.ic_nav_turn_left, Shadows.shadowOf(views.turn!!.drawable).createdFromResId)
+
+        controller.render(
+            NavigationState.State(
+                active = true,
+                distance = "300 m",
+                instruction = "Sigue recto",
+                maneuver = NavigationState.Maneuver.STRAIGHT,
+                eta = ""
+            )
+        )
+
+        assertEquals("300 m", views.distance!!.text.toString())
+        assertEquals(View.GONE, views.eta!!.visibility)
+        assertEquals(R.drawable.ic_nav_straight, Shadows.shadowOf(views.turn!!.drawable).createdFromResId)
+
+        controller.render(NavigationState.State(active = false))
+        assertEquals(View.GONE, views.card!!.visibility)
+        assertEquals(View.GONE, views.progress!!.visibility)
     }
 
     @Test
-    fun navigationControllerDelegatesDecisionsToPurePresentation() {
-        assertTrue(controller.contains("private val presentation = HomeNavigationPresentation()"))
-        assertTrue(controller.contains("presentation.bind(::render)"))
-        assertTrue(controller.contains("presentation.render(state)"))
-        assertTrue(controller.contains("presentation.clear()"))
-    }
+    fun clearDetachesViewsSoSubsequentRendersDoNotMutateOldWidgets() {
+        val context = RuntimeEnvironment.getApplication().apply {
+            setTheme(R.style.Theme_LauncherRuby)
+        }
+        val card = View(context).apply { visibility = View.GONE }
+        val street = TextView(context).apply { text = "Inicial" }
+        val controller = HomeNavigationController()
+        controller.bind(
+            HomeNavigationController.NavigationViews(
+                card = card,
+                progress = null,
+                distance = null,
+                street = street,
+                turn = null,
+                eta = null
+            )
+        )
 
-    @Test
-    fun homeActivityDelegatesNavigationPresentation() {
-        assertTrue(activity.contains("HomeNavigationController()"))
-        assertTrue(activity.contains("navigationController.bind("))
-        assertTrue(activity.contains("navigationController.render(s)"))
-        assertTrue(File("src/main/java/com/ruben/launcherruby/ui/home/startup/HomeStartupTasks.kt").readText().contains("activity.navigationController.render(NavigationState.state.value)"))
-        assertFalse(activity.contains("navigationController.showLoading"))
-        assertFalse(activity.contains("fun activarNavegacionUI("))
-        assertFalse(activity.contains("fun onNavigationStateChanged("))
-        assertFalse(activity.contains("fun iconoManiobra("))
+        controller.clear()
+        controller.render(NavigationState.State(active = true, instruction = "Nueva calle"))
+
+        assertEquals(View.GONE, card.visibility)
+        assertEquals("Inicial", street.text.toString())
     }
 }
