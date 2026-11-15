@@ -159,15 +159,16 @@ object JancarSystemClient {
     internal suspend fun captureLogcat(
         durationMs: Long,
         preparePath: suspend () -> String,
+        onStarted: () -> Unit = {},
         afterStop: suspend (OemCaptureResult) -> Unit
     ): OemCaptureResult {
         var startedConnection: Pair<IBinder, Long>? = null
         return captureOemLogcatFor(scope, durationMs, start = {
-            val path = preparePath()
             val connection = synchronized(bindingLock) {
                 binder?.takeIf { powerAwake }?.let { it to connectionGeneration }
             } ?: return@captureOemLogcatFor false
             val (service, generation) = connection
+            val path = preparePath()
             // Preserve an accepted START reply even when the caller closes during IPC.
             val accepted = withContext(NonCancellable) {
                 scope.async {
@@ -186,7 +187,7 @@ object JancarSystemClient {
                 stopped -> OemCaptureResult.STOPPED
                 else -> OemCaptureResult.STOP_FAILED
             }
-        }, afterStop = afterStop)
+        }, onStarted = onStarted, afterStop = afterStop)
     }
 
     private fun isCurrent(service: IBinder, generation: Long): Boolean = synchronized(bindingLock) {

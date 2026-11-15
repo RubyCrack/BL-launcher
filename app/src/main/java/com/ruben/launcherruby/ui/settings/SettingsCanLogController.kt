@@ -28,6 +28,7 @@ import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.jancar.system.OemCaptureResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -220,28 +221,41 @@ class SettingsCanLogController(
     /** Público: SettingsActivity lo relanza tras conceder permiso de escritura. */
     fun captureOemLogcat() {
         lifecycleScope.launch {
-            val status = runCatching {
-                lateinit var file: File
+            var file: File? = null
+            var accepted = false
+            val status = try {
                 lateinit var exportStatus: String
                 when (JancarSystemClient.captureLogcat(
                     OEM_LOGCAT_CAPTURE_MS,
                     preparePath = {
-                        file = withContext(DispatcherProvider.storage) { createOemLogcatFile() }
+                        withContext(DispatcherProvider.storage) {
+                            createOemLogcatFile().also { file = it }.absolutePath
+                        }
+                    },
+                    onStarted = {
+                        accepted = true
                         AlertUtils.show(context, "Capturando logcat OEM…")
-                        file.absolutePath
                     },
                     afterStop = { stopped ->
                         delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                        exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(file, stopped) }
+                        exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(checkNotNull(file), stopped) }
                     }
                 )) {
                     OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"
                     OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
                     OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED, OemCaptureResult.INTERRUPTED -> exportStatus
                 }
-            }.getOrElse { error ->
-                if (error is CancellationException) throw error
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 "Error logcat OEM: ${error.message ?: error.javaClass.simpleName}"
+            } finally {
+                val unacceptedFile = file
+                if (!accepted && unacceptedFile != null) {
+                    withContext(NonCancellable + DispatcherProvider.storage) {
+                        if (unacceptedFile.isFile && unacceptedFile.length() == 0L) unacceptedFile.delete()
+                    }
+                }
             }
             AlertUtils.show(context, status)
         }

@@ -19,6 +19,7 @@ internal suspend fun captureOemLogcatFor(
     durationMs: Long,
     start: suspend () -> Boolean,
     stop: suspend () -> OemCaptureResult,
+    onStarted: () -> Unit = {},
     afterStop: suspend (OemCaptureResult) -> Unit = {}
 ): OemCaptureResult {
     if (!oemLogcatCaptureBusy.compareAndSet(false, true)) return OemCaptureResult.BUSY
@@ -27,6 +28,7 @@ internal suspend fun captureOemLogcatFor(
         if (!start()) return OemCaptureResult.REJECTED
         var result = OemCaptureResult.STOP_FAILED
         try {
+            onStarted()
             delay(durationMs)
         } finally {
             withContext(NonCancellable) {

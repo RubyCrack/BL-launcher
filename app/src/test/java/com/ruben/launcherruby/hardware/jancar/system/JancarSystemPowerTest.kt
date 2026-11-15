@@ -124,6 +124,15 @@ class JancarSystemPowerTest {
         verify(exactly = 0) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
     }
 
+    @Test fun sleepingSystemRejectsLogcatBeforePreparingAFile() = runTest {
+        client.setPowerAwake(context, false)
+        val result = client.captureLogcat(0L,
+            preparePath = { error("Unavailable service must not prepare a file") },
+            onStarted = { fail("Rejected START cannot show a capture notice") }
+        ) { fail("Rejected START cannot export") }
+        assertEquals(OemCaptureResult.REJECTED, result)
+    }
+
     @Test fun queuedStartRejectsANewConnectionEvenWhenTheBinderIsReused() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         setScope(backgroundScope)
@@ -131,7 +140,9 @@ class JancarSystemPowerTest {
         client.start(context)
         connection.onServiceConnected(component, service)
         val capture = async(start = CoroutineStart.UNDISPATCHED) {
-            client.captureLogcat(0L, { "/old.log" }) { fail("A rejected START cannot export") }
+            client.captureLogcat(0L, { "/old.log" }, onStarted = { fail("Stale START") }) {
+                fail("A rejected START cannot export")
+            }
         }
         client.setPowerAwake(context, false)
         client.setPowerAwake(context, true)
