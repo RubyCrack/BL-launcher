@@ -195,7 +195,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     }
 
     fun setSpeed(speedKmh: Int?) {
+        if (this.speedKmh == speedKmh) return
         this.speedKmh = speedKmh
+        updateSpeedState()
+    }
+
+    private fun updateSpeedState() {
         val next = ClassicSpeedometerState.from(speedKmh, speedInKm)
         if (next == state) return
 
@@ -224,7 +229,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         unitText = HomeTelemetryFormatter.speedUnit(inKm)
         scaleLabels[1] = HomeTelemetryFormatter.formatSpeed(90, inKm)
         scaleLabels[2] = HomeTelemetryFormatter.formatSpeed(180, inKm)
-        setSpeed(speedKmh)
+        updateSpeedState()
         updateReadoutBounds()
         updateAccessibilityDescription(state)
         frameScheduler.request()

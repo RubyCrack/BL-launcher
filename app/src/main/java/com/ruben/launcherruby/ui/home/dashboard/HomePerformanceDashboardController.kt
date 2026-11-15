@@ -57,8 +57,7 @@ class HomePerformanceDashboardController(
     override fun destroy() = pause()
 
     override fun onGpsSpeed(speedKmh: Int?) {
-        val update = speedSource.onGps(speedKmh)
-        if (update.shouldRender) renderSpeed(update.speedKmh)
+        if (speedSource.onGps(speedKmh)) renderSpeed(speedSource.speedKmh)
     }
 
     override fun setSpeedUnit(inKm: Boolean) {
@@ -258,8 +257,7 @@ class HomePerformanceDashboardController(
     fun onTelemetry(state: TelemetryUiState) {
         binding.txtRpmPerf.setTextIfChanged(state.rpmText)
 
-        val update = speedSource.onTelemetry(state.speed)
-        if (update.shouldRender) renderSpeed(update.speedKmh)
+        if (speedSource.onTelemetry(state.speed)) renderSpeed(speedSource.speedKmh)
 
         if (state.boostText != cacheBoost) {
             binding.txtBoostPerf.text = state.boostText

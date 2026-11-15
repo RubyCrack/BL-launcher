@@ -29,8 +29,7 @@ class HomeCardDashboardController(
     private var speedInKm = true
 
     override fun onGpsSpeed(speedKmh: Int?) {
-        val update = speedSource.onGps(speedKmh)
-        if (update.shouldRender) renderSpeed(update.speedKmh)
+        if (speedSource.onGps(speedKmh)) renderSpeed(speedSource.speedKmh)
     }
 
     override fun setSpeedUnit(inKm: Boolean) {
@@ -203,8 +202,7 @@ class HomeCardDashboardController(
     }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
-        val update = speedSource.onTelemetry(state.speed)
-        if (update.shouldRender) renderSpeed(update.speedKmh)
+        if (speedSource.onTelemetry(state.speed)) renderSpeed(speedSource.speedKmh)
         if (state.rpmText != cachedRpmText) {
             binding.txtRpmCard.text = state.rpmText
             cachedRpmText = state.rpmText

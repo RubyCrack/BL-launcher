@@ -22,23 +22,41 @@ internal class ViewFrameScheduler(
     )
 
     private val gate = FrameIntervalGate(intervalMs ?: 1L)
-    private val frame = Runnable { request() }
+    private var pendingDeadline = Long.MIN_VALUE
+    private val frame = Runnable {
+        pendingDeadline = Long.MIN_VALUE
+        request()
+    }
 
     fun request() {
-        removeCallbacks.accept(frame)
-        if (!canRender()) return
+        if (!canRender()) {
+            cancelPending()
+            return
+        }
         val nowMs = clock.asLong
         if (intervalMs == null) gate.reset()
         if (gate.shouldRun(nowMs)) {
+            cancelPending()
             invalidate.run()
         } else {
-            postDelayed.accept(frame, gate.delayUntilNextFrame(nowMs))
+            val delay = gate.delayUntilNextFrame(nowMs)
+            val deadline = nowMs + delay
+            if (pendingDeadline == deadline) return
+            cancelPending()
+            pendingDeadline = deadline
+            postDelayed.accept(frame, delay)
         }
     }
 
     fun cancel() {
-        removeCallbacks.accept(frame)
+        cancelPending()
         gate.reset()
+    }
+
+    private fun cancelPending() {
+        if (pendingDeadline == Long.MIN_VALUE) return
+        pendingDeadline = Long.MIN_VALUE
+        removeCallbacks.accept(frame)
     }
 
     fun updateInterval(intervalMs: Long?) {

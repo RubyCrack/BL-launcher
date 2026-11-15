@@ -10,12 +10,10 @@ class HomeSpeedSourceCoordinatorTest {
 
     @Test
     fun gpsRendersUntilTelemetryBecomesAvailable() {
-        assertEquals(HomeSpeedUpdate(true, 42), coordinator.onGps(42))
-        assertEquals(
-            HomeSpeedUpdate(true, 51),
-            coordinator.onTelemetry(51)
-        )
-        assertFalse(coordinator.onGps(43).shouldRender)
+        assertTrue(coordinator.onGps(42))
+        assertTrue(coordinator.onTelemetry(51))
+        assertFalse(coordinator.onGps(43))
+        assertEquals(51, coordinator.speedKmh)
     }
 
     @Test
@@ -23,45 +21,53 @@ class HomeSpeedSourceCoordinatorTest {
         coordinator.onGps(37)
         coordinator.onTelemetry(48)
 
-        assertEquals(
-            HomeSpeedUpdate(true, 37),
-            coordinator.onTelemetry(null)
-        )
-        assertEquals(HomeSpeedUpdate(true, 38), coordinator.onGps(38))
+        assertTrue(coordinator.onTelemetry(null))
+        assertEquals(37, coordinator.speedKmh)
+        assertTrue(coordinator.onGps(38))
+        assertEquals(38, coordinator.speedKmh)
     }
 
     @Test
     fun invalidGpsValueProducesNoDataWhenItOwnsTheDisplay() {
-        val update = coordinator.onGps(null)
-        assertTrue(update.shouldRender)
-        assertEquals(null, update.speedKmh)
+        assertTrue(coordinator.onGps(null))
+        assertEquals(null, coordinator.speedKmh)
     }
 
     @Test
     fun telemetryWithoutVehicleSpeedNeverBlocksGps() {
         coordinator.onGps(64)
 
-        assertEquals(
-            HomeSpeedUpdate(true, 64),
-            coordinator.onTelemetry(null)
-        )
-        assertEquals(HomeSpeedUpdate(true, 65), coordinator.onGps(65))
+        assertFalse(coordinator.onTelemetry(null))
+        assertEquals(64, coordinator.speedKmh)
+        assertTrue(coordinator.onGps(65))
+        assertEquals(65, coordinator.speedKmh)
     }
     @Test fun expiredGpsDoesNotRemainAsFallbackAfterCanTimesOut() {
         coordinator.onGps(50)
         coordinator.onTelemetry(60)
-        assertFalse(coordinator.onGps(null).shouldRender)
-        assertEquals(HomeSpeedUpdate(true, null), coordinator.onTelemetry(null))
+        assertFalse(coordinator.onGps(null))
+        assertTrue(coordinator.onTelemetry(null))
         assertEquals(null, coordinator.speedKmh)
     }
 
     @Test fun expiryClearsGpsOwnedSpeedImmediately() {
         coordinator.onGps(50)
-        assertEquals(HomeSpeedUpdate(true, null), coordinator.onGps(null))
+        assertTrue(coordinator.onGps(null))
+        assertEquals(null, coordinator.speedKmh)
     }
 
     @Test fun negativeTelemetryCannotOwnTheDisplay() {
         coordinator.onGps(40)
-        assertEquals(HomeSpeedUpdate(true, 40), coordinator.onTelemetry(-1))
+        assertFalse(coordinator.onTelemetry(-1))
+        assertEquals(40, coordinator.speedKmh)
+    }
+
+    @Test fun steadyVehicleSpeedSkipsRenderingButKeepsTheLatestGpsFallback() {
+        assertTrue(coordinator.onTelemetry(70))
+        repeat(20) { assertFalse(coordinator.onTelemetry(70)) }
+        assertFalse(coordinator.onGps(67))
+        assertEquals(70, coordinator.speedKmh)
+        assertTrue(coordinator.onTelemetry(null))
+        assertEquals(67, coordinator.speedKmh)
     }
 }

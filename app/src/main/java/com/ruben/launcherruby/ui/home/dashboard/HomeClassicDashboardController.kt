@@ -21,6 +21,7 @@ import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionValidation
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
 class HomeClassicDashboardController(
     context: Context,
@@ -36,13 +37,11 @@ class HomeClassicDashboardController(
     private var lastThemeColors: Triple<Int, Int, Int>? = null
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
-        val update = speedSource.onTelemetry(state.speed)
-        if (update.shouldRender) renderSpeed(update.speedKmh)
+        if (speedSource.onTelemetry(state.speed)) renderSpeed(speedSource.speedKmh)
     }
 
     override fun onGpsSpeed(speedKmh: Int?) {
-        val update = speedSource.onGps(speedKmh)
-        if (update.shouldRender) renderSpeed(update.speedKmh)
+        if (speedSource.onGps(speedKmh)) renderSpeed(speedSource.speedKmh)
     }
 
     override fun setSpeedUnit(inKm: Boolean) {
@@ -286,6 +285,10 @@ class HomeClassicDashboardController(
     }
 
     override fun start() {
+        if (!JancarMcuEventMonitor.state.value.powerAwake) {
+            pause()
+            return
+        }
         binding.classicSpeedometer.setMotionActive(true)
         volumeController.start()
         connectivityController.start()

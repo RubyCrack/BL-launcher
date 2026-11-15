@@ -26,6 +26,8 @@ class ViewFrameSchedulerTest {
         repeat(20) { loop.scheduler.request() }
         assertEquals(1, loop.frames.size)
         assertEquals(1, loop.pending.size)
+        assertEquals(1, loop.posts)
+        assertEquals(0, loop.removals)
         loop.advanceTo(1_033L)
         assertEquals(1, loop.frames.size)
         loop.advanceTo(1_034L)
@@ -150,14 +152,17 @@ class ViewFrameSchedulerTest {
         var speed = 0
         var bearing: Float? = null
         var visible = true
+        var posts = 0
+        var removals = 0
         val frames = mutableListOf<Frame>()
         val pending = mutableMapOf<Runnable, Long>()
         val scheduler = ViewFrameScheduler(interval, { visible }, LongSupplier { now },
             Runnable { frames += Frame(now, speed, bearing) },
             ObjLongConsumer { task, delay ->
                 assertTrue("Only positive delays may be queued", delay > 0L)
+                posts++
                 pending[task] = now + delay
-            }, Consumer { pending.remove(it) })
+            }, Consumer { removals++; pending.remove(it) })
 
         fun advanceTo(target: Long) {
             while (true) {

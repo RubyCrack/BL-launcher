@@ -41,7 +41,8 @@ class CarTelemetryFreshnessTest {
             assertEquals(speed, f.state.value.speedKmh)
             f.now.incrementAndGet()
             val expired = withTimeout(3_000L) { f.state.first { it.speedKmh == null } }
-            assertEquals(23, display.onTelemetry(expired.speedKmh).speedKmh)
+            display.onTelemetry(expired.speedKmh)
+            assertEquals(23, display.speedKmh)
             assertEquals("Trip integration retains its separate window", speed, expired.canSpeed)
         }
     }
