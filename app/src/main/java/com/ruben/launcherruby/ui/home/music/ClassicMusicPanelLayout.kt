@@ -60,20 +60,32 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         resize(following,if(radio) 64 else if(roomy) 56 else 52)
         modes.forEach { resize(it,if(roomy) 56 else 52) }
         val controlParams=controls.layoutParams as LayoutParams
-        val topSpace=(measuredHeight-paddingTop-paddingBottom-controlParams.height-controlParams.bottomMargin).coerceAtLeast(1)
-        val compact=topSpace<dp(90)
-        val textSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
-        if(title.textSize!=textSize) { title.setTextSize(TypedValue.COMPLEX_UNIT_PX,textSize); changed=true }
-        for((view,size) in listOf(artist to if(roomy) 22f else 18f,next to if(roomy) 18f else 16f)) {
-            val target=size*resources.displayMetrics.scaledDensity
-            if(view.textSize!=target) { view.setTextSize(TypedValue.COMPLEX_UNIT_PX,target); changed=true }
+        val defaultTopSpace=(measuredHeight-paddingTop-paddingBottom-controlParams.height-dp(8)).coerceAtLeast(1)
+        val compact=defaultTopSpace<dp(90)
+        val targetBottomMargin=dp(if(compact) 4 else 8)
+        if(controlParams.bottomMargin!=targetBottomMargin) {
+            controlParams.bottomMargin=targetBottomMargin
+            controls.layoutParams=controlParams
+            changed=true
         }
+        val topSpace=(measuredHeight-paddingTop-paddingBottom-controlParams.height-targetBottomMargin).coerceAtLeast(1)
         val timeSize=(if(compact) 12f else if(roomy) 15f else 13.5f)*resources.displayMetrics.scaledDensity
         if(time.textSize!=timeSize || total.textSize!=timeSize) {
             time.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); total.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); changed=true
         }
         val laneHeight=if(seek.visibility==VISIBLE) dp(if(compact) 44 else 48)
             else if(time.visibility==VISIBLE) time.lineHeight else 0
+        var textSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
+        if(title.textSize!=textSize) { title.setTextSize(TypedValue.COMPLEX_UNIT_PX,textSize); changed=true }
+        if(compact && seek.visibility==VISIBLE && title.lineHeight+laneHeight>topSpace) {
+            val budget=(topSpace-laneHeight).coerceAtLeast(1)
+            val fitted=(textSize*((budget-1).coerceAtLeast(1).toFloat()/title.lineHeight.coerceAtLeast(1))).coerceAtLeast(13f*resources.displayMetrics.density)
+            if(title.textSize!=fitted) { title.setTextSize(TypedValue.COMPLEX_UNIT_PX,fitted); changed=true }
+        }
+        for((view,size) in listOf(artist to if(roomy) 22f else 18f,next to if(roomy) 18f else 16f)) {
+            val target=size*resources.displayMetrics.scaledDensity
+            if(view.textSize!=target) { view.setTextSize(TypedValue.COMPLEX_UNIT_PX,target); changed=true }
+        }
         fun show(view: View, visible: Boolean) {
             val target=if(visible) VISIBLE else GONE
             if(view.visibility!=target) { view.visibility=target; changed=true }

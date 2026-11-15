@@ -138,6 +138,7 @@ class ClassicFrameBudgetTest {
             val original = slot.get(view) as ViewFrameScheduler
             assertEquals(34L, field(original, "intervalMs"))
             original.cancel()
+            val posted = mutableMapOf<Runnable, Runnable>()
             scheduler = ViewFrameScheduler(34L,
                 { view.isAttachedToWindow && view.isShown && field(view, "motionActive") == true },
                 LongSupplier { SystemClock.uptimeMillis() }, Runnable {
@@ -145,8 +146,19 @@ class ClassicFrameBudgetTest {
                     frames += Frame(field(gate, "lastFrameMs") as Long, field(view, "displayText") as String,
                         field(view, "renderedNeedleFraction") as Float, field(view, "renderedBearing") as Float?)
                     view.invalidate()
-                }, ObjLongConsumer { task, delay -> pending += task; view.postDelayed(task, delay) },
-                Consumer { pending -= it; view.removeCallbacks(it) })
+                }, ObjLongConsumer { task, delay ->
+                    val runner = Runnable {
+                        posted.remove(task)
+                        pending -= task
+                        task.run()
+                    }
+                    posted[task] = runner
+                    pending += task
+                    view.postDelayed(runner, delay)
+                }, Consumer { task ->
+                    pending -= task
+                    view.removeCallbacks(posted.remove(task) ?: task)
+                })
             slot.set(view, scheduler)
         }
     }

@@ -137,8 +137,10 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal fun activeRoot(): View? = activeDashboard?.root
 
     internal fun clearPresentationTree(view: View) {
-        view.setOnClickListener(null)
-        view.setOnLongClickListener(null)
+        if (view !is android.widget.AdapterView<*>) {
+            view.setOnClickListener(null)
+            view.setOnLongClickListener(null)
+        }
         view.setOnTouchListener(null)
         view.animate().withEndAction(null).setListener(null).cancel()
         view.clearAnimation()

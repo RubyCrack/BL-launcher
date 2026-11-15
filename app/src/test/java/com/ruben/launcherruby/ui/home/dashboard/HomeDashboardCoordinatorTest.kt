@@ -5,11 +5,12 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
-import sun.misc.Unsafe
 
 class HomeDashboardCoordinatorTest {
     @Test fun presentationReplacementPreservesTheHostAndTripWithoutDetachingRuntime() {
@@ -37,11 +38,11 @@ class HomeDashboardCoordinatorTest {
     }
     @Test fun sweepCompletionRestoresTheCurrentSnapshotWithoutANewCanEmission() {
         val home = home()
-        val model = unsafe.allocateInstance(HomeViewModel::class.java) as HomeViewModel
         val readings = MutableStateFlow(TelemetryUiState(rpm = 800, rpmText = "800", speed = 0))
-        setField(model, "_telemetryUiState", readings)
-        setField(model, "telemetryUiState", readings)
-        setField(home, "viewModel\$delegate", lazyOf(model))
+        val model = mockk<HomeViewModel>(relaxed = true) {
+            every { telemetryUiState } returns readings
+        }
+        every { home.viewModel } returns model
         val coordinator = HomeDashboardCoordinator { 100L }
         coordinator.attach(home)
         val dashboard = RecordingDashboard()
@@ -132,8 +133,11 @@ class HomeDashboardCoordinatorTest {
     private fun controllerFields() = HomeDashboardCoordinator::class.java.declaredFields
         .filter { it.name.endsWith("Ref") && it.name != "viewRefs" }.map { it.name }
 
-    private fun home(): HomeActivity = (unsafe.allocateInstance(HomeActivity::class.java) as HomeActivity).also {
-        setField(it, "views", HomeViews())
+    private fun home(): HomeActivity {
+        val viewsInstance = HomeViews()
+        return mockk(relaxed = true) {
+            every { views } returns viewsInstance
+        }
     }
 
     private fun field(target: Any, name: String): Any? =
@@ -154,12 +158,5 @@ class HomeDashboardCoordinatorTest {
         override fun onGpsSpeed(speedKmh: Int?) {}
         override fun setSpeedUnit(inKm: Boolean) {}
         override fun renderSweep(rpm: Int, speed: Int?) { syntheticWrites++ }
-    }
-
-    private companion object {
-        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").let {
-            it.isAccessible = true
-            it.get(null) as Unsafe
-        }
     }
 }

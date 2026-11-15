@@ -129,10 +129,23 @@ class AnimatedGradientRuntimeTest {
         init {
             val slot = view.javaClass.getDeclaredField("frameScheduler").apply { isAccessible = true }
             (slot.get(view) as ViewFrameScheduler).cancel()
+            val posted = mutableMapOf<Runnable, Runnable>()
             scheduler = ViewFrameScheduler(100L, { field(view, "animadorActivo") == true },
                 LongSupplier { SystemClock.uptimeMillis() }, Runnable { frames += SystemClock.uptimeMillis(); view.invalidate() },
-                ObjLongConsumer { task, delay -> pending += task; view.postDelayed(task, delay) },
-                Consumer { task -> pending -= task; view.removeCallbacks(task) })
+                ObjLongConsumer { task, delay ->
+                    val runner = Runnable {
+                        posted.remove(task)
+                        pending -= task
+                        task.run()
+                    }
+                    posted[task] = runner
+                    pending += task
+                    view.postDelayed(runner, delay)
+                },
+                Consumer { task ->
+                    pending -= task
+                    view.removeCallbacks(posted.remove(task) ?: task)
+                })
             slot.set(view, scheduler)
         }
     }

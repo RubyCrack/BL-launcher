@@ -118,6 +118,7 @@ class HomePerformanceDashboardRenderingTest {
         )
         val state = TelemetryUiState(avgConsumption = 99f)
         f.controller.renderTelemetry(state, 1_000L)
+        f.controller.onTripTick(null, null, 1_000L)
         assertTrue(f.binding.txtInstConsPerf.text.toString().contains("6"))
         assertFalse(f.binding.txtInstConsPerf.text.toString().contains("99"))
         f.consumption = null
