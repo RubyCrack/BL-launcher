@@ -10,7 +10,9 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Parcel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,8 +141,10 @@ object JancarSystemClient {
     }
 
     internal fun setPowerAwake(context: Context, awake: Boolean) {
-        if (powerAwake == awake) return
-        powerAwake = awake
+        synchronized(bindingLock) {
+            if (powerAwake == awake) return
+            powerAwake = awake
+        }
         reconnect.setEnabled(awake)
         if (awake) {
             if (appContext != null) start(context)
@@ -151,26 +155,42 @@ object JancarSystemClient {
         }
     }
 
-    /**
-     * Vuelca el logcat del sistema a [filePath] (p.ej. "/storage/usbotg/blackbird-log.txt").
-     * [onResult] recibe si la transacción binder fue aceptada (no garantiza que el servicio
-     * tenga permiso de escritura en la ruta: validar el fichero después).
-     */
-    fun startLogcat(filePath: String, onResult: (Boolean) -> Unit = {}) {
-        scope.launch {
-            val ok = transactString(TRANSACTION_START_PRINT_LOGCAT, filePath)
-            CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$filePath accepted=$ok")
-            deliverResult { onResult(ok) }
-        }
+    /** Binder acceptance alone does not guarantee the OEM wrote a file. */
+    internal suspend fun captureLogcat(
+        durationMs: Long,
+        preparePath: suspend () -> String,
+        afterStop: suspend (OemCaptureResult) -> Unit
+    ): OemCaptureResult {
+        var startedConnection: Pair<IBinder, Long>? = null
+        return captureOemLogcatFor(scope, durationMs, start = {
+            val path = preparePath()
+            val connection = synchronized(bindingLock) {
+                binder?.takeIf { powerAwake }?.let { it to connectionGeneration }
+            } ?: return@captureOemLogcatFor false
+            val (service, generation) = connection
+            // Preserve an accepted START reply even when the caller closes during IPC.
+            val accepted = withContext(NonCancellable) {
+                scope.async {
+                    isCurrent(service, generation) && transactString(service, TRANSACTION_START_PRINT_LOGCAT, path)
+                }.await()
+            }
+            CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$path accepted=$accepted")
+            if (accepted) startedConnection = connection
+            accepted
+        }, stop = {
+            val (service, generation) = checkNotNull(startedConnection)
+            val stopped = transactString(service, TRANSACTION_STOP_PRINT_LOGCAT, null)
+            CanBusDiagnosticLogger.log("ISYSTEM_STOP_LOGCAT accepted=$stopped")
+            when {
+                !isCurrent(service, generation) -> OemCaptureResult.INTERRUPTED
+                stopped -> OemCaptureResult.STOPPED
+                else -> OemCaptureResult.STOP_FAILED
+            }
+        }, afterStop = afterStop)
     }
 
-    /** Detiene el volcado iniciado por [startLogcat]. */
-    fun stopLogcat(onResult: (Boolean) -> Unit = {}) {
-        scope.launch {
-            val ok = transactString(TRANSACTION_STOP_PRINT_LOGCAT, null)
-            CanBusDiagnosticLogger.log("ISYSTEM_STOP_LOGCAT accepted=$ok")
-            deliverResult { onResult(ok) }
-        }
+    private fun isCurrent(service: IBinder, generation: Long): Boolean = synchronized(bindingLock) {
+        powerAwake && binder === service && connectionGeneration == generation
     }
 
     /** Lee getMemoryAppPackageName y lo publica en [memoryAppPackage]. */
@@ -207,8 +227,7 @@ object JancarSystemClient {
         withContext(DispatcherProvider.main) { callback() }
     }
 
-    private fun transactString(code: Int, arg: String?): Boolean {
-        val currentBinder = binder ?: return false
+    private fun transactString(currentBinder: IBinder, code: Int, arg: String?): Boolean {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {

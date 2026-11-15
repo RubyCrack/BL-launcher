@@ -31,9 +31,10 @@ class CanBinderRecoveryContractTest {
         val source = source("hardware/canbus/client/JancarExternCanClient.kt")
 
         assertTrue(source.contains("generation.isCurrent(setupGeneration)"))
-        assertTrue(source.contains("scheduleReconnect(\"binder_died\")"))
-        assertTrue(onServiceConnected(source).contains("reconnectGate.cancel()"))
-        assertTrue(source.contains("scheduleReconnect(\"bind_failed\")"))
+        assertTrue(source.substringAfter("IBinder.DeathRecipient {").substringBefore("private fun disconnect")
+            .contains("reconnect.schedule()"))
+        assertTrue(onServiceConnected(source).contains("reconnect.cancelPending()"))
+        assertTrue(source.contains("if (!bound) reconnect.schedule()"))
     }
 
     private fun source(relativePath: String): String =

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.ContinuationInterceptor
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +66,7 @@ class JancarCarServicePowerLifecycleTest {
             client.setPowerAwake(f.context, false)
             service.alive = false
             client.setPowerAwake(f.context, true)
+            runCurrent()
             verify(exactly = 1) { f.context.unbindService(any()) }
             verify(exactly = 2) { f.context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) }
             client.setPowerAwake(f.context, false)
@@ -72,6 +74,22 @@ class JancarCarServicePowerLifecycleTest {
             runCurrent()
             assertNull(field("binder").get(client))
             assertFalse(client.state.value.connected)
+        }
+    }
+
+    @Test fun replacementOnTheSameBinderRejectsAStaleWakeProbe() = runTest {
+        Fixture(backgroundScope).use { f ->
+            val service = CarBinder()
+            f.connect(service)
+            runCurrent()
+            client.setPowerAwake(f.context, false)
+            service.onPing = { f.connect(service); false }
+            client.setPowerAwake(f.context, true)
+            assertEquals(0, service.pings)
+            runCurrent()
+            assertEquals(1, service.pings)
+            assertTrue(client.state.value.connected)
+            verify(exactly = 0) { f.context.unbindService(any()) }
         }
     }
 
@@ -105,7 +123,7 @@ class JancarCarServicePowerLifecycleTest {
 
     private inner class Fixture(scope: CoroutineScope) : AutoCloseable {
         val context = mockk<Context>(relaxed = true)
-        private val names = listOf("scope", "binder", "bound", "powerAwake", "powerRevision", "appContext", "pollJob",
+        private val names = listOf("scope", "wakeDispatcher", "wakeProbe", "binder", "bound", "powerAwake", "powerRevision", "appContext", "pollJob",
             "reconnectJob", "deathRecipient", "carCallback", "callbacksRegistered", "callbackRegistrationMask", "metadataBinder", "metadataReadAtMs")
         private val saved = names.associateWith { field(it).get(client) }
         @Suppress("UNCHECKED_CAST") private val state = field("_state").get(client) as MutableStateFlow<JancarCarServiceClient.CarServiceState>
@@ -114,7 +132,8 @@ class JancarCarServicePowerLifecycleTest {
         init {
             every { context.applicationContext } returns context
             every { context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
-            setScope(scope)
+            setStatic("scope", scope)
+            setStatic("wakeDispatcher", scope.coroutineContext[ContinuationInterceptor])
             field("binder").set(client, null)
             field("bound").set(client, false)
             field("powerAwake").set(client, true)
@@ -127,7 +146,11 @@ class JancarCarServicePowerLifecycleTest {
         override fun close() {
             (field("pollJob").get(client) as? Job)?.cancel()
             (field("reconnectJob").get(client) as? Job)?.cancel()
-            names.forEach { if (it == "scope") setScope(saved[it] as CoroutineScope) else field(it).set(client, saved[it]) }
+            (field("wakeProbe").get(client) as? Job)?.cancel()
+            names.forEach {
+                if (it == "scope" || it == "wakeDispatcher") setStatic(it, saved[it])
+                else field(it).set(client, saved[it])
+            }
             state.value = originalState
         }
     }
@@ -135,7 +158,12 @@ class JancarCarServicePowerLifecycleTest {
     private class CarBinder : Binder() {
         var alive = true
         override fun isBinderAlive() = alive
-        override fun pingBinder() = alive
+        var onPing: () -> Boolean = { alive }
+        var pings = 0
+        override fun pingBinder(): Boolean {
+            pings++
+            return onPing()
+        }
         val callbacks = mutableListOf<IBinder>()
         var realtimeRegistrations = 0
         var reads = 0
@@ -167,11 +195,11 @@ class JancarCarServicePowerLifecycleTest {
             reply.readException()
         } finally { data.recycle(); reply.recycle() }
     }
-    private fun setScope(scope: CoroutineScope) {
+    private fun setStatic(name: String, value: Any?) {
         val unsafe = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
             .get(null) as sun.misc.Unsafe
-        val scopeField = field("scope")
-        unsafe.putObject(unsafe.staticFieldBase(scopeField), unsafe.staticFieldOffset(scopeField), scope)
+        val staticField = field(name)
+        unsafe.putObject(unsafe.staticFieldBase(staticField), unsafe.staticFieldOffset(staticField), value)
     }
     private fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
 }

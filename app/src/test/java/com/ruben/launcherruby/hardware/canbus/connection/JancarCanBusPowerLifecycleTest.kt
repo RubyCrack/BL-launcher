@@ -8,16 +8,57 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.SECONDS
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [28], application = android.app.Application::class)
 class JancarCanBusPowerLifecycleTest {
+    @Test fun accOffCanFinishWhileWakeProbeIsBlocked() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
+        val service = mockk<IBinder>(relaxed = true)
+        every { service.isBinderAlive } returns true
+        val pingEntered = CountDownLatch(1)
+        val releasePing = CountDownLatch(1)
+        every { service.pingBinder() } answers {
+            pingEntered.countDown()
+            check(releasePing.await(5, SECONDS))
+            true
+        }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { probeDispatcher ->
+            val controller = JancarCanBusConnectionController(backgroundScope, { it },
+                { _, _ -> }, { _, _ -> }, {}, probeDispatcher)
+            val connection = controller.javaClass.getDeclaredField("connection")
+                .apply { isAccessible = true }.get(controller) as ServiceConnection
+            controller.start(context)
+            connection.onServiceConnected(mockk<ComponentName>(relaxed = true), service)
+            runCurrent()
+            controller.setPowerAwake(context, false)
+            try {
+                CompletableFuture.runAsync { controller.setPowerAwake(context, true) }.get(3, SECONDS)
+                assertTrue(pingEntered.await(3, SECONDS))
+                CompletableFuture.runAsync { controller.setPowerAwake(context, false) }.get(3, SECONDS)
+                assertNull(controller.activeBinder())
+            } finally {
+                releasePing.countDown()
+                CompletableFuture.runAsync({}, probeDispatcher.executor).get(3, SECONDS)
+            }
+            assertNull(controller.activeBinder())
+            verify(exactly = 0) { context.unbindService(any()) }
+        }
+    }
+
     @Test fun sleepPausesCallbacksAndWakeReusesOneHealthyListener() = runTest {
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns context

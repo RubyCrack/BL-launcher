@@ -4,8 +4,8 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.hardware.canbus.policy.BinderReconnectGate
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -16,7 +16,6 @@ import android.os.Parcel
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,10 +61,14 @@ object JancarExternCanClient {
     @Volatile private var externBinder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
+    private var powerAwake = true
+    private var callbackRegistered = false
     private val logGate = ChangedOrHeartbeatGate(EXTERN_LOG_HEARTBEAT_MS)
     private val bindingLock = Any()
     private val generation = ConnectionGeneration()
-    private val reconnectGate = BinderReconnectGate()
+    private val reconnect = ServiceReconnectController.onMainThread {
+        synchronized(bindingLock) { if (!callbackRegistered) rebind() }
+    }
 
     // ICanbusCallback.Stub que implementamos: CanbusExternServiceTools transacta contra
     // este Binder. Códigos y orden de lectura verificados en ICanbusCallback.java.
@@ -80,15 +83,15 @@ object JancarExternCanClient {
             return runCatching {
                 var handled = true
                 synchronized(bindingLock) {
-                    if (!generation.isCurrent(callbackGeneration) || externBinder == null) {
+                    if (!powerAwake || !generation.isCurrent(callbackGeneration) || externBinder == null) {
                         reply?.writeNoException()
                         return@runCatching true
                     }
                     when (code) {
                         CB_ON_REVERSE -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onReverse(data.readInt()) }
                         CB_ON_LR_REVERSE -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); data.readInt() }
-                        CB_ON_RRADAR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onRearRadar(data.readInt(), data.readInt(), data.readInt(), data.readInt(), data.readInt()) }
-                        CB_ON_FRADAR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onFrontRadar(data.readInt(), data.readInt(), data.readInt(), data.readInt(), data.readInt()) }
+                        CB_ON_RRADAR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onRearRadar(data.readInt(), data.readInt(), data.readInt(), data.readInt()) }
+                        CB_ON_FRADAR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onFrontRadar(data.readInt(), data.readInt(), data.readInt(), data.readInt()) }
                         CB_ON_ANGLE -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onAngle(data.readInt()) }
                         CB_ON_DOOR -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onDoor(data.readInt() != 0, data.readInt() != 0, data.readInt() != 0, data.readInt() != 0, data.readInt() != 0, data.readInt() != 0) }
                         CB_ON_ACC -> { data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR); onAcc(data.readInt() != 0) }
@@ -115,17 +118,23 @@ object JancarExternCanClient {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("EXTERN_SERVICE_CONNECTED component=$name")
-            reconnectGate.cancel()
-            val setupGeneration = synchronized(bindingLock) { generation.next() }
+            val setupGeneration = synchronized(bindingLock) {
+                if (!powerAwake) return
+                reconnect.cancelPending()
+                unlinkBinderLocked()
+                generation.next()
+            }
             scope.launch {
                 runCatching {
-                    val extern = getCanService(service) ?: error("getCanService(CanBusExternManager) returned null")
                     if (!generation.isCurrent(setupGeneration)) return@runCatching
+                    val extern = getCanService(service) ?: error("getCanService(CanBusExternManager) returned null")
                     check(installBinder(extern, setupGeneration)) { "linkToDeath failed" }
                     check(registerCallback(extern, setupGeneration)) { "registerCallback failed" }
                     synchronized(bindingLock) {
                         if (generation.isCurrent(setupGeneration)) {
-                            _state.update { it.copy(connected = true, lastEvent = "service_connected") }
+                            callbackRegistered = true
+                            reconnect.connected()
+                            if (powerAwake) _state.update { it.copy(connected = true, lastEvent = "service_connected") }
                         }
                     }
                 }.onFailure { error ->
@@ -154,9 +163,9 @@ object JancarExternCanClient {
     }
 
     fun start(context: Context) = synchronized(bindingLock) {
-        if (bound) return@synchronized
         val contextApp = context.applicationContext
         appContext = contextApp
+        if (!powerAwake || bound) return@synchronized
         val intent = Intent().setComponent(ComponentName(CAN_PACKAGE, CAN_SERVICE_CLASS))
         bound = runCatching {
             contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
@@ -164,8 +173,27 @@ object JancarExternCanClient {
             CanBusDiagnosticLogger.log("EXTERN_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
         CanBusDiagnosticLogger.log("EXTERN_BIND_REQUEST accepted=$bound")
-        if (!bound) scheduleReconnect("bind_failed")
+        if (!bound) reconnect.schedule()
     }
+
+    internal fun setPowerAwake(awake: Boolean): Unit = synchronized(bindingLock) {
+        if (powerAwake == awake) return@synchronized
+        powerAwake = awake
+        reconnect.setEnabled(awake)
+        if (!awake) {
+            if (externBinder == null) generation.invalidate()
+            _state.value = ExternCanState(lastEvent = "power_suspended")
+        } else {
+            reconnect.connected()
+            if (externBinder?.isBinderAlive == true) {
+                if (callbackRegistered) _state.value = ExternCanState(connected = true, lastEvent = "power_resumed")
+            } else {
+                rebind()
+            }
+        }
+    }
+
+    internal fun retryIfExhausted() = reconnect.retryIfExhausted()
 
     private fun installBinder(binder: IBinder, setupGeneration: Long): Boolean {
         val recipient = IBinder.DeathRecipient {
@@ -173,13 +201,14 @@ object JancarExternCanClient {
                 if (externBinder !== binder || !generation.consumeIfCurrent(setupGeneration)) return@DeathRecipient
                 externBinder = null
                 deathRecipient = null
+                callbackRegistered = false
                 CanBusDiagnosticLogger.log("EXTERN_BINDER_DIED")
                 _state.update { it.copy(connected = false, lastEvent = "binder_died") }
-                scheduleReconnect("binder_died")
+                reconnect.schedule()
             }
         }
         synchronized(bindingLock) {
-            if (!generation.isCurrent(setupGeneration)) return false
+            if (!powerAwake || !generation.isCurrent(setupGeneration)) return false
             unlinkBinderLocked()
             externBinder = binder
             deathRecipient = recipient
@@ -202,7 +231,7 @@ object JancarExternCanClient {
     private fun disconnect(event: String) = synchronized(bindingLock) {
         invalidateBinder()
         _state.update { it.copy(connected = false, lastEvent = event) }
-        scheduleReconnect(event)
+        reconnect.schedule()
     }
 
     private fun invalidateBinder() = synchronized(bindingLock) {
@@ -218,25 +247,16 @@ object JancarExternCanClient {
         }
         externBinder = null
         deathRecipient = null
+        callbackRegistered = false
     }
 
-    private fun scheduleReconnect(reason: String) {
-        val reconnectGeneration = reconnectGate.request() ?: return
-        CanBusDiagnosticLogger.log(
-            "EXTERN_RECONNECT_SCHEDULED reason=$reason delayMs=$RECONNECT_DELAY_MS"
-        )
-        scope.launch {
-            delay(RECONNECT_DELAY_MS)
-            if (!reconnectGate.consume(reconnectGeneration)) return@launch
-            val context = appContext ?: return@launch
-            synchronized(bindingLock) {
-                if (bound) runCatching { context.unbindService(connection) }
-                bound = false
-                generation.invalidate()
-                unlinkBinderLocked()
-            }
-            start(context)
-        }
+    private fun rebind(): Unit = synchronized(bindingLock) {
+        if (!powerAwake) return@synchronized
+        val context = appContext ?: return@synchronized
+        if (bound) runCatching { context.unbindService(connection) }
+        bound = false
+        invalidateBinder()
+        start(context)
     }
 
     private fun getCanService(uiBinder: IBinder): IBinder? {
@@ -251,6 +271,9 @@ object JancarExternCanClient {
     }
 
     private fun registerCallback(binder: IBinder, token: Long): Boolean {
+        synchronized(bindingLock) {
+            if (!powerAwake || !generation.isCurrent(token)) return false
+        }
         val callback = createCallback(token)
         val reply = transact(binder, EXTERN_SERVICE_DESCRIPTOR, TRANSACTION_REGISTER_CALLBACK) { data ->
             data.writeStrongBinder(callback)
@@ -314,19 +337,23 @@ object JancarExternCanClient {
         logStateIfChanged()
     }
 
-    private fun onFrontRadar(z0: Int, z1: Int, z2: Int, z3: Int, max: Int) {
-        _state.update { it.copy(connected = true, frontRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "fradar_max_$max") }
+    private fun onFrontRadar(z0: Int, z1: Int, z2: Int, z3: Int) {
+        _state.update { it.copy(connected = true, frontRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "fradar") }
         logStateIfChanged()
     }
 
-    private fun onRearRadar(z0: Int, z1: Int, z2: Int, z3: Int, max: Int) {
-        _state.update { it.copy(connected = true, rearRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "rradar_max_$max") }
+    private fun onRearRadar(z0: Int, z1: Int, z2: Int, z3: Int) {
+        _state.update { it.copy(connected = true, rearRadarNearest = nearestObstacle(z0, z1, z2, z3), lastSampleAtMs = SystemClock.elapsedRealtime(), lastEvent = "rradar") }
         logStateIfChanged()
     }
 
     // Zonas 0..4 = nivel de obstáculo (0 = más cerca); 5 = sin obstáculo/fuera de rango.
-    private fun nearestObstacle(vararg zones: Int): Int =
-        zones.filter { it in 0..4 }.minOrNull() ?: UNKNOWN_INT
+    internal fun nearestObstacle(z0: Int, z1: Int, z2: Int, z3: Int): Int {
+        val nearest = minOf(minOf(z0.validRadarZone(), z1.validRadarZone()), minOf(z2.validRadarZone(), z3.validRadarZone()))
+        return if (nearest == 5) UNKNOWN_INT else nearest
+    }
+
+    private fun Int.validRadarZone(): Int = if (this in 0..4) this else 5
 
     private fun logStateIfChanged() {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
@@ -374,6 +401,5 @@ object JancarExternCanClient {
     private const val CB_ON_HVAC_INFO = 8
 
     private const val EXTERN_LOG_HEARTBEAT_MS = 30_000L
-    private const val RECONNECT_DELAY_MS = 1_000L
     private const val UNKNOWN_INT = Int.MIN_VALUE
 }

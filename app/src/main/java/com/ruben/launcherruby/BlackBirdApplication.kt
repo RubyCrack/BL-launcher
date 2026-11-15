@@ -106,6 +106,7 @@ class BlackBirdApplication : Application() {
             JancarCanBusClient.setPowerAwake(this, awake)
             JancarCarServiceClient.setPowerAwake(this, awake)
             JancarSystemClient.setPowerAwake(this, awake)
+            JancarExternCanClient.setPowerAwake(awake)
             if (awake) retryDeferredClientsAfterOutage()
         }
         PerfProbe.mark("App.criticalClients.ready")
@@ -139,6 +140,7 @@ class BlackBirdApplication : Application() {
         JancarRadioClient.retryIfExhausted()
         JancarBluetoothClient.retryIfExhausted()
         JancarSystemClient.retryIfExhausted()
+        JancarExternCanClient.retryIfExhausted()
     }
 
     /**

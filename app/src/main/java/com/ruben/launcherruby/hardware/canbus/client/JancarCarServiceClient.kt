@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -65,6 +66,8 @@ object JancarCarServiceClient {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
     private val _state = MutableStateFlow(CarServiceState())
     val state: StateFlow<CarServiceState> = _state.asStateFlow()
 
@@ -76,6 +79,7 @@ object JancarCarServiceClient {
     private var appContext: Context? = null
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
+    private var wakeProbe: Job? = null
     @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
     private var callbacksRegistered = false
@@ -199,15 +203,11 @@ object JancarCarServiceClient {
         invalidateBinderLocked()
         val currentGeneration = generation.next()
         val recipient = IBinder.DeathRecipient {
-            if (!generation.consumeIfCurrent(currentGeneration)) return@DeathRecipient
-            val cleared = synchronized(bindingLock) {
-                if (binder !== service) return@synchronized false
+            synchronized(bindingLock) {
+                if (binder !== service || !generation.consumeIfCurrent(currentGeneration)) return@DeathRecipient
                 binder = null
                 deathRecipient = null
                 carCallback = null
-                true
-            }
-            if (cleared) {
                 CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
                 publishConnection(false, "binder_died")
                 scheduleReconnect("binder_died")
@@ -247,32 +247,51 @@ object JancarCarServiceClient {
         callbackRegistrationMask = 0
     }
 
-    internal fun setPowerAwake(context: Context, awake: Boolean) = synchronized(bindingLock) {
+    internal fun setPowerAwake(context: Context, awake: Boolean): Unit = synchronized(bindingLock) {
         if (powerAwake == awake) return@synchronized
         powerAwake = awake
-        powerRevision++
+        val revision = ++powerRevision
         reconnectGate.cancel()
         reconnectJob?.cancel()
         reconnectJob = null
         pollJob?.cancel()
         pollJob = null
+        wakeProbe?.cancel()
+        wakeProbe = null
         if (!awake) {
             metadataBinder = null
             synchronized(stateLock) { _state.value = CarServiceState(lastEvent = "power_suspended") }
             return@synchronized
         }
         val service = binder
-        // shortcut: no verified OEM unregister; retain one healthy listener across STR, revisit with an OEM contract.
-        if (service != null && runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)) {
-            publishConnection(true, "power_resumed")
-            if (!callbacksRegistered) carCallback?.let { callback -> scope.launch { registerCarCallbacks(service, callback) } }
-            startPolling()
-        } else {
-            if (bound) runCatching { context.applicationContext.unbindService(connection) }
-            bound = false
-            invalidateBinder()
-            start(context)
+        val callback = carCallback
+        if (service == null || callback == null) {
+            rebindAfterWake(context)
+            return@synchronized
         }
+        // shortcut: no verified OEM unregister; retain one healthy listener across STR, revisit with an OEM contract.
+        fun isCurrentWake() = powerAwake && powerRevision == revision && binder === service && carCallback === callback
+        wakeProbe = scope.launch(wakeDispatcher) {
+            if (!synchronized(bindingLock) { isCurrentWake() }) return@launch
+            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            synchronized(bindingLock) {
+                if (!isCurrentWake()) return@launch
+                if (alive) {
+                    publishConnection(true, "power_resumed")
+                    if (!callbacksRegistered) scope.launch { registerCarCallbacks(service, callback) }
+                    startPolling()
+                } else {
+                    rebindAfterWake(context)
+                }
+            }
+        }
+    }
+
+    private fun rebindAfterWake(context: Context) {
+        if (bound) runCatching { context.applicationContext.unbindService(connection) }
+        bound = false
+        invalidateBinder()
+        start(context)
     }
 
     private fun scheduleReconnect(reason: String): Unit = synchronized(bindingLock) {

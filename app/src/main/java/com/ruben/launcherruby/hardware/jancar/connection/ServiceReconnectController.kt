@@ -30,19 +30,19 @@ internal class ServiceReconnectController(
     }
 
     @Synchronized fun connected() {
+        cancelPending()
+        attempts = 0
+    }
+
+    @Synchronized fun cancelPending() {
         ++generation
         pending?.let(cancel)
         pending = null
-        attempts = 0
     }
 
     @Synchronized fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
-        if (!enabled) {
-            ++generation
-            pending?.let(cancel)
-            pending = null
-        }
+        if (!enabled) cancelPending()
     }
 
     /** A foreground return may start another bounded burst after an outage. */

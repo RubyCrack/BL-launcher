@@ -14,13 +14,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 internal class JancarCanBusConnectionController(
     private val scope: CoroutineScope,
     private val resolveCanBusBinder: (IBinder) -> IBinder?,
     private val onBinderReady: (IBinder, Long) -> Unit,
     private val onConnectionChanged: (Boolean, String) -> Unit,
-    private val onDiagnostic: (String) -> Unit
+    private val onDiagnostic: (String) -> Unit,
+    private val wakeContext: CoroutineContext = EmptyCoroutineContext
 ) {
     private val gate = JancarCanBusConnectionGate()
     private val binderLock = Any()
@@ -32,6 +35,7 @@ internal class JancarCanBusConnectionController(
     private var binderGeneration = 0L
     @Volatile private var powerAwake = true
     private var reconnectJob: Job? = null
+    private var wakeProbe: Job? = null
     @Volatile internal var powerRevision = 0L
         private set
 
@@ -99,27 +103,36 @@ internal class JancarCanBusConnectionController(
         bind(applicationContext)
     }
 
-    internal fun setPowerAwake(context: Context, awake: Boolean) {
-        val reuse = synchronized(binderLock) {
-            if (powerAwake == awake) return
-            powerAwake = awake
-            powerRevision++
-            reconnectGate.cancel()
-            reconnectJob?.cancel()
-            reconnectJob = null
-            if (!awake) {
-                if (binder == null) generation.invalidate()
-                onConnectionChanged(false, "power_suspended")
-                return
-            }
-            generation.isCurrent(binderGeneration) && binder?.let { runCatching { it.isBinderAlive && it.pingBinder() }.getOrDefault(false) } == true
+    internal fun setPowerAwake(context: Context, awake: Boolean): Unit = synchronized(binderLock) {
+        if (powerAwake == awake) return@synchronized
+        powerAwake = awake
+        val revision = ++powerRevision
+        reconnectGate.cancel()
+        reconnectJob?.cancel()
+        reconnectJob = null
+        wakeProbe?.cancel()
+        wakeProbe = null
+        if (!awake) {
+            if (binder == null) generation.invalidate()
+            onConnectionChanged(false, "power_suspended")
+            return@synchronized
+        }
+        appContext = context.applicationContext
+        val service = binder
+        val token = binderGeneration
+        if (service == null || !generation.isCurrent(token)) {
+            rebind()
+            return@synchronized
         }
         // shortcut: no verified OEM unregister; retain one healthy listener across STR, revisit with an OEM contract.
-        if (reuse) synchronized(binderLock) {
-            if (powerAwake && binder != null && generation.isCurrent(binderGeneration)) onConnectionChanged(true, "power_resumed")
-        } else {
-            appContext = context.applicationContext
-            rebind()
+        fun isCurrentWake() = powerAwake && powerRevision == revision && binder === service && generation.isCurrent(token)
+        wakeProbe = scope.launch(wakeContext) {
+            if (!synchronized(binderLock) { isCurrentWake() }) return@launch
+            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            synchronized(binderLock) {
+                if (!isCurrentWake()) return@launch
+                if (alive) onConnectionChanged(true, "power_resumed") else rebind()
+            }
         }
     }
 

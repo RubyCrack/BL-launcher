@@ -4,15 +4,24 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
+import android.os.Binder
 import android.os.DeadObjectException
 import android.os.IBinder
+import android.os.Parcel
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -30,11 +39,13 @@ class JancarSystemPowerTest {
     private val client = JancarSystemClient
     private fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
     private lateinit var saved: Map<java.lang.reflect.Field, Any?>
+    private lateinit var originalScope: CoroutineScope
     private val context = mockk<Context>(relaxed = true)
     private val component = ComponentName("test", "System")
     private val connection get() = field("connection").get(client) as ServiceConnection
 
     @Before fun saveState() {
+        originalScope = field("scope").get(client) as CoroutineScope
         saved = listOf("binder", "bound", "appContext", "deathRecipient", "connectionGeneration",
             "initialReadCompleted", "powerAwake").mapNotNull { runCatching { field(it) }.getOrNull() }.associateWith { it.get(client) }
         field("binder").set(client, null)
@@ -47,6 +58,7 @@ class JancarSystemPowerTest {
     }
 
     @After fun restoreState() {
+        setScope(originalScope)
         (field("reconnect").get(client) as ServiceReconnectController).connected()
         saved.forEach { (field, value) -> field.set(client, value) }
         Dispatchers.resetMain()
@@ -112,4 +124,67 @@ class JancarSystemPowerTest {
         verify(exactly = 0) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
     }
 
+    @Test fun queuedStartRejectsANewConnectionEvenWhenTheBinderIsReused() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        setScope(backgroundScope)
+        val service = LogcatBinder()
+        client.start(context)
+        connection.onServiceConnected(component, service)
+        val capture = async(start = CoroutineStart.UNDISPATCHED) {
+            client.captureLogcat(0L, { "/old.log" }) { fail("A rejected START cannot export") }
+        }
+        client.setPowerAwake(context, false)
+        client.setPowerAwake(context, true)
+        connection.onServiceConnected(component, service)
+        runCurrent()
+        assertEquals(OemCaptureResult.REJECTED, capture.await())
+        assertEquals(0, service.starts)
+        assertEquals(0, service.stops)
+    }
+
+    @Test fun cancelledLateStartStopsOnlyOnItsOriginalBinderAfterStr() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        setScope(backgroundScope)
+        val replacement = LogcatBinder()
+        lateinit var owner: Job
+        val original = LogcatBinder {
+            client.setPowerAwake(context, false)
+            client.setPowerAwake(context, true)
+            connection.onServiceConnected(component, replacement)
+            owner.cancel()
+        }
+        client.start(context)
+        connection.onServiceConnected(component, original)
+        var exported: OemCaptureResult? = null
+        owner = launch { client.captureLogcat(4_000L, { "/old.log" }) { exported = it } }
+        runCurrent()
+        assertTrue(owner.isCancelled)
+        assertEquals(OemCaptureResult.INTERRUPTED, exported)
+        assertEquals(1, original.starts)
+        assertEquals(1, original.stops)
+        assertEquals(0, replacement.stops)
+    }
+
+    private class LogcatBinder(private val onStart: () -> Unit = {}) : Binder() {
+        var starts = 0
+        var stops = 0
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            data.enforceInterface("com.jancar.services.system.ISystem")
+            reply!!.writeNoException()
+            when (code) {
+                7 -> { data.readString(); starts++; onStart() }
+                8 -> stops++
+                19 -> reply.writeString(null)
+                else -> error("Unexpected ISystem transaction: $code")
+            }
+            return true
+        }
+    }
+
+    private fun setScope(scope: CoroutineScope) {
+        val unsafe = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
+            .get(null) as sun.misc.Unsafe
+        val field = field("scope")
+        unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), scope)
+    }
 }

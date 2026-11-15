@@ -25,11 +25,9 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
-import com.ruben.launcherruby.hardware.jancar.system.captureOemLogcatFor
 import com.ruben.launcherruby.hardware.jancar.system.OemCaptureResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,8 +35,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 class SettingsCanLogController(
     private val context: Context,
@@ -227,14 +223,13 @@ class SettingsCanLogController(
             val status = runCatching {
                 lateinit var file: File
                 lateinit var exportStatus: String
-                when (captureOemLogcatFor(
+                when (JancarSystemClient.captureLogcat(
                     OEM_LOGCAT_CAPTURE_MS,
-                    start = {
+                    preparePath = {
                         file = withContext(DispatcherProvider.storage) { createOemLogcatFile() }
                         AlertUtils.show(context, "Capturando logcat OEM…")
-                        startOemLogcat(file.absolutePath)
+                        file.absolutePath
                     },
-                    stop = { stopOemLogcat() },
                     afterStop = { stopped ->
                         delay(OEM_LOGCAT_FLUSH_WAIT_MS)
                         exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(file, stopped) }
@@ -242,7 +237,7 @@ class SettingsCanLogController(
                 )) {
                     OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"
                     OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
-                    OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED -> exportStatus
+                    OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED, OemCaptureResult.INTERRUPTED -> exportStatus
                 }
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
@@ -269,23 +264,21 @@ class SettingsCanLogController(
         )
     }
 
-    private suspend fun startOemLogcat(path: String): Boolean = suspendCoroutine { continuation ->
-        JancarSystemClient.startLogcat(path) { ok -> continuation.resume(ok) }
-    }
-
-    private suspend fun stopOemLogcat(): Boolean = suspendCancellableCoroutine { continuation ->
-        JancarSystemClient.stopLogcat { ok -> if (continuation.isActive) continuation.resume(ok) }
-    }
-
     private fun exportOemLogcat(file: File, result: OemCaptureResult): String {
+        val status = when (result) {
+            OemCaptureResult.INTERRUPTED -> "captura interrumpida"
+            OemCaptureResult.STOP_FAILED -> "detención sin confirmar"
+            else -> "captura detenida"
+        }
         if (!file.isFile || file.length() <= 0L) {
-            return "Logcat OEM vacío (${if (result == OemCaptureResult.STOPPED) "captura detenida" else "stop no aceptado"})"
+            return "Logcat OEM vacío ($status)"
         }
         val exported = DiagnosticLogStorage.export(context.applicationContext, file)
         file.parentFile?.let { dir ->
             DiagnosticLogStorage.pruneAuxiliaryLogs(dir, "oem_logcat_", file.name)
         }
-        return "Logcat OEM: ${exported.message}"
+        return if (result == OemCaptureResult.STOPPED) "Logcat OEM: ${exported.message}"
+        else "Logcat OEM ($status): ${exported.message}"
     }
 
     companion object {

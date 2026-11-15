@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -206,12 +207,14 @@ object JancarCanBusClient {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val connectionController = JancarCanBusConnectionController(
         scope = scope,
         resolveCanBusBinder = ::getCanService,
         onBinderReady = ::onBinderReady,
         onConnectionChanged = ::publishConnection,
-        onDiagnostic = CanBusDiagnosticLogger::log
+        onDiagnostic = CanBusDiagnosticLogger::log,
+        wakeContext = DispatcherProvider.io.limitedParallelism(1)
     )
 
     private fun onBinderReady(binder: IBinder, generation: Long) {
