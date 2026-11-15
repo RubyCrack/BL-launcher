@@ -6,6 +6,7 @@ import android.media.session.MediaController
 import android.os.Handler
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
@@ -14,6 +15,7 @@ internal class AndroidMusicTransportBackend(
     private val mainHandler: Handler,
     private val activeController: () -> MediaController?,
     private val compatController: () -> MediaControllerCompat?,
+    private val sessionSnapshot: () -> MusicSessionSnapshot,
     private val onRefreshRequested: () -> Unit,
     private val currentLifecycleGeneration: () -> Long,
     private val currentMediaSource: () -> Int,
@@ -23,16 +25,14 @@ internal class AndroidMusicTransportBackend(
     private val appContext = context.applicationContext
 
     override val shuffleMode: Int?
-        get() = compatController()?.shuffleMode
+        get() = sessionSnapshot().shuffle
 
     override val repeatMode: Int?
-        get() = compatController()?.repeatMode
+        get() = sessionSnapshot().repeat
 
     override val supportsSeek: Boolean?
         get() {
-            val actions = compatController()?.playbackState?.actions
-                ?: activeController()?.playbackState?.actions
-                ?: return null
+            val actions = sessionSnapshot().actions ?: return null
             return actions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         }
 

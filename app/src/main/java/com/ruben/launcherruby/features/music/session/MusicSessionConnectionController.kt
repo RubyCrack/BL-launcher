@@ -11,6 +11,14 @@ import android.os.Handler
 import android.os.Looper
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Owns the Android MediaSession plumbing: listener registration, active native controller,
@@ -27,6 +35,7 @@ internal class MusicSessionConnectionController(
     private val onQueueChanged: (MediaController?) -> Unit,
     private val onShuffleChanged: () -> Unit,
     private val onRepeatChanged: () -> Unit,
+    private val onSnapshotSeeded: (MediaController) -> Unit = {},
     private val registerNative: (MediaController, MediaController.Callback) -> Unit =
         { controller, callback -> controller.registerCallback(callback, mainHandler) },
     private val registerCompat: (MediaControllerCompat, MediaControllerCompat.Callback) -> Unit =
@@ -37,6 +46,14 @@ internal class MusicSessionConnectionController(
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
     private val callbackGate = MusicSessionCallbackGate()
     private val callbackLeaseGate = MusicSessionCallbackLeaseGate<MediaSession.Token>()
+    private val reads = CoroutineScope(SupervisorJob() + DispatcherProvider.main)
+    private var discoveryJob: Job? = null
+    private var candidateRead: Job? = null
+    private var snapshotRead: Job? = null
+    private var receivedDuringRead = 0
+
+    var snapshot = MusicSessionSnapshot()
+        private set
 
     var activeController: MediaController? = null
         private set
@@ -52,14 +69,19 @@ internal class MusicSessionConnectionController(
     private var compatCallback: MediaControllerCompat.Callback? = null
     private var candidates: List<MediaController> = emptyList()
     private val candidateCallbacks = linkedMapOf<MediaSession.Token, CandidateCallback>()
+    private val playback = mutableMapOf<MediaSession.Token, PlaybackState?>()
+    private val warmedTokens = hashSetOf<MediaSession.Token>()
     private val selectionRefresh = Runnable {
-        if (isStarted) connect(candidates)
+        if (isStarted) selectFromCandidates()
     }
+
+    fun playbackFor(controller: MediaController): PlaybackState? =
+        if (activeController === controller) snapshot.playback else playback[controller.sessionToken]
 
     /** Preference changes also matter when Android's active session list is unchanged. */
     fun refreshSelection() {
         if (Looper.myLooper() == mainHandler.looper) {
-            if (isStarted) connect(candidates)
+            if (isStarted) refreshCandidates()
         } else {
             mainHandler.removeCallbacks(selectionRefresh)
             mainHandler.post(selectionRefresh)
@@ -76,6 +98,7 @@ internal class MusicSessionConnectionController(
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             mainHandler.post {
                 if (isStarted && callbackGate.isCurrent(generation)) {
+                    discoveryJob?.cancel()
                     connect(controllers ?: emptyList())
                 }
             }
@@ -84,8 +107,11 @@ internal class MusicSessionConnectionController(
 
         try {
             manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent, mainHandler)
-            connect(manager.getActiveSessions(notificationListenerComponent).orEmpty())
             isStarted = true
+            discoveryJob = reads.launch {
+                val initial = read { manager.getActiveSessions(notificationListenerComponent) }
+                if (callbackGate.isCurrent(generation) && initial != null) connect(initial)
+            }
         } catch (e: SecurityException) {
             stop()
             throw e
@@ -98,6 +124,15 @@ internal class MusicSessionConnectionController(
     fun stop() {
         callbackGate.stop()
         callbackLeaseGate.release()
+        discoveryJob?.cancel()
+        candidateRead?.cancel()
+        snapshotRead?.cancel()
+        discoveryJob = null
+        candidateRead = null
+        snapshotRead = null
+        snapshot = MusicSessionSnapshot()
+        playback.clear()
+        warmedTokens.clear()
         mainHandler.removeCallbacks(selectionRefresh)
         callbackRetries = 0
         val retiredCandidates = candidateCallbacks.values.toList()
@@ -129,25 +164,66 @@ internal class MusicSessionConnectionController(
     }
 
     private fun connect(controllers: List<MediaController>) {
-        candidates = controllers.toList()
-        val next = selectController(controllers)
+        candidateRead?.cancel()
+        candidateRead = null
+        // Reuse controllers already warmed on the worker, including the selected token.
+        val previous = candidates.associateBy { it.sessionToken }
+        candidates = controllers.map { previous[it.sessionToken] ?: it }
+        val tokens = candidates.mapTo(hashSetOf()) { it.sessionToken }
+        playback.keys.retainAll(tokens)
+        warmedTokens.retainAll(tokens)
+        synchronizeCandidateCallbacks()
+        refreshCandidates()
+    }
+
+    private fun refreshCandidates() {
+        if (candidateRead?.isActive == true) return
+        val missing = candidates.filterNot { it.sessionToken in warmedTokens }
+        if (missing.isEmpty()) {
+            selectFromCandidates()
+            return
+        }
+        if (activeController != null && candidates.none { it === activeController }) select(null)
+        candidateRead = reads.launch {
+            for (controller in missing) {
+                val initial = read {
+                    controller.packageName // MediaController caches the package name after the first IPC.
+                    InitialPlayback(controller.playbackState)
+                } ?: continue
+                val token = controller.sessionToken
+                warmedTokens.add(token)
+                if (!playback.containsKey(token)) playback[token] = initial.state
+            }
+            candidateRead = null
+            selectFromCandidates()
+        }
+    }
+
+    private fun selectFromCandidates() {
+        if (candidateRead?.isActive == true) return
+        val usable = if (warmedTokens.size == candidates.size) candidates
+        else candidates.filter { it.sessionToken in warmedTokens }
+        select(selectController(usable))
+    }
+
+    private class InitialPlayback(val state: PlaybackState?)
+
+    private fun select(next: MediaController?) {
         if (!SessionTokenChangePolicy.didChange(activeController?.sessionToken, next?.sessionToken)) {
             activeController?.let { controller ->
                 val nativeMissing = mediaCallback == null
                 val compatMissing = compatCallback == null
                 registerSelectedCallbacks(controller)
-                // Resample state that may have changed while its callback was missing.
-                if (nativeMissing && mediaCallback != null) {
-                    onMetadataChanged(controller)
-                    onQueueChanged(controller)
+                if ((nativeMissing && mediaCallback != null) || (compatMissing && compatCallback != null)) {
+                    seedSnapshot(controller)
                 }
-                if (compatMissing && compatCallback != null) onShuffleChanged()
             }
             synchronizeCandidateCallbacks()
             return
         }
 
         callbackLeaseGate.release()
+        snapshotRead?.cancel()
         mainHandler.removeCallbacks(selectionRefresh)
         callbackRetries = 0
         BestEffortCleanup.runAll(
@@ -158,14 +234,40 @@ internal class MusicSessionConnectionController(
         compatCallback = null
 
         activeController = next
+        snapshot = MusicSessionSnapshot(playback = next?.let { playback[it.sessionToken] })
         synchronizeCandidateCallbacks()
         compatController = null
         next?.let { controller ->
             callbackLeaseGate.claim(controller.sessionToken)
             registerSelectedCallbacks(controller)
+            seedSnapshot(controller)
         }
         onControllerChanged(next)
         onQueueChanged(next)
+    }
+
+    private fun seedSnapshot(controller: MediaController) {
+        val lease = callbackLeaseGate.leaseFor(controller.sessionToken) ?: return
+        val compat = compatController
+        snapshotRead?.cancel()
+        receivedDuringRead = 0
+        snapshotRead = reads.launch {
+            val seed = read { MusicSessionSnapshot.read(controller, compat) } ?: return@launch
+            if (!callbackLeaseGate.isCurrent(lease, controller.sessionToken)) return@launch
+            val previousPlayback = snapshot.playback?.state
+            snapshot.mergeSeed(seed, receivedDuringRead)
+            playback[controller.sessionToken] = snapshot.playback
+            if (previousPlayback != snapshot.playback?.state) selectFromCandidates()
+            if (activeController === controller) onSnapshotSeeded(controller)
+        }
+    }
+
+    private suspend fun <T> read(block: () -> T): T? = try {
+        blockingReads.run(READ_TIMEOUT_MS, block = block)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        null
     }
 
     private fun registerSelectedCallbacks(controller: MediaController) {
@@ -232,14 +334,12 @@ internal class MusicSessionConnectionController(
 
     /** Observe only playback transitions in other sessions, never their metadata/queue bursts. */
     private inner class CandidateCallback(val controller: MediaController) : MediaController.Callback() {
-        private var lastState = controller.playbackState?.state
-
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            if (candidateCallbacks[controller.sessionToken] !== this) return
-            val nextState = state?.state
-            if (lastState == nextState) return
-            lastState = nextState
-            connect(candidates)
+            val token = controller.sessionToken
+            if (candidateCallbacks[token] !== this) return
+            if (playback.put(token, state)?.state != state?.state) {
+                if (token in warmedTokens) selectFromCandidates() else refreshCandidates()
+            }
         }
 
         override fun onSessionDestroyed() {
@@ -270,10 +370,10 @@ internal class MusicSessionConnectionController(
         controller: MediaController,
         lease: MusicSessionCallbackLeaseGate.Lease<MediaSession.Token>
     ) = object : MediaController.Callback() {
-        private var lastState = controller.playbackState?.state
-
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.METADATA
+                snapshot.metadata = metadata
                 recordCallback("metadata", metadata)
                 onMetadataChanged(controller)
             }
@@ -281,10 +381,11 @@ internal class MusicSessionConnectionController(
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
-                if (lastState != state?.state) {
-                    lastState = state?.state
-                    connect(candidates)
-                }
+                val previous = snapshot.playback
+                receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.PLAYBACK
+                snapshot.playback = state
+                playback[controller.sessionToken] = state
+                if (previous?.state != state?.state) selectFromCandidates()
                 if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
                     recordCallback("playback")
                     onPlaybackChanged(controller)
@@ -300,6 +401,8 @@ internal class MusicSessionConnectionController(
 
         override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.QUEUE
+                snapshot.queue = MusicSessionSnapshot.queueTracks(queue)
                 recordCallback("queue", queueSize = queue?.size)
                 onQueueChanged(controller)
             }
@@ -310,20 +413,35 @@ internal class MusicSessionConnectionController(
         controller: MediaController,
         lease: MusicSessionCallbackLeaseGate.Lease<MediaSession.Token>
     ) = object : MediaControllerCompat.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
+            if (compatCallback !== this || !callbackLeaseGate.isCurrent(lease, controller.sessionToken)) return
+            receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.COMPAT_PLAYBACK
+            val actions = state?.actions
+            if (snapshot.compatActions == actions) return
+            snapshot.compatActions = actions
+            onPlaybackChanged(controller)
+        }
+
         override fun onShuffleModeChanged(shuffleMode: Int) {
             if (compatCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.SHUFFLE
+                snapshot.shuffle = shuffleMode
                 onShuffleChanged()
             }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             if (compatCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
+                receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.REPEAT
+                snapshot.repeat = repeatMode
                 onRepeatChanged()
             }
         }
     }
 
     companion object {
+        private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = 2)
+        private const val READ_TIMEOUT_MS = 1_000L
         private const val MAX_CALLBACK_RETRIES = 3
         private const val CALLBACK_REGISTRATION_RETRY_MS = 1_000L
     }

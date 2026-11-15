@@ -22,12 +22,11 @@ class MusicManagerNextTrackContractTest {
             .substringBefore("private fun intentarAutoResume")
 
         assertTrue(publisher.contains("activeQueueItemId"))
-        assertTrue(publisher.contains("controller.queue"))
-        assertTrue(publisher.contains("QueueTrack("))
+        assertTrue(publisher.contains("queue: List<QueueTrack>"))
         assertTrue(publisher.contains("nextTrackPublicationCache.resolve("))
-        assertTrue(publisher.indexOf("nextTrackPublicationCache.resolve(") < publisher.indexOf("controller.queue"))
+        assertTrue(publisher.contains(") { queue }"))
         assertTrue(publisher.contains("sessionToken = controller.sessionToken"))
-        assertTrue(source.contains("resolveNextTrack(ctrl, meta, playbackState)"))
+        assertTrue(source.contains("resolveNextTrack(ctrl, meta, playbackState, session.queue)"))
     }
 
     @Test

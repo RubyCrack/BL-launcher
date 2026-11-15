@@ -468,6 +468,7 @@ class HomeAlbumArtController(
     fun onLowMemory() {
         asyncCoordinator.onTrimMemory()
         blurResourceOwner.onLowMemory()
+        backdropController.onFallback()
         paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()

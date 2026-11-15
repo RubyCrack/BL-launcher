@@ -639,6 +639,7 @@ class HomeActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!dashboardCoordinator.isAttached) return
@@ -646,7 +647,11 @@ class HomeActivity : AppCompatActivity() {
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             AppIconCache.trim()
             SpotifyServices.get(applicationContext).trimArtworkMemory()
-            mediaCoordinator.albumArtController.onTrimMemory()
+            if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+                mediaCoordinator.albumArtController.onLowMemory()
+            } else {
+                mediaCoordinator.albumArtController.onTrimMemory()
+            }
         }
     }
 

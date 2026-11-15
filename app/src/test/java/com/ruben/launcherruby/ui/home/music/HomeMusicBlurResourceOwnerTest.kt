@@ -15,7 +15,7 @@ import org.junit.Test
 
 class HomeMusicBlurResourceOwnerTest {
     @Test
-    fun foregroundLowMemory_cancelsVisualEffectsButKeepsTheDisplayedBackdrop() {
+    fun foregroundTrim_cancelsVisualEffectsButKeepsTheDisplayedBackdrop() {
         val events = mutableListOf<String>()
         val backdrop = HomeMusicBackdropState()
         val shownArtwork = request(ArtworkIdentity(1, 1))
@@ -26,14 +26,14 @@ class HomeMusicBlurResourceOwnerTest {
                 events += "backdrop"
                 backdrop.trimMemory()
             },
-            onVisualEffectsUiHidden = {},
-            onVisualEffectsLowMemory = { events += "lowMemory" },
+            onVisualEffectsUiHidden = { events += "trim" },
+            onVisualEffectsLowMemory = {},
             onVisualEffectsDestroy = {}
         )
 
-        owner.onLowMemory()
+        owner.onUiHidden()
 
-        assertEquals(listOf("backdrop", "lowMemory"), events)
+        assertEquals(listOf("backdrop", "trim"), events)
         assertFalse(backdrop.isPending(pending))
         assertTrue(backdrop.hasCurrent(shownArtwork))
     }

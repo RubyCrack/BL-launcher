@@ -59,18 +59,20 @@ class HomeMusicBackdropStateTest {
     }
 
     @Test
-    fun uiHiddenTrimCancelsPendingButKeepsDisplayedIdentityDeduplicated() {
+    fun uiHiddenTrimRetiresDisplayedIdentityAndAllowsRebuildingTheSameArtwork() {
         val state = HomeMusicBackdropState()
         val artworkA = request(ArtworkIdentity(1, 1))
         val shown = state.begin(artworkA)!!
         state.complete(shown)
-        state.begin(request(ArtworkIdentity(2, 1)))!!
+        val pending = state.begin(request(ArtworkIdentity(2, 1)))!!
 
+        state.pause()
         state.trimMemory()
 
-        assertTrue(state.hasCurrent(artworkA))
-        assertTrue(state.isShowing)
-        assertNull(state.begin(artworkA))
+        assertFalse(state.complete(pending))
+        assertFalse(state.isShowing)
+        state.resume()
+        assertNotNull(state.begin(artworkA))
     }
 
     @Test

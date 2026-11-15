@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.music.artwork
 import android.app.Application
 import android.graphics.Bitmap
 import android.media.MediaMetadata
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,6 +21,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlbumArtConversionFailureTest {
+    @Test fun repeatedMetadataDoesNotCancelTheSamePendingUri() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val result = CompletableDeferred<Bitmap>()
+        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        val processor = AlbumArtProcessor(workerDispatcher = dispatcher, deliveryDispatcher = dispatcher)
+        var loads = 0
+        fun metadata() = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "track-a")
+            .putString(MediaMetadata.METADATA_KEY_ART_URI, "content://player/cover")
+            .build()
+        val read: suspend (List<String>) -> Bitmap? = { loads++; result.await() }
+        try {
+            assertNull(processor.sessionArtwork(metadata(), null, true, this, read))
+            runCurrent()
+            repeat(5) {
+                assertNull(processor.sessionArtwork(metadata(), null, true, this, read))
+                runCurrent()
+            }
+            assertEquals(1, loads)
+            result.complete(bitmap)
+            runCurrent()
+            assertSame(bitmap, processor.sessionArtwork(metadata(), null, true, this, read))
+            assertEquals(1, loads)
+        } finally {
+            processor.reset()
+            bitmap.recycle()
+        }
+    }
+
     @Test fun recycledInputReleasesMetadataAndAllowsAnotherRequest() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val raw = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)

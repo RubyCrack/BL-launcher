@@ -58,6 +58,7 @@ internal class HomeMusicBackdropState(
 
     fun trimMemory() {
         cancelPending()
+        if (!active) currentIdentity = null
     }
 
     fun clear() {

@@ -101,15 +101,18 @@ class MusicSessionHandoffTest {
                 assertEquals(1, publications.size)
                 radio.setMetadata(metadata("Changed during registration gap"))
             }
-            await { attempts == 2 }
+            await {
+                attempts == 2 && connection.snapshot.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ==
+                    "Changed during registration gap"
+            }
             onMain {
-                assertEquals(2, publications.size)
+                assertEquals(1, publications.size)
                 failedCallback.onMetadataChanged(metadata("Stale failed callback"))
-                assertEquals(2, publications.size)
+                assertEquals(1, publications.size)
                 assertEquals(radio.sessionToken, connection.activeController?.sessionToken)
                 radio.setMetadata(metadata("Recovered song"))
             }
-            await { publications.size == 3 }
+            await { publications.size == 2 }
             onMain { assertEquals(2, attempts) }
         }
     }
@@ -220,9 +223,11 @@ class MusicSessionHandoffTest {
             connection.javaClass.getDeclaredField("isStarted").apply { isAccessible = true }.setBoolean(connection, true)
             connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
                 .invoke(connection, listOf(MediaController(context, radio.sessionToken), MediaController(context, spotify.sessionToken)))
-            assertEquals(radio.sessionToken, connection.activeController?.sessionToken)
         }
-        try { test(radio, spotify, connection, publications) }
+        try {
+            await { connection.activeController?.sessionToken == radio.sessionToken }
+            test(radio, spotify, connection, publications)
+        }
         finally { onMain { connection.stop(); radio.release(); spotify.release() } }
     }
 

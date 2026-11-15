@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.media.MediaMetadata
+import android.os.SystemClock
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.*
@@ -25,6 +26,12 @@ class AlbumArtProcessor(
     private var job: Job? = null
     private var token: Any? = null
     private var ultimaCaratulaUris: List<String> = emptyList()
+    private var sessionMetadata: WeakReference<MediaMetadata>? = null
+    private var sessionTrack: ArtworkTrack? = null
+    private var sessionAllowsUri = false
+    private var retryUriAfterMs = 0L
+
+    private data class ArtworkTrack(val mediaId: String, val title: String?, val artist: String?, val album: String?)
 
     val hasSettledArtwork: Boolean
         get() = ultimaCaratulaProcesada != null || (token != null && job == null)
@@ -39,18 +46,36 @@ class AlbumArtProcessor(
         scope: CoroutineScope,
         loadUri: suspend (List<String>) -> Bitmap?
     ): Bitmap? {
-        if (caratulaRaw == null && hasSettledArtwork) {
-            ultimaCaratulaMetadata = null
+        val cachedMetadata = sessionMetadata?.get()
+        if (metadata != null && metadata === cachedMetadata && caratulaRaw == null &&
+            sessionAllowsUri == allowUriFallback && (hasSettledArtwork || job?.isActive == true)
+        ) {
             return ultimaCaratulaProcesada
         }
-        val activeMetadata = ultimaCaratulaMetadata ?: metadata
+        if (metadata == null && caratulaRaw == null) {
+            if (sessionTrack != null || token != null) reset()
+            return null
+        }
+        val track = metadata?.let {
+            val id = it.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
+            if (id.isNotBlank()) ArtworkTrack(id, null, null, null)
+            else ArtworkTrack(id, it.getString(MediaMetadata.METADATA_KEY_TITLE),
+                it.getString(MediaMetadata.METADATA_KEY_ARTIST), it.getString(MediaMetadata.METADATA_KEY_ALBUM))
+        }
+        if (track != sessionTrack) reset()
         val raw = caratulaRaw ?: runCatching {
-            activeMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: activeMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         }.getOrNull()
-        val uris = if (allowUriFallback && raw == null) SessionArtworkLoader.uris(activeMetadata) else emptyList()
+        val uris = if (allowUriFallback && raw == null) SessionArtworkLoader.uris(metadata) else emptyList()
+        if (raw == null && metadata !== cachedMetadata && uris.isNotEmpty() && uris == ultimaCaratulaUris &&
+            hasSettledArtwork && ultimaCaratulaProcesada == null && SystemClock.elapsedRealtime() >= retryUriAfterMs
+        ) reset()
         return artwork(raw, scope, uris, loadUri).also {
-            ultimaCaratulaMetadata = if (!hasSettledArtwork && (raw != null || uris.isNotEmpty())) activeMetadata else null
+            sessionTrack = track
+            sessionAllowsUri = allowUriFallback
+            if (metadata !== sessionMetadata?.get()) sessionMetadata = metadata?.let(::WeakReference)
+            ultimaCaratulaMetadata = if (!hasSettledArtwork && (raw != null || uris.isNotEmpty())) metadata else null
         }
     }
 
@@ -92,6 +117,9 @@ class AlbumArtProcessor(
                     ) {
                         ultimaCaratulaProcesada = output
                         ultimaCaratulaMetadata = null
+                        if (output == null && requestedUris.isNotEmpty()) {
+                            retryUriAfterMs = SystemClock.elapsedRealtime() + URI_RETRY_DELAY_MS
+                        }
                         output = null
                         job = null
                         if (ultimaCaratulaProcesada != null) onReady()
@@ -127,6 +155,9 @@ class AlbumArtProcessor(
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
         ultimaCaratulaUris = emptyList()
+        sessionMetadata = null
+        sessionTrack = null
+        retryUriAfterMs = 0L
     }
 
     private fun matches(src: Bitmap): Boolean = ultimaCaratulaRaw?.get() === src &&
@@ -143,6 +174,7 @@ class AlbumArtProcessor(
     private companion object {
         // Covers the ~538px artwork widget without upscaling on supported head units.
         const val MAX_CARATULA_PX = 640
+        const val URI_RETRY_DELAY_MS = 2_000L
         val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
 
         fun convert(src: Bitmap): Bitmap? {

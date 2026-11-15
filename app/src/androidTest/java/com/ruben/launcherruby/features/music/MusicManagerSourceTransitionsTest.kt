@@ -18,6 +18,7 @@ import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.policy.playbackIdentity
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
+import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
 import com.ruben.launcherruby.features.music.queue.NextTrack
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
@@ -50,7 +51,7 @@ class MusicManagerSourceTransitionsTest {
                 session = MediaSession(instrumentation.targetContext, "continuous-metadata")
                 session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                setField(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+                activateSession(connection, MediaController(instrumentation.targetContext, session.sessionToken))
                 val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
                 MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(manager, generation)
@@ -62,7 +63,9 @@ class MusicManagerSourceTransitionsTest {
                     val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
                     @Suppress("UNCHECKED_CAST")
                     val changed = field(connection, "onMetadataChanged") as (MediaController?) -> Unit
-                    changed(field(connection, "activeController") as MediaController)
+                    val controller = field(connection, "activeController") as MediaController
+                    seedFixture(connection, controller)
+                    changed(controller)
                 }
                 Thread.sleep(150)
                 onMain { manager.state.value.titulo.takeIf { it.startsWith("Track ") }?.let(observed::add) }
@@ -89,7 +92,7 @@ class MusicManagerSourceTransitionsTest {
                     .putString(MediaMetadata.METADATA_KEY_ART_URI, uri.toString()).build())
                 session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                setField(connection, "activeController", MediaController(context, session.sessionToken))
+                activateSession(connection, MediaController(context, session.sessionToken))
                 val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
                 MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(manager, generation)
@@ -144,7 +147,7 @@ class MusicManagerSourceTransitionsTest {
                 session.setPlaybackState(PlaybackState.Builder()
                     .setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                setField(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+                activateSession(connection, MediaController(instrumentation.targetContext, session.sessionToken))
                 val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
                 MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(manager, generation)
@@ -185,7 +188,9 @@ class MusicManagerSourceTransitionsTest {
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
                 @Suppress("UNCHECKED_CAST")
                 val changed = field(connection, "onMetadataChanged") as (MediaController?) -> Unit
-                changed(field(connection, "activeController") as MediaController)
+                val controller = field(connection, "activeController") as MediaController
+                seedFixture(connection, controller)
+                changed(controller)
                 publish.invoke(manager, generation)
                 assertNull("New artwork with identical text must invalidate the old cache", manager.artworkPublicationFlow.value.artwork)
             }
@@ -206,7 +211,7 @@ class MusicManagerSourceTransitionsTest {
         try {
             session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
             val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-            setField(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+            activateSession(connection, MediaController(instrumentation.targetContext, session.sessionToken))
             val ready = mutableListOf<String>()
             manager.onAutoResumeReady = { ready += it }
             manager.markStartupAutoLaunch(instrumentation.targetContext.packageName)
@@ -285,7 +290,7 @@ class MusicManagerSourceTransitionsTest {
         val session = MediaSession(instrumentation.targetContext, "fallback-transition")
         try {
             val connection = field(manager, "sessionConnectionController\$delegate") as Lazy<*>
-            setField(connection.value!!, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+            activateSession(connection.value!!, MediaController(instrumentation.targetContext, session.sessionToken))
             publishTrack("New session")
             runner.drain()
             assertEquals("New session", manager.state.value.titulo)
@@ -494,7 +499,7 @@ class MusicManagerSourceTransitionsTest {
         try {
             val controller = MediaController(instrumentation.targetContext, session.sessionToken)
             val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-            setField(connection, "activeController", controller)
+            activateSession(connection, controller)
             setField(manager, "activeProfileLookup", { MusicAppProfile(estadosReproduciendo = setOf(PlaybackState.STATE_PLAYING)) })
             session.setQueue(listOf("A", "B", "C").mapIndexed { index, title ->
                 MediaSession.QueueItem(android.media.MediaDescription.Builder().setMediaId(title).setTitle(title).build(), index + 1L)
@@ -508,6 +513,7 @@ class MusicManagerSourceTransitionsTest {
             fun playback(id: Long) = session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f)
                 .setActiveQueueItemId(id).build())
             fun check(title: String, next: String?) {
+                seedFixture(connection, controller)
                 publish.invoke(manager, generation)
                 assertEquals(title, manager.state.value.titulo)
                 assertEquals(next, manager.state.value.nextTrack?.title)
@@ -526,7 +532,7 @@ class MusicManagerSourceTransitionsTest {
         try {
             val controller = MediaController(instrumentation.targetContext, session.sessionToken)
             val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-            setField(connection, "activeController", controller)
+            activateSession(connection, controller)
             setField(connection, "candidates", listOf(controller))
             setField(connection, "isStarted", true)
             setField(manager, "activeProfileLookup", {
@@ -610,6 +616,17 @@ class MusicManagerSourceTransitionsTest {
         override fun seekTo(positionMs: Long): Boolean { positions += positionMs; return true }
         override fun seekNativeRadio(forward: Boolean) { seeks += forward }
         override fun requestRefresh() {}
+    }
+
+    private fun activateSession(connection: Any, controller: MediaController) {
+        setField(connection, "activeController", controller)
+        @Suppress("UNCHECKED_CAST")
+        (field(connection, "warmedTokens") as MutableSet<MediaSession.Token>).add(controller.sessionToken)
+        seedFixture(connection, controller)
+    }
+
+    private fun seedFixture(connection: Any, controller: MediaController) {
+        setField(connection, "snapshot", MusicSessionSnapshot.read(controller, null))
     }
 
     private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name)

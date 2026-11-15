@@ -10,6 +10,7 @@ import android.media.session.PlaybackState
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor
 import com.ruben.launcherruby.features.music.artwork.SessionArtworkLoader
+import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import io.mockk.every
@@ -173,7 +174,7 @@ class MusicManagerArtworkSettlementTest {
     }
 
     @Test
-    fun `failed conversion settles releases metadata and does not retry until metadata resets`() = runTest {
+    fun `failed conversion settles releases metadata and retries when replacement art arrives`() = runTest {
         var attempts = 0
         val outputs = mutableListOf<Bitmap>()
         val scope = installDeterministicProcessor { input ->
@@ -204,13 +205,18 @@ class MusicManagerArtworkSettlementTest {
             assertEquals("Settled failure must not re-read or retry on subsequent ticks", 1, attempts)
             assertNull(currentRetainedMetadata())
 
-            triggerMetadataChanged()
-            publishCurrentState()
-            runCurrent()
-            publishCurrentState()
-            assertEquals(2, attempts)
-            assertNotNull(manager.artworkPublicationFlow.value.artwork)
-            assertNull(currentRetainedMetadata())
+            val replacement = bitmap(Color.MAGENTA)
+            try {
+                currentMetadata = MediaMetadata.Builder(currentMetadata!!)
+                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, replacement).build()
+                triggerMetadataChanged()
+                publishCurrentState()
+                runCurrent()
+                publishCurrentState()
+                assertEquals(2, attempts)
+                assertNotNull(manager.artworkPublicationFlow.value.artwork)
+                assertNull(currentRetainedMetadata())
+            } finally { replacement.recycle() }
         } finally {
             scope.cancel()
             outputs.forEach { if (!it.isRecycled) it.recycle() }
@@ -281,6 +287,8 @@ class MusicManagerArtworkSettlementTest {
     }
 
     private fun publishCurrentState() {
+        val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+        setField(connection, "snapshot", MusicSessionSnapshot(metadata = currentMetadata, playback = controller.playbackState))
         val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
         MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
             .apply { isAccessible = true }

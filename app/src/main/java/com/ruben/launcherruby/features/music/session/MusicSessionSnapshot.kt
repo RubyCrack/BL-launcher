@@ -1,0 +1,57 @@
+package com.ruben.launcherruby.features.music.session
+
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.support.v4.media.session.MediaControllerCompat
+import com.ruben.launcherruby.features.music.queue.QueueTrack
+
+/** Mutable only on Main after delivery from the Binder reader. */
+internal data class MusicSessionSnapshot(
+    var metadata: MediaMetadata? = null,
+    var playback: PlaybackState? = null,
+    var queue: List<QueueTrack> = emptyList(),
+    var compatActions: Long? = null,
+    var shuffle: Int? = null,
+    var repeat: Int? = null
+) {
+    val actions: Long? get() = compatActions ?: playback?.actions
+
+    companion object {
+        const val METADATA = 1
+        const val PLAYBACK = 2
+        const val QUEUE = 4
+        const val COMPAT_PLAYBACK = 8
+        const val SHUFFLE = 16
+        const val REPEAT = 32
+
+        fun read(controller: MediaController, compat: MediaControllerCompat?) = MusicSessionSnapshot(
+            metadata = controller.metadata,
+            playback = controller.playbackState,
+            queue = queueTracks(controller.queue),
+            compatActions = runCatching { compat?.playbackState?.actions }.getOrNull(),
+            shuffle = runCatching { compat?.shuffleMode }.getOrNull(),
+            repeat = runCatching { compat?.repeatMode }.getOrNull()
+        )
+
+        fun queueTracks(queue: List<MediaSession.QueueItem>?): List<QueueTrack> =
+            queue.orEmpty().map { item ->
+                QueueTrack(
+                    queueId = item.queueId,
+                    mediaId = item.description.mediaId.orEmpty(),
+                    title = item.description.title?.toString().orEmpty(),
+                    artist = item.description.subtitle?.toString().orEmpty()
+                )
+            }
+    }
+
+    fun mergeSeed(seed: MusicSessionSnapshot, receivedDuringRead: Int) {
+        if (receivedDuringRead and METADATA == 0) metadata = seed.metadata
+        if (receivedDuringRead and PLAYBACK == 0) playback = seed.playback
+        if (receivedDuringRead and QUEUE == 0) queue = seed.queue
+        if (receivedDuringRead and COMPAT_PLAYBACK == 0) compatActions = seed.compatActions
+        if (receivedDuringRead and SHUFFLE == 0) shuffle = seed.shuffle
+        if (receivedDuringRead and REPEAT == 0) repeat = seed.repeat
+    }
+}
