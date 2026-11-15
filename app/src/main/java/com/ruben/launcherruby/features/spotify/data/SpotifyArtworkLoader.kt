@@ -171,9 +171,9 @@ internal class SpotifyArtworkLoader(context: Context, private val callFactory: C
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
             inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565; inScaled = false
         }) ?: return null
-        if (maxOf(bitmap.width, bitmap.height) <= target) return bitmap
+        if (maxOf(bitmap.width, bitmap.height) <= target && bitmap.config == Bitmap.Config.RGB_565) return bitmap
         try {
-            val ratio = target.toFloat() / maxOf(bitmap.width, bitmap.height)
+            val ratio = (target.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
             val scaled = Bitmap.createBitmap((bitmap.width * ratio).toInt().coerceAtLeast(1),
                 (bitmap.height * ratio).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
             try {

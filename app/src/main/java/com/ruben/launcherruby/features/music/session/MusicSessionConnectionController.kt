@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -56,6 +57,9 @@ internal class MusicSessionConnectionController(
         private set
 
     var activeController: MediaController? = null
+        private set
+
+    @Volatile var seekRevision = 0L
         private set
 
     var compatController: MediaControllerCompat? = null
@@ -122,6 +126,7 @@ internal class MusicSessionConnectionController(
     }
 
     fun stop() {
+        seekRevision++
         callbackGate.stop()
         callbackLeaseGate.release()
         discoveryJob?.cancel()
@@ -172,7 +177,7 @@ internal class MusicSessionConnectionController(
         val tokens = candidates.mapTo(hashSetOf()) { it.sessionToken }
         playback.keys.retainAll(tokens)
         warmedTokens.retainAll(tokens)
-        synchronizeCandidateCallbacks()
+        unregisterRetiredCandidateCallbacks(tokens)
         refreshCandidates()
     }
 
@@ -185,22 +190,32 @@ internal class MusicSessionConnectionController(
         }
         if (activeController != null && candidates.none { it === activeController }) select(null)
         candidateRead = reads.launch {
-            for (controller in missing) {
-                val initial = read {
-                    controller.packageName // MediaController caches the package name after the first IPC.
-                    InitialPlayback(controller.playbackState)
-                } ?: continue
-                val token = controller.sessionToken
-                warmedTokens.add(token)
-                if (!playback.containsKey(token)) playback[token] = initial.state
+            val pending = missing.iterator()
+            coroutineScope {
+                repeat(minOf(READ_WORKERS, missing.size)) {
+                    launch {
+                        while (pending.hasNext()) warmCandidate(pending.next())
+                    }
+                }
             }
             candidateRead = null
             selectFromCandidates()
         }
     }
 
-    private fun selectFromCandidates() {
-        if (candidateRead?.isActive == true) return
+    private suspend fun warmCandidate(controller: MediaController) {
+        val initial = read {
+            controller.packageName // MediaController caches the package name after the first IPC.
+            InitialPlayback(controller.playbackState)
+        } ?: return
+        val token = controller.sessionToken
+        warmedTokens.add(token)
+        if (!playback.containsKey(token)) playback[token] = initial.state
+        if (activeController == null) selectFromCandidates(whileWarming = true)
+    }
+
+    private fun selectFromCandidates(whileWarming: Boolean = false) {
+        if (!whileWarming && candidateRead?.isActive == true) return
         val usable = if (warmedTokens.size == candidates.size) candidates
         else candidates.filter { it.sessionToken in warmedTokens }
         select(selectController(usable))
@@ -222,6 +237,7 @@ internal class MusicSessionConnectionController(
             return
         }
 
+        seekRevision++
         callbackLeaseGate.release()
         snapshotRead?.cancel()
         mainHandler.removeCallbacks(selectionRefresh)
@@ -255,14 +271,30 @@ internal class MusicSessionConnectionController(
             val seed = read { MusicSessionSnapshot.read(controller, compat) } ?: return@launch
             if (!callbackLeaseGate.isCurrent(lease, controller.sessionToken)) return@launch
             val previousPlayback = snapshot.playback?.state
+            val previousMetadata = snapshot.metadata
             snapshot.mergeSeed(seed, receivedDuringRead)
+            if (!sameTrack(previousMetadata, snapshot.metadata)) seekRevision++
             playback[controller.sessionToken] = snapshot.playback
             if (previousPlayback != snapshot.playback?.state) selectFromCandidates()
             if (activeController === controller) onSnapshotSeeded(controller)
         }
     }
 
-    private suspend fun <T> read(block: () -> T): T? = try {
+    private fun sameTrack(previous: MediaMetadata?, next: MediaMetadata?): Boolean {
+        if (previous === next) return true
+        if (previous == null || next == null) return false
+        val mediaId = previous.getText(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        val nextId = next.getText(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        if (!mediaId.isNullOrBlank() || !nextId.isNullOrBlank()) return mediaId == nextId
+        return previous.getText(MediaMetadata.METADATA_KEY_TITLE) == next.getText(MediaMetadata.METADATA_KEY_TITLE) &&
+            previous.getText(MediaMetadata.METADATA_KEY_ALBUM) == next.getText(MediaMetadata.METADATA_KEY_ALBUM) &&
+            previous.artistForSeek() == next.artistForSeek()
+    }
+
+    private fun MediaMetadata.artistForSeek(): CharSequence? =
+        getText(MediaMetadata.METADATA_KEY_ARTIST) ?: getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+
+    suspend fun <T> read(block: () -> T): T? = try {
         blockingReads.run(READ_TIMEOUT_MS, block = block)
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -311,19 +343,24 @@ internal class MusicSessionConnectionController(
         }
     }
 
-    private fun synchronizeCandidateCallbacks() {
-        // The selected controller already has a native callback for metadata/playback.
-        // Observe only other tokens to avoid duplicating its framework event delivery.
-        val selectedToken = activeController?.sessionToken
-        val tokens = candidates.mapTo(hashSetOf()) { it.sessionToken }.apply { remove(selectedToken) }
-        val retired = candidateCallbacks.keys.filter { it !in tokens }
+    private fun unregisterRetiredCandidateCallbacks(retainedTokens: Set<MediaSession.Token>) {
+        val retired = candidateCallbacks.keys.filter { it !in retainedTokens }
         retired.forEach { token ->
             candidateCallbacks.remove(token)?.let { observed ->
                 BestEffortCleanup.runAll({ observed.controller.unregisterCallback(observed) })
             }
         }
+    }
+
+    private fun synchronizeCandidateCallbacks() {
+        // The selected controller already has a native callback for metadata/playback.
+        // Observe only other tokens to avoid duplicating its framework event delivery.
+        val selectedToken = activeController?.sessionToken
+        val tokens = candidates.mapTo(hashSetOf()) { it.sessionToken }.apply { remove(selectedToken) }
+        unregisterRetiredCandidateCallbacks(tokens)
         candidates.forEach { controller ->
-            if (controller.sessionToken != selectedToken && controller.sessionToken !in candidateCallbacks) {
+            if (controller.sessionToken != selectedToken && controller.sessionToken in warmedTokens &&
+                controller.sessionToken !in candidateCallbacks) {
                 val observed = CandidateCallback(controller)
                 if (registerNativeCallback(controller, observed)) {
                     candidateCallbacks[controller.sessionToken] = observed
@@ -373,6 +410,7 @@ internal class MusicSessionConnectionController(
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
                 receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.METADATA
+                if (!sameTrack(snapshot.metadata, metadata)) seekRevision++
                 snapshot.metadata = metadata
                 recordCallback("metadata", metadata)
                 onMetadataChanged(controller)
@@ -440,7 +478,8 @@ internal class MusicSessionConnectionController(
     }
 
     companion object {
-        private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = 2)
+        private const val READ_WORKERS = 2
+        private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = READ_WORKERS)
         private const val READ_TIMEOUT_MS = 1_000L
         private const val MAX_CALLBACK_RETRIES = 3
         private const val CALLBACK_REGISTRATION_RETRY_MS = 1_000L

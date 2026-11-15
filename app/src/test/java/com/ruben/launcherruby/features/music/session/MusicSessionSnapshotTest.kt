@@ -29,6 +29,51 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class MusicSessionSnapshotTest {
+    @Test fun slowFirstCandidateDoesNotHoldBackReadySessionAndStillGetsFinalPriority() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = RuntimeEnvironment.getApplication()
+        val slowSession = MediaSession(context, "slow")
+        val fastSession = MediaSession(context, "fast")
+        val slow = spyk(MediaController(context, slowSession.sessionToken))
+        val fast = MediaController(context, fastSession.sessionToken)
+        val release = CountDownLatch(1)
+        every { slow.playbackState } answers {
+            check(release.await(5, TimeUnit.SECONDS))
+            null
+        }
+        val connection = MusicSessionConnectionController(
+            context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
+            selectController = { it.firstOrNull() },
+            onControllerChanged = {}, onMetadataChanged = {}, onPlaybackChanged = {}, onQueueChanged = {},
+            onShuffleChanged = {}, onRepeatChanged = {},
+            registerNative = { controller, _ ->
+                if (controller === slow) assertEquals(0L, release.count)
+            }, registerCompat = { _, _ -> }
+        )
+        try {
+            connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
+                .invoke(connection, listOf(slow, fast))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (connection.activeController == null && System.nanoTime() < deadline) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            assertSame(fast, connection.activeController)
+            release.countDown()
+            while (connection.activeController !== slow && System.nanoTime() < deadline) {
+                runCurrent()
+                Thread.sleep(5)
+            }
+            assertSame(slow, connection.activeController)
+        } finally {
+            release.countDown()
+            connection.stop()
+            slowSession.release()
+            fastSession.release()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun lateInitialMetadataCannotOverwriteTheCallbackOnMain() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val context = RuntimeEnvironment.getApplication()

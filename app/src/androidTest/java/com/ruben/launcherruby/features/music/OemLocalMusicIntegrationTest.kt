@@ -92,7 +92,11 @@ class OemLocalMusicIntegrationTest {
             session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 10L, 1f).build())
             onMain {
                 val connection = (field(f.manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                set(connection, "activeController", MediaController(instrumentation.targetContext, session.sessionToken))
+                val controller = MediaController(instrumentation.targetContext, session.sessionToken)
+                set(connection, "activeController", controller)
+                @Suppress("UNCHECKED_CAST")
+                (field(connection, "warmedTokens") as MutableSet<android.media.session.MediaSession.Token>).add(session.sessionToken)
+                set(connection, "snapshot", com.ruben.launcherruby.features.music.session.MusicSessionSnapshot.read(controller, null))
             }
             f.media("USB must not win", null)
             f.play(3, 0, 1_000)

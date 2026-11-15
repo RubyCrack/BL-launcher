@@ -98,10 +98,22 @@ class HomeMusicAppSelectorRuntimeTest {
                 owner = Owner()
                 val prefs = ProfilePrefsManager(activity)
                 manager = MusicManager(activity, prefs)
-                controller = HomeMusicAppSelectorController(activity, owner.lifecycleScope, manager, prefs)
+                val pending = ArrayDeque<Runnable>()
+                controller = HomeMusicAppSelectorController(
+                    activity,
+                    owner.lifecycleScope,
+                    manager,
+                    prefs,
+                    object : kotlinx.coroutines.CoroutineDispatcher() {
+                        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                            pending += block
+                        }
+                    }
+                )
                 controller.showSelector(View(activity))
                 request = owner.lifecycleScope.coroutineContext[Job]!!.children.single()
                 controller.dismiss()
+                while (pending.isNotEmpty()) pending.removeFirst().run()
             }
             try {
                 assertTrue("Dismiss must cancel discovery, not only discard its result", request.isCancelled)
@@ -121,13 +133,26 @@ class HomeMusicAppSelectorRuntimeTest {
                 val owner = Owner()
                 val prefs = ProfilePrefsManager(activity)
                 val manager = MusicManager(activity, prefs)
-                val controller = HomeMusicAppSelectorController(activity, owner.lifecycleScope, manager, prefs)
+                val pending = ArrayDeque<Runnable>()
+                val controller = HomeMusicAppSelectorController(
+                    activity,
+                    owner.lifecycleScope,
+                    manager,
+                    prefs,
+                    object : kotlinx.coroutines.CoroutineDispatcher() {
+                        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                            pending += block
+                        }
+                    }
+                )
                 try {
                     controller.showSelector(View(activity))
                     val previous = owner.lifecycleScope.coroutineContext[Job]!!.children.single()
                     controller.showSelector(View(activity))
                     assertTrue("Repeated taps must cancel obsolete discovery", previous.isCancelled)
                     assertEquals(1, owner.lifecycleScope.coroutineContext[Job]!!.children.count { it.isActive })
+                    controller.dismiss()
+                    while (pending.isNotEmpty()) pending.removeFirst().run()
                 } finally {
                     controller.dismiss()
                     manager.liberar()

@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.music
 
 import android.support.v4.media.session.PlaybackStateCompat
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,7 +43,7 @@ class MusicTransportControllerTest {
     }
 
     @Test
-    fun seekTo_clampsPositionAndRequestsRefresh() {
+    fun seekTo_clampsPositionAndRequestsRefresh() = runTest {
         val backend = FakeBackend(supportsSeek = true)
         val controller = controller(backend)
 
@@ -54,7 +55,7 @@ class MusicTransportControllerTest {
     }
 
     @Test
-    fun seekTo_rejectsUnsupportedOrIgnoredDuration() {
+    fun seekTo_rejectsUnsupportedOrIgnoredDuration() = runTest {
         val unsupported = controller(FakeBackend(supportsSeek = false))
         val ignored = controller(FakeBackend(supportsSeek = true))
 
@@ -62,7 +63,7 @@ class MusicTransportControllerTest {
         assertFalse(ignored.seekTo(5_000L, 60_000L, ignoreDuration = true))
     }
 
-    @Test fun rejectedSendCannotStartSeekFeedbackOrRequestRefresh() {
+    @Test fun rejectedSendCannotStartSeekFeedbackOrRequestRefresh() = runTest {
         val backend = FakeBackend(supportsSeek = true).apply { seekAccepted = false }
         assertFalse(controller(backend).seekTo(5_000L, 60_000L, false))
         assertEquals(listOf(5_000L), backend.seekPositions)
@@ -117,7 +118,10 @@ class MusicTransportControllerTest {
         override fun skipToPrevious() { previousCalls++ }
         override fun setShuffleMode(mode: Int) { shuffleMode = mode }
         override fun setRepeatMode(mode: Int) { repeatChanges += mode }
-        override fun seekTo(positionMs: Long): Boolean { seekPositions += positionMs; return seekAccepted }
+        override fun seekCommand(positionMs: Long): () -> Boolean = {
+            seekPositions += positionMs
+            seekAccepted
+        }
         override fun seekNativeRadio(forward: Boolean) { nativeRadioSeeks += forward }
         override fun requestRefresh() { refreshCalls++ }
     }

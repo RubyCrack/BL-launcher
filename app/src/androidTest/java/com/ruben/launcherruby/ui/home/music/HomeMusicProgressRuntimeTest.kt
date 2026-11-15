@@ -30,8 +30,10 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
 import com.ruben.launcherruby.ui.views.PillProgressView
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -80,7 +82,7 @@ class HomeMusicProgressRuntimeTest {
         }
     }
 
-    @Test fun accessibleSeekDoesNotCarryPendingTargetIntoNextTrack() = onMain {
+    @Test fun accessibleSeekDoesNotCarryPendingTargetIntoNextTrack() = runBlocking(Dispatchers.Main.immediate) {
         val context = instrumentation.targetContext
         val session = MediaSession(context, "accessible-seek-identity")
         try {
@@ -94,10 +96,17 @@ class HomeMusicProgressRuntimeTest {
                 .setState(PlaybackState.STATE_PAUSED, 0L, 0f).build())
             val connection = (manager.javaClass.getDeclaredField("sessionConnectionController\$delegate")
                 .apply { isAccessible = true }.get(manager) as Lazy<*>).value!!
+            val nativeController = MediaController(context, session.sessionToken)
+            val compatController = MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(session.sessionToken))
             connection.javaClass.getDeclaredField("activeController").apply { isAccessible = true }
-                .set(connection, MediaController(context, session.sessionToken))
+                .set(connection, nativeController)
             connection.javaClass.getDeclaredField("compatController").apply { isAccessible = true }
-                .set(connection, MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(session.sessionToken)))
+                .set(connection, compatController)
+            @Suppress("UNCHECKED_CAST")
+            (connection.javaClass.getDeclaredField("warmedTokens").apply { isAccessible = true }
+                .get(connection) as MutableSet<android.media.session.MediaSession.Token>).add(session.sessionToken)
+            val snapshot = com.ruben.launcherruby.features.music.session.MusicSessionSnapshot.read(nativeController, compatController)
+            connection.javaClass.getDeclaredField("snapshot").apply { isAccessible = true }.set(connection, snapshot)
             val backend = SeekRecorder()
             manager.javaClass.getDeclaredField("transportController").apply { isAccessible = true }
                 .set(manager, MusicTransportController(backend, 600L) { 1_000L })
@@ -109,8 +118,9 @@ class HomeMusicProgressRuntimeTest {
             backend.acceptSeek = false
             val pending = controller.javaClass.getDeclaredField("pendingSeek").apply { isAccessible = true }
                 .get(controller) as PendingSeekTracker
-            assertFalse(ViewCompat.performAccessibilityAction(views.musicProgressTouch!!,
+            assertTrue(ViewCompat.performAccessibilityAction(views.musicProgressTouch!!,
                 AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+            seekJob()?.join()
             assertEquals(listOf(15_000L), backend.positions)
             assertNull(pending.displayOverride(0L, SystemClock.elapsedRealtime()))
             assertEquals("0:00", views.txtTimeCurrent!!.text.toString())
@@ -118,9 +128,11 @@ class HomeMusicProgressRuntimeTest {
             backend.acceptSeek = true
             assertTrue(ViewCompat.performAccessibilityAction(views.musicProgressTouch!!,
                 AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+            seekJob()?.join()
             assertEquals(listOf(15_000L), backend.positions)
             assertEquals(15_000L, pending.displayOverride(0L, SystemClock.elapsedRealtime()))
             session.setMetadata(metadata("B"))
+            snapshot.metadata = metadata("B")
             update.invoke(manager, 0L)
             publish(manager.state.value)
             assertNull(pending.displayOverride(0L, SystemClock.elapsedRealtime()))
@@ -291,6 +303,9 @@ class HomeMusicProgressRuntimeTest {
     private fun job(): Job? = HomeMusicProgressController::class.java.getDeclaredField("progressJob")
         .apply { isAccessible = true }.get(controller) as Job?
 
+    private fun seekJob(): Job? = HomeMusicProgressController::class.java.getDeclaredField("seekJob")
+        .apply { isAccessible = true }.get(controller) as Job?
+
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     private class TestOwner : LifecycleOwner {
@@ -316,7 +331,10 @@ class HomeMusicProgressRuntimeTest {
         override fun skipToPrevious() {}
         override fun setShuffleMode(mode: Int) {}
         override fun setRepeatMode(mode: Int) {}
-        override fun seekTo(positionMs: Long): Boolean { positions += positionMs; return acceptSeek }
+        override fun seekCommand(positionMs: Long): () -> Boolean = {
+            positions += positionMs
+            acceptSeek
+        }
         override fun seekNativeRadio(forward: Boolean) {}
         override fun requestRefresh() {}
     }

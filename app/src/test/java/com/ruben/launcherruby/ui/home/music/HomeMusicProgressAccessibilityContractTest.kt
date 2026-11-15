@@ -19,6 +19,7 @@ import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.PillProgressView
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -40,6 +41,7 @@ class HomeMusicProgressAccessibilityContractTest {
     private lateinit var views: HomeViews
     private lateinit var parent: InterceptParent
     private val seeks = mutableListOf<Long>()
+    private var seekReply: CompletableDeferred<Boolean>? = null
     private var state = MusicManager.MusicState(
         duracion = 60_000, posicion = 1_000, soportaSeek = true,
         playbackStatus = PlaybackStatus.PAUSED
@@ -61,7 +63,7 @@ class HomeMusicProgressAccessibilityContractTest {
             seekTo = { position, expected ->
                 assertEquals(state, expected)
                 seeks += position
-                true
+                seekReply?.await() ?: true
             }
         )
         controller.configurarSeekProgreso()
@@ -82,6 +84,7 @@ class HomeMusicProgressAccessibilityContractTest {
         assertTrue(touch(MotionEvent.ACTION_MOVE, 150f, 50f))
         assertTrue(touch(MotionEvent.ACTION_UP, 150f, 50f))
         assertFalse(parent.blocked)
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf(30_000L), seeks)
         // A subsequent publication must advance: a stuck tracking flag suppresses this render.
         publish(30_000)
@@ -131,6 +134,7 @@ class HomeMusicProgressAccessibilityContractTest {
             assertTrue(info.actionList.any { it.id == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD })
             assertTrue(ViewCompat.performAccessibilityAction(ring,
                 AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf(6_000L), seeks)
         } finally { info.recycle() }
     }
@@ -141,6 +145,20 @@ class HomeMusicProgressAccessibilityContractTest {
         assertFalse(ViewCompat.performAccessibilityAction(views.musicProgressRing!!,
             AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
         assertTrue(seeks.isEmpty())
+    }
+
+    @Test fun accessibilityReturnsWhileSeekIsPendingAndRejectedSendRestoresPosition() {
+        val ring = views.musicProgressRing!!
+        val reply = CompletableDeferred<Boolean>()
+        seekReply = reply
+        assertTrue(ViewCompat.performAccessibilityAction(ring,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        assertEquals(6_000, ring.progress)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(6_000L), seeks)
+        reply.complete(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1_000, ring.progress)
     }
 
     @Test fun unconfirmedPausedSeekRestoresReportedPositionWithoutAnotherPublication() {
@@ -162,6 +180,7 @@ class HomeMusicProgressAccessibilityContractTest {
         main.idleFor(1_000, TimeUnit.MILLISECONDS)
         assertTrue(ViewCompat.performAccessibilityAction(ring,
             AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        main.idle()
         assertEquals(listOf(6_000L, 11_000L), seeks)
         main.idleFor(1_500, TimeUnit.MILLISECONDS)
         assertEquals(11_000, ring.progress)
@@ -195,6 +214,7 @@ class HomeMusicProgressAccessibilityContractTest {
         assertEquals(10_000, views.musicProgressRing!!.progress)
         touch(MotionEvent.ACTION_DOWN, 30f, 2f)
         touch(MotionEvent.ACTION_UP, 150f, 50f)
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf(30_000L), seeks)
     }
 

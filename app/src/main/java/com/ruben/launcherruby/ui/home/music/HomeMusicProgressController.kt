@@ -46,9 +46,10 @@ class HomeMusicProgressController(
     private val currentState: () -> MusicManager.MusicState?,
     private val lastTimestamp: () -> Long,
     private val isActivityGone: () -> Boolean,
-    private val seekTo: (Long, MusicManager.MusicState) -> Boolean
+    private val seekTo: suspend (Long, MusicManager.MusicState) -> Boolean
 ) {
     private var progressJob: Job? = null
+    private var seekJob: Job? = null
     private var seekConfirmationJob: Job? = null
     private var renderedPositionMs = -1L
     private var progressSeekingByUser = false
@@ -122,6 +123,8 @@ class HomeMusicProgressController(
     }
 
     private fun resetPendingSeek() {
+        seekJob?.cancel()
+        seekJob = null
         seekConfirmationJob?.cancel()
         seekConfirmationJob = null
         pendingSeek.reset()
@@ -211,9 +214,7 @@ class HomeMusicProgressController(
                     else -> return false
                 }.coerceIn(0L, state.duracion)
 
-                if (!seekTo(targetMs, state)) return false
-                showPendingSeek(targetMs, state.duracion)
-                host.performClick()
+                requestSeek(targetMs, state) { host.performClick() }
                 return true
             }
         })
@@ -248,9 +249,7 @@ class HomeMusicProgressController(
             MotionEvent.ACTION_UP -> {
                 cancelGesture()
                 view.performClick()
-                if (seekTo(targetMs, state)) {
-                    showPendingSeek(targetMs, state.duracion)
-                } else actualizarBarrasProgreso(currentState() ?: state)
+                requestSeek(targetMs, state)
                 true
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -259,6 +258,20 @@ class HomeMusicProgressController(
                 true
             }
             else -> false
+        }
+    }
+
+    private fun requestSeek(targetMs: Long, state: MusicManager.MusicState, onSent: () -> Unit = {}) {
+        seekJob?.cancel()
+        showPendingSeek(targetMs, state.duracion)
+        seekJob = scope.launch(DispatcherProvider.mainImmediate) {
+            val sent = seekTo(targetMs, state)
+            if (!isActive || isActivityGone()) return@launch
+            if (sent) onSent()
+            else {
+                resetPendingSeek()
+                actualizarBarrasProgreso(currentState() ?: state)
+            }
         }
     }
 

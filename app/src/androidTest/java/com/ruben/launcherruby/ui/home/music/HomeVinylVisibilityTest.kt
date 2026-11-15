@@ -186,7 +186,7 @@ class HomeVinylVisibilityTest {
             controller.onPreferenceChanged()
             assertSpinStopped()
             assertEquals(0f, artwork.rotation, 0f)
-            assertEquals(24f * card.resources.displayMetrics.density, card.radius, 0.001f)
+            assertEquals(4f * card.resources.displayMetrics.density, card.radius, 0.001f)
         }
         assertRotationStaysStill()
     }

@@ -38,6 +38,7 @@ import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import android.content.ComponentName
 import android.content.Context
 import com.ruben.launcherruby.features.music.policy.playbackIdentity
@@ -207,7 +208,7 @@ class MusicManager(
 
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
-    private var playbackContextRevision = 0L
+    @Volatile private var playbackContextRevision = 0L
     private var playbackProfileId = profilePrefs.activeProfile
     private var playbackMediaSource = JancarMediaSourceClient.source.value
     private val optimisticPlaybackCoordinator = MusicOptimisticPlaybackCoordinator(
@@ -476,12 +477,6 @@ class MusicManager(
     fun toggleShuffle() = transportController.toggleShuffle()
 
     fun cicloRepeat() = transportController.cycleRepeat()
-
-    fun seekTo(positionMs: Long): Boolean = transportController.seekTo(
-        positionMs = positionMs,
-        durationMs = _state.value.duracion,
-        ignoreDuration = perfilActual()?.ignorarDuracion == true
-    )
 
     // Solo la FM OEM usa Binder/FmService; las radios de terceros mantienen MediaSession.
     private fun esRadioFmNativaOem(): Boolean = activeSource().nativeRadio
@@ -966,15 +961,35 @@ class MusicManager(
         true
     }
 
-    internal fun seekTo(positionMs: Long, expectedState: MusicState): Boolean {
+    internal suspend fun seekTo(positionMs: Long, expectedState: MusicState): Boolean {
         synchronizePlaybackContext()
-        if (expectedState.playbackContextRevision != playbackContextRevision) return false
-        // Publication is sampled; validate the live track before dispatching to a replaced session.
-        val session = sessionConnectionController.snapshot
-        val ctrl = controladorActivo
-        publicarEstado(lifecycleGeneration.get(), session.copy(metadata = ctrl?.metadata, playback = ctrl?.playbackState))
+        val contextRevision = expectedState.playbackContextRevision
+        if (contextRevision != playbackContextRevision) return false
+        val ctrl = controladorActivo ?: return false
+        val power = JancarMcuEventMonitor.state.value
+        if (!power.powerAwake) return false
+        val generation = lifecycleGeneration.get()
+        val profile = playbackProfileId
+        val source = playbackMediaSource
+        val connection = sessionConnectionController
+        val sessionRevision = connection.seekRevision
+        fun isCurrent(): Boolean {
+            val livePower = JancarMcuEventMonitor.state.value
+            return generation == lifecycleGeneration.get() && sessionRevision == connection.seekRevision &&
+                contextRevision == playbackContextRevision &&
+                profilePrefs.activeProfile == profile && JancarMediaSourceClient.source.value == source &&
+                livePower.powerAwake && livePower.powerRevision == power.powerRevision
+        }
+
+        // Publication is sampled; query the live track before sending to the captured controller.
+        val live = connection.read { ctrl.metadata to ctrl.playbackState } ?: return false
+        if (!isCurrent()) return false
+        publicarEstado(generation, connection.snapshot.copy(metadata = live.first, playback = live.second))
         if (expectedState.playbackIdentity() != _state.value.playbackIdentity()) return false
-        return seekTo(positionMs)
+        val job = currentCoroutineContext().job
+        return transportController.seekTo(positionMs, _state.value.duracion, perfilActual()?.ignorarDuracion == true) { send ->
+            connection.read { job.isActive && isCurrent() && send() } == true
+        }
     }
 
     private fun obtenerNombreApp(packageName: String): String =

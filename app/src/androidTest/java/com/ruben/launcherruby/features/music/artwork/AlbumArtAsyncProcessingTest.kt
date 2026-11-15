@@ -265,6 +265,11 @@ class AlbumArtAsyncProcessingTest {
             assertTrue(failures.toString(), failures.isEmpty())
             onMain { fail = false; assertNull(processor.artwork(raw, scope)) }
             flush()
+            if (failure !is CancellationException) {
+                assertEquals(0, callbacks)
+                onMain { processor.reset(); assertNull(processor.artwork(raw, scope)) }
+                flush()
+            }
             assertEquals(1, callbacks)
         }
     }

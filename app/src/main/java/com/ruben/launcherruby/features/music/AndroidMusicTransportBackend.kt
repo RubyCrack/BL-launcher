@@ -70,16 +70,17 @@ internal class AndroidMusicTransportBackend(
         runCatching { compatController()?.transportControls?.setRepeatMode(mode) }
     }
 
-    override fun seekTo(positionMs: Long): Boolean = runCatching {
+    override fun seekCommand(positionMs: Long): () -> Boolean {
         val compat = compatController()
-        if (compat != null) {
-            compat.transportControls.seekTo(positionMs)
-        } else {
-            val native = activeController() ?: return@runCatching false
-            native.transportControls.seekTo(positionMs)
+        val native = activeController()
+        return {
+            runCatching {
+                if (compat != null) compat.transportControls.seekTo(positionMs)
+                else (native ?: return@runCatching false).transportControls.seekTo(positionMs)
+                true
+            }.getOrDefault(false)
         }
-        true
-    }.getOrDefault(false)
+    }
 
     override fun seekNativeRadio(forward: Boolean) {
         // MusicTransportController only calls this route after establishing native-radio

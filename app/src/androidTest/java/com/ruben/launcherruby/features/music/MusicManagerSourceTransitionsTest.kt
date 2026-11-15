@@ -44,21 +44,22 @@ class MusicManagerSourceTransitionsTest {
     private var originalSource = MediaSourceCatalog.SOURCE_NONE
 
     @Test fun continuousMetadataPublishesBeforeTheSourceFallsSilent() {
-        lateinit var session: MediaSession
+        var session: MediaSession? = null
         val observed = mutableSetOf<String>()
         try {
             onMain {
-                session = MediaSession(instrumentation.targetContext, "continuous-metadata")
-                session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+                val created = MediaSession(instrumentation.targetContext, "continuous-metadata")
+                session = created
+                created.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                activateSession(connection, MediaController(instrumentation.targetContext, session.sessionToken))
+                activateSession(connection, MediaController(instrumentation.targetContext, created.sessionToken))
                 val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
                 MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(manager, generation)
             }
             repeat(8) { index ->
                 onMain {
-                    session.setMetadata(MediaMetadata.Builder()
+                    session!!.setMetadata(MediaMetadata.Builder()
                         .putString(MediaMetadata.METADATA_KEY_TITLE, "Track $index").build())
                     val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
                     @Suppress("UNCHECKED_CAST")
@@ -71,7 +72,7 @@ class MusicManagerSourceTransitionsTest {
                 onMain { manager.state.value.titulo.takeIf { it.startsWith("Track ") }?.let(observed::add) }
             }
             assertTrue("Metadata must publish while callbacks keep arriving: $observed", observed.size >= 3)
-        } finally { onMain { manager.liberar(); session.release() } }
+        } finally { onMain { manager.liberar(); session?.release() } }
     }
 
     @Test fun uriOnlySessionPublishesArtworkWithoutAnotherMetadataEvent() {
@@ -82,17 +83,18 @@ class MusicManagerSourceTransitionsTest {
         val delivered = CountDownLatch(1)
         val result = AtomicReference<Bitmap?>()
         val observer = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        lateinit var session: MediaSession
+        var session: MediaSession? = null
         try {
             file.outputStream().use { assertTrue(raw.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updater", file)
             onMain {
-                session = MediaSession(context, "uri-only-artwork")
-                session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "URI track")
+                val created = MediaSession(context, "uri-only-artwork")
+                session = created
+                created.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "URI track")
                     .putString(MediaMetadata.METADATA_KEY_ART_URI, uri.toString()).build())
-                session.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
+                created.setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                activateSession(connection, MediaController(context, session.sessionToken))
+                activateSession(connection, MediaController(context, created.sessionToken))
                 val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
                 MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(manager, generation)
@@ -109,7 +111,7 @@ class MusicManagerSourceTransitionsTest {
             assertEquals(640, result.get()!!.width)
             assertEquals(android.graphics.Color.BLUE, result.get()!!.getPixel(0, 0))
         } finally {
-            onMain { observer.cancel(); manager.liberar(); session.release() }
+            onMain { observer.cancel(); manager.liberar(); session?.release() }
             result.get()?.recycle(); raw.recycle(); file.delete()
         }
     }
@@ -137,17 +139,18 @@ class MusicManagerSourceTransitionsTest {
         val observer = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val raw = Bitmap.createBitmap(1280, 800, Bitmap.Config.ARGB_8888)
             .apply { eraseColor(android.graphics.Color.BLUE) }
-        lateinit var session: MediaSession
+        var session: MediaSession? = null
         try {
             onMain {
-                session = MediaSession(instrumentation.targetContext, "async-artwork-publication")
-                session.setMetadata(MediaMetadata.Builder()
+                val created = MediaSession(instrumentation.targetContext, "async-artwork-publication")
+                session = created
+                created.setMetadata(MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork")
                     .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build())
-                session.setPlaybackState(PlaybackState.Builder()
+                created.setPlaybackState(PlaybackState.Builder()
                     .setState(PlaybackState.STATE_PLAYING, 0L, 1f).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
-                activateSession(connection, MediaController(instrumentation.targetContext, session.sessionToken))
+                activateSession(connection, MediaController(instrumentation.targetContext, created.sessionToken))
                 val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
                 MusicManager::class.java.getDeclaredMethod("startPublication", Long::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(manager, generation)
@@ -182,7 +185,7 @@ class MusicManagerSourceTransitionsTest {
                     assertSame("Binder copies must not restart conversion", artwork, manager.artworkPublicationFlow.value.artwork)
                 }
                 raw.eraseColor(android.graphics.Color.RED)
-                session.setMetadata(MediaMetadata.Builder()
+                session!!.setMetadata(MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork")
                     .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
@@ -200,7 +203,7 @@ class MusicManagerSourceTransitionsTest {
             assertFalse("Published artwork may still be displayed after release", artwork.isRecycled)
             assertFalse(raw.isRecycled)
         } finally {
-            onMain { observer.cancel(); manager.liberar(); session.release() }
+            onMain { observer.cancel(); manager.liberar(); session?.release() }
             published.toSet().forEach { it.recycle() }
             raw.recycle()
         }
@@ -348,7 +351,7 @@ class MusicManagerSourceTransitionsTest {
         }
     }
 
-    @Test fun seekRejectsContextChangeBeforeStatePublication() = onMain {
+    @Test fun seekRejectsContextChangeBeforeStatePublication() = runBlocking(Dispatchers.Main.immediate) {
         val expected = MusicManager.MusicState(duracion = 300_000, soportaSeek = true)
         val backend = RecordingTransport()
         setField(manager, "transportController", MusicTransportController(backend, 600L) { 1_000L })
@@ -613,7 +616,10 @@ class MusicManagerSourceTransitionsTest {
         override fun skipToPrevious() { skips++ }
         override fun setShuffleMode(mode: Int) {}
         override fun setRepeatMode(mode: Int) {}
-        override fun seekTo(positionMs: Long): Boolean { positions += positionMs; return true }
+        override fun seekCommand(positionMs: Long): () -> Boolean = {
+            positions += positionMs
+            true
+        }
         override fun seekNativeRadio(forward: Boolean) { seeks += forward }
         override fun requestRefresh() {}
     }

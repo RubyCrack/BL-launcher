@@ -18,6 +18,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,11 +26,12 @@ import java.util.Locale
 
 // FIX BUG 4: profilePrefs recibido por constructor en lugar de crear una instancia propia.
 // La instancia única vive en HomeActivity y se comparte con todos los controllers.
-class HomeMusicAppSelectorController(
+class HomeMusicAppSelectorController @JvmOverloads constructor(
     private val activity: AppCompatActivity,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val musicManager: MusicManager,
-    private val profilePrefs: ProfilePrefsManager
+    private val profilePrefs: ProfilePrefsManager,
+    private val discoveryDispatcher: CoroutineDispatcher = DispatcherProvider.telemetry
 ) {
     private var selectorDialog: AlertDialog? = null
     private var selectionJob: Job? = null
@@ -52,7 +54,7 @@ class HomeMusicAppSelectorController(
         dismiss()
         selectionJob = lifecycleScope.launch {
             val activePackage = musicManager.getPaqueteActivo()
-            val apps = withContext(DispatcherProvider.telemetry) { getMusicApps(activePackage) }
+            val apps = withContext(discoveryDispatcher) { getMusicApps(activePackage) }
             if (activity.isFinishing || activity.isDestroyed) return@launch
             showDialog(apps)
         }

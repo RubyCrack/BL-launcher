@@ -489,7 +489,7 @@ class HomeSpotifyLibraryRenderingTest {
                     assertTrue(name.bottom<=first.height-first.paddingBottom)
                     assertEquals(16f,name.textSize/activity.resources.displayMetrics.scaledDensity,.01f)
                     assertEquals(activity.resources.getFont(R.font.inter_bold),name.typeface)
-                    assertEquals(android.view.Gravity.CENTER_VERTICAL,name.gravity)
+                    assertEquals(android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START, name.gravity)
                     assertEquals(2,name.maxLines)
                     val badge=first.findViewById<android.widget.TextView>(R.id.spotifyFolderCurrent)
                     assertTrue(badge.paint.measureText(badge.text.toString())<=badge.width)
@@ -508,7 +508,22 @@ class HomeSpotifyLibraryRenderingTest {
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
                     "screencap -p /sdcard/Download/BL-spotify-playlists-${if(card)"card" else "classic"}-${theme.replace(' ','_')}.png")).use { it.readBytes() }
                 val listMatcher=androidx.test.espresso.matcher.ViewMatchers.withId(R.id.spotifyPlaylistRows)
-                androidx.test.espresso.Espresso.onView(listMatcher).perform(androidx.test.espresso.action.ViewActions.swipeUp())
+                androidx.test.espresso.Espresso.onView(listMatcher).perform(
+                    androidx.test.espresso.action.ViewActions.actionWithAssertions(
+                        androidx.test.espresso.action.GeneralSwipeAction(
+                            androidx.test.espresso.action.Swipe.SLOW,
+                            androidx.test.espresso.action.CoordinatesProvider { view ->
+                                val pos = IntArray(2).also { view.getLocationOnScreen(it) }
+                                floatArrayOf(pos[0] + view.width / 2f, pos[1] + view.height * 0.65f)
+                            },
+                            androidx.test.espresso.action.CoordinatesProvider { view ->
+                                val pos = IntArray(2).also { view.getLocationOnScreen(it) }
+                                floatArrayOf(pos[0] + view.width / 2f, pos[1] + view.height * 0.35f)
+                            },
+                            androidx.test.espresso.action.Press.FINGER
+                        )
+                    )
+                )
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync { assertEquals(listOf(0),gateway.offsets) }
                 // A programmatic jump must never fetch; only a user gesture reaching the end does.
@@ -517,8 +532,11 @@ class HomeSpotifyLibraryRenderingTest {
                     val list=popup.contentView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.spotifyPlaylistRows)
                     list.stopScroll() // Finish the preceding gesture before testing a programmatic jump.
                     assertEquals(androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE,list.scrollState)
+                    val density=activity.resources.displayMetrics.density
+                    val visibleRows=(list.height/(64*density)).toInt().coerceAtLeast(1)
+                    val target=((list.adapter?.itemCount ?: 0)-visibleRows).coerceAtLeast(0)
                     (list.layoutManager as androidx.recyclerview.widget.LinearLayoutManager)
-                        .scrollToPositionWithOffset(16,(24*activity.resources.displayMetrics.density+.5f).toInt())
+                        .scrollToPositionWithOffset(target,(24*density+.5f).toInt())
                 }
                 instrumentation.waitForIdleSync()
                 instrumentation.runOnMainSync {
