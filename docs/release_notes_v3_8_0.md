@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU, el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.020 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR y de radio OEM de esta auditoría requieren comprobación física.
+> Validada con **3.030 pruebas unitarias (0 fallos)**. Las **49 pruebas instrumentadas en Android 9 (API 28)** sobre autorradio real corresponden a la validación anterior; los cambios STR, de `MediaSession` y de radio OEM de esta auditoría requieren comprobación física.
 
 ---
 
@@ -46,6 +46,8 @@ versionCode: 60
 - **Fix (HMI / Accesibilidad):** Los saltos temporales accesibles consecutivos en la barra de progreso musical (`HomeMusicProgressController`) toman como referencia la posición renderizada en tiempo real (`accessiblePosition`) en lugar del estado asíncrono no confirmado. Se incorpora un job de auto-confirmación (`SEEK_CONFIRM_TIMEOUT_MS = 2.500 ms`) que restaura limpiamente la posición real reportada si el reproductor demora la emisión del callback, eliminando saltos visuales desincronizados.
 - **Fix (Spotify):** Distinción de estado `playAccepted` en la biblioteca de Spotify (`HomeSpotifyLibraryModel`); si el comando de reproducción fue aceptado (`204`) pero la lectura inmediata posterior de confirmación de estado falla por red transitoria, se muestra un aviso explícito al usuario en vez de marcar erróneamente el envío como fallido. La resolución del nombre de la playlist activa se desacopla para no bloquear la paginación ni los controles de la biblioteca ante demoras de red.
 - **Fix / Arquitectura (Carátulas y Multimedia):** Ciclo de vida y asentamiento de carátula centralizado en `AlbumArtProcessor.sessionArtwork(...)`. Erradica condiciones de carrera donde fallos en URIs remotas dejaban trabajos asíncronos pendientes; libera inmediatamente metadatos antiguos (`albumArtMetadata`) al asentar resultado y elimina riesgo de colisiones de identidad en bitmaps reciclados (`WeakReference`) comprobando identidad estricta de objeto. Reduce `MusicManager.kt` a 981 líneas (límite < 1.000 líneas).
+- **Perf / Anti-ANR (`MediaSession` y Carátulas):** `MusicSessionConnectionController` y `MusicSessionSnapshot` trasladan las lecturas Binder (`getActiveSessions`, metadatos, estado, cola y `MediaControllerCompat`) al ejecutor aislado `IsolatedBlockingCallExecutor` (`1_000 ms` de timeout), mezclando callbacks recibidos en vuelo mediante `receivedDuringRead` para no pisar estado más reciente. `AlbumArtProcessor` añade caché por pista (`ArtworkTrack`) y backoff de `2_000 ms` ante fallos URI, y `HomeActivity` escala `TRIM_MEMORY_RUNNING_CRITICAL` a `onLowMemory()` limpiando el backdrop y su identidad activa.
+- **Fix / STR (`CAN`, `ICar`, `ExternCAN` e `ISystem`):** Desacople del `pingBinder()` al despertar de STR hacia `wakeDispatcher` en `JancarCanBusConnectionController` y `JancarCarServiceClient` con guardas `isCurrentWake()` por generación y revisión de potencia para evitar bloqueos de `ACC_OFF`. `JancarExternCanClient` se integra en el ciclo de energía y `ServiceReconnectController` (`BlackBirdApplication`) y reemplaza el cálculo de radar por `nearestObstacle` sin asignaciones. `JancarSystemClient.captureLogcat` / `OemLogcatCapture` emparejan `START`/`STOP` sobre la misma conexión y retienen el bloqueo `busy` hasta que concluye un `STOP` Binder lento o agotado por timeout.
 - **Perf (UI / Animaciones sin asignación):** Eliminación completa de asignaciones de listeners e interpoladores en cada frame durante barridos y actualizaciones continuas de telemetría en `AngularTachoView`, `CircularGaugeView`, `ClassicSpeedometerView` y `MiniEqualizerView`.
 - **HMI / Arquitectura (Tipografía):** Centralización de fuentes y cachés en `UiTypography`, eliminando búsquedas repetidas en assets o reflexión y garantizando consistencia tipográfica en todo el salpicadero.
 
@@ -61,6 +63,7 @@ versionCode: 60
 - **Perf:** Escalonamiento térmico en instrumentación (`CircularGaugeView` y tacómetro) con cadencias de 30 FPS en normal, 20 FPS en `WARM` y 0 FPS en reposo/pausa.
 - **Fix:** Expiración desacoplada de temperatura exterior CAN si el sensor deja de emitir, conmutando al proveedor meteorológico de respaldo sin alterar velocímetro ni RPM.
 - **Perf / STR:** Desacople del renderizado del ordenador de viaje (`renderTrip`) respecto al bucle de telemetría a 20 Hz, cachés sucias (*dirty checks*) en velocidad (`Performance`/`Card`) y lecturas de consumo/autonomía a 1 Hz (`Classic`), pausa inmediata de relojes del salpicadero al pasar a `ACC_OFF` respetando `hostResumed`, limpieza de *listeners* y marquesinas en `HomeCruisePanelController.unbind()`, y guarda de `LayoutParams` sin relayout redundante en `HomeGraphicsQualityStyler`.
+- **Perf (Hot-path Dashboard):** `ViewFrameScheduler` deduplica el `pendingDeadline` para evitar reprogramar callbacks ya encolados en el mismo frame; `HomeSpeedSourceCoordinator` devuelve `Boolean` y filtra velocidades idénticas sin instanciar `HomeSpeedUpdate`; `ClassicSpeedometerView.setSpeed` aplica retorno temprano conservando el recálculo al cambiar unidad, y `HomeClassicDashboardController.start()` pausa de inmediato si `!powerAwake`.
 
 ### 🔌 Conectividad y hardware OBD2
 - **Fix:** BLE retira el estado de conexión al cerrar antes del trabajo Binder serializado y descarta callbacks que no pertenecen a la característica/GATT vigente. SPP conserva la cancelación del socket y las escrituras seguras durante el cierre.
@@ -130,7 +133,7 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Auditoría v3.8.0 (2026-11-13):** `./gradlew testDebugUnitTest --offline --console=plain` — **BUILD SUCCESSFUL; 3.005 pruebas, 0 fallos, 0 errores, 0 omitidas.**
+- **Auditoría v3.8.0 (2026-11-15):** `./gradlew testDebugUnitTest compileDebugAndroidTestKotlin --offline --console=plain` — **BUILD SUCCESSFUL; 3.030 pruebas unitarias en 539 ficheros, 0 fallos, 0 errores, 0 omitidas.**
 - **49 pruebas instrumentadas sin fallos en Android 9 (API 28, Radio C4), de la validación previa; no repetidas en esta auditoría.**
 - Regresiones nuevas con tiempo virtual y fixtures API 28: caducidad exacta, jitter acotado, salto NTP, STR breve con Home detenido, callbacks tardíos, binder muerto, identidad del listener y registro interrumpido. RED observado antes de corregir y suite completa GREEN al cerrar.
 - APIs públicas, formato persistido y políticas `boot_id` conservados; sin dependencias nuevas. El crecimiento de los propietarios existentes incorpora pausa, cancelación y revalidación sin introducir otra capa; todos los ficheros de producción modificados quedan por debajo de 1.000 líneas.
