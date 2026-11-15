@@ -223,7 +223,7 @@ class MapSurfaceRuntimeTest {
 
     @Test fun failureBeforePublicationClearsListenersAndAllowsTheNextMap() = Fixture().use { f ->
         f.main {
-            f.map.failOn = "setPadding"
+            f.map.failOn = "setMyLocationEnabled"
             f.surface.onMapReady(f.map.map)
             assertNull(f.map.gesture)
             assertNull(f.map.loaded)

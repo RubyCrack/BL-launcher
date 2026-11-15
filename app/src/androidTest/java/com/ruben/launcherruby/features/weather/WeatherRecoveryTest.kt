@@ -32,16 +32,16 @@ class WeatherRecoveryTest {
             f.manager.pedir(40.0, -3.0, true)
             f.awaitIdle(1)
             assertFalse(f.manager.state.value.stale)
-            f.manager.actualizarPosicionGps(location(40.001, -3.0))
+            f.manager.actualizarPosicionGps(f.location(40.001, -3.0))
             delay(50L)
             assertFalse(f.manager.state.value.stale)
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             withTimeout(5_000L) { f.manager.state.first { it.stale } }
             f.awaitIdle(1)
             assertEquals(1, f.urls.size)
             assertEquals(20, f.manager.state.value.tempCelsius)
             f.now.addAndGet(300_001L)
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             f.awaitIdle(2)
             assertFalse(f.manager.state.value.stale)
             assertEquals(WeatherLocationPolicy.Coordinates(41.0, 2.0), f.cache.load()?.coordinates)
@@ -58,7 +58,7 @@ class WeatherRecoveryTest {
             f.beforeResponse = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
             f.manager.pedir(40.0, -3.0, true)
             assertTrue(entered.await(3, TimeUnit.SECONDS))
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             withTimeout(5_000L) { f.manager.state.first { it.stale } }
             release.countDown()
             f.awaitIdle(2)
@@ -115,7 +115,7 @@ class WeatherRecoveryTest {
     @Test fun disablingGpsUsesConfiguredCoordinatesInsteadOfRetainedFix() = runBlocking {
         val f = Fixture()
         try {
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             f.awaitIdle(1)
             f.prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, false).commit()
             f.manager.pedirConPrefs()
@@ -203,18 +203,22 @@ class WeatherRecoveryTest {
         } finally { f.close() }
     }
 
-    @Test fun gpsRetriesFirstOfflineRequestOnlyAfterFiveMinutes() = runBlocking {
+    @Test fun gpsRetriesFirstOfflineRequestOnlyAfterFailureBackoff() = runBlocking {
         val f = Fixture()
         try {
             f.status.set(503)
             f.manager.pedir(40.0, -3.0, true)
             f.awaitIdle(1)
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             delay(50L)
             assertEquals(1, f.urls.size)
             f.now.addAndGet(300_001L)
             f.status.set(200)
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
+            delay(50L)
+            assertEquals(1, f.urls.size)
+            f.now.addAndGet(600_000L)
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             f.awaitIdle(2)
             assertEquals(20, f.manager.state.value.tempCelsius)
             assertTrue(f.urls.last().contains("latitude=41.000000&longitude=2.000000"))
@@ -239,7 +243,7 @@ class WeatherRecoveryTest {
             f.manager.actualizarTemperaturaCanbus(25)
             withTimeout(5_000L) { f.manager.state.first { it.tempCelsius == 25 } }
             assertTrue(f.manager.state.value.stale)
-            f.now.addAndGet(5 * 60_000L)
+            f.now.addAndGet(5 * 60_000L + 1L)
             f.status.set(200)
             f.manager.pedirConPrefs()
             f.awaitIdle(3)
@@ -259,11 +263,11 @@ class WeatherRecoveryTest {
                 if (legacy) f.prefs.edit().remove(WeatherCacheKeys.LATITUDE).remove(WeatherCacheKeys.LONGITUDE).commit()
                 f.manager = f.newManager()
                 withTimeout(5_000L) { f.manager.state.first { it.tempCelsius != null } }
-                f.manager.actualizarPosicionGps(location(41.0, 2.0))
+                f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
                 delay(50L)
                 assertEquals(1, f.urls.size)
                 f.now.addAndGet(300_001L)
-                f.manager.actualizarPosicionGps(location(41.0, 2.0))
+                f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
                 f.awaitIdle(2)
                 assertEquals(WeatherLocationPolicy.Coordinates(41.0, 2.0), f.cache.load()?.coordinates)
             } finally { f.close() }
@@ -273,11 +277,11 @@ class WeatherRecoveryTest {
     @Test fun invalidCoordinatesDoNotReplaceGoodGpsOrConsumeTheThrottle() = runBlocking {
         val f = Fixture()
         try {
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             f.awaitIdle(1)
             val attempt = f.cache.lastAttemptMs()
             for ((lat, lon) in listOf(Double.NaN to 0.0, 91.0 to 0.0, 0.0 to Double.POSITIVE_INFINITY, 0.0 to -181.0)) {
-                f.manager.actualizarPosicionGps(location(lat, lon))
+                f.manager.actualizarPosicionGps(f.location(lat, lon))
                 f.manager.pedir(lat, lon, true)
             }
             delay(50L)
@@ -317,18 +321,13 @@ class WeatherRecoveryTest {
             val state = f.manager.state.value
             f.manager.liberar()
             f.now.addAndGet(7_200_000L)
-            f.manager.actualizarPosicionGps(location(41.0, 2.0))
+            f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             f.manager.pedirConPrefs(true)
             f.manager.refrescarPreferencias()
             delay(50L)
             assertEquals(1, f.urls.size)
             assertEquals(state, f.manager.state.value)
         } finally { f.close() }
-    }
-
-    private fun location(latitude: Double, longitude: Double) = Location("gps").apply {
-        this.latitude = latitude; this.longitude = longitude
-        elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
     }
 
     private class Fixture {
@@ -351,8 +350,24 @@ class WeatherRecoveryTest {
                 .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
         }.build()
         var manager = newManager()
-        fun newManager() = WeatherManager(context, profile, Dispatchers.IO, Dispatchers.Main,
-            WeatherApiClient(client), WeatherCityResolver { _, _ -> "Test" }, now::get, networkAvailable = { true })
+        fun newManager() = WeatherManager(
+            context,
+            profile,
+            Dispatchers.IO,
+            Dispatchers.Main,
+            WeatherApiClient(client),
+            WeatherCityResolver { _, _ -> "Test" },
+            now::get,
+            elapsedNowMs = now::get,
+            networkAvailable = { true },
+            retryJitterMs = { 0L }
+        )
+        fun location(latitude: Double, longitude: Double) = Location("gps").apply {
+            val elapsedMs = now.incrementAndGet()
+            this.latitude = latitude
+            this.longitude = longitude
+            elapsedRealtimeNanos = elapsedMs * 1_000_000L
+        }
         suspend fun awaitIdle(expectedCalls: Int) = withTimeout(5_000L) {
             val scope = WeatherManager::class.java.getDeclaredField("scope")
                 .apply { isAccessible = true }.get(manager) as CoroutineScope

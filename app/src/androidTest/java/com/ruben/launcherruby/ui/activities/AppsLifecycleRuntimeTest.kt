@@ -83,36 +83,31 @@ class AppsLifecycleRuntimeTest {
         }
     }
 
-    @Test fun selectorBreathingStopsOnPauseAndRestartsOnlyWhenMotionIsAllowed() {
+    @Test fun selectorAnimatedBackgroundStopsOnPauseAndRestartsOnlyWhenMotionIsAllowed() {
         val prefs = ProfilePrefsManager(instrumentation.targetContext)
         val motionPrefs = motionPreferences(prefs)
         val previousMode = motionPrefs.getString(Prefs.Key.MOTION_MODE, null)
         try {
             instrumentation.runOnMainSync { prefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_MEDIUM) }
             ActivityScenario.launch<MainActivity>(MainActivity.profileSelectorIntent(instrumentation.targetContext)).use { scenario ->
-                lateinit var original: Runnable
-                scenario.onActivity { original = requireNotNull(breathing(it)); assertTrue(isBreathing(it)) }
+                lateinit var background: AnimatedGradientView
+                scenario.onActivity {
+                    background = it.findViewById(com.ruben.launcherruby.R.id.animatedBgMain)
+                }
+                assertTrue(animationDesired(background))
                 scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.onActivity { assertNull(breathing(it)); assertFalse(isBreathing(it)) }
+                assertFalse(animationDesired(background))
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                scenario.onActivity { assertNotNull(breathing(it)); assertTrue(isBreathing(it)); assertNotSame(original, breathing(it)) }
+                assertTrue(animationDesired(background))
                 scenario.moveToState(Lifecycle.State.STARTED)
                 instrumentation.runOnMainSync { prefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_OFF) }
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                scenario.onActivity { assertNull(breathing(it)) }
+                assertFalse(animationDesired(background))
             }
         } finally {
             instrumentation.runOnMainSync { motionPrefs.edit().putString(Prefs.Key.MOTION_MODE, previousMode).commit() }
         }
     }
-
-    private fun isBreathing(activity: MainActivity): Boolean =
-        MainActivity::class.java.getDeclaredField("respirandoActivo")
-            .apply { isAccessible = true }.getBoolean(activity)
-
-    private fun breathing(activity: MainActivity): Runnable? =
-        MainActivity::class.java.getDeclaredField("animadorRespiracion")
-            .apply { isAccessible = true }.get(activity) as Runnable?
 
     private fun motionPreferences(manager: ProfilePrefsManager): SharedPreferences =
         ProfilePrefsManager::class.java.getDeclaredMethod("prefsForKey", String::class.java)

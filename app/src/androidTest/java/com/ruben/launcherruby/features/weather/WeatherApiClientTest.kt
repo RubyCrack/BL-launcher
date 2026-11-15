@@ -66,7 +66,7 @@ class WeatherApiClientTest {
     }
 
     @Test
-    fun negativeAndZeroTemperaturesRemainValidAndMissingWeatherCodeDefaultsToClear() = runBlocking {
+    fun negativeAndZeroTemperaturesRemainValidAndMissingWeatherCodeDefaultsToUnknown() = runBlocking {
         listOf(-3.6 to -4, 0.0 to 0).forEach { (raw, expected) ->
             val factory = ControlledCalls()
             val pending = async(start = CoroutineStart.UNDISPATCHED) {
@@ -74,7 +74,7 @@ class WeatherApiClientTest {
             }
             val body = TrackingBody("""{"current_weather":{"temperature":$raw}}""")
             factory.call.respond(200, body)
-            assertEquals(WeatherReading(expected, 0), pending.await().getOrThrow())
+            assertEquals(WeatherReading(expected, -1), pending.await().getOrThrow())
             assertTrue(body.closed)
         }
     }
@@ -152,7 +152,7 @@ class WeatherApiClientTest {
         assertNotSame(firstCall, factory.call)
         assertFalse(factory.call.isCanceled())
         factory.call.respond(200, TrackingBody("""{"current_weather":{"temperature":26}}"""))
-        assertEquals(WeatherReading(26, 0), next.await().getOrThrow())
+        assertEquals(WeatherReading(26, -1), next.await().getOrThrow())
         assertTrue(first.isCancelled)
     }
 

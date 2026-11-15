@@ -170,7 +170,7 @@ class AdminPersistenceTest {
         val release = CountDownLatch(1)
         executor.submit { check(release.await(5, TimeUnit.SECONDS)) }
         val dispatcher = executor.asCoroutineDispatcher()
-        val field = DispatcherProvider.javaClass.getDeclaredField("io").apply { isAccessible = true }
+        val field = DispatcherProvider.javaClass.getDeclaredField("telemetry").apply { isAccessible = true }
         val previous = field.get(null)
         try {
             field.set(null, dispatcher)

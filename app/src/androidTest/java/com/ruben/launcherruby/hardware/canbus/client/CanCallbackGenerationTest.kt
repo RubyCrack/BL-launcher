@@ -72,7 +72,7 @@ class CanCallbackGenerationTest {
         assumeTrue("Never replace an active or pending OEM binding", field(client, "externBinder") == null && field(client, "bound") == false)
         val contextField = client.javaClass.getDeclaredField("appContext").apply { isAccessible = true }
         val originalContext = contextField.get(client)
-        method(field(client, "reconnectGate")!!, "cancel").invoke(field(client, "reconnectGate"))
+        cancelExternReconnect(client)
         contextField.set(client, null) // Simulated disconnects must not retry against the real OEM service.
         @Suppress("UNCHECKED_CAST")
         val state = field(client, "_state") as MutableStateFlow<JancarExternCanClient.ExternCanState>
@@ -97,7 +97,7 @@ class CanCallbackGenerationTest {
             assertEquals(accepted, client.state.value)
         } finally {
             method(client, "invalidateBinder").invoke(client)
-            method(field(client, "reconnectGate")!!, "cancel").invoke(field(client, "reconnectGate"))
+            cancelExternReconnect(client)
             state.value = original
             contextField.set(client, originalContext)
         }
@@ -175,6 +175,11 @@ class CanCallbackGenerationTest {
             assertTrue(callback.transact(code, data, reply, 0))
             reply.readException()
         } finally { data.recycle(); reply.recycle() }
+    }
+
+    private fun cancelExternReconnect(client: Any) {
+        val reconnect = field(client, "reconnect")!!
+        method(reconnect, "cancelPending").invoke(reconnect)
     }
 
     private fun connection(owner: Any) = field(owner, "connection") as ServiceConnection

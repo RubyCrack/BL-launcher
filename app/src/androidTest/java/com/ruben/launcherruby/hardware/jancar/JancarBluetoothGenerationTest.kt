@@ -16,6 +16,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class JancarBluetoothGenerationTest {
@@ -31,12 +34,14 @@ class JancarBluetoothGenerationTest {
         val reconnect = field("reconnect").get(client) as ServiceReconnectController
         val connection = field("connection").get(client) as ServiceConnection
         val callbacks = CopyOnWriteArrayList<IBinder>()
+        val pendingCallback = AtomicReference<CountDownLatch?>()
         val component = ComponentName("test", "Bluetooth")
         val service = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 assertEquals(38, code)
                 data.enforceInterface("com.jancar.btservice.bluetooth.IBluetooth")
                 callbacks += requireNotNull(data.readStrongBinder())
+                pendingCallback.get()?.countDown()
                 reply?.writeNoException()
                 return true
             }
@@ -44,9 +49,11 @@ class JancarBluetoothGenerationTest {
         fun main(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
         fun connect(): IBinder {
             val before = callbacks.size
+            val latch = CountDownLatch(1)
+            pendingCallback.set(latch)
             main { connection.onServiceConnected(component, service) }
-            val deadline = System.nanoTime() + 3_000_000_000L
-            while (callbacks.size == before && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue("Timed out waiting for Bluetooth callback registration", latch.await(3, TimeUnit.SECONDS))
+            pendingCallback.set(null)
             assertEquals(before + 1, callbacks.size)
             return callbacks.last()
         }

@@ -46,6 +46,8 @@ class SettingsDiagnosticServicesRuntimeTest {
                 controller = SettingsHealthStatusController(current, prefs, profiles, actions,
                     collectDiagnostics = { health -> LauncherDiagnostics.collect(originalBase, prefs, profiles, health) })
                 baseField.set(current, object : ContextWrapper(originalBase) {
+                    override fun getApplicationContext(): Context = this
+
                     override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
                         if (permission == Manifest.permission.ACCESS_FINE_LOCATION) {
                             if (permissionGranted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
@@ -66,7 +68,10 @@ class SettingsDiagnosticServicesRuntimeTest {
                 runBlocking {
                     withContext(Dispatchers.Main) {
                         controller.renderDiagnostics(binding, LauncherEventBus.HealthState(lastGpsFixAtMs = 0L))
-                        assertEquals("--", binding.rowBluetoothValue.text.toString())
+                        assertEquals(
+                            activity.getString(com.ruben.launcherruby.R.string.settings_bluetooth_unknown),
+                            binding.rowBluetoothValue.text.toString()
+                        )
                         if (!permissionGranted) assertEquals("SIN PERMISO", binding.rowGpsValue.text.toString())
                     }
                 }

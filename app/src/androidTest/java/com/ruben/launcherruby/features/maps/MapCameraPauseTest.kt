@@ -216,8 +216,15 @@ class MapCameraPauseTest {
             controller.updateLocation(fix(LATEST, 10f))
         }
         onMain {
+            val policy = MapCameraPolicy()
+            val expectedTarget = policy.project(
+                GeoCoordinate(LATEST.latitude, LATEST.longitude),
+                90f,
+                policy.fixedProfile().forwardDistanceM
+            )
             assertEquals(before + 1, positions.size)
-            assertEquals(LATEST, positions.last().target)
+            assertEquals(expectedTarget.latitude, positions.last().target.latitude, 1e-6)
+            assertEquals(expectedTarget.longitude, positions.last().target.longitude, 1e-6)
             assertEquals(90f, positions.last().bearing, 0f)
             controller.pauseAutoCenter(SystemClock.elapsedRealtime())
             before = positions.size
@@ -237,21 +244,25 @@ class MapCameraPauseTest {
         setField("ultimoCamaraBearing", 0f)
         val policy = controller.javaClass.getDeclaredField("positionController").apply { isAccessible = true }
             .get(controller) as MapPositionController
-        val follow = controller.javaClass.getDeclaredMethod("moverCamaraSiNecesario", LatLng::class.java, Float::class.javaPrimitiveType)
-            .apply { isAccessible = true }
+        val follow = controller.javaClass.getDeclaredMethod(
+            "moverCamaraSiNecesario",
+            LatLng::class.java,
+            Float::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType
+        ).apply { isAccessible = true }
         policy.recordCameraFollowFrame(SystemClock.elapsedRealtime())
         val before = positions.size
-        follow.invoke(controller, LATEST, 0f)
-        follow.invoke(controller, LATEST, 4.9f)
+        follow.invoke(controller, LATEST, 0f, false)
+        follow.invoke(controller, LATEST, 4.9f, false)
         assertEquals(before, positions.size)
-        follow.invoke(controller, LATEST, 5f)
+        follow.invoke(controller, LATEST, 5f, false)
         assertEquals(before, positions.size)
         policy.recordCameraFollowFrame(SystemClock.elapsedRealtime() - 500L)
-        follow.invoke(controller, LATEST, 5f)
+        follow.invoke(controller, LATEST, 5f, false)
         assertEquals(before + 1, positions.size)
         assertEquals(5f, positions.last().bearing, 0f)
         controller.pauseAutoCenter(SystemClock.elapsedRealtime())
-        follow.invoke(controller, LATEST, 20f)
+        follow.invoke(controller, LATEST, 20f, false)
         assertEquals(before + 1, positions.size)
     }
 

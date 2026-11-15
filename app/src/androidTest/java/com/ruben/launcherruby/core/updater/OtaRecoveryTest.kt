@@ -136,7 +136,7 @@ class OtaRecoveryTest {
         val intent = try {
             signals.forEach { it.set(null, null) }
             DrivingActionSignals.updateVehicle(0, android.os.SystemClock.elapsedRealtime())
-            OtaUpdater.installIntent(context, apk)
+            OtaUpdater.installIntent(target, apk)
         } finally {
             signals.zip(savedSignals).forEach { (field, value) -> field.set(null, value) }
         }
