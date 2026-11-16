@@ -13,6 +13,7 @@
         <include android:id="@+id/dialogHeader" layout="@layout/dialog_launcher_header" />
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvAppList"
             android:layout_width="match_parent" android:layout_height="320dp"
-            android:padding="8dp" android:clipToPadding="false" />
+            android:padding="8dp" android:clipToPadding="false"
+            android:scrollbars="vertical" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

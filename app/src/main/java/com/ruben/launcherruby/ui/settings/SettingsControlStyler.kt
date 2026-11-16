@@ -294,10 +294,10 @@ internal class SettingsControlStyler(
                 radiusDp = 14,
                 strokeColor = palette.cardStroke
             )
-            view.setTextColor(palette.textPrimary)
+            applyManagedTextColor(view, palette.textPrimary)
         } else {
             view.background = ContextCompat.getDrawable(context, R.drawable.bg_action_btn)
-            view.setTextColor(Color.WHITE)
+            applyManagedTextColor(view, Color.WHITE)
         }
     }
 

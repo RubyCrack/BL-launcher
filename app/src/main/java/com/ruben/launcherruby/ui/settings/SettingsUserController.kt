@@ -5,7 +5,9 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.view.View
 import android.widget.ImageView
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -19,6 +21,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -37,10 +40,15 @@ class SettingsUserController(
 ) {
 
     private var switchJob: Job? = null
+    private var pendingPhotoView: WeakReference<ImageView>? = null
+    private var pendingPhotoListener: View.OnAttachStateChangeListener? = null
 
     init {
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) { switchJob?.cancel() }
+            override fun onDestroy(owner: LifecycleOwner) {
+                switchJob?.cancel()
+                clearPendingPhotoLoad()
+            }
         })
     }
 
@@ -51,6 +59,9 @@ class SettingsUserController(
         } else {
             ProfilePrefsManager.PROFILE_PAPA
         }
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        tabBinding.cardUserPhoto.strokeColor =
+            SettingsPalettePolicy.forTheme(themeName)?.cardStroke ?: DEFAULT_AVATAR_STROKE
 
         tabBinding.txtUserProfileName.text = profileName(currentProfile).uppercase()
         tabBinding.txtUserProfileStatus.text = context.getString(R.string.user_active_profile)
@@ -86,11 +97,37 @@ class SettingsUserController(
         )
 
     private fun loadProfilePhoto(profileId: String, imageView: ImageView) {
+        clearPendingPhotoLoad()
         applyFallbackIcon(imageView)
         val path = profilePhotoPath(profileId)
-        if (!path.isNullOrBlank()) {
+        if (path.isNullOrBlank()) return
+        if (imageView.isAttachedToWindow) {
             loadImage(path, imageView)
+        } else {
+            // Defer decoding until attached so SettingsImageController does not discard it pre-attach.
+            val listener = object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    if (pendingPhotoListener === this) {
+                        pendingPhotoListener = null
+                        pendingPhotoView = null
+                    }
+                    loadImage(path, imageView)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            }
+            pendingPhotoView = WeakReference(imageView)
+            pendingPhotoListener = listener
+            imageView.addOnAttachStateChangeListener(listener)
         }
+    }
+
+    private fun clearPendingPhotoLoad() {
+        val listener = pendingPhotoListener ?: return
+        pendingPhotoView?.get()?.removeOnAttachStateChangeListener(listener)
+        pendingPhotoListener = null
+        pendingPhotoView = null
     }
 
     private fun applyFallbackIcon(imageView: ImageView) {
@@ -128,5 +165,9 @@ class SettingsUserController(
 
     private fun openProfileAdmin() {
         onOpenProfileAdmin()
+    }
+
+    private companion object {
+        private val DEFAULT_AVATAR_STROKE = "#44FFFFFF".toColorInt()
     }
 }

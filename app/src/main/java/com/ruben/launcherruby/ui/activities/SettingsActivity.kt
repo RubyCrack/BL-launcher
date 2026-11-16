@@ -156,11 +156,12 @@ class SettingsActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) AlertUtils.show(this@SettingsActivity, getString(result))
         }
     }
-    private val settingsObdController by lazy {
+    private val settingsObdControllerDelegate = lazy {
         SettingsObdController(this, settingsUiStyler, drivingActionGuard,
             requestPermissions = { obdPermissions.launch(it) },
             export = ::exportObd)
     }
+    private val settingsObdController by settingsObdControllerDelegate
 
     private fun exportObd(trace: String) {
         if (pendingObdTrace != null) return
@@ -602,8 +603,12 @@ class SettingsActivity : AppCompatActivity() {
         )
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
         tabHostController.refreshThemeIfChanged()
+        tabHostController.refreshSectionTabs(binding.contenidoSettings)
         if (settingsWifiControllerDelegate.isInitialized()) {
             settingsWifiController.refreshTheme()
+        }
+        if (settingsObdControllerDelegate.isInitialized()) {
+            settingsObdController.refreshTheme()
         }
         // The shared contrast pass may adjust tab content, so restore Spotify's
         // full-color themed resource after styling when its controller is already bound.
@@ -649,9 +654,16 @@ class SettingsActivity : AppCompatActivity() {
         ultimaSeccion = SettingsSection.USER.key
         ultimoTab = "profile"
         sidebarController.select(SettingsSection.USER)
-        mostrarTab(binding.contenidoSettings, "user_profile", R.layout.tab_user_profile) { view ->
-            settingsUserController.bind(TabUserProfileBinding.bind(view))
-        }
+        mostrarTab(
+            binding.contenidoSettings,
+            "user_profile",
+            R.layout.tab_user_profile,
+            onShow = { view ->
+                settingsUserController.bind(TabUserProfileBinding.bind(view))
+                null
+            },
+            init = {}
+        )
     }
 
     // ── SECCIÓN: APARIENCIA ───────────────────────────────────────────────
@@ -749,6 +761,7 @@ class SettingsActivity : AppCompatActivity() {
      * para que onDestroy lo cierre y no salte WindowLeaked.
      */
     private fun mostrarPopupInfo(titulo: String, mensaje: String) {
+        if (isFinishing || isDestroyed) return
         dialogoActivo?.dismiss()
         val view = layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = LauncherDialogBuilder(this)
@@ -775,6 +788,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun mostrarPopupThermal(onAccept: () -> Unit, onCancel: () -> Unit) {
+        if (isFinishing || isDestroyed) return
         dialogoActivo?.dismiss()
         val view = layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = LauncherDialogBuilder(this)

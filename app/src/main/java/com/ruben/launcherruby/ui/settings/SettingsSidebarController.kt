@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.animation.ValueAnimator
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.widget.TextView
 import android.view.animation.OvershootInterpolator
@@ -66,6 +67,7 @@ class SettingsSidebarController(
         pendingPillUpdate?.let(binding.sidebar::removeCallbacks)
         pendingPillUpdate = null
         binding.sidebarSelectionPill.animate().cancel()
+        binding.sidebarScrollView.smoothScrollBy(0, 0, 0)
     }
 
     private fun applySelectionPill(activeButton: TextView, transitionsEnabled: Boolean) {
@@ -97,7 +99,11 @@ class SettingsSidebarController(
     private fun applyButtonState(activeButton: TextView) {
         buttonsBySection.values.forEach { button ->
             val isActive = button === activeButton
-            button.setTextColor(if (isActive) ACTIVE_TEXT_COLOR else INACTIVE_TEXT_COLOR)
+            val textColor = if (isActive) ACTIVE_TEXT_COLOR else INACTIVE_TEXT_COLOR
+            button.isSelected = isActive
+            button.paint.isFakeBoldText = isActive
+            button.setTextColor(textColor)
+            button.compoundDrawableTintList = ColorStateList.valueOf(textColor)
             button.alpha = if (isActive) ACTIVE_ALPHA else INACTIVE_ALPHA
         }
     }

@@ -10,8 +10,10 @@
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="28dp"
-        android:paddingVertical="32dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
@@ -30,15 +32,16 @@
             android:background="@drawable/bg_settings_card"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="28dp">
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="20dp">
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardUserPhoto"
-                android:layout_width="128dp"
-                android:layout_height="128dp"
+                android:layout_width="104dp"
+                android:layout_height="104dp"
                 app:cardBackgroundColor="#202631"
-                app:cardCornerRadius="64dp"
-                app:cardElevation="8dp"
+                app:cardCornerRadius="52dp"
+                app:cardElevation="2dp"
                 app:strokeColor="#44FFFFFF"
                 app:strokeWidth="2dp">
 
@@ -46,18 +49,20 @@
                     android:id="@+id/imgUserPhoto"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:padding="18dp"
+                    android:importantForAccessibility="no"
+                    android:padding="28dp"
                     android:scaleType="centerCrop"
                     android:src="@drawable/ic_sidebar_user"
-                    app:tint="#EFFFFFFF" />
+                    app:tint="#FFFFFFFF" />
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
                 android:id="@+id/txtUserProfileName"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="14dp"
                 android:fontFamily="@font/inter"
+                android:gravity="center"
                 android:includeFontPadding="false"
                 android:letterSpacing="0.08"
                 android:text="@string/nombre_papa_default"
@@ -67,29 +72,31 @@
 
             <TextView
                 android:id="@+id/txtUserProfileStatus"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:fontFamily="@font/inter"
+                android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="@string/user_active_profile"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/btnSwitchProfile"
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
-                android:layout_marginTop="28dp"
+                android:layout_marginTop="20dp"
                 android:background="@drawable/bg_action_btn"
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
-                android:includeFontPadding="false"
                 android:gravity="center"
+                android:includeFontPadding="false"
                 android:letterSpacing="0.05"
+                android:paddingHorizontal="16dp"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -101,12 +108,13 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
-                android:includeFontPadding="false"
                 android:gravity="center"
+                android:includeFontPadding="false"
                 android:letterSpacing="0.05"
+                android:paddingHorizontal="16dp"
                 android:text="@string/settings_user_choose_profile"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -118,12 +126,13 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:fontFamily="@font/inter"
-                android:includeFontPadding="false"
                 android:gravity="center"
+                android:includeFontPadding="false"
                 android:letterSpacing="0.05"
+                android:paddingHorizontal="16dp"
                 android:text="@string/settings_user_manage_profiles"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
