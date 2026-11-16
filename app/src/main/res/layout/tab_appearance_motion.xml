@@ -110,10 +110,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="Feedback táctil"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <ImageView
                     android:id="@+id/infoMotionTouch"
                     android:layout_width="@dimen/settings_info_touch_size"
@@ -147,10 +149,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="Transiciones de pantalla"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <ImageView
                     android:id="@+id/infoMotionTransitions"
                     android:layout_width="@dimen/settings_info_touch_size"
@@ -184,10 +188,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="Animaciones ambientales"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <ImageView
                     android:id="@+id/infoMotionAmbient"
                     android:layout_width="@dimen/settings_info_touch_size"
@@ -221,10 +227,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="Movimiento del degradado"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <ImageView
                     android:id="@+id/infoMotionCanvas"
                     android:layout_width="@dimen/settings_info_touch_size"
@@ -258,10 +266,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="Animaciones de mapa"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <ImageView
                     android:id="@+id/infoMotionMap"
                     android:layout_width="@dimen/settings_info_touch_size"

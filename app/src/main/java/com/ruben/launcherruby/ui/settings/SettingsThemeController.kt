@@ -51,6 +51,8 @@ class SettingsThemeController(
 
     override fun onStop(owner: LifecycleOwner) { themeFade?.end() }
 
+    override fun onDestroy(owner: LifecycleOwner) { themeFade?.end() }
+
     fun applyStoredTheme() {
         val previous = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         ThemeManager.syncAutomaticTheme(profilePrefs)
@@ -96,6 +98,8 @@ class SettingsThemeController(
         val glowsAvailable = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) != GRAPHICS_ENHANCED
         binding.switchNeonGlow.isEnabled = glowsAvailable
         binding.switchMetalGlow.isEnabled = glowsAvailable
+        binding.rowNeonGlow.alpha = if (glowsAvailable) 1f else 0.45f
+        binding.rowMetalGlow.alpha = if (glowsAvailable) 1f else 0.45f
         binding.rowNeonGlow.visibility = if (dashboard == "card") View.VISIBLE else View.GONE
         binding.rowMetalGlow.visibility = if (dashboard == "performance") View.VISIBLE else View.GONE
         binding.rowThermalGlow.visibility = if (dashboard == "performance") View.GONE else View.VISIBLE
@@ -174,6 +178,7 @@ class SettingsThemeController(
                 tag = tema
                 typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter)
                 textSize = 16f
+                includeFontPadding = false
                 maxLines = 1
                 isFocusable = true
                 minHeight = settingsUiStyler.dp(64)

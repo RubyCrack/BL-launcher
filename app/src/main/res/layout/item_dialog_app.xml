@@ -14,16 +14,22 @@
         android:id="@+id/imgAppIcon"
         android:layout_width="40dp"
         android:layout_height="40dp"
-        android:scaleType="fitCenter" />
+        android:scaleType="fitCenter"
+        android:importantForAccessibility="no" />
 
     <TextView
         android:id="@+id/txtAppName"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_weight="1"
         android:layout_marginStart="16dp"
-        android:textColor="#FFFFFF"
+        android:gravity="center_vertical|start"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:textColor="@color/dialog_title"
         android:textSize="16sp"
         android:fontFamily="@font/inter"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:includeFontPadding="false" />
 
 </LinearLayout>

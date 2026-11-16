@@ -21,6 +21,7 @@ import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import androidx.activity.result.ActivityResultLauncher
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
+import java.lang.ref.WeakReference
 
 internal class SettingsAppearanceSectionController(
     private val activity: AppCompatActivity,
@@ -39,6 +40,7 @@ internal class SettingsAppearanceSectionController(
     private var displaySubtab = "brightness"
     private var themeSubtab = "visual"
     private var effectsSubtab = "motion"
+    private var activeSectionRef: WeakReference<SectionAppearanceBinding>? = null
 
     fun show(initialTab: String, nestedTab: String? = null) {
         restoreNestedTab(initialTab, nestedTab)
@@ -48,6 +50,7 @@ internal class SettingsAppearanceSectionController(
             rootContainer,
             false
         )
+        activeSectionRef = WeakReference(section)
         val tabs = mapOf(
             "home" to section.tabAppearanceHome,
             "theme" to section.tabAppearanceTheme,
@@ -75,14 +78,17 @@ internal class SettingsAppearanceSectionController(
         }
 
         tabs.forEach { (key, view) -> view.setOnClickListener { select(key) } }
-        select(initialTab)
         rootContainer.addView(section.root)
+        select(initialTab)
         styler.applyLightThemeContrast(section.root)
     }
 
     fun onWallpaperSaved() {
         tabHost.invalidate("theme_wall")
-        show("backgrounds")
+        val current = activeSectionRef?.get()
+        if (current != null && current.root.parent === rootContainer && activeTab == "backgrounds") {
+            showWallpaper(current.appearanceContent)
+        }
     }
 
     fun currentNestedTab(): String? = when (activeTab) {

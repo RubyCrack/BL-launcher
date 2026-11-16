@@ -37,13 +37,17 @@ class SettingsAppSelectorController(
     private var activeDialog: AlertDialog? = null
     private var selectionJob: Job? = null
     private var restoreLoadingSelection: (() -> Unit)? = null
+    private val iconJobs = mutableMapOf<Int, Job>()
 
-    fun bindFeatureGeneralApps(binding: TabFeaturesGeneralBinding): Job =
-        lifecycleScope.launch {
+    fun bindFeatureGeneralApps(binding: TabFeaturesGeneralBinding): Job {
+        selectionJob?.cancel()
+        selectionJob = null
+        restoreLoadingSelection = null
+        return lifecycleScope.launch {
             val views = listOf(binding.txtNavAppSeleccionada, binding.txtPhoneAppSeleccionada, binding.txtSearchAppSeleccionada)
             views.forEach { it.setText(R.string.settings_apps_loading) }
             val apps = withContext(ioDispatcher) { loadLauncherApps() }
-            if (!activity.isDestroyed) {
+            if (!activity.isDestroyed && !activity.isFinishing) {
                 configureAppSelector(
                     AppSelectorConfig(
                         views = AppSelectorViews(
@@ -75,9 +79,13 @@ class SettingsAppSelectorController(
                 )
             }
         }
+    }
 
-    fun bindAutomationApps(binding: TabFeaturesAutomationBinding): Job =
-        lifecycleScope.launch {
+    fun bindAutomationApps(binding: TabFeaturesAutomationBinding): Job {
+        selectionJob?.cancel()
+        selectionJob = null
+        restoreLoadingSelection = null
+        return lifecycleScope.launch {
             var availableApps: List<Pair<String, String>>? = null
             fun updateSummary() {
                 val enabled = profilePrefs.getBoolean(Prefs.Key.AUTO_LAUNCH_APPS, Prefs.Default.AUTO_LAUNCH_APPS)
@@ -105,7 +113,7 @@ class SettingsAppSelectorController(
             binding.txtAutoLaunch1.setText(R.string.settings_apps_loading)
             binding.txtAutoLaunch2.setText(R.string.settings_apps_loading)
             val apps = withContext(ioDispatcher) { loadLauncherApps() }
-            if (activity.isDestroyed) return@launch
+            if (activity.isDestroyed || activity.isFinishing) return@launch
             availableApps = apps
             updateSummary()
             val onAppsChanged: (List<Pair<String, String>>?) -> Unit = {
@@ -144,6 +152,7 @@ class SettingsAppSelectorController(
                 )
             )
         }
+    }
 
     private suspend fun loadLauncherApps(): List<Pair<String, String>>? = try {
         AppRegistryManager.loadPackageApps(activity.applicationContext)
@@ -157,11 +166,10 @@ class SettingsAppSelectorController(
     private fun configureAppSelector(config: AppSelectorConfig) {
         val selectedPackage = profilePrefs.getString(config.key, config.defaultValue)
         var apps = config.apps
-        var iconJob: Job? = null
 
         fun updateView(packageName: String) {
-            iconJob?.cancel()
-            iconJob = null
+            val imageId = config.views.image.id
+            iconJobs.remove(imageId)?.cancel()
             val currentApps = apps
             config.views.button.setText(when {
                 currentApps == null -> R.string.settings_apps_retry
@@ -208,16 +216,24 @@ class SettingsAppSelectorController(
                 return
             }
             image.setImageResource(android.R.drawable.sym_def_app_icon)
-            iconJob = lifecycleScope.launch {
-                val drawable = withContext(ioDispatcher) {
-                    AppIconCache.load(activity.applicationContext, packageName)
-                }
-                if (!activity.isDestroyed && !activity.isFinishing &&
-                    profilePrefs.getString(config.key, config.defaultValue) == packageName
-                ) {
-                    drawable?.let(image::setImageDrawable)
+            var launchedJob: Job? = null
+            launchedJob = lifecycleScope.launch {
+                try {
+                    val drawable = withContext(ioDispatcher) {
+                        AppIconCache.load(activity.applicationContext, packageName)
+                    }
+                    if (!activity.isDestroyed && !activity.isFinishing &&
+                        profilePrefs.getString(config.key, config.defaultValue) == packageName
+                    ) {
+                        drawable?.let(image::setImageDrawable)
+                    }
+                } finally {
+                    if (iconJobs[imageId] === launchedJob) {
+                        iconJobs.remove(imageId)
+                    }
                 }
             }
+            iconJobs[imageId] = launchedJob
         }
 
         updateView(selectedPackage)
@@ -228,10 +244,17 @@ class SettingsAppSelectorController(
             selectionJob = lifecycleScope.launch {
                 config.views.text.setText(R.string.settings_apps_loading)
                 val latestApps = withContext(ioDispatcher) { loadLauncherApps() }
-                if (activity.isFinishing || activity.isDestroyed ||
-                    !config.views.button.isShown ||
+                if (activity.isFinishing || activity.isDestroyed) {
+                    restoreLoadingSelection = null
+                    return@launch
+                }
+                if (!config.views.button.isShown ||
                     !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                ) return@launch
+                ) {
+                    restoreLoadingSelection?.invoke()
+                    restoreLoadingSelection = null
+                    return@launch
+                }
                 apps = latestApps
                 updateView(profilePrefs.getString(config.key, config.defaultValue))
                 restoreLoadingSelection = null
@@ -277,6 +300,8 @@ class SettingsAppSelectorController(
 
     /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */
     fun dismissDialogs() {
+        iconJobs.values.forEach { it.cancel() }
+        iconJobs.clear()
         selectionJob?.cancel()
         selectionJob = null
         restoreLoadingSelection?.invoke()

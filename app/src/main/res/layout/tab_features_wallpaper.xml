@@ -9,7 +9,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
             android:layout_marginBottom="8dp"
@@ -47,11 +50,14 @@
                         android:text="@string/settings_wallpaper_default_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:minLines="2"
                         android:text="@string/settings_wallpaper_default_summary" />
                     <TextView
                         android:id="@+id/dotWallpaperDefault"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:fontFamily="@font/inter_medium"
+                        android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"
                         android:visibility="invisible" />
                 </LinearLayout>
@@ -81,11 +87,14 @@
                         android:text="@string/settings_wallpaper_custom_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:minLines="2"
                         android:text="@string/settings_wallpaper_custom_summary" />
                     <TextView
                         android:id="@+id/dotWallpaperCustom"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:fontFamily="@font/inter_medium"
+                        android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"
                         android:visibility="invisible" />
                 </LinearLayout>

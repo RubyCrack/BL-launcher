@@ -19,7 +19,8 @@
         android:layout_height="96dp"
         android:padding="12dp"
         android:background="@drawable/bg_app_icon"
-        android:scaleType="fitCenter" />
+        android:scaleType="fitCenter"
+        android:importantForAccessibility="no" />
 
     <TextView
         android:id="@+id/txtAppName"
@@ -30,6 +31,7 @@
         android:textColor="#DDFFFFFF"
         android:textSize="17sp"
         android:fontFamily="@font/inter"
+        android:includeFontPadding="false"
         android:letterSpacing="0.02"
         android:lines="2"
         android:maxLines="2"

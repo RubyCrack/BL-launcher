@@ -10,7 +10,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
     <TextView
         android:id="@+id/txtThemeVisualTitle"
@@ -27,6 +30,8 @@
         android:id="@+id/themeChoicesScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:fadingEdgeLength="36dp"
+        android:requiresFadingEdge="horizontal"
         android:scrollbars="none"
         android:layout_marginBottom="32dp">
 
@@ -49,17 +54,19 @@
             style="@style/Widget.BL.Settings.InfoButton"
             android:contentDescription="@string/settings_theme_dynamic_info" />
 
-        <LinearLayout style="@style/Widget.BL.Settings.SegmentedControl">
+        <LinearLayout
+            style="@style/Widget.BL.Settings.SegmentedControl"
+            android:layout_height="64dp">
             <TextView
                 android:id="@+id/btnGlobalDynamicOff"
                 style="@style/Widget.BL.Settings.SegmentOption"
-                android:layout_width="95dp"
+                android:layout_width="@dimen/settings_segment_option_width"
                 android:text="@string/settings_theme_background_theme" />
 
             <TextView
                 android:id="@+id/btnGlobalDynamicOn"
                 style="@style/Widget.BL.Settings.SegmentOption"
-                android:layout_width="95dp"
+                android:layout_width="@dimen/settings_segment_option_width"
                 android:text="@string/settings_theme_background_music" />
         </LinearLayout>
     </LinearLayout>

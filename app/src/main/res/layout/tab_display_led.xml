@@ -42,6 +42,7 @@
                     android:layout_marginBottom="12dp">
                     <TextView
                         style="@style/Text.BL.Settings.RowTitle"
+                        android:layout_marginEnd="0dp"
                         android:text="Modo LED"
                         android:textSize="16sp" />
                 </LinearLayout>
@@ -70,9 +71,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_led_dynamic_description"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/inter" />
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/layoutLedStaticControls"
@@ -91,6 +93,7 @@
                 android:textSize="18sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
+                android:includeFontPadding="false"
                 android:layout_marginBottom="16dp" />
             <LinearLayout
                 android:layout_width="match_parent"
@@ -112,7 +115,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
             </LinearLayout>
             <LinearLayout
                 android:layout_width="match_parent"
@@ -127,7 +131,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
                 <SeekBar
                     android:id="@+id/seekLedR"
                     android:layout_width="0dp"
@@ -146,7 +151,8 @@
                     android:text="255"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
             <LinearLayout
                 android:layout_width="match_parent"
@@ -161,7 +167,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
                 <SeekBar
                     android:id="@+id/seekLedG"
                     android:layout_width="0dp"
@@ -180,7 +187,8 @@
                     android:text="0"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
             <LinearLayout
                 android:layout_width="match_parent"
@@ -195,7 +203,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
                 <SeekBar
                     android:id="@+id/seekLedB"
                     android:layout_width="0dp"
@@ -214,7 +223,8 @@
                     android:text="0"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
             </LinearLayout>
             <View
                 android:layout_width="match_parent"
@@ -229,6 +239,7 @@
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
+                android:includeFontPadding="false"
                 android:layout_marginBottom="12dp" />
             <LinearLayout
                 android:id="@+id/layoutLedPresets"
@@ -240,9 +251,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/settings_led_compatibility"
-            android:textColor="#CCFFFFFF"
+            android:textColor="#DDFFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/inter"
-            android:gravity="center_horizontal" />
+            android:includeFontPadding="false" />
     </LinearLayout>
 </ScrollView>

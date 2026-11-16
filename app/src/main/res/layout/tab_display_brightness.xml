@@ -82,7 +82,8 @@
                     android:text="Nivel"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
 
                 <TextView
                     android:id="@+id/txtBrilloValor"
@@ -94,7 +95,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="22sp"
                     android:fontFamily="@font/inter"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
 
             </RelativeLayout>
 

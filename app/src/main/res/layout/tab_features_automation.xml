@@ -7,7 +7,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
             android:text="@string/settings_automation_title"
@@ -105,7 +108,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/settings_auto_start_help"
-                        android:textColor="#CCFFFFFF"
+                        android:textColor="#DDFFFFFF"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp"
                         android:fontFamily="@font/inter"
@@ -128,9 +131,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="@string/settings_auto_start_unchecked"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/inter" />
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <TextView
                 style="@style/Text.BL.Settings.DashboardName"
                 android:text="@string/settings_auto_app_1"
@@ -159,6 +163,7 @@
                     android:text="@string/settings_auto_app_none"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
+                    android:gravity="center_vertical|start"
                     android:layout_marginEnd="12dp"
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
@@ -168,6 +173,9 @@
                     android:layout_height="wrap_content"
                     android:minHeight="64dp"
                     android:minWidth="96dp"
+                    android:paddingHorizontal="16dp"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false"
                     android:text="@string/btn_elegir"
@@ -202,6 +210,7 @@
                     android:text="@string/settings_auto_app_none"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
+                    android:gravity="center_vertical|start"
                     android:layout_marginEnd="12dp"
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
@@ -211,6 +220,9 @@
                     android:layout_height="wrap_content"
                     android:minHeight="64dp"
                     android:minWidth="96dp"
+                    android:paddingHorizontal="16dp"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false"
                     android:text="@string/btn_elegir"
@@ -246,7 +258,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_thermal_watchdog_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp"
                     android:fontFamily="@font/inter"

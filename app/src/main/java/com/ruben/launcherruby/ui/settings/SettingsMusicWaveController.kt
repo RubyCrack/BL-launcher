@@ -106,6 +106,7 @@ internal class SettingsMusicWaveController(
             onAccept()
             dialog.dismiss()
         }
+        activeDialog?.dismiss()
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
         activeDialog = dialog
 

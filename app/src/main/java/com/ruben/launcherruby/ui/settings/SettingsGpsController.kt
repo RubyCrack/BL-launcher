@@ -236,8 +236,8 @@ class SettingsGpsController(
     }
 
     private fun guardarCoords(etLat: EditText, etLon: EditText) {
-        val lat = etLat.text.toString().toDoubleOrNull()
-        val lon = etLon.text.toString().toDoubleOrNull()
+        val lat = etLat.text.toString().trim().toDoubleOrNull()
+        val lon = etLon.text.toString().trim().toDoubleOrNull()
 
         when {
             lat == null || lon == null ->

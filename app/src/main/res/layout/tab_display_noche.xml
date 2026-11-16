@@ -93,6 +93,7 @@
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
+                android:includeFontPadding="false"
                 android:layout_marginBottom="12dp" />
 
             <LinearLayout
@@ -124,6 +125,7 @@
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
                     android:textStyle="bold"
+                    android:includeFontPadding="false"
                     android:gravity="end" />
             </LinearLayout>
 
@@ -135,6 +137,7 @@
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
+                android:includeFontPadding="false"
                 android:layout_marginBottom="12dp" />
 
             <LinearLayout
@@ -165,6 +168,7 @@
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
                     android:textStyle="bold"
+                    android:includeFontPadding="false"
                     android:gravity="end" />
             </LinearLayout>
         </LinearLayout>

@@ -9,7 +9,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
         <TextView
             android:id="@+id/txtVisualEffectsTitle"
             android:text="@string/settings_dashboard_effects_title"
@@ -23,6 +26,7 @@
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
             android:orientation="vertical"
+            android:gravity="start"
             android:layout_marginBottom="12dp">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
@@ -40,9 +44,10 @@
                 android:layout_marginTop="6dp"
                 android:layout_marginBottom="12dp"
                 android:text="@string/settings_effects_style_description"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="14sp"
-                android:fontFamily="@font/inter" />
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <ImageView
                 android:id="@+id/imgDashboardStylePreview"
                 android:layout_width="match_parent"
@@ -56,10 +61,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
+                android:gravity="center_horizontal"
                 android:text="@string/dashboard_preview_example_note"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp"
-                android:fontFamily="@font/inter" />
+                android:textColor="#DDFFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
             <LinearLayout
                 style="@style/Widget.BL.Settings.SegmentedControl"
                 android:layout_width="match_parent"
@@ -88,12 +95,14 @@
             android:id="@+id/dashboardEffectToggles"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
             android:orientation="vertical">
             <!-- Neon Glow -->
             <LinearLayout
                 android:id="@+id/rowNeonGlow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="@dimen/settings_card_min_height"
                 android:background="@drawable/bg_toggle_container"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
@@ -105,11 +114,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="@string/settings_effects_neon_glow_title"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchNeonGlow"
                     android:minHeight="48dp"
@@ -125,6 +136,7 @@
                 android:id="@+id/rowMetalGlow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="@dimen/settings_card_min_height"
                 android:background="@drawable/bg_toggle_container"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
@@ -136,11 +148,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="@string/settings_effects_metal_glow_title"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchMetalGlow"
                     android:minHeight="48dp"
@@ -156,6 +170,7 @@
                 android:id="@+id/rowThermalGlow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="@dimen/settings_card_min_height"
                 android:background="@drawable/bg_toggle_container"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
@@ -167,11 +182,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:text="@string/settings_effects_thermal_glow_title"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="16sp"
-                    android:fontFamily="@font/inter" />
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchThermalGlow"
                     android:minHeight="48dp"

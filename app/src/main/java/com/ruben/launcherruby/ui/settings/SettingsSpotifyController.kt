@@ -35,6 +35,7 @@ internal class SettingsSpotifyController(
 ) {
     private var bound: TabFunctionsMusicPlaybackBinding? = null
     private var collector: Job? = null
+    private var loadedAvatarUrl: String? = null
 
     fun bind(binding: TabFunctionsMusicPlaybackBinding) {
         bound = binding
@@ -49,6 +50,7 @@ internal class SettingsSpotifyController(
     }
     fun onShow(binding: TabFunctionsMusicPlaybackBinding): Job {
         collector?.cancel()
+        loadedAvatarUrl = null
         bind(binding)
         model.loadLocal(profiles.activeProfile)
         return scope.launch {
@@ -63,13 +65,18 @@ internal class SettingsSpotifyController(
                             model.browserLaunchResult(state.request.generation, openBrowser(state.request.authorizationUrl))
                         }
                         val avatar = user(state)?.avatarUrl
-                        if (avatar != null) {
+                        if (!avatar.isNullOrBlank() && loadedAvatarUrl != avatar) {
                             val profile = profiles.activeProfile
-                            val services = SpotifyServices.get(activity)
+                            val services = SpotifyServices.get(activity.applicationContext)
                             val generation = services.accounts.generation(profile)
                             val size = (64 * activity.resources.displayMetrics.density).toInt()
                             val image = services.artwork.load(profile, generation, avatar, size)
-                            if (profile == profiles.activeProfile && generation == services.accounts.generation(profile) && image != null) {
+                            if (!activity.isDestroyed && !activity.isFinishing &&
+                                profile == profiles.activeProfile &&
+                                generation == services.accounts.generation(profile) &&
+                                image != null
+                            ) {
+                                loadedAvatarUrl = avatar
                                 binding.imgSpotifyAvatar.setImageBitmap(image)
                             }
                         }
@@ -81,6 +88,7 @@ internal class SettingsSpotifyController(
     fun onPause() { model.cancelProbe() }
     fun close() {
         collector?.cancel(); collector = null
+        loadedAvatarUrl = null
         bound?.let {
             it.btnSpotifyConnect.setOnClickListener(null); it.btnSpotifyProbe.setOnClickListener(null)
             it.btnSpotifyDisconnect.setOnClickListener(null); it.btnSpotifyCancel.setOnClickListener(null)
@@ -118,7 +126,11 @@ internal class SettingsSpotifyController(
         binding.spotifyProgress.visibility = if (busy) View.VISIBLE else View.GONE
         val user = user(state)
         binding.spotifyIdentity.visibility = if (user != null) View.VISIBLE else View.GONE
-        binding.imgSpotifyAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+        val avatarUrl = user?.avatarUrl
+        if (avatarUrl.isNullOrBlank() || loadedAvatarUrl != avatarUrl) {
+            loadedAvatarUrl = null
+            binding.imgSpotifyAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
+        }
         binding.txtSpotifyUserName.text = user?.displayName.orEmpty()
         val product = when (user?.product) {
             "premium" -> R.string.spotify_product_premium
