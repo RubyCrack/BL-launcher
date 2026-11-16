@@ -8,40 +8,46 @@
     android:paddingEnd="28dp"
     android:paddingTop="20dp">
 
-    <LinearLayout
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:layout_marginBottom="12dp"
+        android:fadingEdgeLength="36dp"
+        android:requiresFadingEdge="horizontal"
+        android:scrollbars="none">
 
-        <TextView
-            android:id="@+id/tabWifi"
-            style="@style/Text.BL.Settings.SectionTab"
-            android:text="@string/section_tab_wifi"
-            android:contentDescription="@string/section_tab_wifi" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/tabObd"
-            style="@style/Text.BL.Settings.SectionTab"
-            android:layout_height="64dp"
-            android:minHeight="64dp"
-            android:fontFamily="@font/inter"
-            android:text="@string/section_tab_obd"
-            android:contentDescription="@string/section_tab_obd" />
+            <TextView
+                android:id="@+id/tabWifi"
+                style="@style/Text.BL.Settings.SectionTab"
+                android:text="@string/section_tab_wifi"
+                android:contentDescription="@string/section_tab_wifi" />
 
-        <TextView
-            android:id="@+id/tabRadio"
-            style="@style/Text.BL.Settings.SectionTab"
-            android:text="@string/section_tab_radio"
-            android:contentDescription="@string/section_tab_radio" />
+            <TextView
+                android:id="@+id/tabObd"
+                style="@style/Text.BL.Settings.SectionTab"
+                android:text="@string/section_tab_obd"
+                android:contentDescription="@string/section_tab_obd" />
 
-    </LinearLayout>
+            <TextView
+                android:id="@+id/tabRadio"
+                style="@style/Text.BL.Settings.SectionTab"
+                android:text="@string/section_tab_radio"
+                android:contentDescription="@string/section_tab_radio" />
+
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#33FFFFFF"
-        android:layout_marginBottom="24dp" />
+        android:layout_marginBottom="16dp" />
 
     <FrameLayout
         android:id="@+id/connectionsContenido"

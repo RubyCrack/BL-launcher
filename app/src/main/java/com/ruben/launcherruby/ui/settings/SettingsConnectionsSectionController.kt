@@ -24,6 +24,7 @@ internal class SettingsConnectionsSectionController(
     private var binding: SectionConnectionsBinding? = null
 
     fun show(initialTab: String) {
+        releaseTabListeners(binding)
         rootContainer.removeAllViews()
         val section = SectionConnectionsBinding.inflate(
             activity.layoutInflater,
@@ -53,9 +54,17 @@ internal class SettingsConnectionsSectionController(
 
     fun clear() {
         onPause()
+        releaseTabListeners(binding)
         state = SettingsConnectionsState(state.selectedTab)
         binding = null
         tabHost.invalidate(CONNECTIONS_WIFI_CACHE_KEY)
+    }
+
+    private fun releaseTabListeners(section: SectionConnectionsBinding?) {
+        section ?: return
+        section.tabWifi.setOnClickListener(null)
+        section.tabRadio.setOnClickListener(null)
+        section.tabObd.setOnClickListener(null)
     }
 
     private fun select(tab: SettingsConnectionTab) {

@@ -3,9 +3,10 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:paddingTop="12dp"
-    android:paddingHorizontal="24dp"
-    android:paddingBottom="12dp">
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="16dp">
 
     <TextView
         style="@style/Text.BL.Settings.PageTitle"
@@ -28,6 +29,7 @@
             style="@style/Widget.BL.Settings.SegmentOption"
             android:layout_width="0dp"
             android:layout_weight="1"
+            android:minWidth="@dimen/settings_info_touch_size"
             android:text="@string/settings_wifi_off" />
 
         <TextView
@@ -35,14 +37,18 @@
             style="@style/Widget.BL.Settings.SegmentOption"
             android:layout_width="0dp"
             android:layout_weight="1"
+            android:minWidth="@dimen/settings_info_touch_size"
             android:text="@string/settings_wifi_on" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/btnWifiSettings"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="wrap_content"
+        android:minHeight="64dp"
         android:layout_marginTop="12dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
         android:background="@drawable/bg_action_btn"
         android:clickable="true"
         android:focusable="true"
@@ -58,9 +64,10 @@
         style="@style/Text.BL.Settings.RowTitle"
         android:layout_width="match_parent"
         android:layout_weight="0"
+        android:layout_marginEnd="0dp"
         android:text="@string/settings_wifi_networks_title"
-        android:layout_marginTop="24dp"
-        android:layout_marginBottom="12dp" />
+        android:layout_marginTop="20dp"
+        android:layout_marginBottom="8dp" />
 
     <View
         android:layout_width="match_parent"
@@ -73,9 +80,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         style="@style/Text.BL.Settings.Help"
+        android:layout_marginBottom="8dp"
+        android:accessibilityLiveRegion="polite"
         android:text="@string/settings_wifi_checking"
         android:gravity="center"
-        android:padding="24dp"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="16dp"
         android:visibility="visible" />
 
     <androidx.recyclerview.widget.RecyclerView

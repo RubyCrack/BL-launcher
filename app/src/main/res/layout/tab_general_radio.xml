@@ -9,7 +9,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp">
 
         <TextView
             style="@style/Text.BL.Settings.PageTitle"
@@ -34,19 +37,20 @@
             android:layout_height="wrap_content"
             android:minHeight="64dp"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
+            android:gravity="center"
             android:background="@drawable/bg_settings_card"
             android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp"
+            android:paddingVertical="16dp"
             android:layout_marginBottom="12dp"
             android:visibility="gone">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="@string/settings_radio_unsupported"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter" />
         </LinearLayout>

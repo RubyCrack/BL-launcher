@@ -30,6 +30,7 @@ class SettingsWifiController(
     private val uiHandler = Handler(Looper.getMainLooper())
     private var wifiScanReceiver: BroadcastReceiver? = null
     private var wifiAdapter: WifiAdapter? = null
+    private var boundBinding: TabConnectionsWifiBinding? = null
     private val updateGate = SettingsWifiUpdateGate()
     private var scanTimeout: Runnable? = null
     private data class WifiSnapshot(val enabled: Boolean, val networks: List<ScanResult>, val connectedSsid: String)
@@ -37,7 +38,9 @@ class SettingsWifiController(
     @Suppress("DEPRECATION")
     fun bind(binding: TabConnectionsWifiBinding) {
         pauseSection()
+        if (activity.isDestroyed || activity.isFinishing) return
         ensureThread()
+        boundBinding = binding
         val generation = updateGate.activate()
 
         val wifiManager = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -62,10 +65,13 @@ class SettingsWifiController(
         wifiScanReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (activity.isDestroyed || activity.isFinishing) return
-                if (intent?.action == WifiManager.WIFI_STATE_CHANGED_ACTION) {
-                    refresh(scan = true)
-                } else if (intent?.action == WifiManager.SCAN_RESULTS_AVAILABLE_ACTION) {
-                    refresh()
+                when (intent?.action) {
+                    WifiManager.WIFI_STATE_CHANGED_ACTION -> {
+                        val state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN)
+                        if (state == WifiManager.WIFI_STATE_ENABLING || state == WifiManager.WIFI_STATE_DISABLING) return
+                        refresh(scan = true)
+                    }
+                    WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> refresh()
                 }
             }
         }
@@ -85,6 +91,13 @@ class SettingsWifiController(
         scanTimeout = null
         unregisterReceiver()
         wifiHandler?.removeCallbacksAndMessages(null)
+        boundBinding?.let {
+            it.btnWifiOn.setOnClickListener(null)
+            it.btnWifiOff.setOnClickListener(null)
+            it.btnWifiSettings.setOnClickListener(null)
+            it.listaRedes.adapter = null
+        }
+        boundBinding = null
         wifiAdapter = null
     }
 
@@ -109,7 +122,7 @@ class SettingsWifiController(
     }
 
     private fun ensureThread() {
-        if (wifiThread == null) {
+        if (wifiThread?.isAlive != true) {
             val thread = HandlerThread(WIFI_THREAD_NAME).apply { start() }
             wifiThread = thread
             wifiHandler = Handler(thread.looper)
@@ -176,11 +189,11 @@ class SettingsWifiController(
     }
 
     private fun getScanResults(wifiManager: WifiManager): List<ScanResult> =
-        wifiManager.scanResults?.toList() ?: emptyList()
+        wifiManager.scanResults?.filter { !it.SSID.isNullOrBlank() } ?: emptyList()
 
     @Suppress("DEPRECATION")
     private fun getConnectedSsid(wifiManager: WifiManager): String =
-        wifiManager.connectionInfo?.ssid?.replace("\"", "") ?: ""
+        wifiManager.connectionInfo?.ssid?.replace("\"", "")?.takeIf { it != UNKNOWN_SSID } ?: ""
 
     private fun showEmptyState(
         networks: List<android.net.wifi.ScanResult>,
@@ -235,5 +248,6 @@ class SettingsWifiController(
     private companion object {
         private const val WIFI_THREAD_NAME = "wifi-th"
         private const val SCAN_WAIT_MS = 10_000L
+        private const val UNKNOWN_SSID = "<unknown ssid>"
     }
 }

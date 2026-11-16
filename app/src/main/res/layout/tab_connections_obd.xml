@@ -3,7 +3,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="20dp">
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="28dp">
 
     <TextView style="@style/Text.BL.Settings.PageTitle"
         android:fontFamily="@font/inter"
@@ -12,37 +15,61 @@
         android:fontFamily="@font/inter"
         android:text="@string/settings_obd_help" />
 
-    <androidx.appcompat.widget.SwitchCompat
-        android:id="@+id/switchObdEnabled"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="64dp"
-        android:fontFamily="@font/inter"
-        android:includeFontPadding="false"
-        android:text="@string/settings_obd_enabled"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
-        android:clickable="true"
-        android:focusable="true" />
-    <TextView style="@style/Text.BL.Settings.Help"
-        android:fontFamily="@font/inter"
-        android:text="@string/settings_obd_enabled_help" />
+        android:orientation="vertical"
+        android:background="@drawable/bg_settings_card"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="12dp"
+        android:layout_marginBottom="16dp">
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchObdEnabled"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:fontFamily="@font/inter"
+            android:includeFontPadding="false"
+            android:text="@string/settings_obd_enabled"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:clickable="true"
+            android:focusable="true" />
+        <TextView style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="0dp"
+            android:text="@string/settings_obd_enabled_help" />
+    </LinearLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:tag="settings_subtab_bar" android:background="@drawable/bg_segmented_control"
+        android:padding="4dp"
         android:layout_marginBottom="12dp">
         <TextView android:id="@+id/btnObdClassic" style="@style/Widget.BL.Settings.ObdAction"
             android:fontFamily="@font/inter" android:includeFontPadding="false"
             android:background="@drawable/bg_segment_item"
-            android:text="@string/settings_obd_classic" android:layout_marginEnd="12dp" />
+            android:text="@string/settings_obd_classic" android:layout_marginEnd="4dp" />
         <TextView android:id="@+id/btnObdBle" style="@style/Widget.BL.Settings.ObdAction"
             android:fontFamily="@font/inter" android:includeFontPadding="false"
             android:background="@drawable/bg_segment_item" android:text="@string/settings_obd_ble" />
     </LinearLayout>
 
-    <TextView android:id="@+id/obdStatus" style="@style/Text.BL.Settings.Help"
-        android:fontFamily="@font/inter" android:accessibilityLiveRegion="polite"
-        android:text="@string/settings_obd_ready" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_settings_card"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
+        android:layout_marginBottom="12dp">
+        <TextView android:id="@+id/obdStatus" style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter" android:accessibilityLiveRegion="polite"
+            android:gravity="center_vertical|start"
+            android:layout_marginBottom="0dp"
+            android:text="@string/settings_obd_ready" />
+    </LinearLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:tag="settings_subtab_bar" android:layout_marginBottom="16dp">
@@ -56,12 +83,19 @@
 
     <TextView style="@style/Text.BL.Settings.RowTitle"
         android:layout_width="match_parent" android:layout_weight="0"
+        android:layout_marginEnd="0dp" android:layout_marginBottom="8dp"
         android:fontFamily="@font/inter" android:text="@string/settings_obd_devices_title" />
     <TextView android:id="@+id/obdEmpty" style="@style/Text.BL.Settings.Help"
-        android:fontFamily="@font/inter" android:layout_marginTop="12dp"
+        android:fontFamily="@font/inter"
+        android:gravity="center"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
         android:text="@string/settings_obd_no_devices" />
     <LinearLayout android:id="@+id/obdDevices" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:orientation="vertical" />
+        android:layout_height="wrap_content" android:background="@android:color/transparent"
+        android:orientation="vertical" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:tag="settings_subtab_bar" android:layout_marginTop="16dp">

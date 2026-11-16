@@ -85,7 +85,7 @@ internal class SettingsObdController(
             }
         }
         styleKind(view)
-        view.btnObdDisconnect.isEnabled = false
+        setDisconnectEnabled(view, false)
         applyEnabled(view, obdEnabled())
         return activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             coroutineScope {
@@ -116,16 +116,27 @@ internal class SettingsObdController(
         devices.clear()
         listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch, view.btnObdDisconnect,
             view.btnObdBluetoothSettings, view.btnObdExport).forEach { it.setOnClickListener(null) }
+        for (i in 0 until view.obdDevices.childCount) {
+            view.obdDevices.getChildAt(i).setOnClickListener(null)
+        }
         view.obdDevices.removeAllViews()
         view.switchObdEnabled.setOnCheckedChangeListener(null)
     }
 
     private fun obdEnabled(): Boolean = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
 
+    private fun setDisconnectEnabled(view: TabConnectionsObdBinding, enabled: Boolean) {
+        view.btnObdDisconnect.isEnabled = enabled
+        view.btnObdDisconnect.alpha = if (enabled) 1f else DISABLED_ALPHA
+    }
+
     private fun applyEnabled(view: TabConnectionsObdBinding, enabled: Boolean) {
-        listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch).forEach { it.isEnabled = enabled }
+        listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch).forEach {
+            it.isEnabled = enabled
+            it.alpha = if (enabled) 1f else DISABLED_ALPHA
+        }
         if (!enabled) {
-            view.btnObdDisconnect.isEnabled = false
+            setDisconnectEnabled(view, false)
             view.obdDevices.removeAllViews()
             devices.clear()
             view.obdEmpty.visibility = android.view.View.VISIBLE
@@ -135,6 +146,7 @@ internal class SettingsObdController(
 
     private fun chooseKind(value: ObdConnectionKind) {
         val view = binding ?: return
+        if (!obdEnabled() || kind == value) return
         disconnect()
         kind = value
         devices.clear()
@@ -148,6 +160,20 @@ internal class SettingsObdController(
     private fun styleKind(view: TabConnectionsObdBinding) {
         styler.applySegmentOptionState(view.btnObdClassic, kind == ObdConnectionKind.CLASSIC)
         styler.applySegmentOptionState(view.btnObdBle, kind == ObdConnectionKind.BLE)
+        if (!view.btnObdClassic.isEnabled) view.btnObdClassic.alpha = DISABLED_ALPHA
+        if (!view.btnObdBle.isEnabled) view.btnObdBle.alpha = DISABLED_ALPHA
+    }
+
+    fun refreshTheme() {
+        val view = binding ?: return
+        val lightTheme = styler.isLightThemeActive()
+        styleKind(view)
+        for (i in 0 until view.obdDevices.childCount) {
+            val row = view.obdDevices.getChildAt(i) as? TextView ?: continue
+            val hasObdIcon = row.compoundDrawablesRelative[0] != null
+            applyObdIcon(row, hasObdIcon, lightTheme)
+            styler.applyLightThemeContrast(row)
+        }
     }
 
     private fun search() {
@@ -265,7 +291,7 @@ internal class SettingsObdController(
             operationLock.withLock {
                 if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != power.powerRevision }) {
                     if (binding === view && operation === coroutineContext[Job]) {
-                        view.btnObdDisconnect.isEnabled = false
+                        setDisconnectEnabled(view, false)
                         view.obdStatus.setText(R.string.settings_obd_disconnected)
                     }
                     return@withLock
@@ -277,7 +303,7 @@ internal class SettingsObdController(
                     }
                     this@operation.cancel()
                 }
-                if (binding === view) view.btnObdDisconnect.isEnabled = true
+                if (binding === view) setDisconnectEnabled(view, true)
                 try {
                     ensureActive()
                     block()
@@ -292,13 +318,13 @@ internal class SettingsObdController(
                 finally {
                     powerObserver.cancel()
                     if (binding === view && operation === this@operation.coroutineContext[Job]) {
-                        view.btnObdDisconnect.isEnabled = false
+                        setDisconnectEnabled(view, false)
                     }
                 }
             }
         }
         operation = next
-        view.btnObdDisconnect.isEnabled = true
+        setDisconnectEnabled(view, true)
         next.start()
     }
 
@@ -353,13 +379,15 @@ internal class SettingsObdController(
 
     private fun disconnect() {
         operation?.cancel()
+        operation = null
         binding?.let {
-            it.btnObdDisconnect.isEnabled = false
+            setDisconnectEnabled(it, false)
             it.obdStatus.setText(R.string.settings_obd_disconnected)
         }
     }
 
     companion object {
+        private const val DISABLED_ALPHA = 0.45f
         private val operationLock = Mutex()
 
         internal fun applyObdIcon(row: TextView, visible: Boolean, lightTheme: Boolean) {
