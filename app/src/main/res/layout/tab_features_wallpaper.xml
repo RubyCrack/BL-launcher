@@ -34,6 +34,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:padding="12dp"
                     android:importantForAccessibility="noHideDescendants">
@@ -46,16 +47,20 @@
                         android:src="@drawable/bg_settings_gradient" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardName"
+                        android:gravity="center"
+                        android:textSize="18sp"
                         android:textStyle="bold"
                         android:text="@string/settings_wallpaper_default_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:gravity="center"
                         android:minLines="2"
                         android:text="@string/settings_wallpaper_default_summary" />
                     <TextView
                         android:id="@+id/dotWallpaperDefault"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:gravity="center"
                         android:fontFamily="@font/inter_medium"
                         android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"
@@ -70,6 +75,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:padding="12dp"
                     android:importantForAccessibility="noHideDescendants">
@@ -83,16 +89,20 @@
                     <TextView
                         android:id="@+id/btnBrowseWallpaper"
                         style="@style/Text.BL.Settings.DashboardName"
+                        android:gravity="center"
+                        android:textSize="18sp"
                         android:textStyle="bold"
                         android:text="@string/settings_wallpaper_custom_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:gravity="center"
                         android:minLines="2"
                         android:text="@string/settings_wallpaper_custom_summary" />
                     <TextView
                         android:id="@+id/dotWallpaperCustom"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:gravity="center"
                         android:fontFamily="@font/inter_medium"
                         android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"

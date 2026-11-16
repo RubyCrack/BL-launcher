@@ -110,6 +110,7 @@ internal class SettingsLedController(
         val density = activity.resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density + 0.5f).toInt()
 
+        layout.removeAllViews()
         val size = dp(48)
         val margin = dp(4)
         listOf(

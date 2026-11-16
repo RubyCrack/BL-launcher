@@ -24,7 +24,9 @@ internal class SettingsConnectionsSectionController(
     private var binding: SectionConnectionsBinding? = null
 
     fun show(initialTab: String) {
+        onPause()
         releaseTabListeners(binding)
+        state = SettingsConnectionsState(state.selectedTab)
         rootContainer.removeAllViews()
         val section = SectionConnectionsBinding.inflate(
             activity.layoutInflater,

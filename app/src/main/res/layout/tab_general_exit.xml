@@ -44,11 +44,14 @@
                 android:id="@+id/memoryInactivityValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxWidth="260dp"
                 android:textColor="#DDFFFFFF"
                 android:textSize="15sp"
                 android:fontFamily="@font/inter"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:gravity="end"
+                android:textAlignment="viewEnd"
+                android:lineSpacingMultiplier="1.2"
                 android:includeFontPadding="false" />
         </LinearLayout>
 

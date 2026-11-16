@@ -517,6 +517,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onPause() {
         enPrimerPlano = false
+        binding.animatedBackground.pausarAnimador()
         if (settingsSpotifyControllerDelegate.isInitialized()) settingsSpotifyControllerDelegate.value.onPause()
         if (settingsGeneralControllerDelegate.isInitialized()) {
             settingsGeneralControllerDelegate.value.cancelErrorRequests()
@@ -534,6 +535,7 @@ class SettingsActivity : AppCompatActivity() {
         try {
             val failure = settingsTeardownCoordinator.run(
                 releaseTransientUi = {
+                    binding.btnVolverSettings.setOnClickListener(null)
                     try {
                         dialogoActivo?.dismiss()
                     } finally {
@@ -583,6 +585,7 @@ class SettingsActivity : AppCompatActivity() {
                 ),
                 clearTabs = {
                     tabHostController.clear()
+                    binding.contenidoSettings.removeAllViews()
                 }
             )
             if (failure != null) {
@@ -604,6 +607,9 @@ class SettingsActivity : AppCompatActivity() {
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
         tabHostController.refreshThemeIfChanged()
         tabHostController.refreshSectionTabs(binding.contenidoSettings)
+        if (ultimaSeccion == SettingsSection.USER.key) {
+            settingsUserController.refreshTheme()
+        }
         if (settingsWifiControllerDelegate.isInitialized()) {
             settingsWifiController.refreshTheme()
         }

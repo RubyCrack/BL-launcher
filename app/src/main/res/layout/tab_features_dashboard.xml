@@ -34,13 +34,15 @@
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardClassicDashboard"
                 style="@style/Widget.BL.Settings.DashboardChoice"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="10dp"
                 android:contentDescription="@string/settings_dashboard_classic_description">
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="12dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="12dp"
                     android:importantForAccessibility="noHideDescendants">
                     <ImageView
                         android:id="@+id/imgClassicDashboardPreview"
@@ -50,15 +52,20 @@
                         android:contentDescription="@string/dashboard_preview_classic_content_description" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardName"
+                        android:gravity="center"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
                         android:text="@string/settings_dashboard_classic_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:gravity="center"
                         android:minLines="2"
                         android:text="@string/settings_dashboard_classic_summary" />
                     <TextView
                         android:id="@+id/dotClassic"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:gravity="center"
                         android:fontFamily="@font/inter_medium"
                         android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"
@@ -69,13 +76,15 @@
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardCardDashboard"
                 style="@style/Widget.BL.Settings.DashboardChoice"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="10dp"
                 android:contentDescription="@string/settings_dashboard_card_description">
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="12dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="12dp"
                     android:importantForAccessibility="noHideDescendants">
                     <ImageView
                         android:id="@+id/imgCardDashboardPreview"
@@ -85,15 +94,20 @@
                         android:contentDescription="@string/dashboard_preview_card_content_description" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardName"
+                        android:gravity="center"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
                         android:text="@string/settings_dashboard_card_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:gravity="center"
                         android:minLines="2"
                         android:text="@string/settings_dashboard_card_summary" />
                     <TextView
                         android:id="@+id/dotCard"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:gravity="center"
                         android:fontFamily="@font/inter_medium"
                         android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"
@@ -109,8 +123,10 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="12dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="12dp"
                     android:importantForAccessibility="noHideDescendants">
                     <ImageView
                         android:id="@+id/imgPerformanceDashboardPreview"
@@ -120,15 +136,20 @@
                         android:contentDescription="@string/dashboard_preview_performance_content_description" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardName"
+                        android:gravity="center"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
                         android:text="@string/settings_dashboard_performance_name" />
                     <TextView
                         style="@style/Text.BL.Settings.DashboardCaption"
+                        android:gravity="center"
                         android:minLines="2"
                         android:text="@string/settings_dashboard_performance_summary" />
                     <TextView
                         android:id="@+id/dotPerformance"
                         style="@style/Text.BL.Settings.DashboardCaption"
                         android:layout_marginTop="8dp"
+                        android:gravity="center"
                         android:fontFamily="@font/inter_medium"
                         android:textStyle="bold"
                         android:text="@string/settings_dashboard_selected"

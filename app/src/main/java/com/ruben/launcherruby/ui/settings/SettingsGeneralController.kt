@@ -54,6 +54,8 @@ class SettingsGeneralController(
 ) {
     private var activeDialog: AlertDialog? = null
     private val legalNoticeController = LegalNoticeController(activity)
+    private var radioJob: Job? = null
+    private var errorCountJob: Job? = null
     private var errorReadJob: Job? = null
     private var installJob: Job? = null
     private var checkUpdateJob: Job? = null
@@ -77,11 +79,17 @@ class SettingsGeneralController(
         )
     )
 
-    fun bindRadio(binding: TabGeneralRadioBinding): Job = activity.lifecycleScope.launch {
-        val entries = withContext(radioDispatcher) {
-            JancarAppCatalog.availableRadioSettings(activity.applicationContext)
+    fun bindRadio(binding: TabGeneralRadioBinding): Job {
+        radioJob?.cancel()
+        val job = activity.lifecycleScope.launch {
+            val entries = withContext(radioDispatcher) {
+                JancarAppCatalog.availableRadioSettings(activity.applicationContext)
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            populateRadioSettings(binding, entries)
         }
-        populateRadioSettings(binding, entries)
+        radioJob = job
+        return job
     }
 
     private fun populateRadioSettings(binding: TabGeneralRadioBinding, entries: List<JancarAppCatalog.Entry>) {
@@ -121,6 +129,7 @@ class SettingsGeneralController(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
                 typeface = interTypeface
+                includeFontPadding = false
                 text = entry.label
                 setTextColor(Color.WHITE)
                 textSize = 16f
@@ -131,9 +140,10 @@ class SettingsGeneralController(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(4) }
                 typeface = interTypeface
+                includeFontPadding = false
                 text = entry.packageName
-                setTextColor("#CCFFFFFF".toColorInt())
-                textSize = 13f
+                setTextColor("#DDFFFFFF".toColorInt())
+                textSize = 14f
             })
             settingsUiStyler.applyLightThemeContrast(row)
             binding.radioSettingsContainer.addView(row)
@@ -213,8 +223,9 @@ class SettingsGeneralController(
     }
 
     private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
+        errorCountJob?.cancel()
         val appContext = activity.applicationContext
-        activity.lifecycleScope.launch {
+        errorCountJob = activity.lifecycleScope.launch {
             val total = withContext(DispatcherProvider.storage) { AppErrorLog.count(appContext) }
             if (activity.isFinishing || activity.isDestroyed) return@launch
             binding.rowAppErrorsValue.text = if (total == 0) activity.getString(R.string.settings_system_no_errors) else total.toString()
@@ -475,6 +486,10 @@ class SettingsGeneralController(
 
     fun dismissDialogs() {
         cancelInstallRequest()
+        radioJob?.cancel()
+        radioJob = null
+        errorCountJob?.cancel()
+        errorCountJob = null
         checkUpdateJob?.cancel()
         checkUpdateJob = null
         channelRestoreJob?.cancel()

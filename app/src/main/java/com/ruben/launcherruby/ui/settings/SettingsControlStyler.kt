@@ -227,7 +227,7 @@ internal class SettingsControlStyler(
         val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         val style = SettingsPalettePolicy.segmentOptionStyle(themeName, view.isSelected)
         view.setTextColor(style.textColor)
-        view.alpha = style.alpha
+        if (view.isEnabled) view.alpha = style.alpha
     }
 
     private fun styleImageView(imageView: ImageView) {
@@ -261,7 +261,9 @@ internal class SettingsControlStyler(
     private fun styleProgressBar(progressBar: ProgressBar) {
         val palette = activePalette()
         val tintColor = palette?.textPrimary ?: Color.WHITE
-        progressBar.progressTintList = ColorStateList.valueOf(tintColor)
+        val tintList = ColorStateList.valueOf(tintColor)
+        progressBar.progressTintList = tintList
+        progressBar.indeterminateTintList = tintList
     }
 
     private fun styleEditText(editText: EditText) {

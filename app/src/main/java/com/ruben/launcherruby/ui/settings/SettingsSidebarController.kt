@@ -68,6 +68,7 @@ class SettingsSidebarController(
         pendingPillUpdate = null
         binding.sidebarSelectionPill.animate().cancel()
         binding.sidebarScrollView.smoothScrollBy(0, 0, 0)
+        buttonsBySection.values.forEach { it.setOnClickListener(null) }
     }
 
     private fun applySelectionPill(activeButton: TextView, transitionsEnabled: Boolean) {

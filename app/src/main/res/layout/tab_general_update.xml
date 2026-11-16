@@ -73,7 +73,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:fontFamily="@font/inter"
-                    android:includeFontPadding="false" />
+                    android:includeFontPadding="false"
+                    android:lineSpacingMultiplier="1.2" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -89,12 +90,14 @@
             <TextView
                 android:id="@+id/btnCheckUpdate"
                 android:layout_width="wrap_content"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
                 android:minWidth="128dp"
+                android:minHeight="64dp"
                 android:layout_marginStart="16dp"
                 android:text="@string/settings_update_check"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
+                android:paddingVertical="12dp"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:fontFamily="@font/inter"
@@ -160,6 +163,7 @@
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.2"
                 android:layout_marginTop="12dp" />
         </LinearLayout>
 
@@ -217,11 +221,13 @@
             <TextView
                 android:id="@+id/btnUpdateAction"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
                 android:minWidth="160dp"
+                android:minHeight="64dp"
                 android:layout_marginTop="16dp"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
+                android:paddingVertical="12dp"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:fontFamily="@font/inter"

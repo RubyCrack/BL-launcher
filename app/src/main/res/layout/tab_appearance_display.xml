@@ -4,12 +4,24 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <LinearLayout style="@style/Widget.BL.Settings.SubTabBar">
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:fadingEdgeLength="24dp"
+        android:requiresFadingEdge="horizontal"
+        android:scrollbars="none">
 
-        <TextView android:id="@+id/tabBrightness" style="@style/Text.BL.Settings.SubTab" android:text="Brillo" />
-        <TextView android:id="@+id/tabNight" style="@style/Text.BL.Settings.SubTab" android:text="Modo noche" />
-        <TextView android:id="@+id/tabScreen" style="@style/Text.BL.Settings.SubTab" android:text="Pantalla encendida" />
-    </LinearLayout>
+        <LinearLayout
+            style="@style/Widget.BL.Settings.SubTabBar"
+            android:layout_width="wrap_content"
+            android:layout_marginBottom="0dp">
+
+            <TextView android:id="@+id/tabBrightness" style="@style/Text.BL.Settings.SubTab" android:text="Brillo" />
+            <TextView android:id="@+id/tabNight" style="@style/Text.BL.Settings.SubTab" android:text="Modo noche" />
+            <TextView android:id="@+id/tabScreen" style="@style/Text.BL.Settings.SubTab" android:text="Pantalla encendida" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <FrameLayout
         android:id="@+id/displayContent"

@@ -43,14 +43,21 @@ class SettingsWifiController(
         boundBinding = binding
         val generation = updateGate.activate()
 
-        val wifiManager = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val wifiManager = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val recyclerView = binding.listaRedes
         val emptyView = binding.txtSinRedes
-        recyclerView.layoutManager = LinearLayoutManager(activity)
+        recyclerView.layoutManager = LinearLayoutManager(recyclerView.context)
 
         fun updateWifiButtons(enabled: Boolean?) {
             updateButtonState(binding.btnWifiOn, enabled == true)
             updateButtonState(binding.btnWifiOff, enabled == false)
+        }
+
+        if (wifiManager == null) {
+            updateWifiButtons(null)
+            showEmptyState(emptyList(), recyclerView, emptyView, R.string.settings_wifi_error)
+            binding.btnWifiSettings.setOnClickListener { openWifiSettings() }
+            return
         }
 
         fun refresh(scan: Boolean = false, power: Boolean? = null) {

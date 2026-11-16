@@ -42,7 +42,7 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Servicios de ubicación"
                     android:textColor="#FFFFFF"
@@ -51,7 +51,7 @@
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_location_master_help"
                     android:textColor="#DDFFFFFF"
@@ -93,7 +93,7 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/card_map_setting_title"
                     android:textColor="#FFFFFF"
@@ -102,7 +102,7 @@
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/card_map_setting_description"
@@ -138,7 +138,7 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/map_dynamic_zoom_title"
                     android:textColor="#FFFFFF"
@@ -147,7 +147,7 @@
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/map_dynamic_zoom_description"
@@ -177,7 +177,7 @@
             android:padding="20dp"
             android:layout_marginBottom="20dp">
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Estilo visual del mapa"
                 android:textColor="#FFFFFF"
@@ -187,7 +187,7 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Elige el aspecto del mapa o sincronízalo automáticamente"
                 android:textColor="#DDFFFFFF"
@@ -206,6 +206,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
+                    android:paddingHorizontal="4dp"
                     android:text="Auto"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -221,6 +222,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
+                    android:paddingHorizontal="4dp"
                     android:text="Claro"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -236,6 +238,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
+                    android:paddingHorizontal="4dp"
                     android:text="Oscuro"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -251,6 +254,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
+                    android:paddingHorizontal="4dp"
                     android:text="Tema"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -266,6 +270,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center"
+                    android:paddingHorizontal="4dp"
                     android:text="Arcade"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -294,7 +299,7 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Avisos de radares"
                     android:textColor="#FFFFFF"
@@ -303,7 +308,7 @@
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Muestra radares cercanos en tiempo real"
                     android:textColor="#DDFFFFFF"
@@ -340,7 +345,7 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Fusión GPS+CAN (Beta)"
                     android:textColor="#FFFFFF"
@@ -349,7 +354,7 @@
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Filtra saltos del GPS usando la velocidad real del vehículo"
                     android:textColor="#DDFFFFFF"
@@ -385,7 +390,7 @@
                 android:layout_marginEnd="16dp"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Velocímetro"
                     android:textColor="#FFFFFF"
@@ -394,7 +399,7 @@
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false" />
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Muestra la velocidad en el dock"
                     android:textColor="#DDFFFFFF"
@@ -423,7 +428,7 @@
             android:padding="20dp"
             android:layout_marginBottom="20dp">
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Intervalo de actualización GPS"
                 android:textColor="#FFFFFF"
@@ -461,7 +466,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="48dp"
                     android:text="2s"
-                    android:gravity="end"
+                    android:gravity="center_vertical|end"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:textStyle="bold"
@@ -482,7 +487,7 @@
             android:orientation="vertical"
             android:padding="20dp">
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Coordenadas de respaldo"
                 android:textColor="#FFFFFF"
@@ -491,7 +496,7 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_location_fallback_help"
                 android:textColor="#DDFFFFFF"
@@ -567,13 +572,16 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="64dp"
                 android:orientation="horizontal">
                 <TextView
                     android:id="@+id/btnObtenerActuales"
                     android:layout_width="0dp"
-                    android:layout_height="64dp"
+                    android:layout_height="match_parent"
+                    android:minHeight="64dp"
                     android:layout_weight="1"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
                     android:text="@string/settings_use_last_location"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
@@ -589,9 +597,11 @@
                 <TextView
                     android:id="@+id/btnGuardarCoordenadas"
                     android:layout_width="0dp"
-                    android:layout_height="64dp"
+                    android:layout_height="match_parent"
+                    android:minHeight="64dp"
                     android:layout_weight="1"
                     android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
                     android:text="@string/settings_save_coordinates"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"

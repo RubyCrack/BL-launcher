@@ -4,11 +4,23 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <LinearLayout style="@style/Widget.BL.Settings.SubTabBar">
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:fadingEdgeLength="24dp"
+        android:requiresFadingEdge="horizontal"
+        android:scrollbars="none">
 
-        <TextView android:id="@+id/tabMotion" style="@style/Text.BL.Settings.SubTab" android:text="Movimiento" />
-        <TextView android:id="@+id/tabDashboardEffects" style="@style/Text.BL.Settings.SubTab" android:text="Dashboard" />
-    </LinearLayout>
+        <LinearLayout
+            style="@style/Widget.BL.Settings.SubTabBar"
+            android:layout_width="wrap_content"
+            android:layout_marginBottom="0dp">
+
+            <TextView android:id="@+id/tabMotion" style="@style/Text.BL.Settings.SubTab" android:text="Movimiento" />
+            <TextView android:id="@+id/tabDashboardEffects" style="@style/Text.BL.Settings.SubTab" android:text="Dashboard" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <FrameLayout
         android:id="@+id/effectsContent"

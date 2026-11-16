@@ -118,8 +118,9 @@
 
                 <TextView
                     android:id="@+id/txtNocheInicioValor"
-                    android:layout_width="72dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="72dp"
                     android:text="21:00"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
@@ -161,8 +162,9 @@
 
                 <TextView
                     android:id="@+id/txtNocheFinValor"
-                    android:layout_width="72dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="72dp"
                     android:text="07:00"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"

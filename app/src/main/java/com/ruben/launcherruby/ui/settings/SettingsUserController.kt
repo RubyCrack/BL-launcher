@@ -42,26 +42,27 @@ class SettingsUserController(
     private var switchJob: Job? = null
     private var pendingPhotoView: WeakReference<ImageView>? = null
     private var pendingPhotoListener: View.OnAttachStateChangeListener? = null
+    private var boundBinding: WeakReference<TabUserProfileBinding>? = null
 
     init {
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 switchJob?.cancel()
                 clearPendingPhotoLoad()
+                boundBinding = null
             }
         })
     }
 
     fun bind(tabBinding: TabUserProfileBinding) {
+        boundBinding = WeakReference(tabBinding)
         val currentProfile = profilePrefs.activeProfile
         val targetProfile = if (currentProfile == ProfilePrefsManager.PROFILE_PAPA) {
             ProfilePrefsManager.PROFILE_RUBEN
         } else {
             ProfilePrefsManager.PROFILE_PAPA
         }
-        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        tabBinding.cardUserPhoto.strokeColor =
-            SettingsPalettePolicy.forTheme(themeName)?.cardStroke ?: DEFAULT_AVATAR_STROKE
+        refreshTheme(tabBinding)
 
         tabBinding.txtUserProfileName.text = profileName(currentProfile).uppercase()
         tabBinding.txtUserProfileStatus.text = context.getString(R.string.user_active_profile)
@@ -80,6 +81,17 @@ class SettingsUserController(
         tabBinding.btnManageProfiles.setOnClickListener {
             openProfileAdmin()
         }
+    }
+
+    fun refreshTheme() {
+        val tabBinding = boundBinding?.get() ?: return
+        refreshTheme(tabBinding)
+    }
+
+    private fun refreshTheme(tabBinding: TabUserProfileBinding) {
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        tabBinding.cardUserPhoto.strokeColor =
+            SettingsPalettePolicy.forTheme(themeName)?.cardStroke ?: DEFAULT_AVATAR_STROKE
     }
 
     private fun profileName(profileId: String): String =

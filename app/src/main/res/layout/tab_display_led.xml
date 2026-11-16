@@ -125,8 +125,10 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
                 <TextView
-                    android:layout_width="32dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:gravity="center"
                     android:text="R"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
@@ -145,8 +147,9 @@
                     android:thumbTint="#FFAA6666" />
                 <TextView
                     android:id="@+id/txtLedR"
-                    android:layout_width="48dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="48dp"
                     android:gravity="end"
                     android:text="255"
                     android:textColor="#FFFFFF"
@@ -161,8 +164,10 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="16dp">
                 <TextView
-                    android:layout_width="32dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:gravity="center"
                     android:text="G"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
@@ -181,8 +186,9 @@
                     android:thumbTint="#FF66AA66" />
                 <TextView
                     android:id="@+id/txtLedG"
-                    android:layout_width="48dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="48dp"
                     android:gravity="end"
                     android:text="0"
                     android:textColor="#FFFFFF"
@@ -197,8 +203,10 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="24dp">
                 <TextView
-                    android:layout_width="32dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:gravity="center"
                     android:text="B"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
@@ -217,8 +225,9 @@
                     android:thumbTint="#FF6688CC" />
                 <TextView
                     android:id="@+id/txtLedB"
-                    android:layout_width="48dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="48dp"
                     android:gravity="end"
                     android:text="0"
                     android:textColor="#FFFFFF"
@@ -245,6 +254,7 @@
                 android:id="@+id/layoutLedPresets"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
                 android:orientation="horizontal" />
         </LinearLayout>
         <TextView

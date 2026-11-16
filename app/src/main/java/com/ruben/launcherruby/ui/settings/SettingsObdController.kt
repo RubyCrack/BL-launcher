@@ -140,6 +140,13 @@ internal class SettingsObdController(
             view.obdDevices.removeAllViews()
             devices.clear()
             view.obdEmpty.visibility = android.view.View.VISIBLE
+            // Re-apply after SettingsTabHostController's contrast pass resets segment option alpha.
+            view.root.post {
+                if (binding === view && !view.btnObdClassic.isEnabled) {
+                    view.btnObdClassic.alpha = DISABLED_ALPHA
+                    view.btnObdBle.alpha = DISABLED_ALPHA
+                }
+            }
         }
         view.obdStatus.setText(if (enabled) R.string.settings_obd_ready else R.string.settings_obd_disabled)
     }
@@ -214,7 +221,7 @@ internal class SettingsObdController(
         val existing = devices[observed.address]
         // shortcut: cap the diagnostic list at 40 devices; paginate if crowded sites require more.
         if (existing == null && devices.size == 40) return
-        val row = existing ?: LayoutInflater.from(activity).inflate(R.layout.item_obd_device, view.obdDevices, false) as TextView
+        val row = existing ?: LayoutInflater.from(view.obdDevices.context).inflate(R.layout.item_obd_device, view.obdDevices, false) as TextView
         val nameFromScan = observed.name?.takeIf(String::isNotBlank) ?: row.tag as? String
         row.tag = nameFromScan
         val device = observed.copy(name = nameFromScan)
@@ -267,7 +274,7 @@ internal class SettingsObdController(
                 trace = sessionTrace,
                 onLinked = { if (binding === view) view.obdStatus.text = activity.getString(R.string.settings_obd_linked, name) },
                 onIdentity = {
-                    if (binding === view) {
+                    if (binding === view && kind == selectedKind) {
                         identifiedDevices += device.address
                         addDevice(view, device)
                     }

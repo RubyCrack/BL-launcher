@@ -210,6 +210,7 @@ class SettingsGpsController(
                 @Suppress("MissingPermission")
                 gps ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             }
+            if (activity.isDestroyed || activity.isFinishing) return
             if (etLat.text.toString() != previousLatitude || etLon.text.toString() != previousLongitude) return
 
             if (loc == null) {
