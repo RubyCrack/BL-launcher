@@ -192,7 +192,11 @@ class SettingsPermissionsController(
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
         }
 
-        if (missingPermissions.isNotEmpty()) requestRuntimePermissions(missingPermissions, REQ_ALL)
+        if (missingPermissions.isNotEmpty()) {
+            requestRuntimePermissions(missingPermissions, REQ_ALL)
+        } else {
+            AlertUtils.show(activity, "Permisos básicos ya concedidos")
+        }
     }
 
     private fun imagePermissions(): List<String> = when {
@@ -232,17 +236,19 @@ class SettingsPermissionsController(
     }
 
     private fun hasUsageAccess(): Boolean {
-        val appOps = activity.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName
-            )
-        }
+        val appOps = activity.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+        val mode = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName
+                )
+            }
+        }.getOrDefault(AppOpsManager.MODE_ERRORED)
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
@@ -264,7 +270,7 @@ class SettingsPermissionsController(
             )
             SettingsUsageAccessRoute.SYSTEM_SETTINGS -> listOf(SettingsUsageAccessRoute.SYSTEM_SETTINGS)
         }
-        SettingsUsageAccessRoutePolicy.launch(candidates) { candidate ->
+        val launched = SettingsUsageAccessRoutePolicy.launch(candidates) { candidate ->
             activity.startActivity(
                 when (candidate) {
                     SettingsUsageAccessRoute.USAGE_ACCESS -> usageAccess
@@ -273,6 +279,9 @@ class SettingsPermissionsController(
                 }
             )
         }
+        if (launched == null) {
+            AlertUtils.show(activity, activity.getString(R.string.settings_permission_screen_unavailable))
+        }
     }
 
     private fun canOpen(intent: Intent): Boolean =
@@ -280,8 +289,10 @@ class SettingsPermissionsController(
 
     private fun isIgnoringBatteryOptimizations(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        val powerManager = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
-        return powerManager.isIgnoringBatteryOptimizations(activity.packageName)
+        val powerManager = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return runCatching {
+            powerManager.isIgnoringBatteryOptimizations(activity.packageName)
+        }.getOrDefault(true)
     }
 
     private fun openBatteryOptimizationSettings() {

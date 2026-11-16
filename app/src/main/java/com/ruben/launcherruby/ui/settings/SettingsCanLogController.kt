@@ -48,6 +48,8 @@ class SettingsCanLogController(
     private val requestOemLogcatWithPermission: () -> Unit
 ) {
     private var destinationJob: Job? = null
+    private var exportJob: Job? = null
+    private var oemLogcatJob: Job? = null
 
     fun bind(tabBinding: TabAdvancedLogsBinding) {
         // Toggle de 3 estados (claude_proposal 2026-06-26): Ninguno → CAN → FPS → Ninguno.
@@ -67,6 +69,7 @@ class SettingsCanLogController(
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
         tabBinding.btnStartCombinedLog.setOnClickListener {
+            if (DiagnosticRecordingTransitions.isBusy) return@setOnClickListener
             CombinedDiagnosticRecording.start(context)
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
@@ -94,12 +97,12 @@ class SettingsCanLogController(
             Prefs.Key.AUTO_START_CAN_LOG,
             Prefs.Default.AUTO_START_CAN_LOG
         )
+        tabBinding.switchAutoStartCanLog.setOnCheckedChangeListener(null)
         tabBinding.switchAutoStartCanLog.isChecked = autoStartEnabled
         tabBinding.switchAutoStartCanLog.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(Prefs.Key.AUTO_START_CAN_LOG, isChecked).apply()
         }
 
-        refreshExportDestination(tabBinding)
         updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
     }
 
@@ -126,14 +129,20 @@ class SettingsCanLogController(
     }
 
     fun observe(tabBinding: TabAdvancedLogsBinding, owner: LifecycleOwner): Job = lifecycleScope.launch {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            combine(
-                CanBusDiagnosticLogger.state,
-                CombinedDiagnosticRecording.state,
-                PerfProbe.exportState,
-                FrameMetricsLogger.exportState,
-                DiagnosticRecordingTransitions.state
-            ) { can, _, _, _, _ -> can }.collect { updateCanLogState(tabBinding, it) }
+        try {
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                refreshExportDestination(tabBinding)
+                combine(
+                    CanBusDiagnosticLogger.state,
+                    CombinedDiagnosticRecording.state,
+                    PerfProbe.exportState,
+                    FrameMetricsLogger.exportState,
+                    DiagnosticRecordingTransitions.state
+                ) { can, _, _, _, _ -> can }.collect { updateCanLogState(tabBinding, it) }
+            }
+        } finally {
+            destinationJob?.cancel()
+            destinationJob = null
         }
     }
 
@@ -201,7 +210,8 @@ class SettingsCanLogController(
 
     /** Público: SettingsActivity lo relanza tras conceder el permiso de escritura. */
     fun exportDiagnostics() {
-        lifecycleScope.launch {
+        if (exportJob?.isActive == true) return
+        exportJob = lifecycleScope.launch {
             AlertUtils.show(context, "Preparando diagnóstico…")
             val status = runCatching {
                 val content = DiagnosticLogStorage.withProviderIo { buildDiagnosticSnapshot() }
@@ -220,7 +230,8 @@ class SettingsCanLogController(
 
     /** Público: SettingsActivity lo relanza tras conceder permiso de escritura. */
     fun captureOemLogcat() {
-        lifecycleScope.launch {
+        if (oemLogcatJob?.isActive == true) return
+        oemLogcatJob = lifecycleScope.launch {
             var file: File? = null
             var accepted = false
             val status = try {

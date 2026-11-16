@@ -10,17 +10,18 @@ import android.view.View
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.databinding.TabAdvancedAndroidTweaksBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
+import java.lang.ref.WeakReference
 
 class SettingsAndroidTweaksController(
     private val activity: Activity,
     private val prefs: SharedPreferences,
     private val showInfo: (title: String, message: String) -> Unit
 ) {
-    private var binding: TabAdvancedAndroidTweaksBinding? = null
+    private var bindingRef: WeakReference<TabAdvancedAndroidTweaksBinding>? = null
     private var progress = loadProgress()
 
     fun bind(binding: TabAdvancedAndroidTweaksBinding) {
-        this.binding = binding
+        this.bindingRef = WeakReference(binding)
         binding.btnPreviousTweak.setOnClickListener { updateProgress(progress.previous()) }
         binding.btnCompleteTweak.setOnClickListener { updateProgress(progress.reviewCurrent()) }
         binding.btnUnavailableTweak.setOnClickListener { updateProgress(progress.skipCurrent()) }
@@ -33,7 +34,7 @@ class SettingsAndroidTweaksController(
     }
 
     fun refresh() {
-        val binding = binding ?: return
+        val binding = bindingRef?.get() ?: return
         progress = loadProgress()
         val step = AndroidTweaksGuidePolicy.stepAt(progress.currentIndex)
         val developerOptionsEnabled = developerOptionsEnabled()

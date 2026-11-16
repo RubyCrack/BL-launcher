@@ -50,7 +50,8 @@ internal class SettingsHealthActionsController(
         button.isEnabled = torqueIntent != null
         button.setOnClickListener {
             if (torqueIntent != null) {
-                activity.startActivity(torqueIntent)
+                runCatching { activity.startActivity(torqueIntent) }
+                    .onFailure { AlertUtils.show(activity, "No se pudo abrir Torque") }
             }
         }
     }
@@ -88,12 +89,20 @@ internal class SettingsHealthActionsController(
             binding.btnTelemetryTorque to CarTelemetryManager.SOURCE_TORQUE
         )
         buttons.forEach { (button, source) ->
-            button.alpha = if (source == current) 1f else 0.55f
+            val selected = source == current
+            button.alpha = if (selected) 1f else 0.55f
+            button.isSelected = selected
+            button.paint.isFakeBoldText = selected
+            button.invalidate()
             button.setOnClickListener {
                 profilePrefs.putString(Prefs.Key.TELEMETRY_SOURCE, source)
                 binding.rowTelemetrySourceValue.text = source.uppercase()
                 buttons.forEach { (candidate, candidateSource) ->
-                    candidate.alpha = if (candidateSource == source) 1f else 0.55f
+                    val active = candidateSource == source
+                    candidate.alpha = if (active) 1f else 0.55f
+                    candidate.isSelected = active
+                    candidate.paint.isFakeBoldText = active
+                    candidate.invalidate()
                 }
                 AlertUtils.show(activity, "Fuente telemetría: ${source.uppercase()}")
             }

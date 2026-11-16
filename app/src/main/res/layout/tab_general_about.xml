@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:fadeScrollbars="true">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_system_device"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -60,7 +60,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_system_model"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -88,7 +88,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_system_firmware"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -116,7 +116,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_system_android"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -144,7 +144,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_system_app_version"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -177,7 +177,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_system_app_errors"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
@@ -200,9 +200,9 @@
         <LinearLayout
             android:id="@+id/rowLegalNotice"
             style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
             android:clickable="true"
             android:focusable="true"
-            android:foreground="?android:attr/selectableItemBackground"
             android:contentDescription="@string/settings_system_legal_notice_description">
 
             <TextView
@@ -212,7 +212,7 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:text="@string/settings_system_legal_notice"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp" />
 
             <TextView
@@ -224,17 +224,16 @@
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:text="@string/settings_system_view_notice"
-                android:textColor="#FFFFFFFF"
+                android:textColor="#FFFFFF"
                 android:textSize="18sp" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowLegalDocuments"
             style="@style/Widget.BL.Settings.Row"
-            android:layout_marginTop="12dp"
+            android:layout_marginBottom="12dp"
             android:clickable="true"
             android:focusable="true"
-            android:foreground="?android:attr/selectableItemBackground"
             android:contentDescription="@string/settings_system_legal_documents_description">
 
             <TextView
@@ -244,7 +243,7 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:text="@string/settings_system_legal_documents"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="16sp" />
 
             <TextView
@@ -256,7 +255,7 @@
                 android:gravity="end"
                 android:includeFontPadding="false"
                 android:text="@string/settings_system_view_links"
-                android:textColor="#FFFFFFFF"
+                android:textColor="#FFFFFF"
                 android:textSize="18sp" />
         </LinearLayout>
     </LinearLayout>

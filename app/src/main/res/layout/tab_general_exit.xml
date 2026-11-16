@@ -28,7 +28,9 @@
             android:id="@+id/rowMemoryInactivity"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -42,7 +44,7 @@
                 android:id="@+id/memoryInactivityValue"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="15sp"
                 android:fontFamily="@font/inter"
                 android:layout_marginStart="@dimen/settings_space_md"
@@ -52,13 +54,19 @@
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
+            android:padding="0dp"
+            android:clipToOutline="true"
             android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnAndroidSettings"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:minWidth="48dp"
+                android:minHeight="64dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
                 android:gravity="center_vertical"
+                android:foreground="?android:attr/selectableItemBackground"
                 android:text="@string/settings_system_android_settings"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
@@ -73,13 +81,19 @@
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
+            android:padding="0dp"
+            android:clipToOutline="true"
             android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnExit"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:minWidth="48dp"
+                android:minHeight="64dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
                 android:gravity="center_vertical"
+                android:foreground="?android:attr/selectableItemBackground"
                 android:text="@string/settings_system_exit"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
@@ -94,13 +108,19 @@
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
+            android:padding="0dp"
+            android:clipToOutline="true"
             android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnReboot"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:minWidth="48dp"
+                android:minHeight="64dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
                 android:gravity="center_vertical"
+                android:foreground="?android:attr/selectableItemBackground"
                 android:text="@string/settings_system_reboot"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
@@ -115,14 +135,20 @@
 
         <LinearLayout
             style="@style/Widget.BL.Settings.Row"
+            android:padding="0dp"
+            android:clipToOutline="true"
             android:layout_marginBottom="12dp">
             <TextView
                 android:id="@+id/btnReset"
                 android:tag="settings_danger_text"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:minWidth="48dp"
+                android:minHeight="64dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp"
                 android:gravity="center_vertical"
+                android:foreground="?android:attr/selectableItemBackground"
                 android:text="@string/settings_system_reset"
                 android:textColor="#FF5252"
                 android:textSize="16sp"

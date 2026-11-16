@@ -56,6 +56,8 @@ class SettingsGeneralController(
     private val legalNoticeController = LegalNoticeController(activity)
     private var errorReadJob: Job? = null
     private var installJob: Job? = null
+    private var checkUpdateJob: Job? = null
+    private var channelRestoreJob: Job? = null
     private var installGeneration = 0L
     private var requestGeneration = 0L
     private var errorViewerActive = false
@@ -139,7 +141,18 @@ class SettingsGeneralController(
     }
 
     fun bindAbout(binding: TabGeneralAboutBinding) {
-        binding.rowDeviceNameValue.text = Build.MODEL
+        val unavailable = activity.getString(R.string.settings_system_value_unavailable)
+        val deviceLabel = listOfNotNull(
+            Build.BRAND?.takeIf { it.isNotBlank() },
+            Build.DEVICE?.takeIf { it.isNotBlank() }
+        ).distinct().joinToString(" ").ifBlank {
+            Build.MODEL?.takeIf { it.isNotBlank() } ?: unavailable
+        }
+        binding.rowDeviceNameValue.text = deviceLabel
+        binding.rowModelValue.text = Build.MODEL?.takeIf { it.isNotBlank() } ?: unavailable
+        binding.rowFirmwareValue.text = Build.DISPLAY?.takeIf { it.isNotBlank() }
+            ?: Build.ID?.takeIf { it.isNotBlank() }
+            ?: unavailable
         binding.rowAndroidValue.text    = "Android ${Build.VERSION.RELEASE}"
         binding.rowSoftwareValue.text   = versionName
         bindAppErrors(binding)
@@ -200,8 +213,10 @@ class SettingsGeneralController(
     }
 
     private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
+        val appContext = activity.applicationContext
         activity.lifecycleScope.launch {
-            val total = withContext(DispatcherProvider.storage) { AppErrorLog.count(activity) }
+            val total = withContext(DispatcherProvider.storage) { AppErrorLog.count(appContext) }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
             binding.rowAppErrorsValue.text = if (total == 0) activity.getString(R.string.settings_system_no_errors) else total.toString()
         }
     }
@@ -209,8 +224,9 @@ class SettingsGeneralController(
     private fun mostrarDialogoErrores(binding: TabGeneralAboutBinding) {
         cancelErrorRequests()
         val generation = requestGeneration
+        val appContext = activity.applicationContext
         errorReadJob = activity.lifecycleScope.launch {
-            val entradas = withContext(DispatcherProvider.storage) { AppErrorLog.list(activity) }
+            val entradas = withContext(DispatcherProvider.storage) { AppErrorLog.list(appContext) }
             if (!isCurrentErrorRequest(generation)) return@launch
             if (entradas.isEmpty()) {
                 AlertUtils.show(activity, "No hay registros de error")
@@ -251,6 +267,7 @@ class SettingsGeneralController(
             !activity.isDestroyed
 
     private fun showTrackedDialog(builder: AlertDialog.Builder) {
+        if (activity.isFinishing || activity.isDestroyed) return
         activeDialog?.dismiss()
         val currentDialog = builder.create()
         activeDialog = currentDialog
@@ -261,17 +278,21 @@ class SettingsGeneralController(
     }
 
     private fun exportarErrores() {
+        val appContext = activity.applicationContext
         activity.lifecycleScope.launch {
             val estado = withContext(DispatcherProvider.storage) {
-                CanBusDiagnosticLogger.exportDiagnosticSnapshot(activity, AppErrorLog.buildExport(activity))
+                CanBusDiagnosticLogger.exportDiagnosticSnapshot(appContext, AppErrorLog.buildExport(appContext))
             }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
             AlertUtils.show(activity, estado)
         }
     }
 
     private fun borrarErrores(binding: TabGeneralAboutBinding) {
+        val appContext = activity.applicationContext
         activity.lifecycleScope.launch {
-            val borrados = withContext(DispatcherProvider.storage) { AppErrorLog.clear(activity) }
+            val borrados = withContext(DispatcherProvider.storage) { AppErrorLog.clear(appContext) }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
             AlertUtils.show(activity, "Registros borrados: $borrados")
             refrescarContadorErrores(binding)
         }
@@ -300,7 +321,10 @@ class SettingsGeneralController(
         }
         renderUpdateChannel(binding, OtaUpdater.state.value)
         binding.btnCheckUpdate.setOnClickListener {
-            activity.lifecycleScope.launch { OtaUpdater.check(activity.applicationContext) }
+            if (checkUpdateJob?.isActive == true) return@setOnClickListener
+            checkUpdateJob = activity.lifecycleScope.launch {
+                OtaUpdater.check(activity.applicationContext)
+            }
         }
         binding.btnUpdateAction.setOnClickListener {
             when (OtaUpdater.state.value.phase) {
@@ -364,7 +388,10 @@ class SettingsGeneralController(
         if (!OtaUpdater.selectChannel(channel)) return
         preferences.edit().putString(Prefs.Key.OTA_CHANNEL, channel.storedValue).apply()
         renderUpdateChannel(binding, OtaUpdater.state.value)
-        activity.lifecycleScope.launch { OtaUpdater.restoreVerifiedApk(activity.applicationContext) }
+        channelRestoreJob?.cancel()
+        channelRestoreJob = activity.lifecycleScope.launch {
+            OtaUpdater.restoreVerifiedApk(activity.applicationContext)
+        }
     }
 
     private fun renderUpdateChannel(binding: TabGeneralUpdateBinding, state: OtaState) {
@@ -427,7 +454,11 @@ class SettingsGeneralController(
     fun bindExit(binding: TabGeneralExitBinding) {
         memoryOptimizerController.bind(binding)
         binding.btnAndroidSettings.setOnClickListener {
-            activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+            runCatching {
+                activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+            }.onFailure {
+                AlertUtils.show(activity, "No se pudieron abrir los ajustes de Android")
+            }
         }
         binding.btnExit.setOnClickListener   { finishAffinity() }
         binding.btnReboot.setOnClickListener {
@@ -444,6 +475,10 @@ class SettingsGeneralController(
 
     fun dismissDialogs() {
         cancelInstallRequest()
+        checkUpdateJob?.cancel()
+        checkUpdateJob = null
+        channelRestoreJob?.cancel()
+        channelRestoreJob = null
         var firstFailure: RuntimeException? = null
         try {
             cancelErrorRequests()

@@ -83,12 +83,20 @@ class SettingsHealthStatusController internal constructor(
         actionsController.bindRadioMode(binding)
     }
 
+    private data class DiagnosticsRenderPayload(
+        val diagnostics: LauncherDiagnostics.Snapshot,
+        val gps: String,
+        val weather: String,
+        val bluetooth: String
+    )
+
     suspend fun renderDiagnostics(binding: TabAdvancedDiagnosticsBinding, health: LauncherEventBus.HealthState) {
-        val (diagnostics, gps, bluetooth) = withContext(DispatcherProvider.telemetry) {
-            Triple(
-                collectDiagnostics(health),
-                resolveGpsState(health, SystemClock.elapsedRealtime()),
-                resolveBluetoothState()
+        val payload = withContext(DispatcherProvider.telemetry) {
+            DiagnosticsRenderPayload(
+                diagnostics = collectDiagnostics(health),
+                gps = resolveGpsState(health, SystemClock.elapsedRealtime()),
+                weather = resolveWeatherState(System.currentTimeMillis()),
+                bluetooth = resolveBluetoothState()
             )
         }
         val nowElapsedMs = SystemClock.elapsedRealtime()
@@ -98,17 +106,17 @@ class SettingsHealthStatusController internal constructor(
             health.lastTelemetryAtMs,
             nowElapsedMs
         ))
-        binding.rowMapsValue.setTextIfChanged(MapDiagnostics.compactStatus(diagnostics.maps))
+        binding.rowMapsValue.setTextIfChanged(MapDiagnostics.compactStatus(payload.diagnostics.maps))
         binding.rowTorqueValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
             actionsController.torqueState(health),
             health.lastTelemetryAtMs,
             nowElapsedMs
         ))
         binding.rowThermalValue.setTextIfChanged(SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC))
-        binding.rowGpsValue.setTextIfChanged(gps)
-        binding.rowWeatherValue.setTextIfChanged(resolveWeatherState(System.currentTimeMillis()))
-        binding.rowBluetoothValue.setTextIfChanged(bluetooth)
-        binding.rowAppsValue.setTextIfChanged(SettingsHealthFormatter.apps(diagnostics.appStates, activity.packageName))
+        binding.rowGpsValue.setTextIfChanged(payload.gps)
+        binding.rowWeatherValue.setTextIfChanged(payload.weather)
+        binding.rowBluetoothValue.setTextIfChanged(payload.bluetooth)
+        binding.rowAppsValue.setTextIfChanged(SettingsHealthFormatter.apps(payload.diagnostics.appStates, activity.packageName))
     }
 
     private fun TextView.setTextIfChanged(value: CharSequence) {
@@ -154,7 +162,8 @@ class SettingsHealthStatusController internal constructor(
             )
         }
 
-        val locationManager = activity.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        val locationManager = activity.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+            ?: return "OFF"
         val gps = runCatching {
             locationManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
         }.getOrDefault(false)

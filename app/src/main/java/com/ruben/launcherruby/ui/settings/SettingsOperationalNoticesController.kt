@@ -13,6 +13,7 @@ import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.common.AlertUtils
+import java.lang.ref.WeakReference
 
 internal class SettingsOperationalNoticesController(
     private val activity: AppCompatActivity,
@@ -21,17 +22,30 @@ internal class SettingsOperationalNoticesController(
 ) {
     private val dismissedIds = mutableSetOf<SettingsOperationalNotice.Id>()
     private var activeDialog: AlertDialog? = null
+    private var boundButtonRef: WeakReference<TextView>? = null
 
     fun bind(button: TextView, diagnostics: LauncherDiagnostics.Snapshot) {
-        val notices = resolve(diagnostics)
-        button.alpha = if (notices.isEmpty()) 0.55f else 1f
-        button.text = if (notices.isEmpty()) activity.getString(R.string.settings_advanced_status_no_alerts) else activity.getString(R.string.settings_advanced_status_show_alerts)
+        boundButtonRef = WeakReference(button)
+        updateButtonState(button, resolve(diagnostics))
         button.setOnClickListener { showList(diagnostics) }
     }
 
+    private fun updateButtonState(button: TextView, notices: List<SettingsOperationalNotice>) {
+        button.alpha = if (notices.isEmpty()) 0.55f else 1f
+        button.text = if (notices.isEmpty()) {
+            activity.getString(R.string.settings_advanced_status_no_alerts)
+        } else {
+            activity.getString(R.string.settings_advanced_status_show_alerts)
+        }
+    }
+
     fun dismissDialogs() {
-        activeDialog?.dismiss()
-        activeDialog = null
+        boundButtonRef = null
+        try {
+            activeDialog?.dismiss()
+        } finally {
+            activeDialog = null
+        }
     }
 
     private fun showList(diagnostics: LauncherDiagnostics.Snapshot) {
@@ -69,6 +83,7 @@ internal class SettingsOperationalNoticesController(
         if (notice.dismissible) {
             builder.setNegativeButton("OCULTAR SESIÓN") { _, _ ->
                 dismissedIds += notice.id
+                boundButtonRef?.get()?.let { updateButtonState(it, resolve(diagnostics)) }
                 showList(diagnostics)
             }
         } else {
@@ -153,6 +168,7 @@ internal class SettingsOperationalNoticesController(
         )
 
     private fun showTrackedDialog(builder: AlertDialog.Builder) {
+        if (activity.isFinishing || activity.isDestroyed) return
         activeDialog?.dismiss()
         val dialog = builder.create()
         activeDialog = dialog

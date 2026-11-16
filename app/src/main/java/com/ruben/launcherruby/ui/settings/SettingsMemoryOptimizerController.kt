@@ -37,6 +37,7 @@ internal class SettingsMemoryOptimizerController(
         }
         render()
         binding.rowMemoryInactivity.setOnClickListener {
+            if (activity.isFinishing || activity.isDestroyed) return@setOnClickListener
             val options = HomeMemoryInactivityPolicy.options
             val selected = options.indexOfFirst { it.id == state.currentOption().id }
             dialog?.dismiss()

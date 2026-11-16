@@ -2,7 +2,8 @@
 <ScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:fadeScrollbars="true">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -27,27 +28,34 @@
             android:id="@+id/rowUsageAccess"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content"
-                android:layout_weight="1" android:text="@string/settings_permission_usage_access" android:textColor="#FFFFFF"
+                android:layout_weight="1" android:gravity="center_vertical|start"
+                android:text="@string/settings_permission_usage_access" android:textColor="#FFFFFF"
                 android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/inter"
                 android:includeFontPadding="false" />
-            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="96dp"
+            <TextView android:id="@+id/estadoUsageAccess" android:layout_width="wrap_content"
+                android:minWidth="96dp" android:layout_marginStart="12dp"
                 android:layout_height="wrap_content" android:text="@string/settings_permission_status_unknown" android:textSize="14sp"
                 android:gravity="center" android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
             <TextView android:id="@+id/btnUsageAccess" android:layout_width="wrap_content"
-                android:layout_height="48dp" android:minWidth="48dp" android:layout_marginStart="@dimen/settings_space_md" android:text="@string/settings_permission_open"
+                android:layout_height="56dp" android:minWidth="48dp" android:layout_marginStart="@dimen/settings_space_md" android:text="@string/settings_permission_open"
                 android:gravity="center" android:paddingHorizontal="20dp" android:textColor="#FFFFFF"
-                android:textStyle="bold" android:fontFamily="@font/inter"
-                android:background="@drawable/bg_action_btn" android:includeFontPadding="false" />
+                android:textStyle="bold" android:textSize="14sp" android:fontFamily="@font/inter"
+                android:background="@drawable/bg_action_btn" android:includeFontPadding="false"
+                android:clickable="true" android:focusable="true" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/rowUbicacion"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -56,7 +64,7 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_location"
                     android:textColor="#FFFFFF"
@@ -66,10 +74,10 @@
                     android:includeFontPadding="false" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_location_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -78,7 +86,9 @@
 
             <TextView
                 android:id="@+id/estadoUbicacion"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -88,7 +98,7 @@
             <TextView
                 android:id="@+id/btnUbicacion"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_activate"
@@ -100,6 +110,8 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -107,7 +119,9 @@
             android:id="@+id/rowAudio"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -115,7 +129,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_audio"
                     android:textColor="#FFFFFF"
@@ -124,10 +138,10 @@
                     android:textStyle="bold"
                     android:includeFontPadding="false"/>
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_audio_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -135,7 +149,9 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoAudio"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -145,7 +161,7 @@
             <TextView
                 android:id="@+id/btnAudio"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_activate"
@@ -157,6 +173,8 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -164,7 +182,9 @@
             android:id="@+id/rowNotificaciones"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -172,7 +192,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_notifications"
                     android:textColor="#FFFFFF"
@@ -181,10 +201,10 @@
                     android:textStyle="bold"
                     android:includeFontPadding="false"/>
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_notifications_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -192,7 +212,9 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoNotificaciones"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -202,7 +224,7 @@
             <TextView
                 android:id="@+id/btnNotificaciones"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_activate"
@@ -214,6 +236,8 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -221,7 +245,9 @@
             android:id="@+id/rowImagenes"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -229,7 +255,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_images"
                     android:textColor="#FFFFFF"
@@ -238,10 +264,10 @@
                     android:textStyle="bold"
                     android:includeFontPadding="false"/>
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_images_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -249,7 +275,9 @@
             </LinearLayout>
             <TextView
                 android:id="@+id/estadoImagenes"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -259,7 +287,7 @@
             <TextView
                 android:id="@+id/btnImagenes"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_activate"
@@ -271,6 +299,8 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -278,7 +308,9 @@
             android:id="@+id/rowBluetooth"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -287,7 +319,7 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_bluetooth"
                     android:textColor="#FFFFFF"
@@ -297,10 +329,10 @@
                     android:includeFontPadding="false" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_bluetooth_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -309,7 +341,9 @@
 
             <TextView
                 android:id="@+id/estadoBluetooth"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -319,7 +353,7 @@
             <TextView
                 android:id="@+id/btnBluetooth"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_activate"
@@ -331,6 +365,8 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -338,7 +374,9 @@
             android:id="@+id/rowBattery"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -347,7 +385,7 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_battery"
                     android:textColor="#FFFFFF"
@@ -357,10 +395,10 @@
                     android:includeFontPadding="false" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_battery_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -369,7 +407,9 @@
 
             <TextView
                 android:id="@+id/estadoBattery"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -380,7 +420,7 @@
             <TextView
                 android:id="@+id/btnBattery"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_open"
@@ -392,6 +432,8 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
@@ -399,7 +441,9 @@
             android:id="@+id/rowOverlay"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"
-            android:minWidth="48dp">
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -408,7 +452,7 @@
                 android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_overlay"
                     android:textColor="#FFFFFF"
@@ -418,10 +462,10 @@
                     android:includeFontPadding="false" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_permission_overlay_help"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:layout_marginTop="4dp"
@@ -430,7 +474,9 @@
 
             <TextView
                 android:id="@+id/estadoOverlay"
-                android:layout_width="96dp"
+                android:layout_width="wrap_content"
+                android:minWidth="96dp"
+                android:layout_marginStart="12dp"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_permission_status_unknown"
                 android:textSize="14sp"
@@ -441,7 +487,7 @@
             <TextView
                 android:id="@+id/btnOverlay"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:minWidth="48dp"
                 android:layout_marginStart="@dimen/settings_space_md"
                 android:text="@string/settings_permission_open"
@@ -453,17 +499,21 @@
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
                 android:visibility="gone"/>
         </LinearLayout>
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/settings_permissions_install_help"
-            android:textColor="#CCFFFFFF"
+            android:textColor="#DDFFFFFF"
             android:textSize="14sp"
             android:fontFamily="@font/inter"
             android:layout_marginTop="12dp"
+            android:paddingHorizontal="4dp"
+            android:lineSpacingMultiplier="1.2"
             android:includeFontPadding="false"/>
 
         <LinearLayout
@@ -477,24 +527,28 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnGrantAllPermissions"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
+                android:gravity="center"
                 android:text="@string/settings_permissions_request_basic"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
+                android:textSize="15sp"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOpenNativeSettings"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="56dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
+                android:gravity="center"
                 android:text="@string/settings_permissions_android_settings"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
+                android:textSize="15sp"
                 android:includeFontPadding="false"
                 android:fontFamily="@font/inter" />
         </LinearLayout>

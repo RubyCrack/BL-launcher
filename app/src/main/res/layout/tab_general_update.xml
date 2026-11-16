@@ -35,12 +35,17 @@
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="@string/settings_update_prepare_title"
                     android:labelFor="@id/switchPrepareUpdates"
-                    android:textColor="#FFFFFF" android:textSize="18sp" android:fontFamily="@font/inter" />
+                    android:textColor="#FFFFFF" android:textSize="18sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
                 <TextView
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="@string/settings_update_prepare_help"
-                    android:textColor="#CCFFFFFF" android:textSize="14sp" android:fontFamily="@font/inter" />
+                    android:textColor="#DDFFFFFF" android:textSize="14sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false"
+                    android:lineSpacingMultiplier="1.2" />
             </LinearLayout>
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchPrepareUpdates"
@@ -74,7 +79,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_update_active_version"
-                    android:textColor="#CCFFFFFF"
+                    android:textColor="#DDFFFFFF"
                     android:textSize="14sp"
                     android:fontFamily="@font/inter"
                     android:includeFontPadding="false"
@@ -91,7 +96,7 @@
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textColor="#FFFFFF"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:fontFamily="@font/inter"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
@@ -151,75 +156,83 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_update_channel_help"
-                android:textColor="#CCFFFFFF"
+                android:textColor="#DDFFFFFF"
                 android:textSize="14sp"
                 android:fontFamily="@font/inter"
                 android:includeFontPadding="false"
                 android:layout_marginTop="12dp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/txtUpdateStatus"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/settings_update_status_initial"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:fontFamily="@font/inter"
-            android:includeFontPadding="false"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:layout_marginTop="4dp" />
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_settings_card">
 
-        <ProgressBar
-            android:id="@+id/updateProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:max="100"
-            android:layout_marginTop="12dp"
-            android:visibility="gone" />
+            <TextView
+                android:id="@+id/txtUpdateStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_update_status_initial"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.2" />
 
-        <TextView
-            android:id="@+id/txtUpdateReleaseHeader"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:layout_marginTop="20dp"
-            android:visibility="gone" />
+            <ProgressBar
+                android:id="@+id/updateProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:max="100"
+                android:layout_marginTop="12dp"
+                android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/txtUpdateNotes"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="#CCFFFFFF"
-            android:textSize="14sp"
-            android:fontFamily="@font/inter"
-            android:includeFontPadding="false"
-            android:layout_marginTop="10dp"
-            android:visibility="gone" />
+            <TextView
+                android:id="@+id/txtUpdateReleaseHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:fontFamily="@font/inter"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:layout_marginTop="16dp"
+                android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/btnUpdateAction"
-            android:layout_width="wrap_content"
-            android:layout_height="64dp"
-            android:minWidth="160dp"
-            android:layout_marginTop="16dp"
-            android:gravity="center"
-            android:paddingHorizontal="20dp"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:fontFamily="@font/inter"
-            android:textStyle="bold"
-            android:includeFontPadding="false"
-            android:background="@drawable/bg_action_btn"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="gone" />
+            <TextView
+                android:id="@+id/txtUpdateNotes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#DDFFFFFF"
+                android:textSize="14sp"
+                android:fontFamily="@font/inter"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.2"
+                android:layout_marginTop="10dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnUpdateAction"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:minWidth="160dp"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:paddingHorizontal="20dp"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:fontFamily="@font/inter"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:background="@drawable/bg_action_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone" />
+
+        </LinearLayout>
 
     </LinearLayout>
 </ScrollView>
