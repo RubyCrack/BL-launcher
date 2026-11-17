@@ -42,20 +42,20 @@ class SettingsUserController(
     private var switchJob: Job? = null
     private var pendingPhotoView: WeakReference<ImageView>? = null
     private var pendingPhotoListener: View.OnAttachStateChangeListener? = null
-    private var boundBinding: WeakReference<TabUserProfileBinding>? = null
+    private var boundRoot: WeakReference<View>? = null
 
     init {
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 switchJob?.cancel()
                 clearPendingPhotoLoad()
-                boundBinding = null
+                boundRoot = null
             }
         })
     }
 
     fun bind(tabBinding: TabUserProfileBinding) {
-        boundBinding = WeakReference(tabBinding)
+        boundRoot = WeakReference(tabBinding.root)
         val currentProfile = profilePrefs.activeProfile
         val targetProfile = if (currentProfile == ProfilePrefsManager.PROFILE_PAPA) {
             ProfilePrefsManager.PROFILE_RUBEN
@@ -84,7 +84,7 @@ class SettingsUserController(
     }
 
     fun refreshTheme() {
-        val tabBinding = boundBinding?.get() ?: return
+        val tabBinding = boundRoot?.get()?.let(TabUserProfileBinding::bind) ?: return
         refreshTheme(tabBinding)
     }
 

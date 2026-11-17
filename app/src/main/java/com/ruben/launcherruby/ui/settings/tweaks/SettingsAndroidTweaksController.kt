@@ -17,11 +17,11 @@ class SettingsAndroidTweaksController(
     private val prefs: SharedPreferences,
     private val showInfo: (title: String, message: String) -> Unit
 ) {
-    private var bindingRef: WeakReference<TabAdvancedAndroidTweaksBinding>? = null
+    private var rootRef: WeakReference<View>? = null
     private var progress = loadProgress()
 
     fun bind(binding: TabAdvancedAndroidTweaksBinding) {
-        this.bindingRef = WeakReference(binding)
+        rootRef = WeakReference(binding.root)
         binding.btnPreviousTweak.setOnClickListener { updateProgress(progress.previous()) }
         binding.btnCompleteTweak.setOnClickListener { updateProgress(progress.reviewCurrent()) }
         binding.btnUnavailableTweak.setOnClickListener { updateProgress(progress.skipCurrent()) }
@@ -34,7 +34,7 @@ class SettingsAndroidTweaksController(
     }
 
     fun refresh() {
-        val binding = bindingRef?.get() ?: return
+        val binding = rootRef?.get()?.let(TabAdvancedAndroidTweaksBinding::bind) ?: return
         progress = loadProgress()
         val step = AndroidTweaksGuidePolicy.stepAt(progress.currentIndex)
         val developerOptionsEnabled = developerOptionsEnabled()

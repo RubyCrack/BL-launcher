@@ -40,7 +40,7 @@ internal class SettingsAppearanceSectionController(
     private var displaySubtab = "brightness"
     private var themeSubtab = "visual"
     private var effectsSubtab = "motion"
-    private var activeSectionRef: WeakReference<SectionAppearanceBinding>? = null
+    private var activeSectionRef: WeakReference<View>? = null
 
     fun show(initialTab: String, nestedTab: String? = null) {
         restoreNestedTab(initialTab, nestedTab)
@@ -50,7 +50,7 @@ internal class SettingsAppearanceSectionController(
             rootContainer,
             false
         )
-        activeSectionRef = WeakReference(section)
+        activeSectionRef = WeakReference(section.root)
         val tabs = mapOf(
             "home" to section.tabAppearanceHome,
             "theme" to section.tabAppearanceTheme,
@@ -85,7 +85,7 @@ internal class SettingsAppearanceSectionController(
 
     fun onWallpaperSaved() {
         tabHost.invalidate("theme_wall")
-        val current = activeSectionRef?.get()
+        val current = activeSectionRef?.get()?.let(SectionAppearanceBinding::bind)
         if (current != null && current.root.parent === rootContainer && activeTab == "backgrounds") {
             showWallpaper(current.appearanceContent)
         }
