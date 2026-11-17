@@ -136,7 +136,7 @@ class HomeReleaseCandidateScenarioTest {
     }
 
     @Test
-    fun snapshotKeyFor_bytecodeReadsProfileAndUsesPreferredPackageOnlyAsFallback() {
+    fun snapshotKeyFor_bytecodeUsesCapturedProfileAndPreferredPackageFallback() {
         val method = JavapBytecode.method(
             "com.ruben.launcherruby.ui.home.music.HomeAlbumArtController",
             "private final com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey " +
@@ -145,7 +145,8 @@ class HomeReleaseCandidateScenarioTest {
 
         JavapBytecode.assertInOrder(
             method,
-            JavapBytecode.invocation("ProfilePrefsManager.getActiveProfile:"),
+            JavapBytecode.invocation("MusicArtworkPublication.getSource:"),
+            JavapBytecode.invocation("MusicArtworkSource.getProfileId:"),
             JavapBytecode.invocation("MusicArtworkPublication.getSource:"),
             JavapBytecode.invocation("MusicArtworkSource.getPackageName:")
         )

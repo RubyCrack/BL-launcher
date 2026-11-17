@@ -66,7 +66,7 @@ class HomeAlbumArtPublicationTest {
         views = HomeViews().apply { imgAlbum = ImageView(context) }
         manager = MusicManager(context, prefs)
         vinyl = HomeVinylController(vinylPort, { true },
-            { MusicManager.MusicState(reproduciendo = true, duracion = 10_000L) },
+            { MusicManager.MusicState(reproduciendo = true, duracion = 10_000L, playbackStatus = PlaybackStatus.PLAYING, playbackSpeed = 1f) },
             { 0L }, { true }, nowMs = { 9_500L })
         controller = HomeAlbumArtController(context, scope, cache, prefs, views, manager, vinyl,
             { false }, { false }, {}, {}, appliedColors::add, {}, { Color.WHITE },
@@ -109,10 +109,34 @@ class HomeAlbumArtPublicationTest {
         assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
     }
 
+    @Test fun replacementPausedContextDoesNotKeepPreviousCover() {
+        val replacement = publication("A", 2, PlaybackStatus.PAUSED)
+        controller.onMusicPublication(replacement.copy(source = replacement.source.copy(contextRevision = 1)))
+        scheduler.advanceTimeBy(10_000)
+        scheduler.runCurrent()
+        assertNotSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+    }
+
+    @Test fun queuedPaletteIsRejectedWhenProfileChangesBeforeHomeRefresh() {
+        queueCurrentPalette()
+        prefs.setActiveProfile("PAPA")
+        scheduler.runCurrent()
+        assertEquals(emptyList<Int>(), appliedColors)
+    }
+
     @Test fun queuedPaletteIsDeliveredForTheUnchangedTrack() {
         queueCurrentPalette()
         scheduler.runCurrent()
         assertEquals(listOf(Color.RED), appliedColors)
+    }
+
+    @Test fun sameBitmapAndLabelsWithDifferentTrustedIdsStartsNewHandoff() {
+        val first = publication("A", 2, PlaybackStatus.PLAYING, bitmap)
+        controller.onMusicPublication(first.copy(source = first.source.copy(mediaId = "one")))
+        vinyl.onResume()
+        vinylPort.frame!!()
+        controller.onMusicPublication(first.copy(source = first.source.copy(mediaId = "two", revision = 3)))
+        assertEquals(1, vinylPort.handoffs)
     }
 
     @Test fun artworkRefreshOfSameTrackDoesNotTriggerAnotherVinylHandoff() {
@@ -184,12 +208,26 @@ class HomeAlbumArtPublicationTest {
         controller.reaplicarFondoMusicalActual()
     }
 
+    @Test fun retainedArtworkFromPreviousProfileIsClearedAndRejected() {
+        val old = publication("A", 1, PlaybackStatus.PLAYING, bitmap)
+        prefs.setActiveProfile("OTHER")
+        controller.onActiveProfileChanged()
+        controller.onMusicPublication(old)
+        assertNotSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+        prefs.setActiveProfile("RUBEN")
+        controller.onActiveProfileChanged()
+        controller.onMusicPublication(old)
+        assertNotSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+        controller.onMusicPublication(old.copy(source = old.source.copy(revision = 2, contextRevision = 1)))
+        assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
+    }
+
     private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name)
         .apply { isAccessible = true }.get(owner)
 
     private fun publication(title: String, revision: Long, status: PlaybackStatus, art: Bitmap? = null) =
         MusicArtworkPublication(
-            source = MusicArtworkSource(title = title, revision = revision),
+            source = MusicArtworkSource(title = title, revision = revision, profileId = "RUBEN"),
             state = MusicManager.MusicState(titulo = title, playbackStatus = status),
             artwork = art
         )

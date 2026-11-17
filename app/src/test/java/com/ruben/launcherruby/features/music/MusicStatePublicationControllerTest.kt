@@ -20,9 +20,8 @@ class MusicStatePublicationControllerTest {
         stateSink = stateFlow,
         publicationSink = publicationFlow,
         applyOptimism = { state -> state.copy(titulo = "optimistic:${state.titulo}") },
-        logMetadataTransition = { packageName, publication ->
-            val state = publication.state
-            logs += "$packageName|${state.metadataOrigin}|${state.playbackStatus}|${publication.source.revision}"
+        logMetadataTransition = { packageName, state, revision ->
+            logs += "$packageName|${state.metadataOrigin}|${state.playbackStatus}|$revision"
         }
     )
 
@@ -175,6 +174,18 @@ class MusicStatePublicationControllerTest {
         assertEquals(3L, revisions.revisionFor(changedGeneration))
         assertEquals(4L, revisions.revisionFor(differentArtwork))
         assertEquals(5L, revisions.revisionFor(withoutArtwork))
+    }
+
+    @Test fun timingOnlyUpdatesKeepArtworkPublicationButRefreshStateAndDiagnostics() {
+        val playing = MusicManager.MusicState(titulo = "Track", playbackStatus = PlaybackStatus.PLAYING)
+        publisher.publish(7L, playing, "player")
+        val first = publicationFlow.value
+        publisher.publish(7L, playing.copy(posicion = 900L, positionUpdatedAtMs = 100L), "player")
+        org.junit.Assert.assertSame(first, publicationFlow.value)
+        assertEquals(900L, stateFlow.value.posicion)
+        assertEquals(2, logs.size)
+        publisher.publish(7L, playing.copy(playbackStatus = PlaybackStatus.PAUSED), "player")
+        assertEquals(PlaybackStatus.PAUSED, publicationFlow.value.state.playbackStatus)
     }
 
     private fun semanticIdentity(

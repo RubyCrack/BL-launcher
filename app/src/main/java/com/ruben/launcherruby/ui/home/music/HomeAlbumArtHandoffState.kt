@@ -33,7 +33,9 @@ internal data class HomeAlbumArtTrackIdentity(
     val packageName: String,
     val title: String,
     val artist: String,
-    val album: String
+    val album: String,
+    val mediaId: String = "",
+    val contextRevision: Long = 0L
 )
 
 internal class HomeAcceptedArtworkTrackState {
@@ -266,7 +268,9 @@ internal class HomeAlbumArtHandoffState {
 
 internal fun MusicArtworkSource.trackIdentity() = HomeAlbumArtTrackIdentity(
     packageName = packageName,
-    title = title,
-    artist = artist,
-    album = album
+    title = if (mediaId.isBlank()) title else "",
+    artist = if (mediaId.isBlank()) artist else "",
+    album = if (mediaId.isBlank()) album else "",
+    mediaId = mediaId,
+    contextRevision = contextRevision
 )

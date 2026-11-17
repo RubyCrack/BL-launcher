@@ -5,9 +5,34 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [28], application = android.app.Application::class)
 class MusicStateBuilderTest {
 
     private val builder = MusicStateBuilder(RadioMetadataDetector())
+
+    @Test fun profileSwitchClearsRetainedRadioArtworkAndMetadata() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = com.ruben.launcherruby.core.prefs.ProfilePrefsManager(context)
+        prefs.setActiveProfile("RUBEN")
+        val manager = MusicManager(context, prefs)
+        try {
+            val retained = MusicManager::class.java.getDeclaredField("stateBuilder").apply { isAccessible = true }
+                .get(manager) as MusicStateBuilder
+            val art = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+            val base = inputs("", "").copy(perfil = MusicAppProfile(esRadio = true, nombreMostrable = "Station"),
+                perfilFallbackEsRadioNativa = false)
+            retained.build(base.copy(artistRaw = "Artist - Song", caratulaProcesada = art))
+            org.junit.Assert.assertSame(art, retained.build(base).caratula)
+            prefs.setActiveProfile("PAPA")
+            manager.synchronizeActiveProfile()
+            val after = retained.build(base)
+            org.junit.Assert.assertNull(after.caratula)
+            assertEquals("Station", after.state.titulo)
+            assertEquals(false, after.state.esCaratulaParaPalette)
+            art.recycle()
+        } finally { manager.liberar() }
+    }
 
     @Test fun seekingRequiresAKnownDurationAndANonLiveProfile() {
         val base = inputs("", "").copy(perfil = null, soportaSeek = true)

@@ -12,6 +12,17 @@ import org.junit.Test
 
 class HomeAlbumArtHandoffStateTest {
 
+    @Test fun trustedTrackIdSurvivesLabelCorrectionButDistinguishesMatchingLabels() {
+        val state = HomeAlbumArtHandoffState()
+        val key = AlbumArtSnapshotKey("RUBEN", "player")
+        val first = MusicArtworkSource(packageName = "player", title = "Song", mediaId = "one", revision = 1)
+        state.onPublication(first, key, PlaybackStatus.PLAYING)
+        val corrected = first.copy(title = "Corrected", revision = 2)
+        assertFalse(state.onPublication(corrected, key, PlaybackStatus.PLAYING)!!.trackChanged)
+        val next = corrected.copy(mediaId = "two", revision = 3)
+        assertTrue(state.onPublication(next, key, PlaybackStatus.PLAYING)!!.trackChanged)
+    }
+
     @Test fun packageChange_invalidatesPreviousSnapshotRequest() {
         val state = HomeAlbumArtHandoffState()
         val old = state.activate(AlbumArtSnapshotKey("RUBEN", "com.spotify.music"))

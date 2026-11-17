@@ -7,7 +7,10 @@ data class MusicArtworkSource(
     val title: String = "",
     val artist: String = "",
     val album: String = "",
-    val revision: Long = 0L
+    val revision: Long = 0L,
+    val profileId: String = "",
+    val mediaId: String = "",
+    val contextRevision: Long = 0L
 )
 
 data class MusicArtworkPublication(
@@ -26,7 +29,10 @@ internal data class MusicArtworkSemanticIdentity(
     val title: String,
     val artist: String,
     val album: String,
-    val artwork: MusicArtworkBitmapIdentity?
+    val artwork: MusicArtworkBitmapIdentity?,
+    val profileId: String = "",
+    val mediaId: String = "",
+    val contextRevision: Long = 0L
 )
 
 internal class MusicArtworkRevisionState {

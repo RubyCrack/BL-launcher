@@ -229,10 +229,11 @@ class MusicManager(
             val displayed = optimisticPlaybackCoordinator.applyOptimism(state.reproduciendo)
             if (displayed == state.reproduciendo) state else state.copy(reproduciendo = displayed)
         },
-        logMetadataTransition = { packageName, publication ->
+        currentProfile = { playbackProfileId }, isCurrentContext = { it.playbackContextRevision == playbackContextRevision && playbackProfileId == profilePrefs.activeProfile },
+        logMetadataTransition = { packageName, state, revision ->
             if (CanBusDiagnosticLogger.isAcceptingEvents) {
                 val token = CanBusDiagnosticLogger.activeSessionToken
-                metadataDiagnostics.event(token, packageName, publication.state, publication.source.revision)?.let {
+                metadataDiagnostics.event(token, packageName, state, revision)?.let {
                     CanBusDiagnosticLogger.log("MUSIC_METADATA elapsedMs=${SystemClock.elapsedRealtime()} $it")
                 }
             }
@@ -942,7 +943,7 @@ class MusicManager(
         statePublisher.publish(
             generation = generation,
             packageName = pkg,
-            state = result.state.copy(playbackContextRevision = playbackContextRevision,
+            state = result.state.copy(playbackContextRevision = revision,
                 mediaId = mediaId.takeIf { snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION }.orEmpty(), nextTrack = nextTrack),
             artwork = result.caratula
         )
@@ -956,6 +957,7 @@ class MusicManager(
         playbackMediaSource = source
         playbackContextRevision++
         optimisticPlaybackCoordinator.onContextChanged()
+        stateBuilder.reset()
         invalidatePerfilCache()
         resetSessionArtwork()
         true

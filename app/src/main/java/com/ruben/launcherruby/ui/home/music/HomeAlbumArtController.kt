@@ -69,6 +69,8 @@ class HomeAlbumArtController(
     private val fallbackLifecycle = HomeAlbumArtFallbackLifecycleState()
     private var visibleArtworkKey: AlbumArtSnapshotKey? = null
     private var visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
+    private var observedProfile = profilePrefs.activeProfile
+    private var minimumContextRevision = 0L
     private var latestPublication = musicManager.artworkPublicationFlow.value
     private var currentPublicationToken: HomeAlbumArtHandoffState.PublicationToken? = null
     private var lastRenderedArtwork: RenderedArtwork? = null
@@ -223,6 +225,9 @@ class HomeAlbumArtController(
     }
 
     fun onMusicPublication(publication: MusicArtworkPublication) {
+        retirePreviousProfile()
+        if (publication.source.profileId != profilePrefs.activeProfile ||
+            publication.source.contextRevision < minimumContextRevision) return
         ensureBackdropHostListener()
         val key = snapshotKeyFor(publication)
         val renderSignature = HomeAlbumArtRenderSignature(
@@ -265,7 +270,7 @@ class HomeAlbumArtController(
                 visibleOwnership = visibleArtworkOwnership,
                 nextUsesRadioIcon = usesRadioIcon
             )
-        if (clearedVisible) clearVisibleArtwork(clearBackdrop = usesRadioIcon)
+        if (clearedVisible) clearVisibleArtwork(clearBackdrop = usesRadioIcon, notifyVinyl = publication.artwork == null)
 
         if (usesRadioIcon) {
             asyncCoordinator.cancelSnapshotRead()
@@ -306,7 +311,22 @@ class HomeAlbumArtController(
         }
     }
 
+    private fun retirePreviousProfile() {
+        if (observedProfile != profilePrefs.activeProfile) {
+            observedProfile = profilePrefs.activeProfile
+            minimumContextRevision = maxOf(minimumContextRevision, latestPublication.source.contextRevision + 1)
+            asyncCoordinator.cancelSnapshotRead()
+            asyncCoordinator.cancelRadioIcon()
+            asyncCoordinator.cancelFallback()
+            handoffState.invalidateSnapshotRequests()
+            visualEffectsController.cancelPalette()
+            paletteController.clearArtworkThemeColors()
+            clearVisibleArtwork(clearBackdrop = true)
+        }
+    }
+
     fun onActiveProfileChanged() {
+        retirePreviousProfile()
         suppressArtworkThemeColorForCurrentArtwork()
         onMusicPublication(musicManager.artworkPublicationFlow.value)
         refreshBackdropPresentation()
@@ -329,7 +349,7 @@ class HomeAlbumArtController(
             bitmapGeneration = bitmap.generationId,
             esCaratulaParaPalette = publication.state.esCaratulaParaPalette
         )
-        if (renderedArtwork == lastRenderedArtwork) {
+        if (renderedArtwork == lastRenderedArtwork && acceptedArtworkTracks.belongsTo(publication.source)) {
             asyncCoordinator.cancelFallback()
             asyncCoordinator.cancelSnapshotRead()
             handoffState.onRealArtwork()
@@ -490,7 +510,7 @@ class HomeAlbumArtController(
         isRealArtwork: Boolean = true,
         isNewTrack: Boolean = false
     ) {
-        if (!handoffState.isCurrent(token)) return
+        if (key.profileId != profilePrefs.activeProfile || !handoffState.isCurrent(token)) return
         if (!isRealArtwork || !state.esCaratulaParaPalette) {
             paletteController.clearArtworkThemeColors()
         }
@@ -538,7 +558,7 @@ class HomeAlbumArtController(
             key = key,
             canDeliver = {
                 val token = currentPublicationToken
-                token != null && !isActivityDestroyed() &&
+                token != null && key.profileId == profilePrefs.activeProfile && !isActivityDestroyed() &&
                     handoffState.accepts(request) && handoffState.isCurrent(token)
             }
         ) { cached ->
@@ -571,7 +591,7 @@ class HomeAlbumArtController(
         asyncCoordinator.requestRadioIcon(
             request = request,
             canDeliver = {
-                !isActivityDestroyed() && handoffState.isCurrent(token) &&
+                key.profileId == profilePrefs.activeProfile && !isActivityDestroyed() && handoffState.isCurrent(token) &&
                     handoffState.activeKey == key && latestPublication.state.esRadio
             }
         ) { icon ->
@@ -606,7 +626,7 @@ class HomeAlbumArtController(
             canDeliver = {
                 val keepVisibleWhilePaused = hasCurrentTrackArtwork() &&
                     latestPublication.state.playbackStatus == PlaybackStatus.PAUSED
-                fallbackLifecycle.canDeliver && !isActivityDestroyed() && !keepVisibleWhilePaused
+                fallbackLifecycle.canDeliver && latestPublication.source.profileId == profilePrefs.activeProfile && !isActivityDestroyed() && !keepVisibleWhilePaused
             }
         ) { aplicarPlaceholderMusica() }
     }
@@ -627,9 +647,10 @@ class HomeAlbumArtController(
         clearVisualEffectsAndApplyStaticGradient()
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         backdropController.onFallback()
+        vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
     }
 
-    private fun clearVisibleArtwork(clearBackdrop: Boolean) {
+    private fun clearVisibleArtwork(clearBackdrop: Boolean, notifyVinyl: Boolean = true) {
         albumTransition.cancel()
         hasVisibleAlbumArt = false
         visibleArtworkKey = null
@@ -643,7 +664,7 @@ class HomeAlbumArtController(
         } else {
             backdropController.reapplyPresentation()
         }
-        vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
+        if (notifyVinyl) vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
     }
 
     private fun refreshBackdropPresentation() {
@@ -667,6 +688,7 @@ class HomeAlbumArtController(
     }
 
     private fun currentRealArtwork(): Bitmap? {
+        if (latestPublication.source.profileId != profilePrefs.activeProfile) return null
         val bitmap = latestPublication.artwork ?: return null
         val rendered = lastRenderedArtwork ?: return null
         return bitmap.takeIf {
@@ -676,7 +698,7 @@ class HomeAlbumArtController(
     }
 
     private fun snapshotKeyFor(publication: MusicArtworkPublication): AlbumArtSnapshotKey {
-        val profileId = profilePrefs.activeProfile
+        val profileId = publication.source.profileId
         val packageName = publication.source.packageName.ifBlank {
             profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, "")
         }
@@ -688,7 +710,7 @@ class HomeAlbumArtController(
         state: MusicManager.MusicState,
         bitmap: Bitmap
     ) {
-        if (!state.esCaratulaParaPalette || !key.isValid) return
+        if (key.profileId != profilePrefs.activeProfile || !state.esCaratulaParaPalette || !key.isValid) return
         val write = HomeAlbumArtSnapshotWrite(
             key = key,
             bitmapIdentity = System.identityHashCode(bitmap),
@@ -705,7 +727,7 @@ class HomeAlbumArtController(
             identity = artworkIdentity(bitmap),
             produce = { HomePaletteExtractor.extract(bitmap) },
             canDeliver = {
-                !isActivityDestroyed() &&
+                !isActivityDestroyed() && key.profileId == profilePrefs.activeProfile &&
                     snapshotKeyFor(latestPublication) == key &&
                     latestPublication.source.trackIdentity() == track &&
                     latestPublication.state.esCaratulaParaPalette &&
