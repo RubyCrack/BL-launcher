@@ -53,6 +53,7 @@ class HomeAlbumArtPublicationTest {
     private lateinit var cache: HomePrefsCache
     private val appliedColors = mutableListOf<Int>()
     private val vinylPort = RecordingVinylPort()
+    private var vinylNow = 0L
 
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -67,7 +68,7 @@ class HomeAlbumArtPublicationTest {
         manager = MusicManager(context, prefs)
         vinyl = HomeVinylController(vinylPort, { true },
             { MusicManager.MusicState(reproduciendo = true, duracion = 10_000L, playbackStatus = PlaybackStatus.PLAYING, playbackSpeed = 1f) },
-            { 0L }, { true }, nowMs = { 9_500L })
+            { true }, nowMs = { vinylNow })
         controller = HomeAlbumArtController(context, scope, cache, prefs, views, manager, vinyl,
             { false }, { false }, {}, {}, appliedColors::add, {}, { Color.WHITE },
             decorativeEffectsAllowed = { false }, backdropTransitionAllowed = { false })
@@ -136,7 +137,9 @@ class HomeAlbumArtPublicationTest {
         vinyl.onResume()
         vinylPort.frame!!()
         controller.onMusicPublication(first.copy(source = first.source.copy(mediaId = "two", revision = 3)))
-        assertEquals(1, vinylPort.handoffs)
+        vinylNow += 300L
+        vinylPort.frame!!()
+        assertTrue(vinylPort.rotation > 2f)
     }
 
     @Test fun artworkRefreshOfSameTrackDoesNotTriggerAnotherVinylHandoff() {
@@ -145,10 +148,14 @@ class HomeAlbumArtPublicationTest {
         val updated = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
         try {
             controller.onMusicPublication(publication("A", 2, PlaybackStatus.PLAYING, updated))
-            assertEquals(0, vinylPort.handoffs)
+            vinylNow += 50L
+            vinylPort.frame!!()
+            assertEquals(1f, vinylPort.rotation, 0.001f)
 
             controller.onMusicPublication(publication("B", 3, PlaybackStatus.PLAYING, updated))
-            assertEquals(1, vinylPort.handoffs)
+            vinylNow += 300L
+            vinylPort.frame!!()
+            assertTrue(vinylPort.rotation > 3f)
         } finally {
             controller.onDestroy()
             updated.recycle()
@@ -237,9 +244,9 @@ class HomeAlbumArtPublicationTest {
     }
 
     private class RecordingVinylPort : HomeVinylPort {
-        var handoffs = 0
         var frame: (() -> Long?)? = null
         private val work = object : HomeVinylWork { override fun cancel() = Unit }
+        val rotation get() = card.rotation
         private val card = object : HomeVinylCard {
             override val isRenderingVisible = true
             override fun setCircularRadius() = Unit
@@ -250,10 +257,6 @@ class HomeAlbumArtPublicationTest {
         override fun observeRenderingVisibility(onChanged: (Boolean) -> Unit) = work
         override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork {
             frame = onFrame
-            return work
-        }
-        override fun scheduleHandoff(delayMs: Long, onExpired: () -> Unit): HomeVinylWork {
-            handoffs++
             return work
         }
     }

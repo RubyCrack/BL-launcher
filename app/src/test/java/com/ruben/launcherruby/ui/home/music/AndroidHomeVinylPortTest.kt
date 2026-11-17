@@ -24,7 +24,7 @@ class AndroidHomeVinylPortTest {
         val card = AlbumArtCardView(context).apply { radius = 16f }
         val artwork = ImageView(context)
         val port = AndroidHomeVinylPort(owner.lifecycleScope, { card }, { artwork })
-        val controller = HomeVinylController(port, { true }, { null }, { 0L }, { true })
+        val controller = HomeVinylController(port, { true }, { null }, { true })
         controller.onNewAlbumArt(true, true)
         card.layout(0, 0, 100, 100)
         assertEquals(50f, card.radius, 0.001f)

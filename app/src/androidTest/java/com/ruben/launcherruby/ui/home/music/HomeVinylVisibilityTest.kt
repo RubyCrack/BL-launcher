@@ -55,7 +55,6 @@ class HomeVinylVisibilityTest {
                 port = AndroidHomeVinylPort(scope, { card }, { artwork }),
                 vinylEnabled = { vinylEnabled },
                 stateProvider = { MusicManager.MusicState(reproduciendo = true) },
-                timestampProvider = { SystemClock.elapsedRealtime() },
                 isHostAvailable = { !activity.isFinishing }
             )
         }
@@ -92,7 +91,7 @@ class HomeVinylVisibilityTest {
             controller = HomeVinylController(
                 lifecycleScope = scope, prefsCache = cache, cardProvider = { card }, artworkProvider = { artwork },
                 stateProvider = { MusicManager.MusicState(reproduciendo = true) },
-                timestampProvider = { SystemClock.elapsedRealtime() }, isActivityDestroyed = { false }
+                isActivityDestroyed = { false }
             )
             controller.onNewAlbumArt(hasBitmap = true, isNewTrack = false)
             controller.onResume()

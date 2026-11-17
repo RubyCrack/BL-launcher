@@ -269,8 +269,7 @@ internal class HomeMediaCoordinator {
             prefsCache       = prefsCache,
             cardProvider     = { views.albumCard as? AlbumArtCardView },
             artworkProvider  = { views.imgAlbum },
-            stateProvider    = { musicStateCoordinator.currentState },
-            timestampProvider = { musicStateCoordinator.lastTimestampMs },
+            stateProvider    = { musicManager.state.value },
             isActivityDestroyed = { isHostGone() },
             motionAllowed = ::vinylMotionAllowed
         ).also { vinylControllerRef = it }

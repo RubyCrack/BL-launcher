@@ -382,8 +382,9 @@ class HomeAlbumArtController(
             val transition = TransitionDrawable(arrayOf(oldDrawable, newDrawable))
             transition.isCrossFadeEnabled = true
             views.imgAlbum?.setImageDrawable(transition)
-            transition.startTransition(350)
-            albumTransition.start(transition, newDrawable, 350L)
+            val duration = vinylController.artworkTransitionDurationMs
+            transition.startTransition(duration.toInt())
+            albumTransition.start(transition, newDrawable, duration)
             processArtwork(
                 bitmap = bitmap,
                 state = publication.state,

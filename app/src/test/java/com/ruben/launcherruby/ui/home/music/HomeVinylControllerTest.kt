@@ -8,59 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeVinylControllerTest {
-    @Test
-    fun pausedFramesDoNotExtendTheOriginalEndHoldDeadline() {
-        val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
-        val controller = controller(fake)
-        controller.onResume()
-        fake.nowMs = 9_500L
-        fake.runLatestFrame()
-        fake.nowMs = 9_600L
-        fake.state = fake.state.copy(reproduciendo = false)
-        controller.onMusicStateChanged(fake.state)
-
-        repeat(120) {
-            fake.nowMs += 50L
-            fake.runLatestFrame()
-        }
-
-        assertTrue(fake.spinStopped)
-    }
-
-    @Test
-    fun firstCoverWithoutEndAccelerationDoesNotStartAHandoff() {
-        val fake = FakeVinylPort().apply {
-            state = playingState(duration = 60_000L)
-            nowMs = 5_000L
-            timestampMs = nowMs
-        }
-        val controller = controller(fake)
-        controller.onResume()
-
-        controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-
-        assertTrue(fake.handoffCallbacks.isEmpty())
-    }
-
-    @Test
-    fun artworkRefreshKeepsTheAngleAndDoesNotRenewTheHandoff() {
-        val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
-        val controller = controller(fake)
-        controller.onResume()
-        fake.nowMs = 9_500L
-        fake.runLatestFrame()
-        val angle = fake.card.rotation
-        controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-        fake.state = playingState(duration = 60_000L)
-        fake.timestampMs = fake.nowMs
-        fake.nowMs += 500L
-
-        controller.onNewAlbumArt(hasBitmap = true, isNewTrack = false)
-
-        assertEquals(angle, fake.card.rotation, 0f)
-        assertEquals(1, fake.spinStarts)
-        assertEquals(1, fake.handoffCallbacks.size)
-    }
 
     @Test
     fun reducedMotionKeepsTheVinylCircularWithoutStartingRotation() {
@@ -72,7 +19,6 @@ class HomeVinylControllerTest {
 
         assertEquals(100f, fake.card.radius)
         assertEquals(0, fake.spinStarts)
-        assertTrue(fake.handoffCallbacks.isEmpty())
     }
 
     @Test
@@ -112,7 +58,7 @@ class HomeVinylControllerTest {
     }
 
     @Test
-    fun hidingTargetCancelsSpinAndHandoffAndShowingReplaysState() {
+    fun hidingTargetCancelsSpinAndShowingReplaysState() {
         val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
         val controller = controller(fake)
         controller.onResume()
@@ -125,7 +71,6 @@ class HomeVinylControllerTest {
         fake.setRenderingVisible(false)
 
         assertTrue(fake.latestSpinWork.cancelled)
-        assertTrue(fake.latestHandoffWork.cancelled)
         assertTrue(fake.spinStopped)
         assertEquals(null, staleFrame())
         assertEquals(rotation, fake.card.rotation)
@@ -179,7 +124,6 @@ class HomeVinylControllerTest {
         controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
 
         assertEquals(0, fake.spinStarts)
-        assertTrue(fake.handoffCallbacks.isEmpty())
     }
 
     @Test
@@ -195,24 +139,21 @@ class HomeVinylControllerTest {
 
         assertEquals(1, fake.spinStarts)
         assertTrue(fake.spinStopped)
-        assertTrue(fake.handoffCallbacks.isEmpty())
     }
 
     @Test
-    fun reverseAndSpeedSuppressionCancelSpinAndHandoffImmediately() {
+    fun reverseAndSpeedSuppressionCancelSpinImmediately() {
         val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
         val controller = controller(fake)
         controller.onResume()
         fake.nowMs = 9_500L
         fake.runLatestFrame()
         controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-        assertEquals(1, fake.handoffCallbacks.size)
 
         fake.motionAllowed = false
         controller.onMotionPolicyChanged()
 
         assertTrue(fake.latestSpinWork.cancelled)
-        assertTrue(fake.latestHandoffWork.cancelled)
         assertTrue(fake.spinStopped)
     }
 
@@ -257,7 +198,7 @@ class HomeVinylControllerTest {
     }
 
     @Test
-    fun hotThermalStateCancelsBothKindsOfWork() {
+    fun hotThermalStateCancelsSpin() {
         val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
         val controller = controller(fake)
         controller.onResume()
@@ -268,12 +209,11 @@ class HomeVinylControllerTest {
         controller.setThermalLevel(ThermalLevel.HOT)
 
         assertTrue(fake.latestSpinWork.cancelled)
-        assertTrue(fake.latestHandoffWork.cancelled)
         assertTrue(fake.spinStopped)
     }
 
     @Test
-    fun destroyIsTerminalAndStaleFrameOrHandoffCannotTouchTheCard() {
+    fun destroyIsTerminalAndStaleFrameCannotTouchTheCard() {
         val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
         val controller = controller(fake)
         controller.onResume()
@@ -282,11 +222,9 @@ class HomeVinylControllerTest {
         controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
         val rotationAtDestroy = fake.card.rotation
         val staleFrame = fake.spinCallbacks.single()
-        val staleHandoff = fake.handoffCallbacks.single()
 
         controller.onDestroy()
         staleFrame.invoke()
-        staleHandoff.invoke()
         controller.onResume()
         controller.onMusicStateChanged(playingState())
 
@@ -346,14 +284,12 @@ class HomeVinylControllerTest {
         fake.runLatestFrame()
         controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
         val staleFrame = fake.spinCallbacks.single()
-        val staleHandoff = fake.handoffCallbacks.single()
 
         controller.onPause()
         controller.onResume()
         val newRotation = fake.card.rotation
         fake.nowMs += 50L
         staleFrame.invoke()
-        staleHandoff.invoke()
         fake.spinWorks.first().complete()
 
         assertEquals(2, fake.spinStarts)
@@ -362,64 +298,7 @@ class HomeVinylControllerTest {
     }
 
     @Test
-    fun allowedFrameKeepsNormalHoldAndSpeedSmoothing() {
-        val fake = FakeVinylPort().apply {
-            state = playingState(duration = 10_000L)
-            nowMs = 9_500L
-        }
-        val controller = controller(fake)
-        controller.onResume()
-        fake.nowMs = 9_550L
-
-        fake.runLatestFrame()
-        controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-
-        assertTrue(fake.card.rotation > 1f)
-        assertEquals(1, fake.handoffCallbacks.size)
-        assertEquals(3_000L, fake.latestHandoffDelayMs)
-    }
-
-    @Test
-    fun synchronousHandoffCompletionIsNotRetained() {
-        val fake = FakeVinylPort().apply {
-            state = playingState(duration = 10_000L)
-            finishHandoffSynchronously = true
-        }
-        val controller = controller(fake)
-        controller.onResume()
-        fake.nowMs = 9_500L
-        fake.runLatestFrame()
-
-        controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-
-        assertTrue(fake.latestHandoffWork.cancelled)
-    }
-
-    @Test
-    fun oldHandoffCannotChangeTheSpeedOfANewArtworkTransition() {
-        fun nextRotation(deliverStale: Boolean): Float {
-            val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
-            val controller = controller(fake)
-            controller.onResume()
-            fake.nowMs = 9_500L
-            fake.runLatestFrame()
-            controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-            val oldExpiry = fake.handoffCallbacks.single()
-            controller.onPause()
-            fake.state = playingState(duration = 60_000L)
-            fake.timestampMs = fake.nowMs
-            controller.onResume()
-            controller.onNewAlbumArt(hasBitmap = true, isNewTrack = true)
-            if (deliverStale) oldExpiry()
-            fake.nowMs += 50L
-            fake.runLatestFrame()
-            return fake.card.rotation
-        }
-        assertEquals(nextRotation(false), nextRotation(true), 0.0001f)
-    }
-
-    @Test
-    fun unsafeFrameCancelsPendingHandoffAsWellAsSpin() {
+    fun unsafeFrameStopsSpin() {
         val fake = FakeVinylPort().apply { state = playingState(duration = 10_000L) }
         val controller = controller(fake)
         controller.onResume()
@@ -430,13 +309,12 @@ class HomeVinylControllerTest {
 
         fake.runLatestFrame()
 
-        assertTrue(fake.latestHandoffWork.cancelled)
         assertTrue(fake.spinStopped)
     }
 
     @Test
     fun resumedFirstFrameUsesFreshTimestampAndWarmBudget() {
-        val fake = FakeVinylPort().apply { nowMs = 100_000L; timestampMs = nowMs }
+        val fake = FakeVinylPort().apply { nowMs = 100_000L }
         val controller = controller(fake)
         controller.setThermalLevel(ThermalLevel.WARM)
         controller.onResume()
@@ -461,19 +339,6 @@ class HomeVinylControllerTest {
         assertEquals(5f, fake.card.rotation, 0.001f)
     }
 
-    @Test fun playbackSpeedAndSourceTimestampControlEndAcceleration() {
-        val fake = FakeVinylPort().apply {
-            nowMs = 10_000L
-            timestampMs = nowMs
-            state = playingState(20_000L).copy(posicion = 1_000L, positionUpdatedAtMs = 1_000L, playbackSpeed = 2f)
-        }
-        val controller = controller(fake)
-        controller.onResume()
-        fake.nowMs += 50L
-        fake.runLatestFrame()
-        assertTrue(fake.card.rotation > 1f)
-    }
-
     @Test fun missingArtworkStopsAndLaterArtworkRestartsPlayback() {
         val fake = FakeVinylPort()
         val controller = controller(fake)
@@ -486,11 +351,127 @@ class HomeVinylControllerTest {
         assertFalse(fake.spinStopped)
     }
 
+    @Test fun handoffPulseRisesAndReturnsAtExpectedTimes() {
+        val fake = FakeVinylPort().apply { state = playingState(300_000L) }
+        val controller = controller(fake)
+        controller.onResume()
+        fake.nowMs = 999L
+        fake.runLatestFrame()
+        fake.nowMs = 1_000L
+        controller.onNewAlbumArt(true, true)
+        fun speedAt(time: Long): Float {
+            val sample = time.coerceAtLeast(1L)
+            fake.nowMs = 1_000L + sample - 1
+            fake.runLatestFrame()
+            val before = fake.card.rotation
+            fake.nowMs = 1_000L + sample
+            fake.runLatestFrame()
+            return (fake.card.rotation - before) / 0.02f
+        }
+        assertEquals(1f, speedAt(0), 0.01f)
+        assertEquals(1.5f, speedAt(150), 0.01f)
+        assertEquals(2f, speedAt(300), 0.01f)
+        assertEquals(1.5f, speedAt(650), 0.01f)
+        assertEquals(1f, speedAt(1000), 0.01f)
+    }
+
+    @Test fun repeatedHandoffStartsAtCurrentSpeedWithoutRestartingLoop() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        controller.onResume()
+        controller.onNewAlbumArt(true, true)
+        fake.nowMs = 150
+        controller.onNewAlbumArt(true, true)
+        fake.nowMs = 151
+        fake.runLatestFrame()
+        val before = fake.card.rotation
+        fake.nowMs = 152
+        fake.runLatestFrame()
+        assertEquals(1.5f, (fake.card.rotation - before) / 0.02f, 0.02f)
+        assertEquals(1, fake.spinStarts)
+    }
+
+    @Test fun repeatedHandoffDuringReturnKeepsCurrentSpeed() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        controller.onResume()
+        controller.onNewAlbumArt(true, true)
+        fake.nowMs = 650L
+        controller.onNewAlbumArt(true, true)
+        fake.runLatestFrame()
+        val before = fake.card.rotation
+        fake.nowMs++
+        fake.runLatestFrame()
+        assertEquals(1.5f, (fake.card.rotation - before) / 0.02f, 0.02f)
+        assertEquals(1, fake.spinStarts)
+    }
+
+    @Test fun sameTrackRefreshDoesNotExtendPulse() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        controller.onResume()
+        controller.onNewAlbumArt(true, true)
+        fake.nowMs = 650L
+        controller.onNewAlbumArt(true, false)
+        fake.nowMs = 999L
+        fake.runLatestFrame()
+        val before = fake.card.rotation
+        fake.nowMs = 1000L
+        fake.runLatestFrame()
+        assertEquals(1f, (fake.card.rotation - before) / 0.02f, 0.01f)
+    }
+
+    @Test fun playbackPauseCancelsPulseAndResumesAtBaseSpeed() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        controller.onResume()
+        controller.onNewAlbumArt(true, true)
+        fake.nowMs = 150
+        fake.state = fake.state.copy(reproduciendo = false)
+        controller.onMusicStateChanged(fake.state)
+        assertTrue(fake.spinStopped)
+        fake.state = playingState()
+        controller.onMusicStateChanged(fake.state)
+        fake.nowMs += 50
+        fake.runLatestFrame()
+        assertEquals(1f, fake.card.rotation, 0.001f)
+    }
+
+    @Test fun firstCoverAndPlaceholderRecoveryDoNotPulse() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        controller.onNewAlbumArt(false, false)
+        controller.onResume()
+        controller.onNewAlbumArt(true, true)
+        fake.nowMs += 50
+        fake.runLatestFrame()
+        assertEquals(1f, fake.card.rotation, 0.001f)
+    }
+
+    @Test fun transitionDurationRequiresEligibleExistingArtwork() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        assertEquals(350L, controller.artworkTransitionDurationMs)
+        controller.onResume()
+        assertEquals(600L, controller.artworkTransitionDurationMs)
+        fake.state = fake.state.copy(reproduciendo = false)
+        assertEquals(350L, controller.artworkTransitionDurationMs)
+        fake.state = playingState()
+        controller.onNewAlbumArt(false, false)
+        assertEquals(350L, controller.artworkTransitionDurationMs)
+        controller.onNewAlbumArt(true, false)
+        assertEquals(600L, controller.artworkTransitionDurationMs)
+        fake.motionAllowed = false
+        assertEquals(350L, controller.artworkTransitionDurationMs)
+        fake.motionAllowed = true
+        fake.card.isRenderingVisible = false
+        assertEquals(350L, controller.artworkTransitionDurationMs)
+    }
+
     private fun controller(fake: FakeVinylPort) = HomeVinylController(
         port = fake,
         vinylEnabled = { fake.vinylEnabled },
         stateProvider = { fake.state },
-        timestampProvider = { fake.timestampMs },
         isHostAvailable = { fake.hostAvailable },
         motionAllowed = { fake.motionAllowed },
         nowMs = { fake.nowMs }
@@ -508,21 +489,15 @@ class HomeVinylControllerTest {
         var card = FakeCard()
         var availableCard: HomeVinylCard? = card
         var state = MusicManager.MusicState(reproduciendo = true, duracion = 20_000L, playbackStatus = com.ruben.launcherruby.features.music.policy.PlaybackStatus.PLAYING, playbackSpeed = 1f)
-        var timestampMs = 0L
         var nowMs = 0L
         var hostAvailable = true
         var motionAllowed = true
         var vinylEnabled = true
         var spinStarts = 0
         var finishSpinSynchronously = false
-        var finishHandoffSynchronously = false
-        var latestHandoffDelayMs = 0L
         val spinCallbacks = mutableListOf<() -> Long?>()
-        val handoffCallbacks = mutableListOf<() -> Unit>()
         val spinWorks = mutableListOf<FakeWork>()
-        val handoffWorks = mutableListOf<FakeWork>()
         val latestSpinWork get() = spinWorks.last()
-        val latestHandoffWork get() = handoffWorks.last()
         val spinStopped get() = spinWorks.none { !it.cancelled && !it.completed }
 
         var visibilityCallback: ((Boolean) -> Unit)? = null
@@ -544,15 +519,6 @@ class HomeVinylControllerTest {
             return FakeWork(onFinished).also {
                 spinWorks += it
                 if (finishSpinSynchronously) it.complete()
-            }
-        }
-
-        override fun scheduleHandoff(delayMs: Long, onExpired: () -> Unit): HomeVinylWork {
-            latestHandoffDelayMs = delayMs
-            handoffCallbacks += onExpired
-            return FakeWork {}.also {
-                handoffWorks += it
-                if (finishHandoffSynchronously) onExpired()
             }
         }
 
