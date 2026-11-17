@@ -60,7 +60,10 @@ class HomeVinylVisibilityTest {
             )
         }
         await { card.isAttachedToWindow && card.isShown }
-        instrumentation.runOnMainSync { controller.onResume() }
+        instrumentation.runOnMainSync {
+            controller.onNewAlbumArt(hasBitmap = true, isNewTrack = false)
+            controller.onResume()
+        }
         assertRotationAdvances()
     }
 
@@ -91,6 +94,7 @@ class HomeVinylVisibilityTest {
                 stateProvider = { MusicManager.MusicState(reproduciendo = true) },
                 timestampProvider = { SystemClock.elapsedRealtime() }, isActivityDestroyed = { false }
             )
+            controller.onNewAlbumArt(hasBitmap = true, isNewTrack = false)
             controller.onResume()
         }
         for (mode in listOf(MotionSettingsManager.MODE_OFF, MotionSettingsManager.MODE_LOW)) {

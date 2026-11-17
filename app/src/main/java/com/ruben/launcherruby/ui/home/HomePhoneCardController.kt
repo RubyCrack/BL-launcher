@@ -51,7 +51,8 @@ class HomePhoneCardController(
             if (shouldAnimate) background.reanudarAnimador() else background.pausarAnimador()
         }
     },
-    private val isHostAlive: () -> Boolean = { true }
+    private val isHostAlive: () -> Boolean = { true },
+    private val showMusicWidget: () -> Boolean = { true }
 ) {
     private var job: Job? = null
     private var generation = 0L
@@ -138,20 +139,29 @@ class HomePhoneCardController(
         setBackgroundAnimation(false)
     }
 
+    fun refreshVisibility() {
+        updateMusicVisibility(phoneWidgetProvider())
+        onVisibilityChanged()
+    }
+
+    private fun updateMusicVisibility(phone: View?) {
+        musicWidgetProvider()?.visibility = if (showMusicWidget() && (phone == null || !lastState.visible)) View.VISIBLE else View.GONE
+    }
+
     private fun render(state: CallCardState) {
         lastState = state
-        val phone = phoneWidgetProvider() ?: return // este modo no tiene phone card
+        val phone = phoneWidgetProvider()
+        updateMusicVisibility(phone)
+        if (phone == null) { onVisibilityChanged(); return }
 
         if (!state.visible) {
             phone.visibility = View.GONE
             setBackgroundAnimation(false)
-            musicWidgetProvider()?.visibility = View.VISIBLE
             onVisibilityChanged()
             return
         }
 
         // Hay llamada: la card sustituye a la musica.
-        musicWidgetProvider()?.visibility = View.GONE
 
         statusProvider()?.text = when (state.mode) {
             CallCardMode.INCOMING -> "Llamada entrante"

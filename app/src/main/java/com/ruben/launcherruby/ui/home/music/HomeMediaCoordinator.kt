@@ -116,8 +116,6 @@ internal class HomeMediaCoordinator {
             state.collectLatest { publication ->
                 if (detached) return@collectLatest
                 albumArtController.onMusicPublication(publication)
-                if (output?.dashboardType?.invoke() == "card") (views.btnPlayPause as? android.widget.ImageView)?.imageTintList =
-                    android.content.res.ColorStateList.valueOf(android.graphics.Color.BLACK)
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.features.music.policy.PlaybackPositionEstimator
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import kotlinx.coroutines.Job
@@ -57,6 +58,7 @@ class HomeVinylController(
         timestampProvider, { !isActivityDestroyed() }, { prefsCache.motion.ambient && motionAllowed() }
     )
 
+    private var hasArtwork = false
     private var resumed = false
     private var destroyed = false
     private var thermalLevel = ThermalLevel.NORMAL
@@ -111,12 +113,15 @@ class HomeVinylController(
 
     fun onMusicStateChanged(state: MusicManager.MusicState) {
         if (destroyed) return
+        if (state.esRadio) stopMotion(clearHolds = true, resetRotation = true)
         extendHoldAfterPause(state)
         updateEffect(shouldSpin(state))
     }
 
     fun onNewAlbumArt(hasBitmap: Boolean, isNewTrack: Boolean) {
         if (destroyed) return
+        hasArtwork = hasBitmap
+        if (!hasBitmap) stopMotion(clearHolds = true, resetRotation = true)
         if (hasBitmap && isNewTrack && allowsAnimation()) maintainArtworkMomentum()
         val state = stateProvider()
         state?.let(::extendHoldAfterPause)
@@ -243,7 +248,7 @@ class HomeVinylController(
 
     private fun shouldSpin(state: MusicManager.MusicState): Boolean {
         val now = nowMs()
-        return state.reproduciendo || now < vinylEndHoldUntilMs || now < vinylSpeedHoldUntilMs
+        return hasArtwork && !state.esRadio && (state.reproduciendo || now < vinylEndHoldUntilMs || now < vinylSpeedHoldUntilMs)
     }
 
     private fun extendHoldAfterPause(state: MusicManager.MusicState) {
@@ -259,8 +264,8 @@ class HomeVinylController(
 
     private fun updateSpeed(state: MusicManager.MusicState) {
         val now = nowMs()
-        val position = if (state.duracion <= 0L) 0L else
-            (state.posicion + now - timestampProvider()).coerceIn(0L, state.duracion)
+        val position = PlaybackPositionEstimator.estimate(state.posicion, state.duracion, state.playbackStatus,
+            state.playbackSpeed, state.positionUpdatedAtMs, timestampProvider(), now)
         if (!state.reproduciendo || state.duracion <= 0L) {
             if (now >= vinylSpeedHoldUntilMs && now >= vinylEndHoldUntilMs) setTargetSpeed(NORMAL_SPEED)
             return

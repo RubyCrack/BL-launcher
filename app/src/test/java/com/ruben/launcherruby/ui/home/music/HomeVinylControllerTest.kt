@@ -461,6 +461,31 @@ class HomeVinylControllerTest {
         assertEquals(5f, fake.card.rotation, 0.001f)
     }
 
+    @Test fun playbackSpeedAndSourceTimestampControlEndAcceleration() {
+        val fake = FakeVinylPort().apply {
+            nowMs = 10_000L
+            timestampMs = nowMs
+            state = playingState(20_000L).copy(posicion = 1_000L, positionUpdatedAtMs = 1_000L, playbackSpeed = 2f)
+        }
+        val controller = controller(fake)
+        controller.onResume()
+        fake.nowMs += 50L
+        fake.runLatestFrame()
+        assertTrue(fake.card.rotation > 1f)
+    }
+
+    @Test fun missingArtworkStopsAndLaterArtworkRestartsPlayback() {
+        val fake = FakeVinylPort()
+        val controller = controller(fake)
+        controller.onResume()
+        fake.card.rotation = 45f
+        controller.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
+        assertTrue(fake.spinStopped)
+        assertEquals(0f, fake.card.rotation, 0f)
+        controller.onNewAlbumArt(hasBitmap = true, isNewTrack = false)
+        assertFalse(fake.spinStopped)
+    }
+
     private fun controller(fake: FakeVinylPort) = HomeVinylController(
         port = fake,
         vinylEnabled = { fake.vinylEnabled },
@@ -469,18 +494,20 @@ class HomeVinylControllerTest {
         isHostAvailable = { fake.hostAvailable },
         motionAllowed = { fake.motionAllowed },
         nowMs = { fake.nowMs }
-    )
+    ).also { it.onNewAlbumArt(hasBitmap = true, isNewTrack = false) }
 
     private fun playingState(duration: Long = 20_000L) = MusicManager.MusicState(
         reproduciendo = true,
         duracion = duration,
-        posicion = 0L
+        posicion = 0L,
+        playbackStatus = com.ruben.launcherruby.features.music.policy.PlaybackStatus.PLAYING,
+        playbackSpeed = 1f
     )
 
     private class FakeVinylPort : HomeVinylPort {
         var card = FakeCard()
         var availableCard: HomeVinylCard? = card
-        var state = MusicManager.MusicState(reproduciendo = true, duracion = 20_000L)
+        var state = MusicManager.MusicState(reproduciendo = true, duracion = 20_000L, playbackStatus = com.ruben.launcherruby.features.music.policy.PlaybackStatus.PLAYING, playbackSpeed = 1f)
         var timestampMs = 0L
         var nowMs = 0L
         var hostAvailable = true

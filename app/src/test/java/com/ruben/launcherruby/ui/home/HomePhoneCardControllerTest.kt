@@ -25,6 +25,36 @@ import org.junit.Test
 import kotlin.coroutines.CoroutineContext
 
 class HomePhoneCardControllerTest {
+    @Test fun disabledMusicStaysHiddenAcrossCallsAndPreferenceRefresh() {
+        val phone = io.mockk.mockk<android.view.View>(relaxed = true)
+        val music = io.mockk.mockk<android.view.View>(relaxed = true)
+        val visibility = mutableListOf<Int>()
+        io.mockk.every { music.visibility = any() } answers { visibility += firstArg<Int>() }
+        val calls = MutableStateFlow(hidden())
+        var enabled = false
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val controller = HomePhoneCardController(
+            phoneWidgetProvider = { phone }, musicWidgetProvider = { music }, animatedBgProvider = { null },
+            statusProvider = { null }, primaryProvider = { null }, secondaryProvider = { null },
+            themeNameProvider = { null }, motionAmbientProvider = { false },
+            thermalLevelProvider = { ThermalLevel.NORMAL }, motionSuppressedBySpeedProvider = { false },
+            callStates = { calls }, showMusicWidget = { enabled }
+        )
+        try {
+            controller.refreshVisibility()
+            controller.start(scope)
+            calls.value = active()
+            calls.value = hidden()
+            controller.refreshVisibility()
+            assertTrue(visibility.all { it == android.view.View.GONE })
+            enabled = true
+            controller.refreshVisibility()
+            assertEquals(android.view.View.VISIBLE, visibility.last())
+            calls.value = active()
+            assertEquals(android.view.View.GONE, visibility.last())
+        } finally { scope.cancel() }
+    }
+
     @Test fun unrelatedBluetoothUpdatesDoNotRenderTheSameCallState() {
         val snapshots = MutableStateFlow(JancarBluetoothClient.BtSnapshot(callStatus = 0))
         withFixture(Fixture(source = {

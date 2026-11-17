@@ -50,6 +50,8 @@ class HomePrefsCache(
         private set
     var reduceMotionWhileDriving = Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         private set
+    var showMusicWidget = true
+        private set
     var vinylEffect = Prefs.Default.VINYL_EFFECT
         private set
     var formatoHora = Prefs.Default.FORMATO_HORA
@@ -109,6 +111,7 @@ class HomePrefsCache(
         reduceMotionWhileDriving = profilePrefs.getBoolean(
             Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
         )
+        showMusicWidget = profilePrefs.getBoolean(Prefs.Key.SHOW_MUSIC_WIDGET, true)
         vinylEffect = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
         formatoHora = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)
         velocidadEsKm = profilePrefs.getString(Prefs.Key.UNIDAD_VEL, Prefs.Default.UNIDAD_VEL) == "km"

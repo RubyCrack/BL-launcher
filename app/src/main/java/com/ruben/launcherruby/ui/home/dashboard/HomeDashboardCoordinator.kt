@@ -277,7 +277,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                     (output?.motionSuppressedBySpeed?.invoke() == true)
                 },
                 onVisibilityChanged = { publishFrameMetricsSection() },
-                isHostAlive = { !detached && activity != null && !host.isFinishing && !host.isDestroyed }
+                isHostAlive = { !detached && activity != null && !host.isFinishing && !host.isDestroyed },
+                showMusicWidget = { prefsCache.showMusicWidget }
             )
 
         }.also { phoneCardControllerRef = it }
@@ -494,6 +495,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun applyStaticProfileState() {
+        phoneCardController.refreshVisibility()
         val isClassic = classicDashboard != null
         val safetyActive = (prefsCache.performanceTachoWidget == "safety") || isClassic
         performanceSafetyController.applyMode(
