@@ -7,15 +7,8 @@ import android.view.View
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 
-/**
- * AnimatedGradientView v5.5 — Low-GPU & Zero-Allocation Edition
- *
- * Optimizaciones de rendimiento:
- * - Modo estático (0 FPS): cuando staticPresentation está activo, cancela el Runnable,
- *   compila un LinearGradient inmutable y no realiza repintados en GPU.
- * - Modo música (30 FPS): throttled a 33 ms para suavidad sin sobrecargar el Choreographer.
- * - Tablas trigonométricas precalculadas en init (0 alocaciones en onDraw).
- * - Cero alocaciones de arrays en buildShader() gracias a arrays pre-alocados.
+/** Animated gradient with a 100 ms normal cadence and 90/66/50 ms canvas cadences.
+ * Static presentations have no periodic work but can redraw when their palette or size changes.
  */
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
@@ -46,10 +39,9 @@ class AnimatedGradientView @JvmOverloads constructor(
         private const val NORMAL_DURACION_MS = 30_000L
         private const val NORMAL_MID_STOP = 0.65f
         private const val MUSIC_PANEL_MID_STOP = 0.34f
+        private val sinTable = FloatArray(TABLE_SIZE) { Math.sin(Math.toRadians(it.toDouble())).toFloat() }
+        private val cosTable = FloatArray(TABLE_SIZE) { Math.cos(Math.toRadians(it.toDouble())).toFloat() }
     }
-
-    private val sinTable = FloatArray(TABLE_SIZE)
-    private val cosTable = FloatArray(TABLE_SIZE)
 
     // FIX-E (v5.0): fraccionAnimacion eliminada. indiceTabla se calcula directamente.
     private var indiceTabla  = 0
@@ -90,7 +82,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
             !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) {
             recomputarAnimador()
-            invalidate()
             return@Runnable
         }
 
@@ -122,13 +113,6 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-
-        // Pre-calcular tablas trigonométricas (solo en init, nunca en onDraw)
-        for (i in 0 until TABLE_SIZE) {
-            val rad = Math.toRadians(i.toDouble())
-            sinTable[i] = Math.sin(rad).toFloat()
-            cosTable[i] = Math.cos(rad).toFloat()
-        }
 
         gradientColors = intArrayOf(
             colorPrincipal,
@@ -167,8 +151,10 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (musicPanelPresentation == enabled) return
         musicPanelPresentation = enabled
         updateMiddleStop()
-        buildShader()
-        requestPresentationDraw()
+        if (animadorActivo) {
+            buildShader()
+            requestPresentationDraw()
+        }
     }
 
     /** A static palette cannot be restarted by generic lifecycle or motion callbacks. */
@@ -176,9 +162,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (staticPresentation == enabled) return
         staticPresentation = enabled
         recomputarAnimador()
-        matrizSucia = true
-        buildShader()
-        requestPresentationDraw()
     }
 
     /** Caps only configured palette colors; no extra scrim draw or per-frame work. */
@@ -197,8 +180,11 @@ class AnimatedGradientView @JvmOverloads constructor(
     }
 
     private fun updateEffectiveColors() {
-        colorPrincipal = effectiveColor(sourcePrincipal)
-        colorFondo = effectiveColor(sourceFondo)
+        val principal = effectiveColor(sourcePrincipal)
+        val fondo = effectiveColor(sourceFondo)
+        if (principal == colorPrincipal && fondo == colorFondo) return
+        colorPrincipal = principal
+        colorFondo = fondo
         staticGradientColors[0] = colorPrincipal
         staticGradientColors[1] = colorFondo
         gradientColors[0] = colorPrincipal
@@ -215,8 +201,10 @@ class AnimatedGradientView @JvmOverloads constructor(
         canvasPulse = 0f
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
         actualizarOscilacion()
-        buildShader()
-        requestPresentationDraw()
+        if (animadorActivo) {
+            buildShader()
+            requestPresentationDraw()
+        }
         updateFrameInterval()
     }
 
@@ -258,8 +246,10 @@ class AnimatedGradientView @JvmOverloads constructor(
         updateMiddleStop()
         gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
         actualizarOscilacion()
-        buildShader()
-        requestPresentationDraw()
+        if (animadorActivo) {
+            buildShader()
+            requestPresentationDraw()
+        }
         updateFrameInterval()
     }
 
@@ -279,12 +269,12 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        buildShader()
         recomputarAnimador()
+        if (paint.shader == null) buildShader()
     }
 
     override fun onDetachedFromWindow() {
-        setAnimadorActivo(false)
+        setAnimadorActivo(false, redraw = false)
         paint.shader = null
         super.onDetachedFromWindow()
     }
@@ -361,16 +351,17 @@ class AnimatedGradientView @JvmOverloads constructor(
         )
     }
 
-    private fun setAnimadorActivo(activo: Boolean) {
+    private fun setAnimadorActivo(activo: Boolean, redraw: Boolean = true) {
         if (animadorActivo == activo) return
         animadorActivo = activo
         removeCallbacks(animRunnable)
         if (!activo) frameScheduler.cancel()
-        buildShader()
+        if (redraw) buildShader()
         if (activo) {
             ultimoTickMs = 0L   // primer tick sin salto: la fase continúa desde donde se pausó
             post(animRunnable)
         }
+        if (redraw) requestPresentationDraw()
     }
 
     private fun requestPresentationDraw() {
