@@ -69,7 +69,7 @@ versionCode: 60
 ### 🔄 Fontanería OTA, Caché y Almacenamiento eMMC
 - **Recuperación HTTP 416:** Reinicio único sin cabecera Range conservando bytes parciales ante HTTP 503 transitorio; el descriptor del parcial ejecuta `sync()` ante cancelación o fallo de E/S antes de cerrarse.
 - **Promoción atómica:** La transición de archivo `.part` a `.apk` se blinda contra fallos de `syncDirectory`: si falla la sincronización del directorio, el APK previo permanece intacto y un reintento posterior reutiliza el archivo ya movido sin corromper el instalador.
-- **Poda selectiva:** La limpieza automática conserva parciales y metadatos válidos de versiones recientes mientras elimina APKs obsoletos o corrompidos.
+- **Poda selectiva:** La limpieza automática conserva parciales y metadatos válidos de versiones recientes mientras elimina APKs obsoletos o corrompidos; `OtaUpdater.check` restaura APKs verificados en reposo y `SettingsGeneralController` limpia notificaciones de estado al cambiar de canal.
 
 ### ⚡ Ciclo de Energía MCU (STR), Binders e IPC
 - **Aislamiento por generación:** `powerRevision` invalida transacciones y callbacks iniciados antes del reposo profundo (ACC_OFF), evitando reanudaciones fantasma al despertar.
@@ -92,7 +92,7 @@ versionCode: 60
 ### 🗺️ Sensores, Navegación y Clima Monótono
 - **Fusión de localización sin asignaciones:** Supresión de clonado de `Bundle` OEM GNSS en `LocationFusionAdapter` a 10 Hz y sustitución de objetos `Location` por primitivas en `MapRadarOverlayCoordinator`.
 - **Streaming de radares Overpass:** Lectura plana sin recursión mediante `JsonReader` acotada a 4 MB de memoria para evitar picos en el heap de Dalvik/ART.
-- **Reloj monotónico:** `WeatherManager` y caducidad de velocidad utilizan `SystemClock.elapsedRealtime()` para ser inmunes a saltos de hora civil por red celular o sincronización GPS.
+- **Reloj monotónico:** `WeatherManager` y caducidad de velocidad utilizan `SystemClock.elapsedRealtime()` para ser inmunes a saltos de hora civil por red celular o sincronización GPS, y `WeatherManager` revalida `GPS_ACTIVADO` antes de lanzar o completar peticiones dirigidas por GPS.
 
 ### ⚙️ Ciclo de Vida en Ajustes, SAF y Gestión de Memoria
 - **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned` y `preserveFileName` en `pruneOldLogs`) ancla y preserva los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de o tras una transferencia.
@@ -103,7 +103,7 @@ versionCode: 60
 
 ### 🛡️ Calidad de Código y Métricas
 - **Límites de tamaño:** Todos los ficheros de producción se mantienen ampliamente bajo el techo de 1.000 líneas (`MusicManager.kt` en 943; layouts de Inicio en 896, 912 y 927 líneas).
-- **Consistencia de APIs y ciclo de vida:** Se preservan intactas las APIs públicas, formatos persistidos en disco y políticas `boot_id` sin dependencias externas; `AppsActivity`, `AdminActivity` y `MainActivity` liberan sus `OnClickListener` en `onDestroy()`.
+- **Consistencia de APIs y ciclo de vida:** Se preservan intactas las APIs públicas, formatos persistidos en disco y políticas `boot_id` sin dependencias externas; `ProfilePrefsManager` soporta lectura/escritura explícita por `profileId`, y `AppsActivity`, `AdminActivity` y `MainActivity` liberan sus `OnClickListener` en `onDestroy()`.
 - **Desacople en arquitectura:** Separación modular de pestañas de fondo (`SettingsImageController`) y delegación directa al motor gráfico HWUI de Android eliminando capas estáticas intermedias en `CircularGaugeView`.
 
 </details>
