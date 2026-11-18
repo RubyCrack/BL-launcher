@@ -103,7 +103,7 @@ versionCode: 60
 
 ### 🛡️ Calidad de Código y Métricas
 - **Límites de tamaño:** Todos los ficheros de producción se mantienen ampliamente bajo el techo de 1.000 líneas (`MusicManager.kt` en 943; layouts de Inicio en 896, 912 y 927 líneas).
-- **Consistencia de APIs y ciclo de vida:** Se preservan intactas las APIs públicas, formatos persistidos en disco y políticas `boot_id` sin dependencias externas; `ProfilePrefsManager` soporta lectura/escritura explícita por `profileId`, y `AppsActivity`, `AdminActivity` y `MainActivity` liberan sus `OnClickListener` en `onDestroy()`.
+- **Consistencia de APIs y ciclo de vida:** Se preservan intactas las APIs públicas, formatos persistidos en disco y políticas `boot_id` sin dependencias externas; `ProfilePrefsManager` soporta lectura/escritura explícita por `profileId`, `HomeAutoLaunchController`/`AutoResumeOverlayReturnController` conservan el plazo restante si el overlay de retorno no está disponible sin cancelar prematuramente en `HomeResumeCoordinator`, y `AppsActivity`, `AdminActivity` y `MainActivity` liberan sus `OnClickListener` en `onDestroy()`.
 - **Desacople en arquitectura:** Separación modular de pestañas de fondo (`SettingsImageController`) y delegación directa al motor gráfico HWUI de Android eliminando capas estáticas intermedias en `CircularGaugeView`.
 
 </details>
