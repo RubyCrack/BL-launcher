@@ -81,8 +81,13 @@ class DashboardPreviewCaptureTest {
                     root.findViewById<TextView>(R.id.txtArtistCruise)?.text = "Artista · Álbum"
                     views.musicAnimatedBackground?.setColores(colors.primary, colors.secondary)
                     HomeGraphicsQualityStyler.apply(root, dashboard, quality, colors.accent, allowEntryFeedback = false)
-                    views.tachoViewCard?.isNeonGlowEnabled = quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
-                    (controller as? HomePerformanceDashboardController)?.setMetalGlow(quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON)
+                    val neonEnabled = quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
+                    val metalEnabled = quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON
+                    views.tachoViewCard?.isNeonGlowEnabled = neonEnabled
+                    (controller as? HomePerformanceDashboardController)?.applyVisualEffects(
+                        neon = neonEnabled,
+                        metal = metalEnabled
+                    )
                     root.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
                     root.layout(0, 0, 1280, 720)

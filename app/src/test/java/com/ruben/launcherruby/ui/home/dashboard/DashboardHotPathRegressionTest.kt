@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import android.app.Application
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
@@ -29,6 +30,60 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class DashboardHotPathRegressionTest {
+
+    @Test
+    fun cardAndPerformanceKeepTheLastRpmFromABurst() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val inflater = host.get().layoutInflater
+        val card = ActivityHomeCardBinding.inflate(inflater)
+        val performance = ActivityHomePerformanceBinding.inflate(inflater)
+        val cardController = HomeCardDashboardController(card, HomeViews(), {}, {}, {}, {}, {})
+        val performanceController = HomePerformanceDashboardController(performance, HomeViews(), TripComputer())
+        try {
+            for ((controller, tacho) in listOf(
+                cardController to card.tachoViewCard,
+                performanceController to performance.tachoViewPerformance
+            )) {
+                controller.renderTelemetry(TelemetryUiState(rpm = 1000, rpmText = "1000"), 100L)
+                controller.renderTelemetry(TelemetryUiState(rpm = 2000, rpmText = "2000"), 110L)
+                assertEquals(2000f, field(tacho, "rpmTarget") as Float, 0f)
+            }
+            assertEquals("2000", card.txtRpmCard.text.toString())
+            assertEquals("2000", performance.txtRpmPerf.text.toString())
+        } finally {
+            performanceController.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun performanceReadingsKeepRoundingUnknownValuesAndCacheRefresh() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            val reading = TelemetryUiState(rangeKm = 120, avgConsumption = 5.91f)
+            controller.renderTelemetry(reading, 100L)
+            assertEquals("120 km", binding.txtRangePerf.text.toString())
+            assertEquals("5.9", binding.txtAvgConsPerf.text.toString())
+            controller.renderTelemetry(reading.copy(rpm = 1500, avgConsumption = 5.92f), 140L)
+            assertEquals("5.9", binding.txtAvgConsPerf.text.toString())
+
+            val unknown = TelemetryUiState()
+            controller.renderTelemetry(unknown, 180L)
+            assertEquals("--", binding.txtRangePerf.text.toString())
+            assertEquals("--", binding.txtAvgConsPerf.text.toString())
+            binding.txtRangePerf.text = "stale"
+            binding.txtAvgConsPerf.text = "stale"
+            controller.invalidateTelemetryCache()
+            controller.renderTelemetry(unknown, 220L)
+            assertEquals("--", binding.txtRangePerf.text.toString())
+            assertEquals("--", binding.txtAvgConsPerf.text.toString())
+        } finally {
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
 
     @Test
     fun classicResourcesRemainStoppedWhenHomeRestartsDuringTheSameAccOff() {

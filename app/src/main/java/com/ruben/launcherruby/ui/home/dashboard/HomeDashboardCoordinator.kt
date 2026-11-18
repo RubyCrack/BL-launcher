@@ -572,7 +572,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         views.tachoViewCard?.isNeonGlowEnabled = neon
         views.radioWaveView?.setThermalGlow(thermal)
 
-        perfDashboard?.setMetalGlow(metal)
+        perfDashboard?.applyVisualEffects(neon = neon, metal = metal)
     }
 
     internal fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {

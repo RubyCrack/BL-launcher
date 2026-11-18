@@ -80,19 +80,17 @@ class HomePerformanceDashboardController(
     }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
-        renderTacho(state.rpm, nowMs)
+        binding.tachoViewPerformance.setRpm(state.rpm)
         onTelemetry(state)
     }
 
     override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
 
     override fun invalidateTelemetryCache() {
-        lastTachoUpdateMs = 0L
         cacheBoost = null
         cacheTelemetry = null
         cacheInstCons = null
-        cacheAvgCons = null
-        cacheRange = null
+        hasRenderedFuelReadings = false
         cacheTripDist = null
         cacheTripAvg = null
         cacheTripTime = null
@@ -103,14 +101,14 @@ class HomePerformanceDashboardController(
         renderTrip()
     }
 
-    private var lastTachoUpdateMs = 0L
+    private var hasRenderedFuelReadings = false
+    private var lastRangeKm = 0
+    private var lastAvgConsumptionBits = 0
 
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
     private var cacheInstCons: String? = null
-    private var cacheAvgCons: String? = null
-    private var cacheRange: String? = null
     private var cacheTripDist: String? = null
     private var cacheTripAvg: String? = null
     private var cacheTripTime: String? = null
@@ -156,12 +154,6 @@ class HomePerformanceDashboardController(
         bindGauges()
         renderTripUnitLabels()
         renderTrip()
-    }
-
-    fun renderTacho(rpm: Int, nowMs: Long) {
-        if (nowMs - lastTachoUpdateMs < TACHO_REFRESH_MS) return
-        binding.tachoViewPerformance.setRpm(rpm)
-        lastTachoUpdateMs = nowMs
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
@@ -235,7 +227,8 @@ class HomePerformanceDashboardController(
         binding.gaugeMap.setThermalLevel(level)
     }
 
-    fun setMetalGlow(metal: Boolean) {
+    fun applyVisualEffects(neon: Boolean, metal: Boolean) {
+        binding.tachoViewPerformance.isNeonGlowEnabled = neon
         views.gaugeTurbo?.isMetalGlowEnabled = metal
         views.gaugeCoolant?.isMetalGlowEnabled = metal
         views.gaugeLoad?.isMetalGlowEnabled = metal
@@ -294,18 +287,18 @@ class HomePerformanceDashboardController(
         views.gaugeMap?.setData(map, 0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
 
         // Autonomía (km): dato de CANbus (type-B lo reporta; inst/avg no).
-        val rangeText = HomeTelemetryFormatter.formatRange(state.rangeKm)
-        if (rangeText != cacheRange) {
-            binding.txtRangePerf.text = rangeText
-            cacheRange = rangeText
+        if (!hasRenderedFuelReadings || state.rangeKm != lastRangeKm) {
+            binding.txtRangePerf.setTextIfChanged(HomeTelemetryFormatter.formatRange(state.rangeKm))
+            lastRangeKm = state.rangeKm
         }
 
         // El consumo medio sigue su contrato Torque independiente.
-        val avgText = formatConsumption(state.avgConsumption)
-        if (avgText != cacheAvgCons) {
-            binding.txtAvgConsPerf.text = avgText
-            cacheAvgCons = avgText
+        val avgConsumptionBits = state.avgConsumption.toBits()
+        if (!hasRenderedFuelReadings || avgConsumptionBits != lastAvgConsumptionBits) {
+            binding.txtAvgConsPerf.setTextIfChanged(formatConsumption(state.avgConsumption))
+            lastAvgConsumptionBits = avgConsumptionBits
         }
+        hasRenderedFuelReadings = true
 
         // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
         val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
@@ -371,7 +364,6 @@ class HomePerformanceDashboardController(
     }
 
     private companion object {
-        const val TACHO_REFRESH_MS = 25L
         val COLOR_TEXT_MUTED = "#66FFFFFF".toColorInt()
         val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
         val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()

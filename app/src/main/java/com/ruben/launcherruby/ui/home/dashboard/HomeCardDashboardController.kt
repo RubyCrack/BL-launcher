@@ -52,7 +52,6 @@ class HomeCardDashboardController(
     private var mapSurfaceEnabled = true
     private var cachedRpmText: String? = null
     private var cachedRpmBorderColor: Int? = null
-    private var lastTachoUpdateMs = 0L
     private var weatherState: WeatherUiState? = null
     private var weatherSurfaceAccent: Int? = null
 
@@ -211,10 +210,7 @@ class HomeCardDashboardController(
             binding.rpmWidget.strokeColor = state.rpmBorderColor
             cachedRpmBorderColor = state.rpmBorderColor
         }
-        if (nowMs - lastTachoUpdateMs >= TACHO_REFRESH_MS) {
-            binding.tachoViewCard.setRpm(state.rpm)
-            lastTachoUpdateMs = nowMs
-        }
+        binding.tachoViewCard.setRpm(state.rpm)
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
@@ -230,12 +226,7 @@ class HomeCardDashboardController(
     override fun invalidateTelemetryCache() {
         cachedRpmText = null
         cachedRpmBorderColor = null
-        lastTachoUpdateMs = 0L
         lastRenderedSpeedInKm = null
         renderSpeed(speedSource.speedKmh)
-    }
-
-    private companion object {
-        const val TACHO_REFRESH_MS = 25L
     }
 }

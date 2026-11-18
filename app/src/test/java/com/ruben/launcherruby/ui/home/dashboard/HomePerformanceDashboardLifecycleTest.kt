@@ -75,6 +75,12 @@ class HomePerformanceDashboardLifecycleTest {
             assertTrue(motion.getBoolean(binding.tachoViewPerformance))
             presentation.destroy()
             assertFalse(motion.getBoolean(binding.tachoViewPerformance))
+            presentation.applyVisualEffects(neon = false, metal = false)
+            assertFalse(binding.tachoViewPerformance.isNeonGlowEnabled)
+            assertFalse(binding.gaugeTurbo.isMetalGlowEnabled)
+            presentation.applyVisualEffects(neon = true, metal = true)
+            assertTrue(binding.tachoViewPerformance.isNeonGlowEnabled)
+            assertTrue(binding.gaugeTurbo.isMetalGlowEnabled)
         } finally {
             presentation.destroy()
             owner.pause().stop().destroy()
