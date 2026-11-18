@@ -12,6 +12,7 @@ import io.mockk.spyk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -24,6 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -124,6 +126,51 @@ class MusicSessionSnapshotTest {
             assertSame(current, connection.snapshot.metadata)
         } finally {
             release.countDown()
+            connection.stop()
+            session.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun warmingFailureRecoversWithoutAChangeToTheActiveSessionList() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = RuntimeEnvironment.getApplication()
+        val session = MediaSession(context, "warming retry")
+        val remote = spyk(MediaController(context, session.sessionToken))
+        val reads = AtomicInteger()
+        every { remote.playbackState } answers {
+            if (reads.incrementAndGet() == 1) error("First read failed")
+            null
+        }
+        var observedEmptySelection = false
+        val connection = MusicSessionConnectionController(
+            context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
+            selectController = {
+                if (it.isEmpty()) observedEmptySelection = true
+                it.firstOrNull()
+            },
+            onControllerChanged = {}, onMetadataChanged = {}, onPlaybackChanged = {}, onQueueChanged = {},
+            onShuffleChanged = {}, onRepeatChanged = {}, registerNative = { _, _ -> }, registerCompat = { _, _ -> }
+        )
+        try {
+            connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
+                .invoke(connection, listOf(remote))
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!observedEmptySelection && System.nanoTime() < deadline) {
+                runCurrent()
+                if (!observedEmptySelection) Thread.sleep(5)
+            }
+            assertTrue(observedEmptySelection)
+            assertNull(connection.activeController)
+
+            advanceTimeBy(1_001L)
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (connection.activeController == null && System.nanoTime() < deadline) {
+                runCurrent()
+                if (connection.activeController == null) Thread.sleep(5)
+            }
+            assertSame(remote, connection.activeController)
+        } finally {
             connection.stop()
             session.release()
             Dispatchers.resetMain()

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -50,6 +51,7 @@ internal class MusicSessionConnectionController(
     private val reads = CoroutineScope(SupervisorJob() + DispatcherProvider.main)
     private var discoveryJob: Job? = null
     private var candidateRead: Job? = null
+    private var candidateRetry: Job? = null
     private var snapshotRead: Job? = null
     private var receivedDuringRead = 0
 
@@ -131,9 +133,11 @@ internal class MusicSessionConnectionController(
         callbackLeaseGate.release()
         discoveryJob?.cancel()
         candidateRead?.cancel()
+        candidateRetry?.cancel()
         snapshotRead?.cancel()
         discoveryJob = null
         candidateRead = null
+        candidateRetry = null
         snapshotRead = null
         snapshot = MusicSessionSnapshot()
         playback.clear()
@@ -183,6 +187,8 @@ internal class MusicSessionConnectionController(
 
     private fun refreshCandidates() {
         if (candidateRead?.isActive == true) return
+        candidateRetry?.cancel()
+        candidateRetry = null
         val missing = candidates.filterNot { it.sessionToken in warmedTokens }
         if (missing.isEmpty()) {
             selectFromCandidates()
@@ -190,19 +196,30 @@ internal class MusicSessionConnectionController(
         }
         if (activeController != null && candidates.none { it === activeController }) select(null)
         candidateRead = reads.launch {
-            val pending = ArrayDeque(missing)
-            coroutineScope {
-                repeat(minOf(READ_WORKERS, missing.size)) {
-                    launch {
-                        while (true) {
-                            val next = pending.removeFirstOrNull() ?: break
-                            warmCandidate(next)
-                        }
-                    }
+            warmCandidates(missing)
+            candidateRead = null
+            val failed = missing.filterNot { it.sessionToken in warmedTokens }
+            if (failed.isNotEmpty()) {
+                candidateRetry = reads.launch {
+                    delay(CANDIDATE_RETRY_DELAY_MS)
+                    warmCandidates(failed)
+                    candidateRetry = null
+                    selectFromCandidates()
                 }
             }
-            candidateRead = null
             selectFromCandidates()
+        }
+    }
+
+    private suspend fun warmCandidates(controllers: List<MediaController>) = coroutineScope {
+        val pending = ArrayDeque(controllers)
+        repeat(minOf(READ_WORKERS, controllers.size)) {
+            launch {
+                while (true) {
+                    val next = pending.removeFirstOrNull() ?: break
+                    warmCandidate(next)
+                }
+            }
         }
     }
 
@@ -484,6 +501,7 @@ internal class MusicSessionConnectionController(
         private const val READ_WORKERS = 2
         private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = READ_WORKERS)
         private const val READ_TIMEOUT_MS = 1_000L
+        private const val CANDIDATE_RETRY_DELAY_MS = 1_000L
         private const val MAX_CALLBACK_RETRIES = 3
         private const val CALLBACK_REGISTRATION_RETRY_MS = 1_000L
     }

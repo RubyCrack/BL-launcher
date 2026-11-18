@@ -1,12 +1,18 @@
 package com.ruben.launcherruby.features.music
 
 import android.app.Application
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
 import io.mockk.every
 import io.mockk.mockkObject
+import io.mockk.spyk
 import io.mockk.unmockkObject
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +25,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -109,6 +116,39 @@ class MusicManagerLifecycleContractTest {
         publish.invoke(musicManager, activeGeneration)
 
         assertFalse(musicManager.state.value.esRadio)
+    }
+
+    @Test
+    fun playingSessionFromAnUnsynchronizedProfileCannotReplaceTheNewPreference() {
+        val prefs = ProfilePrefsManager(context)
+        val key = Prefs.Key.MUSICA_PKG_PREF
+        assertTrue(prefs.setActiveProfile("RUBEN"))
+        prefs.putString(key, "player.new")
+        assertTrue(prefs.setActiveProfile("PAPA"))
+        prefs.putString(key, "player.old")
+        val musicManager = MusicManager(context, prefs).also { manager = it }
+        val session = MediaSession(context, "profile switch")
+        try {
+            val controller = spyk(MediaController(context, session.sessionToken))
+            every { controller.packageName } returns "player.playing"
+            val connection = field(musicManager, "sessionConnectionController\$delegate")
+                .let { (it as Lazy<*>).value as MusicSessionConnectionController }
+            setField(connection, "activeController", controller)
+            connection.snapshot.playback = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0L, 1f).build()
+            val remember = MusicManager::class.java.getDeclaredMethod("rememberActiveSession", MediaController::class.java)
+                .apply { isAccessible = true }
+
+            assertTrue(prefs.setActiveProfile("RUBEN"))
+            remember.invoke(musicManager, controller)
+
+            assertEquals("player.new", prefs.getNullableString(key))
+            musicManager.synchronizeActiveProfile()
+            assertEquals("player.new", musicManager.paquetePreferido)
+            remember.invoke(musicManager, controller)
+            assertEquals(controller.packageName, prefs.getNullableString(key))
+        } finally {
+            session.release()
+        }
     }
 
     private fun field(target: Any, name: String): Any? =

@@ -293,11 +293,11 @@ class MusicManager(
     private fun resetSessionArtwork() = albumArt.reset()
     private val oemAlbumArt = OemAlbumArtProcessor(::requestUpdate)
 
+    private var preferredPackageProfileId = profilePrefs.activeProfile
     private val paquetePreferidoCache = MusicPreferredPackageCache(
-        readStored = { profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF) },
+        readStored = { profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF, preferredPackageProfileId) },
         writeStored = { packageName ->
-            if (packageName == null) profilePrefs.remove(Prefs.Key.MUSICA_PKG_PREF)
-            else profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, packageName)
+            profilePrefs.putString(Prefs.Key.MUSICA_PKG_PREF, packageName, preferredPackageProfileId)
         }
     )
     var onAutoResumeReady: ((String) -> Unit)? = null
@@ -378,10 +378,13 @@ class MusicManager(
 
     var paquetePreferido: String?
         get() = paquetePreferidoCache.value
-        set(value) { paquetePreferidoCache.value = value }
+        set(value) {
+            if (preferredPackageProfileId == profilePrefs.activeProfile) paquetePreferidoCache.value = value
+        }
 
     fun synchronizeActiveProfile() {
         val contextChanged = synchronizePlaybackContext()
+        preferredPackageProfileId = profilePrefs.activeProfile
         if (!paquetePreferidoCache.reload() && !contextChanged) return
         packageMetadataResolver.clear()
         invalidatePerfilCache()
