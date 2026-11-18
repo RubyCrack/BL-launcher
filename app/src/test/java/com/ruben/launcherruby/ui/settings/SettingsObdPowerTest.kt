@@ -11,6 +11,7 @@ import com.ruben.launcherruby.hardware.obd.ObdTransport
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -95,6 +96,31 @@ class SettingsObdPowerTest {
             release.complete(Unit)
             runCurrent()
             assertEquals("An operation queued before STR must not start after wake", 2, started)
+            assertFalse(view.btnObdDisconnect.isEnabled)
+
+            val closeStarted = CompletableDeferred<Unit>()
+            val closeFinished = CompletableDeferred<Unit>()
+            val failedProbe: suspend () -> Unit = {
+                val transport = object : ObdTransport {
+                    override suspend fun connect() = Unit
+                    override suspend fun write(bytes: ByteArray) = Unit
+                    override suspend fun read(): ByteArray = throw IOException("Device disconnected")
+                    override fun close() { closeStarted.complete(Unit) }
+                    override suspend fun awaitClosed() = closeFinished.await()
+                }
+                ObdProbe.run(transport, ObdTrace())
+            }
+            start.invoke(controller, view, failedProbe)
+            try {
+                runCurrent()
+                assertTrue("The failed probe must already be closing", closeStarted.isCompleted)
+                power.value = McuState(powerAwake = false, powerRevision = 3L)
+                runCurrent()
+            } finally {
+                closeFinished.complete(Unit)
+            }
+            runCurrent()
+            assertEquals(activity.getString(R.string.settings_obd_disconnected), view.obdStatus.text.toString())
             assertFalse(view.btnObdDisconnect.isEnabled)
         } finally {
             (controller.javaClass.getDeclaredField("operation").run { isAccessible = true; get(controller) } as? Job)?.cancel()

@@ -24,9 +24,11 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -335,9 +337,9 @@ internal class SettingsObdController(
         next.start()
     }
 
-    private fun showFailure(view: TabConnectionsObdBinding, message: Int, failure: Exception) {
+    private suspend fun showFailure(view: TabConnectionsObdBinding, message: Int, failure: Exception) {
         trace.event("ERROR ${failure.javaClass.simpleName}: ${failure.message}")
-        if (binding === view) view.obdStatus.setText(message)
+        if (binding === view && currentCoroutineContext().isActive) view.obdStatus.setText(message)
     }
 
     internal fun formatProbeResult(name: String, result: ObdProbeResult): String {
