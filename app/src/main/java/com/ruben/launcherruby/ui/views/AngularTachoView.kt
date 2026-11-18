@@ -62,6 +62,8 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         private set
     var peakRpm: Float = 0f
         private set
+    private var realRpm = 0f
+    private var sweepTarget = false
     private var peakHoldStartMs: Long = 0L
     private var lastFrameTimeNs: Long = 0L
 
@@ -78,13 +80,16 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
 
     fun setTarget(rpm: Int, nowMs: Long, animate: Boolean, trackPeak: Boolean): Boolean {
         val clamped = rpm.toFloat().coerceIn(0f, maxRpm)
-        if (clamped == targetRpm && (animate || (displayRpm == clamped && peakRpm <= clamped))) {
+        if (clamped == targetRpm && sweepTarget == !trackPeak &&
+            (animate || (displayRpm == clamped && peakRpm <= clamped))) {
             return false
         }
         val prevDisplay = displayRpm
         val prevPeak = peakRpm
-        val wasAtPeak = trackPeak && targetRpm >= peakRpm && peakRpm > PEAK_MIN_RPM
+        val wasAtPeak = trackPeak && realRpm >= peakRpm && peakRpm > PEAK_MIN_RPM
         targetRpm = clamped
+        sweepTarget = !trackPeak
+        if (trackPeak) realRpm = clamped
         shouldSchedulePeakWake = false
         shouldCancelPeakWake = false
 
@@ -165,6 +170,8 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
     }
 
     fun reset() {
+        targetRpm = realRpm
+        sweepTarget = false
         displayRpm = targetRpm
         peakRpm = targetRpm
         lastFrameTimeNs = 0L

@@ -106,6 +106,19 @@ class AngularTachoInterpolationTest {
     }
 
     @Test
+    fun telemetryRestoresPeakAfterSweepAndResetDiscardsSyntheticTarget() {
+        val dynamics = TachoDynamics(maxRpm = 5_000f)
+        dynamics.setTarget(800, nowMs = 100L, animate = true, trackPeak = false)
+        dynamics.setTarget(800, nowMs = 200L, animate = true, trackPeak = true)
+        assertEquals(800f, dynamics.peakRpm, 0f)
+
+        dynamics.setTarget(4_800, nowMs = 300L, animate = true, trackPeak = false)
+        dynamics.reset()
+        assertEquals(800f, dynamics.targetRpm, 0f)
+        assertEquals(800f, dynamics.peakRpm, 0f)
+    }
+
+    @Test
     fun disablingAnimationClearsFrozenPeakTogetherWithDisplayEvenWhenTargetRepeats() {
         val dynamics = TachoDynamics(maxRpm = 5_000f)
         dynamics.setTarget(4_200, nowMs = 100L, animate = true, trackPeak = true)
