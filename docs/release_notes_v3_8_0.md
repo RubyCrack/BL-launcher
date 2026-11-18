@@ -87,7 +87,7 @@ versionCode: 60
 - **Transacciones seguras BLE:** Sincronización con `Mutex`, verificación obligatoria de descriptor CCCD (`0x2902`) en características RX/TX y descarte de notificaciones no suscritas o callbacks tardíos en `BleObdTransport`.
 - **Control de tiempos SPP:** Plazo de 10 s compartido entre conexión segura y fallback inseguro, límites de escritura a 5 s y lecturas a 10 s, con cierre inmediato de sockets bloqueados ante cancelación.
 - **Rastreo atómico de sockets:** `pendingSocketOperations` en Classic SPP garantiza que `awaitClosed()` espere ordenadamente la finalización del cierre físico antes de notificar fin de transporte; retirada inmediata de sockets rechazados en el hilo de E/S dentro de `connectSocket` y guarda `continuation.isActive` antes de reanudar `suspendCancellableCoroutine`.
-- **Límites de tamaño:** Cada intercambio de capacidades inicializa el ELM327 (`ATZ` → `ATE0` → `ATL0` → `ATH0` → `ATSP0`) con un límite de hasta 4 KiB y 8 s de plazo máximo.
+- **Límites de tamaño:** Cada intercambio de capacidades inicializa el ELM327 (`ATZ` → `ATE0` → `ATL0` → `ATH0` → `ATSP0`) con un límite de hasta 4 KiB y 8 s de plazo máximo, reforzando la decodificación en `ObdHexDecoder`, el reporte de `ObdProbe` y los mensajes de diagnóstico en `SettingsObdController`.
 
 ### 🗺️ Sensores, Navegación y Clima Monótono
 - **Fusión de localización sin asignaciones:** Supresión de clonado de `Bundle` OEM GNSS en `LocationFusionAdapter` a 10 Hz y sustitución de objetos `Location` por primitivas en `MapRadarOverlayCoordinator`.
