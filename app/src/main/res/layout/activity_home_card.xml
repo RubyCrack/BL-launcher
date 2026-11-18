@@ -448,10 +448,8 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintVertical_bias="0.65" />
-
             </androidx.constraintlayout.widget.ConstraintLayout>
         </com.google.android.material.card.MaterialCardView>
-
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/weatherWidget"
             android:layout_width="0dp"
@@ -661,11 +659,8 @@
                         android:src="@drawable/ic_location"
                         app:tint="#CCFFFFFF"/>
                 </LinearLayout>
-
             </androidx.constraintlayout.widget.ConstraintLayout>
         </com.google.android.material.card.MaterialCardView>
-
-
         <!-- ── Música (Spotify Style) ── -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/musicWidget" android:layout_width="0dp" android:layout_height="0dp"
@@ -985,18 +980,14 @@
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
-
                 </androidx.constraintlayout.widget.ConstraintLayout>
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
-
     </androidx.constraintlayout.widget.ConstraintLayout>
-
     <include
         android:id="@+id/bottomDock"
         layout="@layout/layout_bottom_dock"
         android:layout_width="match_parent"
         android:layout_height="88dp"
         app:layout_constraintBottom_toBottomOf="parent"/>
-
 </androidx.constraintlayout.widget.ConstraintLayout>
