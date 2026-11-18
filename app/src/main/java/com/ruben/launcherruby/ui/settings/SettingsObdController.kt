@@ -345,7 +345,7 @@ internal class SettingsObdController(
     internal fun formatProbeResult(name: String, result: ObdProbeResult): String {
         val voltage = result.metrics.voltage?.let { String.format(java.util.Locale.US, "%.1fV", it) }
         val failure = result.failureReason
-        if (result.ecuConnected) {
+        if (result.ecuConnected || failure == EcuFailureReason.RESPONSE_PENDING) {
             val parts = listOfNotNull(
                 voltage,
                 result.metrics.rpm?.let { "$it RPM" },
@@ -380,6 +380,7 @@ internal class SettingsObdController(
         EcuFailureReason.BUS_INIT_ERROR -> activity.getString(R.string.settings_obd_fail_bus_init)
         EcuFailureReason.CAN_ERROR -> activity.getString(R.string.settings_obd_fail_can_error)
         EcuFailureReason.NEGATIVE_RESPONSE -> activity.getString(R.string.settings_obd_fail_negative_response)
+        EcuFailureReason.RESPONSE_PENDING -> activity.getString(R.string.settings_obd_response_pending)
         EcuFailureReason.TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
         EcuFailureReason.ADAPTER_TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
         EcuFailureReason.SEND_TIMEOUT -> activity.getString(R.string.settings_obd_fail_send_timeout)

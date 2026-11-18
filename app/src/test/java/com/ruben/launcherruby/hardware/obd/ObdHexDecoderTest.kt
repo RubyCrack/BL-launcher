@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ObdHexDecoderTest {
+    @Test fun successfulBusInitializationDoesNotMaskALaterCanError() {
+        assertEquals(EcuFailureReason.CAN_ERROR,
+            ObdHexDecoder.detectEcuFailureReason("BUS INIT: OK\rCAN ERROR\r>"))
+        assertEquals(EcuFailureReason.BUS_INIT_ERROR,
+            ObdHexDecoder.detectEcuFailureReason("BUS INIT: ...\rERROR\r>"))
+    }
+
+    @Test fun finalRejectionSupersedesPendingAndTruncatedPciCannotSupplyAReason() {
+        assertEquals(EcuFailureReason.NEGATIVE_RESPONSE,
+            ObdHexDecoder.detectEcuFailureReason("7F 01 78\r7F 01 12"))
+        assertEquals(EcuFailureReason.UNKNOWN,
+            ObdHexDecoder.detectEcuFailureReason("02 7F 01 78"))
+    }
+
     @Test fun splitHexByteIsRejected() {
         assertNull(ObdHexDecoder.decodeRpm("41 0 C0 FA0"))
         assertEquals(1000, ObdHexDecoder.decodeRpm("410C0FA0"))

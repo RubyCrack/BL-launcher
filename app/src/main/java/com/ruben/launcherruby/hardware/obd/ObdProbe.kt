@@ -160,7 +160,12 @@ internal object ObdProbe {
         if (ecuConnected) {
             trace.event("ECU_METRICS $metrics failureReason=$failureReason")
         } else {
-            val stage = if (waitingForVoltage || failureReason == EcuFailureReason.SEND_TIMEOUT) "ADAPTER_OFFLINE" else "ECU_OFFLINE"
+            val stage = when {
+                waitingForVoltage || failureReason == EcuFailureReason.SEND_TIMEOUT -> "ADAPTER_OFFLINE"
+                failureReason == EcuFailureReason.RESPONSE_PENDING -> "ECU_RESPONSE_PENDING"
+                failureReason == EcuFailureReason.NEGATIVE_RESPONSE -> "ECU_REQUEST_REJECTED"
+                else -> "ECU_OFFLINE"
+            }
             trace.event("$stage reason=${failureReason?.name?.lowercase()}")
         }
         return ObdProbeResult(identity, ecuConnected, metrics, failureReason)

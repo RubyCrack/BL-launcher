@@ -41,6 +41,7 @@
     <string name="settings_obd_fail_bus_init">error de inicialización del bus</string>
     <string name="settings_obd_fail_can_error">error de bus CAN</string>
     <string name="settings_obd_fail_negative_response">solicitud rechazada por la ECU</string>
+    <string name="settings_obd_response_pending">la ECU indicó respuesta pendiente</string>
     <string name="settings_obd_adapter_send_failed">%1$s · %2$s · no se pudo enviar el comando (%3$s)</string>
     <string name="settings_obd_fail_send_timeout">tiempo agotado al enviar el comando</string>
     <string name="settings_obd_send_timeout">No se pudo enviar el comando al adaptador a tiempo.</string>

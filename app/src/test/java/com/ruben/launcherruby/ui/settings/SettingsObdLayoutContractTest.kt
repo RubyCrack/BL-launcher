@@ -323,6 +323,16 @@ class SettingsObdLayoutContractTest {
         assertTrue(text.contains("12.4V"))
     }
 
+    @Test fun adapterPromptAfterPendingReplyReportsAnIncompleteQuery() {
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        for (reply in listOf("7F 01 78", "03 7F 01 78")) {
+            val reason = com.ruben.launcherruby.hardware.obd.ObdHexDecoder.detectEcuFailureReason(reply)
+            val result = ObdProbeResult("ELM327", ecuConnected = false, failureReason = reason)
+            assertTrue(controller.formatProbeResult("OBD", result).contains("respuesta pendiente"))
+        }
+    }
+
     @Test fun formatProbeResultPresentsNegativeResponse7F0112Accurately() = kotlinx.coroutines.test.runTest {
         val port = object : com.ruben.launcherruby.hardware.obd.ObdTransport {
             private val replies = ArrayDeque(listOf(

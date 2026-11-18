@@ -8,6 +8,7 @@ internal enum class EcuFailureReason {
     BUS_INIT_ERROR,
     CAN_ERROR,
     NEGATIVE_RESPONSE,
+    RESPONSE_PENDING,
     TIMEOUT,
     ADAPTER_TIMEOUT,
     SEND_TIMEOUT,
@@ -16,12 +17,13 @@ internal enum class EcuFailureReason {
 
 /**
  * Pure decoder for ELM327 / OBD-II Mode 01 diagnostic frames.
- * Decodes standard SAE J1979 PIDs without relying on external services or heap allocations.
+ * Decodes standard SAE J1979 PIDs from a completed adapter reply.
  */
 internal object ObdHexDecoder {
 
     // Anchored to line boundaries to prevent false matches against adapter version strings (e.g. "v1.5")
     private val VOLTAGE_REGEX = Regex("""(?i)(?:^|[\r\n])\s*([0-9]{1,2}(?:\.[0-9]{1,2})?)\s*V\s*(?:[\r\n>]|$)""")
+    private val BUS_INIT_ERROR = Regex("""BUS INIT[\s:.]*ERROR\b""")
 
     fun parseVoltage(raw: String): Float? {
         val match = VOLTAGE_REGEX.find(raw) ?: return null
@@ -44,20 +46,17 @@ internal object ObdHexDecoder {
         return null
     }
 
-    private fun extractFramePayload(frame: List<Int>, targetPid: Int, expectedBytes: Int): List<Int>? {
-        if (frame.isEmpty() || frame[0] == 0x7F) return null
-
+    private fun extractFramePayload(frame: List<Int>, identifier: Int, expectedBytes: Int, service: Int = 0x41): List<Int>? {
         val payloadStart: Int
         val availableBytes: Int
 
         when {
-            // Standard Mode 01 diagnostic payload (ATH0 default): [0x41, targetPid, payload...]
-            frame.size >= 2 && frame[0] == 0x41 && frame[1] == targetPid -> {
+            // Headerless ELM reply or an ISO-TP single frame with a PCI length byte.
+            frame.size >= 2 && frame[0] == service && frame[1] == identifier -> {
                 payloadStart = 2
                 availableBytes = frame.size - 2
             }
-            // Single Frame with ISO-TP PCI length byte: [PCI length 1..7, 0x41, targetPid, payload...]
-            frame.size >= 3 && frame[0] in 1..7 && frame[1] == 0x41 && frame[2] == targetPid -> {
+            frame.size >= 3 && frame[0] in 1..7 && frame[1] == service && frame[2] == identifier -> {
                 val pciLength = frame[0]
                 if (frame.size < 1 + pciLength) return null
                 val pciDataBytes = pciLength - 2
@@ -118,24 +117,20 @@ internal object ObdHexDecoder {
         return when {
             "NO DATA" in upper -> EcuFailureReason.NO_DATA
             "UNABLE TO CONNECT" in upper -> EcuFailureReason.UNABLE_TO_CONNECT
-            "BUS INIT" in upper && "ERROR" in upper -> EcuFailureReason.BUS_INIT_ERROR
+            BUS_INIT_ERROR.containsMatchIn(upper) -> EcuFailureReason.BUS_INIT_ERROR
             "CAN ERROR" in upper -> EcuFailureReason.CAN_ERROR
-            hasValidNegativeResponse(raw) -> EcuFailureReason.NEGATIVE_RESPONSE
-            else -> EcuFailureReason.UNKNOWN
+            else -> negativeResponseReason(raw)
         }
     }
 
-    private fun hasValidNegativeResponse(raw: String): Boolean {
+    private fun negativeResponseReason(raw: String): EcuFailureReason {
+        var reason = EcuFailureReason.UNKNOWN
         for (frame in parseFrames(raw)) {
-            val isNegative = when {
-                frame.size >= 3 && frame[0] == 0x7F && frame[1] == 0x01 -> true
-                frame.size >= 4 && frame[0] in 3..7 && frame.size >= 1 + frame[0] &&
-                    frame[1] == 0x7F && frame[2] == 0x01 -> true
-                else -> false
-            }
-            if (isNegative) return true
+            val payload = extractFramePayload(frame, 0x01, 1, service = 0x7F) ?: continue
+            if (payload[0] != 0x78) return EcuFailureReason.NEGATIVE_RESPONSE
+            reason = EcuFailureReason.RESPONSE_PENDING
         }
-        return false
+        return reason
     }
 
     /**
@@ -177,7 +172,6 @@ internal object ObdHexDecoder {
                     expectedIsoTpSeq = -1
                 }
             } else {
-                if (trimmed.any { it in 'g'..'z' || it in 'G'..'Z' || it == '?' || it == '.' }) continue
                 currentIsoTp?.let { if (it.isNotEmpty()) frames += it }
                 currentIsoTp = null
                 expectedIsoTpSeq = -1

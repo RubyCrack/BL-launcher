@@ -137,7 +137,7 @@ class ObdProbeTest {
             "ATZ\rELM327 v1.5\r>",
             "OK>", "OK>", "OK>", "OK>",
             "12.5V>",
-            "SEARCHING...\r41 00 BE 3E B8 11>",
+            "SEARCHING...\r7F 01 78\r41 00 BE 3E B8 11>",
             "41 0C 0F A0>",
             "41 05 78>",
             "41 0D 00>",
@@ -175,6 +175,17 @@ class ObdProbeTest {
         assertEquals(12.1f, result!!.metrics.voltage!!, 0.01f)
         assertEquals(EcuFailureReason.NO_DATA, result!!.failureReason)
         assertTrue(trace.snapshot().contains("ECU_OFFLINE"))
+        assertTrue(port.closed)
+    }
+
+    @Test fun interruptedCapabilityFrameCannotMarkEcuOnlineOrTriggerPidReads() = runTest {
+        val port = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>", "12.1V>",
+            "0: 41 00 BE 3E\rNO DATA\r1: B8 11>")
+        lateinit var result: ObdProbeResult
+        ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
+        assertFalse(result.ecuConnected)
+        assertEquals(EcuFailureReason.NO_DATA, result.failureReason)
+        assertEquals("0100\r", port.sent.last())
         assertTrue(port.closed)
     }
 
