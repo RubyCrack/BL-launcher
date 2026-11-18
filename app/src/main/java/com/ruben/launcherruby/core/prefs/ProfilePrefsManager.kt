@@ -16,7 +16,7 @@ class ProfilePrefsManager(context: Context) {
     private val globalPrefs: SharedPreferences =
         appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     private val activeProfilePrefs: SharedPreferences
-        get() = appContext.getSharedPreferences(profilePrefsFile(activeProfile), Context.MODE_PRIVATE)
+        get() = profilePreferences(activeProfile)
 
     val activeProfile: String
         get() = normalizeProfile(globalPrefs.getString(Prefs.Key.PERFIL_ACTIVO, null))
@@ -61,8 +61,10 @@ class ProfilePrefsManager(context: Context) {
 
     fun getString(key: String, default: String): String = readPrefs(key).getSafeString(key, default)
 
-    fun getNullableString(key: String): String? {
-        val source = readPrefs(key)
+    fun getNullableString(key: String): String? = getNullableString(key, profileId = null)
+
+    internal fun getNullableString(key: String, profileId: String?): String? {
+        val source = readPrefs(key, profileId)
         val value = source.getString(key, null)
         return if (source === globalPrefs) value else value?.takeIf { it.isNotEmpty() }
     }
@@ -80,19 +82,17 @@ class ProfilePrefsManager(context: Context) {
     fun getLong(key: String, default: Long): Long = readPrefs(key).getLong(key, default)
 
     fun putString(key: String, value: String) {
-        prefsForKey(key).edit { putString(key, value) }
+        putString(key, value, profileId = null)
+    }
+
+    internal fun putString(key: String, value: String?, profileId: String?) {
+        prefsForKey(key, profileId).edit { putString(key, value) }
     }
 
     /** Persiste una marca cuyo valor debe sobrevivir a la muerte inmediata del proceso. */
     @WorkerThread
-    fun putStringSync(key: String, value: String, profileId: String? = null): Boolean {
-        val targetPrefs = if (profileId != null && isProfileKey(key)) {
-            appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
-        } else {
-            prefsForKey(key)
-        }
-        return targetPrefs.edit().putString(key, value).commit()
-    }
+    fun putStringSync(key: String, value: String, profileId: String? = null): Boolean =
+        prefsForKey(key, profileId).edit().putString(key, value).commit()
 
     fun putBoolean(key: String, value: Boolean) {
         prefsForKey(key).edit { putBoolean(key, value) }
@@ -150,11 +150,14 @@ class ProfilePrefsManager(context: Context) {
         return true
     }
 
-    private fun prefsForKey(key: String): SharedPreferences =
-        if (isProfileKey(key)) activeProfilePrefs else globalPrefs
+    private fun profilePreferences(profileId: String): SharedPreferences =
+        appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
 
-    private fun readPrefs(key: String): SharedPreferences {
-        val target = prefsForKey(key)
+    private fun prefsForKey(key: String, profileId: String? = null): SharedPreferences =
+        if (isProfileKey(key)) profilePreferences(profileId ?: activeProfile) else globalPrefs
+
+    private fun readPrefs(key: String, profileId: String? = null): SharedPreferences {
+        val target = prefsForKey(key, profileId)
         return if (target === globalPrefs || target.contains(key)) target else globalPrefs
     }
 
