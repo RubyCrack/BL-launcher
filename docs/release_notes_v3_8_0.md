@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.030 pruebas unitarias en 538 ficheros (0 fallos)** y **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)**.
+> Validada con **3.053 pruebas unitarias en 539 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro/salpicadero (pendientes de reejecución; compilación `androidTest` verificada).
 
 ---
 
@@ -77,7 +77,7 @@ versionCode: 60
 - **Memoria y Bitmaps:** `AlbumArtProcessor` implementa caché por pista (`ArtworkTrack`), backoff de 2.000 ms ante fallos URI y verificación de identidad estricta de objeto para bitmaps reciclados (`WeakReference`), reduciendo `MusicManager.kt` a 981 líneas.
 
 ### 🏎️ Telemetría, Frecuencias y Gráficos
-- **Algoritmo `TachoDynamics.stepFrame`:** Suavizado continuo de aguja de tacómetro basado en delta de tiempo real (`dt`), umbrales `RPM_YELLOW`/`RPM_REDLINE` desacoplados en `GaugeThresholds` y eliminación de fugas de arquitectura hacia `HomeTelemetryUiMapper`.
+- **Módulo `TachoDynamics` sin asignaciones:** Suavizado continuo de aguja y retención de pico encapsulados con estado reutilizable sin asignar memoria en `onDraw`, ruta `renderSweep` aislada para no registrar picos ficticios en el barrido de bienvenida, limpieza conjunta de barra y pico al desactivar animaciones y desacoplamiento de `GaugeThresholds` en `HomeTelemetryUiMapper`.
 - **Renderizado por Hardware:** Reemplazo de marcas individuales por búfer único de segmentos (`canvas.drawLines`) en `AngularTachoView`, shader de gradiente por zonas precalculado en `onSizeChanged` y eliminación de llamadas al despachador dentro de `onDraw()`.
 - **Deduplicación en `ViewFrameScheduler`:** Deduplica `pendingDeadline` para evitar reprogramar callbacks ya encolados en el mismo frame de pantalla.
 - **Optimización en salpicaderos:** Supresión del throttle redundante de 25 ms y unificación de efectos visuales en `HomePerformanceDashboardController.applyVisualEffects(neon, metal)`.
@@ -109,6 +109,6 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.030 pruebas en 538 ficheros XML de resultados (0 fallos, 0 errores, 0 omitidas).**
-- **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.053 pruebas en 539 ficheros XML de resultados (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro/salpicadero (compilación `compileDebugAndroidTestKotlin` verificada; reejecución en emulador pendiente).
 - **Validación en hardware:** Las pruebas automatizadas no sustituyen la comprobación en el autorradio físico; el comportamiento de ciclos STR de la MCU, audio OEM y adaptadores OBD reales requieren validación final en vehículo.
