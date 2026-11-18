@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.music
 import android.media.session.PlaybackState
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -258,6 +259,12 @@ class MusicSourceProfileResolverTest {
         }!!
         assertTrue(profile.esRadio)
         assertEquals("VRadio", profile.nombreMostrable)
+    }
+
+    @Test fun standardSessionPredicateExcludesNativeRadioBluetoothAndOemProxies() {
+        assertTrue(resolver.isStandardSessionPackage("com.spotify.music"))
+        assertFalse(resolver.isStandardSessionPackage("com.jancar.radio"))
+        assertFalse(resolver.isStandardSessionPackage("com.jancar.bluetooth"))
     }
 
     private fun radio(

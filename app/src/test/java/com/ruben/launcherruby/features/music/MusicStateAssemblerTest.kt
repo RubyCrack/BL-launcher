@@ -126,4 +126,43 @@ class MusicStateAssemblerTest {
         assertFalse(withoutRadio.nativeRadioSeeking)
         assertFalse(withoutRadio.perfilFallbackEsRadioNativa)
     }
+
+    @Test fun fallbackStateBuildersPreserveRadioAndBluetoothSemantics() {
+        val radioState = assembler.nativeRadioFallbackState(
+            radio = RadioSnapshot(freqRaw = 98_500, stationName = " ", seeking = true),
+            packageName = "com.jancar.radio",
+            revision = 7L
+        )
+        assertEquals(7L, radioState.playbackContextRevision)
+        assertEquals("98.5 MHz", radioState.titulo)
+        assertEquals("", radioState.artista)
+        assertTrue(radioState.esRadio && radioState.esRadioNativaSinCaratula && radioState.radioSeeking)
+
+        val btSnapshot = MusicPlaybackSnapshotResolver.Snapshot(
+            metadata = TrackMetadata("Track", "Artist", "Album", -5L),
+            artistRaw = "Artist",
+            artist = "Artist",
+            playing = true,
+            playbackStatus = PlaybackStatus.PLAYING,
+            metadataOrigin = MetadataOrigin.OEM_BLUETOOTH,
+            position = 0L,
+            playbackSpeed = 1f,
+            positionUpdatedAtMs = 0L,
+            shuffleOn = false,
+            repeatMode = PlaybackStateCompat.REPEAT_MODE_NONE,
+            supportsShuffle = false,
+            supportsRepeat = false,
+            supportsSeek = false
+        )
+        val btState = assembler.bluetoothFallbackState(
+            snapshot = btSnapshot,
+            bluetooth = BtSnapshot(connDeviceName = ""),
+            packageName = "com.jancar.bluetooth",
+            revision = 9L
+        )
+        assertEquals(9L, btState.playbackContextRevision)
+        assertEquals("Bluetooth", btState.appName)
+        assertEquals(0L, btState.duracion)
+        assertTrue(btState.reproduciendo)
+    }
 }

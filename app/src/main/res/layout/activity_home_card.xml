@@ -5,7 +5,6 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
-
     <!-- Fondo degradado global (wallpaper / color) -->
     <ImageView
         android:id="@+id/backgroundGradient"
@@ -13,7 +12,6 @@
         android:layout_height="match_parent"
         android:scaleType="centerCrop"
         android:src="@drawable/bg_map_gradient" />
-
     <!-- Guideline vertical: 65% mapa / 35% panel derecho -->
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/guidelineHome"
@@ -21,10 +19,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         app:layout_constraintGuide_percent="0.65"/>
-
-    <!-- ════════════════════════════════════════════════
-         PANEL IZQUIERDO — Mapa (65%)
-         ════════════════════════════════════════════════ -->
+    <!-- PANEL IZQUIERDO — Mapa (65%) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/mapContainer"
         android:layout_width="0dp"
@@ -43,17 +38,14 @@
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toStartOf="@id/guidelineHome">
-
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent">
-
             <!--
                 ViewStub — Lazy Map (v5.0)
                 El MapView NO se infla en el primer frame. HomeActivity lo
                 infla 400ms después vía inflarComponentesPesados(), liberando
                 el measure/layout pass inicial y reduciendo jank en el AC8257.
-
                 IMPORTANTE:
                 - android:id        → ID del ViewStub   → b.stubMapView en el binding
                 - android:inflatedId → ID de la raíz inflada; no debe colisionar con R.id.mapView
@@ -65,7 +57,6 @@
                 android:layout_height="match_parent"
                 android:layout="@layout/stub_map_content"
                 android:inflatedId="@+id/mapContainerRoot"/>
-
             <!-- 1. Vignette overlay for Glassmorphism blending.
                  PERF: gone por defecto — era un blend full-screen sobre el mapa
                  (el consumidor de GPU dominante) cada frame. La card del mapa ya
@@ -78,7 +69,6 @@
                 android:background="@drawable/bg_map_vignette"
                 android:visibility="gone"
                 android:importantForAccessibility="no" />
-
             <!-- 2. Flashbang shield (evita flashazo blanco al arrancar) -->
             <View
                 android:id="@+id/mapFlashbangShield"
@@ -86,7 +76,6 @@
                 android:layout_height="match_parent"
                 android:background="#12121A"
                 android:importantForAccessibility="no" />
-
             <TextView
                 android:id="@+id/cardMapDisabledMessage"
                 android:layout_width="wrap_content"
@@ -99,7 +88,6 @@
                 android:textColor="#CCFFFFFF"
                 android:textSize="18sp"
                 android:visibility="gone" />
-
             <!-- Calm map startup status remains readable above the flash shield. -->
             <TextView
                 android:id="@+id/mapStartupStatusBanner"
@@ -120,7 +108,6 @@
                 android:textSize="14sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
-
             <TextView
                 android:id="@+id/txtThermalWarningGlobal"
                 android:layout_width="wrap_content"
@@ -138,7 +125,6 @@
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone"/>
-
             <!-- ── Banner de Navegación estilo Google Maps (Arriba Izquierda) ──
                  Alimentado por la notificación en vivo de Maps. Solo visible al navegar. -->
             <androidx.cardview.widget.CardView
@@ -200,7 +186,6 @@
                     </LinearLayout>
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
-
             <!-- ── Velocímetro (Arriba Derecha) Flotante Masivo ── -->
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -237,7 +222,6 @@
                     android:shadowRadius="3"
                     android:layout_marginTop="-8dp"/>
             </LinearLayout>
-
             <!-- ── Botones Flotantes (Lado Derecho) ── -->
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -246,7 +230,6 @@
                 android:layout_marginEnd="10dp"
                 android:orientation="vertical"
                 android:gravity="center">
-
                 <LinearLayout
                     android:layout_width="52dp"
                     android:layout_height="wrap_content"
@@ -254,7 +237,6 @@
                     android:background="@drawable/bg_zoom_btn"
                     android:padding="2dp"
                     android:layout_marginBottom="10dp">
-
                     <ImageButton
                         android:id="@+id/btnZoomInCard"
                         android:layout_width="48dp"
@@ -263,13 +245,11 @@
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:padding="10dp"
                         app:tint="#FFFFFF"/>
-
                     <View
                         android:layout_width="30dp"
                         android:layout_height="1dp"
                         android:background="#40FFFFFF"
                         android:layout_gravity="center_horizontal"/>
-
                     <ImageButton
                         android:id="@+id/btnZoomOutCard"
                         android:layout_width="48dp"
@@ -280,7 +260,6 @@
                         android:rotation="45"
                         app:tint="#FFFFFF"/>
                 </LinearLayout>
-
                 <ImageButton
                     android:id="@+id/btnCompass"
                     android:layout_width="52dp"
@@ -290,7 +269,6 @@
                     android:backgroundTint="#CC111111"
                     android:padding="10dp"
                     app:tint="#FFFFFF"/>
-
                 <ImageButton
                     android:id="@+id/btnVolume"
                     android:layout_width="52dp"
@@ -302,7 +280,6 @@
                     android:padding="10dp"
                     app:tint="#FFFFFF"/>
             </LinearLayout>
-
             <!-- ── Barra de Progreso Ruta (Abajo) ── -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -311,7 +288,6 @@
                 android:layout_margin="16dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
-
                 <TextView
                     android:id="@+id/txtNavDestTime"
                     android:layout_width="wrap_content"
@@ -321,7 +297,6 @@
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold"/>
-
                 <ProgressBar
                     android:id="@+id/navProgressBar"
                     style="@style/Widget.AppCompat.ProgressBar.Horizontal"
@@ -333,7 +308,6 @@
                     android:progressTint="#4CAF50"
                     android:progressBackgroundTint="#33FFFFFF"
                     android:visibility="gone"/>
-
                 <TextView
                     android:id="@+id/txtNavRemaining"
                     android:layout_width="wrap_content"
@@ -344,13 +318,9 @@
                     android:textStyle="bold"
                     android:visibility="gone"/>
             </LinearLayout>
-
         </FrameLayout>
     </com.google.android.material.card.MaterialCardView>
-
-    <!-- ════════════════════════════════════════════════
-         PANEL DERECHO — Tarjetas (35%)
-         ════════════════════════════════════════════════ -->
+    <!-- PANEL DERECHO — Tarjetas (35%) -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -362,7 +332,6 @@
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toEndOf="@id/guidelineHome"
         app:layout_constraintEnd_toEndOf="parent">
-
         <!-- Guideline que separa RPM del clima: RPM ocupa el 18% superior -->
         <androidx.constraintlayout.widget.Guideline
             android:id="@+id/guidelineClima"
@@ -370,7 +339,6 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             app:layout_constraintGuide_percent="0.18"/>
-
         <!-- Guideline que marca el fin del bloque RPM+clima: 32% total -->
         <androidx.constraintlayout.widget.Guideline
             android:id="@+id/guidelineV_Right"
@@ -378,14 +346,12 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             app:layout_constraintGuide_percent="0.32"/>
-
         <androidx.constraintlayout.widget.Guideline
             android:id="@+id/guidelineH_Right"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             app:layout_constraintGuide_percent="0.5"/>
-
         <!-- RPM Widget -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/rpmWidget"
@@ -402,11 +368,9 @@
             app:layout_constraintBottom_toTopOf="@id/guidelineClima"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
-
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
-
                 <View
                     android:id="@+id/cardRpmGlassOverlay"
                     android:layout_width="0dp"
@@ -418,18 +382,15 @@
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
-
                 <com.ruben.launcherruby.ui.views.AngularTachoView
                     android:id="@+id/tachoViewCard"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
-
                 <com.ruben.launcherruby.ui.views.SafeRouteView
                     android:id="@+id/safeRouteViewCard"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:visibility="gone" />
-
                 <TextView
                     android:id="@+id/txtRpmCard"
                     android:layout_width="0dp"
@@ -465,7 +426,6 @@
             app:layout_constraintBottom_toTopOf="@id/guidelineV_Right"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
-
             <View
                 android:id="@+id/cardWeatherGlassOverlay"
                 android:layout_width="match_parent"
@@ -473,7 +433,6 @@
                 android:background="@drawable/bg_dashboard_glass_overlay"
                 android:importantForAccessibility="no"
                 android:visibility="gone" />
-
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -481,7 +440,6 @@
                 android:paddingEnd="10dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp">
-
                 <!-- BLOQUE IZQUIERDO: Hora grande + Fecha debajo -->
                 <LinearLayout
                     android:id="@+id/clockBlock"
@@ -493,7 +451,6 @@
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent">
-
                     <TextView
                         android:id="@+id/txtClockStrip"
                         android:layout_width="match_parent"
@@ -506,7 +463,6 @@
                         android:fontFamily="sans-serif-condensed"
                         android:letterSpacing="0"
                         android:includeFontPadding="false"/>
-
                     <TextView
                         android:id="@+id/txtDateStrip"
                         android:layout_width="match_parent"
@@ -521,7 +477,6 @@
                         android:includeFontPadding="false"
                         android:letterSpacing="0"/>
                 </LinearLayout>
-
                 <!-- Separador vertical -->
                 <View
                     android:id="@+id/dividerStrip"
@@ -532,7 +487,6 @@
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toEndOf="@id/clockBlock"/>
-
                 <!-- BLOQUE CENTRO: Temperatura + Desc/Ciudad — se expande entre divider y conectividad -->
                 <LinearLayout
                     android:id="@+id/weatherBlock"
@@ -546,7 +500,6 @@
                     app:layout_constraintEnd_toStartOf="@id/connectivityBlock"
                     android:layout_marginStart="8dp"
                     android:layout_marginEnd="8dp">
-
                     <!-- Temperatura API (visible por defecto) -->
                     <TextView
                         android:id="@+id/txtTiempoDock"
@@ -557,7 +510,6 @@
                         android:textSize="28sp"
                         android:textStyle="bold"
                         android:includeFontPadding="false"/>
-
                     <!-- Temperatura CANbus (oculta por defecto) -->
                     <TextView
                         android:id="@+id/txtTiempoDockCanbus"
@@ -569,14 +521,12 @@
                         android:textStyle="bold"
                         android:visibility="gone"
                         android:includeFontPadding="false"/>
-
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_weight="1"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
                         android:layout_marginStart="10dp">
-
                         <TextView
                             android:id="@+id/txtWeatherDesc"
                             android:layout_width="match_parent"
@@ -588,13 +538,11 @@
                             android:textStyle="bold"
                             android:maxLines="1"
                             android:ellipsize="end"/>
-
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
                             android:gravity="center_vertical">
-
                             <TextView
                                 android:id="@+id/txtWeatherCity"
                                 android:layout_width="wrap_content"
@@ -606,7 +554,6 @@
                                 android:includeFontPadding="false"
                                 android:maxLines="1"
                                 android:ellipsize="end"/>
-
                             <!-- Fuente de la temperatura, legible en conducción -->
                             <TextView
                                 android:id="@+id/txtTempSourceLabel"
@@ -624,7 +571,6 @@
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
-
                 <!-- BLOQUE DERECHO: Iconos de conectividad (WiFi, BT, GPS) + etiqueta fuente -->
                 <LinearLayout
                     android:id="@+id/connectivityBlock"
@@ -635,7 +581,6 @@
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent">
-
                     <ImageView
                         android:id="@+id/iconWifi"
                         android:layout_width="24dp"
@@ -643,7 +588,6 @@
                         android:src="@drawable/ic_wifi"
                         app:tint="#CCFFFFFF"
                         android:layout_marginEnd="6dp"/>
-
                     <ImageView
                         android:id="@+id/iconBluetooth"
                         android:layout_width="22dp"
@@ -651,7 +595,6 @@
                         android:src="@drawable/ic_bluetooth"
                         app:tint="#CCFFFFFF"
                         android:layout_marginEnd="6dp"/>
-
                     <ImageView
                         android:id="@+id/iconGps"
                         android:layout_width="22dp"
@@ -694,7 +637,6 @@
                     <ImageView android:id="@+id/btnSpotifyPlaylists" android:layout_width="48dp" android:layout_height="48dp"
                         android:layout_marginStart="8dp" android:padding="12dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_playlist" android:contentDescription="@string/spotify_playlists_access" android:visibility="gone"
                         app:layout_constraintStart_toEndOf="@id/imgAppActual" app:layout_constraintTop_toTopOf="parent" />
-
                     <View android:id="@+id/cardPlaybackSurface" android:layout_width="0dp" android:layout_height="0dp"
                         android:background="@drawable/bg_card_music_playback" android:importantForAccessibility="no"
                         app:layout_constraintTop_toTopOf="@id/progressContainer" app:layout_constraintBottom_toBottomOf="@id/controlsLayout"
@@ -886,16 +828,13 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
-
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
-
                 <com.ruben.launcherruby.ui.views.AnimatedGradientView
                     android:id="@+id/phoneAnimatedBackground"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"/>
-
                 <View
                     android:id="@+id/cardPhoneGlassOverlay"
                     android:layout_width="match_parent"
@@ -903,7 +842,6 @@
                     android:background="@drawable/bg_dashboard_glass_overlay"
                     android:importantForAccessibility="no"
                     android:visibility="gone" />
-
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
@@ -911,7 +849,6 @@
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
                     android:paddingBottom="16dp">
-
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/cardPhoneIcon"
                         android:layout_width="90dp"
@@ -933,7 +870,6 @@
                             android:src="@drawable/ic_telefono"
                             app:tint="#FFFFFF"/>
                     </com.google.android.material.card.MaterialCardView>
-
                     <TextView
                         android:id="@+id/txtPhoneStatus"
                         android:layout_width="0dp"
@@ -949,7 +885,6 @@
                         app:layout_constraintBottom_toTopOf="@id/txtPhonePrimary"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
-
                     <TextView
                         android:id="@+id/txtPhonePrimary"
                         android:layout_width="0dp"
@@ -965,7 +900,6 @@
                         app:layout_constraintBottom_toTopOf="@id/txtPhoneSecondary"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"/>
-
                     <TextView
                         android:id="@+id/txtPhoneSecondary"
                         android:layout_width="0dp"

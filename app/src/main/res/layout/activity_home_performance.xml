@@ -18,7 +18,6 @@
         donde bg_dark = #050505.
         Esto elimina un overdraw completo de pantalla en cada frame.
     -->
-
     <!-- FIX-6: AnimatedGradientView mantenida, sin background propio -->
     <com.ruben.launcherruby.ui.views.AnimatedGradientView
         android:id="@+id/animatedBackground"
@@ -28,7 +27,6 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
-
     <TextView
         android:id="@+id/txtThermalWarningGlobal"
         android:layout_width="wrap_content"
@@ -49,7 +47,6 @@
         android:translationZ="10dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
-
     <!-- FIX-7: Guideline vertical al 45% — sin coste de render -->
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/guidelinePerformance"
@@ -57,7 +54,6 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         app:layout_constraintGuide_percent="0.45" />
-
     <!--
         FIX-1 + FIX-5: Tacómetro Maestro.
         MaterialCardView eliminado. El contenedor es ahora directamente el
@@ -65,7 +61,6 @@
         se aplica como background drawable (@drawable/bg_card_tacho) definido
         como shape XML (GradientDrawable), que Android renderiza con GPU path
         acelerado nativo sin activar ClipPath de software.
-
         El ConstraintLayout interno también se elimina (FIX-2 parcial):
         AngularTachoView, txtRpmPerf, txtBoostPerf y txtVelocidadPerf tienen
         constraints directas al contenedor del tacómetro.
@@ -80,7 +75,6 @@
         app:layout_constraintBottom_toTopOf="@id/bottomDock"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
-
     <!--
         Cruise panel (modo safety). SafeRouteView se reduce a la mitad superior
         (radar + range + badge LOG, en modo compacto <170dp) y el cruiseMusicStripPerf
@@ -99,7 +93,6 @@
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
-
     <!-- Cruise panel: música pegada bajo RUTA SEGURA; tiempo debajo de la música.
          Sin marginHorizontal: se alinea EXACTO con el ancho de SafeRouteView (que ya
          lleva 12dp de margen), para que las tres tarjetas empiecen y acaben igual.
@@ -121,7 +114,6 @@
         app:layout_constraintTop_toBottomOf="@id/safeRouteViewPerformance"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
-
         <ImageView
             android:id="@+id/musicAlbumBackdropPerf"
             android:layout_width="0dp"
@@ -133,7 +125,6 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
-
         <com.ruben.launcherruby.ui.views.AnimatedGradientView
             android:id="@+id/musicAnimatedBackgroundPerf"
             android:layout_width="0dp"
@@ -145,7 +136,6 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent" />
-
         <com.ruben.launcherruby.ui.home.music.AlbumArtCardView
             android:id="@+id/cardAlbumCruise"
             android:layout_width="100dp"
@@ -157,7 +147,6 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent">
-
             <ImageView
                 android:id="@+id/albumArtCruise"
                 android:layout_width="match_parent"
@@ -165,7 +154,6 @@
                 android:scaleType="centerCrop"
                 android:contentDescription="@string/music_album_art" />
         </com.ruben.launcherruby.ui.home.music.AlbumArtCardView>
-
         <ImageButton
             android:id="@+id/btnNextCruise"
             android:layout_width="58dp"
@@ -177,7 +165,6 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
-
         <ImageButton
             android:id="@+id/btnPrevCruise"
             android:layout_width="58dp"
@@ -190,7 +177,6 @@
             app:layout_constraintEnd_toStartOf="@id/btnNextCruise"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent" />
-
         <!-- Shuffle (arriba) + repeat (abajo), apilados. Solo visibles si la app los
              soporta (Spotify sí); el controller los muestra/oculta y tinta. -->
         <LinearLayout
@@ -204,7 +190,6 @@
             app:layout_constraintEnd_toStartOf="@id/btnPrevCruise"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent">
-
             <ImageButton
                 android:id="@+id/btnShuffleCruise"
                 android:layout_width="48dp"
@@ -216,7 +201,6 @@
                 android:src="@drawable/ic_shuffle"
                 app:tint="#B3FFFFFF"
                 android:contentDescription="@string/music_shuffle" />
-
             <ImageButton
                 android:id="@+id/btnRepeatCruise"
                 android:layout_width="48dp"
@@ -228,7 +212,6 @@
                 app:tint="#B3FFFFFF"
                 android:contentDescription="@string/music_repeat" />
         </LinearLayout>
-
         <TextView
             android:id="@+id/txtTitleCruise"
             android:layout_width="0dp"
@@ -249,7 +232,6 @@
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/txtArtistCruise"
             app:layout_constraintVertical_chainStyle="packed" />
-
         <TextView
             android:id="@+id/txtArtistCruise"
             android:layout_width="0dp"
@@ -269,9 +251,7 @@
             app:layout_constraintEnd_toStartOf="@id/musicExtraControlsCruise"
             app:layout_constraintTop_toBottomOf="@id/txtTitleCruise"
             app:layout_constraintBottom_toBottomOf="parent" />
-
     </androidx.constraintlayout.widget.ConstraintLayout>
-
     <!--
         Tiempo (cruise panel P2). Misma fuente que el widget del dashboard card
         (WeatherManager → weatherUiState). Estático entre actualizaciones: sin coste
@@ -292,7 +272,6 @@
         app:layout_constraintTop_toBottomOf="@id/cruiseMusicStripPerf"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
-
         <!-- Bloque izquierdo: hora grande + fecha debajo (igual que el widget card). -->
         <LinearLayout
             android:layout_width="wrap_content"
@@ -300,7 +279,6 @@
             android:minWidth="86dp"
             android:orientation="vertical"
             android:gravity="center_horizontal">
-
             <TextView
                 android:id="@+id/txtWeatherTimeCruise"
                 android:layout_width="wrap_content"
@@ -311,7 +289,6 @@
                 android:textStyle="bold"
                 android:fontFamily="sans-serif-condensed"
                 android:includeFontPadding="false" />
-
             <TextView
                 android:id="@+id/txtWeatherDateCruise"
                 android:layout_width="wrap_content"
@@ -323,14 +300,12 @@
                 android:textSize="13sp"
                 android:includeFontPadding="false" />
         </LinearLayout>
-
         <!-- Separador vertical. -->
         <View
             android:layout_width="1dp"
             android:layout_height="40dp"
             android:layout_marginHorizontal="14dp"
             android:background="#33FFFFFF" />
-
         <!-- Temperatura + descripción/ciudad/fuente. -->
         <TextView
             android:id="@+id/txtWeatherTempCruise"
@@ -341,14 +316,12 @@
             android:textSize="32sp"
             android:textStyle="bold"
             android:includeFontPadding="false" />
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="12dp"
             android:orientation="vertical">
-
             <TextView
                 android:id="@+id/txtWeatherDescCruise"
                 android:layout_width="match_parent"
@@ -360,14 +333,12 @@
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:includeFontPadding="false" />
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
-
                 <TextView
                     android:id="@+id/txtWeatherCityCruise"
                     android:layout_width="wrap_content"
@@ -379,7 +350,6 @@
                     android:textColor="#CCFFFFFF"
                     android:textSize="12sp"
                     android:includeFontPadding="false" />
-
                 <TextView
                     android:id="@+id/txtWeatherSourceCruise"
                     android:layout_width="wrap_content"
@@ -393,7 +363,6 @@
                     android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
-
         <!-- Bloque derecho: iconos de conectividad (WiFi, BT, GPS). -->
         <LinearLayout
             android:layout_width="wrap_content"
@@ -401,7 +370,6 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:layout_marginStart="10dp">
-
             <ImageView
                 android:id="@+id/iconWifiCruise"
                 android:layout_width="24dp"
@@ -410,7 +378,6 @@
                 android:src="@drawable/ic_wifi"
                 app:tint="#CCFFFFFF"
                 android:contentDescription="WiFi" />
-
             <ImageView
                 android:id="@+id/iconBtCruise"
                 android:layout_width="22dp"
@@ -419,7 +386,6 @@
                 android:src="@drawable/ic_bluetooth"
                 app:tint="#CCFFFFFF"
                 android:contentDescription="Bluetooth" />
-
             <ImageView
                 android:id="@+id/iconGpsCruise"
                 android:layout_width="22dp"
@@ -429,7 +395,6 @@
                 android:contentDescription="GPS" />
         </LinearLayout>
     </LinearLayout>
-
     <!--
         Combustible: aprovecha el hueco vacío bajo el widget de tiempo (mismo
         ancho/estilo de tarjeta que música y tiempo). RANGE es el único dato
@@ -450,14 +415,12 @@
         app:layout_constraintTop_toBottomOf="@id/cruiseWeatherStripPerf"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center">
-
             <TextView
                 android:id="@+id/txtRangePerf"
                 android:layout_width="wrap_content"
@@ -467,7 +430,6 @@
                 android:textSize="26sp"
                 android:textColor="#FFFFFFFF"
                 android:text="--" />
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -477,14 +439,12 @@
                 android:textColor="#B3FFFFFF"
                 android:text="RANGE · km" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center">
-
             <TextView
                 android:id="@+id/txtInstConsPerf"
                 android:layout_width="wrap_content"
@@ -494,7 +454,6 @@
                 android:textSize="26sp"
                 android:textColor="#FFFFFFFF"
                 android:text="--" />
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -504,14 +463,12 @@
                 android:textColor="#B3FFFFFF"
                 android:text="INST · L/100km" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center">
-
             <TextView
                 android:id="@+id/txtAvgConsPerf"
                 android:layout_width="wrap_content"
@@ -521,7 +478,6 @@
                 android:textSize="26sp"
                 android:textColor="#FFFFFFFF"
                 android:text="--" />
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -532,7 +488,6 @@
                 android:text="AVG · L/100km" />
         </LinearLayout>
     </LinearLayout>
-
     <!--
         Ordenador de viaje: aprovecha el hueco restante bajo la tarjeta de
         combustible. Distancia/velocidad media/tiempo integrados localmente
@@ -553,14 +508,12 @@
         app:layout_constraintTop_toBottomOf="@id/cruiseFuelStripPerf"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center">
-
             <TextView
                 android:id="@+id/txtTripDistPerf"
                 android:layout_width="wrap_content"
@@ -570,7 +523,6 @@
                 android:textSize="26sp"
                 android:textColor="#FFFFFFFF"
                 android:text="0.0" />
-
             <TextView
                 android:id="@+id/txtTripDistanceUnitPerf"
                 android:layout_width="wrap_content"
@@ -580,14 +532,12 @@
                 android:textColor="#B3FFFFFF"
                 android:text="DIST · km" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center">
-
             <TextView
                 android:id="@+id/txtTripAvgSpeedPerf"
                 android:layout_width="wrap_content"
@@ -597,7 +547,6 @@
                 android:textSize="26sp"
                 android:textColor="#FFFFFFFF"
                 android:text="--" />
-
             <TextView
                 android:id="@+id/txtTripAvgUnitPerf"
                 android:layout_width="wrap_content"
@@ -607,14 +556,12 @@
                 android:textColor="#B3FFFFFF"
                 android:text="MEDIA · km/h" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center">
-
             <TextView
                 android:id="@+id/txtTripTimePerf"
                 android:layout_width="wrap_content"
@@ -624,7 +571,6 @@
                 android:textSize="26sp"
                 android:textColor="#FFFFFFFF"
                 android:text="0:00" />
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -648,7 +594,6 @@
             android:textSize="14sp"
             android:fontFamily="@font/inter" />
     </LinearLayout>
-
     <!--
         Estado: SoC térmico (espejo de txtThermalStatusPerf) + puertas + luces (CAN,
         ya parseados pero sin mostrar en este dashboard). Última tarjeta del panel
@@ -668,7 +613,6 @@
         app:layout_constraintTop_toBottomOf="@id/cruiseTripStripPerf"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
-
         <TextView
             android:id="@+id/txtThermalStatusCruise"
             android:layout_width="0dp"
@@ -680,12 +624,10 @@
             android:textSize="14sp"
             android:textColor="#CCFFFFFF"
             android:text="CPU --°C" />
-
         <View
             android:layout_width="1dp"
             android:layout_height="24dp"
             android:background="#33FFFFFF" />
-
         <TextView
             android:id="@+id/txtDoorStatusCruise"
             android:layout_width="0dp"
@@ -697,12 +639,10 @@
             android:textSize="14sp"
             android:textColor="#CCFFFFFF"
             android:text="--" />
-
         <View
             android:layout_width="1dp"
             android:layout_height="24dp"
             android:background="#33FFFFFF" />
-
         <TextView
             android:id="@+id/txtLightsStatusCruise"
             android:layout_width="0dp"
@@ -715,7 +655,6 @@
             android:textColor="#CCFFFFFF"
             android:text="--" />
     </LinearLayout>
-
     <!--
         FIX-3 + FIX-4: TextView RPM — tamaño fijo, constraint directa sobre
         tachoViewPerformance. Eliminado el LinearLayout wrapper.
@@ -742,7 +681,6 @@
         app:layout_constraintTop_toTopOf="@id/tachoViewPerformance"
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
         app:layout_constraintVertical_bias="0.39" />
-
     <TextView
         android:id="@+id/txtRpmLabel"
         android:layout_width="wrap_content"
@@ -756,7 +694,6 @@
         app:layout_constraintTop_toBottomOf="@id/txtRpmPerf"
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
-
     <TextView
         android:id="@+id/txtBoostPerf"
         android:layout_width="0dp"
@@ -775,7 +712,6 @@
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance"
         app:layout_constraintVertical_bias="0.60" />
-
     <TextView
         android:id="@+id/txtBoostLabel"
         android:layout_width="wrap_content"
@@ -789,7 +725,6 @@
         app:layout_constraintTop_toBottomOf="@id/txtBoostPerf"
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
-
     <TextView
         android:id="@+id/txtThermalStatusPerf"
         android:layout_width="wrap_content"
@@ -807,7 +742,6 @@
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
         app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
         app:layout_constraintEnd_toStartOf="@id/txtTelemetryStatusPerf" />
-
     <TextView
         android:id="@+id/txtTelemetryStatusPerf"
         android:layout_width="wrap_content"
@@ -823,7 +757,6 @@
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
         app:layout_constraintStart_toEndOf="@id/txtThermalStatusPerf"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
-
     <!--
         FIX-4: txtVelocidadPerf con tamaño fijo via constraintWidth_percent.
         wrap_content original obligaba a re-measure en cada update de velocidad.
@@ -848,7 +781,6 @@
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
         app:layout_constraintVertical_bias="0.36"
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
-
     <TextView
         android:id="@+id/txtKmh"
         android:layout_width="wrap_content"
@@ -859,28 +791,22 @@
         android:includeFontPadding="false"
         app:layout_constraintTop_toBottomOf="@id/txtVelocidadPerf"
         app:layout_constraintEnd_toEndOf="@id/txtVelocidadPerf" />
-
     <!--
         FIX-2: Grid de instrumentación 2×3.
         El ConstraintLayout anidado original se elimina. Las 6 CircularGaugeView
         se anclan directamente al root ConstraintLayout.
-
         Distribución mediante dos chains horizontales (top y bottom) con
         layout_constraintWidth_percent = 0.18 (55% del ancho restante / 3 columnas).
-
         layout_constraintHeight_percent se aplica sobre el alto total del parent,
         descontando el bottomDock (80dp). En lugar de anidar un contenedor
         intermedio y recalcular, usamos una Barrier inferior como referencia.
-
         FILA 1 — top chain horizontal packed entre guidelinePerformance y el borde derecho.
         FILA 2 — bottom chain horizontal packed entre guidelinePerformance y el borde derecho.
-
         Nota: en la GE8300 tener 6 Custom Views invalidando en paralelo puede
         saturar el draw thread. Se recomienda agrupar las actualizaciones CAN
         en el ViewModel y llamar invalidate() en batch (una sola pasada por
         choreographer tick), no por cada señal CAN individual.
     -->
-
     <!-- ── FILA 1 ─────────────────────────────────────────────────────── -->
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeTurbo"
@@ -894,7 +820,6 @@
         app:layout_constraintEnd_toStartOf="@id/gaugeCoolant"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_bias="0.02" />
-
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeCoolant"
         android:layout_width="0dp"
@@ -906,7 +831,6 @@
         app:layout_constraintStart_toEndOf="@id/gaugeTurbo"
         app:layout_constraintEnd_toStartOf="@id/gaugeLoad"
         app:layout_constraintVertical_bias="0.02" />
-
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeLoad"
         android:layout_width="0dp"
@@ -918,7 +842,6 @@
         app:layout_constraintStart_toEndOf="@id/gaugeCoolant"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.02" />
-
     <!-- ── FILA 2 ─────────────────────────────────────────────────────── -->
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeIntake"
@@ -932,7 +855,6 @@
         app:layout_constraintEnd_toStartOf="@id/gaugeVoltage"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_bias="0.5" />
-
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeVoltage"
         android:layout_width="0dp"
@@ -944,7 +866,6 @@
         app:layout_constraintStart_toEndOf="@id/gaugeIntake"
         app:layout_constraintEnd_toStartOf="@id/gaugeOil"
         app:layout_constraintVertical_bias="0.5" />
-
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeOil"
         android:layout_width="0dp"
@@ -956,7 +877,6 @@
         app:layout_constraintStart_toEndOf="@id/gaugeVoltage"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.5" />
-
     <!-- ── FILA 3: THROTTLE (PID 0x11) + MAP (PID 0x0B), OBD/Torque — candidatos
          sin confirmar en captura para este vehículo. Mismo tamaño/estilo que
          intake/voltage/oil (width/height percent idénticos). ──────────────── -->
@@ -972,7 +892,6 @@
         app:layout_constraintEnd_toStartOf="@id/gaugeMap"
         app:layout_constraintHorizontal_chainStyle="spread"
         app:layout_constraintVertical_bias="0.96" />
-
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeMap"
         android:layout_width="0dp"
@@ -984,13 +903,10 @@
         app:layout_constraintStart_toEndOf="@id/gaugeThrottle"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.96" />
-
-
     <include
         android:id="@+id/bottomDock"
         layout="@layout/layout_bottom_dock"
         android:layout_width="match_parent"
         android:layout_height="88dp"
         app:layout_constraintBottom_toBottomOf="parent" />
-
 </androidx.constraintlayout.widget.ConstraintLayout>

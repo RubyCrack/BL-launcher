@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.features.music
 
+import android.media.session.MediaController
 import android.media.session.PlaybackState
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
+import com.ruben.launcherruby.features.music.session.SessionSelector
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 
 internal data class MusicSessionPackageResolution(
@@ -91,7 +93,8 @@ internal class MusicSourceProfileResolver {
         controllerPackage: String,
         source: MediaSourceResolver.Source,
         preferredPackage: String?,
-        preferredPackageIsNativeRadio: Boolean,
+        preferredPackageIsNativeRadio: Boolean = source == MediaSourceResolver.Source.NATIVE_RADIO &&
+            preferredPackage != null && JancarAppCatalog.isNativeRadioPackage(preferredPackage),
         preferredNativeRadioPackage: () -> String?
     ): MusicSessionPackageResolution {
         val persistent = if (source == MediaSourceResolver.Source.NATIVE_RADIO) {
@@ -103,6 +106,37 @@ internal class MusicSourceProfileResolver {
         return MusicSessionPackageResolution(
             persistentPackage = persistent,
             visualPackage = persistent ?: controllerPackage
+        )
+    }
+
+    fun isStandardSessionPackage(packageName: String): Boolean =
+        !JancarAppCatalog.isNativeRadioPackage(packageName) &&
+            !JancarAppCatalog.isNativeBluetoothSourcePackage(packageName) &&
+            !JancarAppCatalog.isOemProxySourcePackage(packageName)
+
+    fun selectSession(
+        controllers: List<MediaController>,
+        preferredPackage: String?,
+        radioActiveNative: Boolean,
+        bluetoothActiveNative: Boolean,
+        isActive: (MediaController) -> Boolean
+    ): MediaController? {
+        val candidates = controllers.map { ctrl ->
+            SessionSelector.Candidate(
+                payload = ctrl,
+                packageName = ctrl.packageName,
+                isActive = isActive(ctrl),
+                isNativeBluetoothSource = JancarAppCatalog.isNativeBluetoothSourcePackage(ctrl.packageName),
+                isOemProxySource = JancarAppCatalog.isOemProxySourcePackage(ctrl.packageName),
+                isNativeRadioSource = JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
+            )
+        }
+        return SessionSelector.select(
+            candidates = candidates,
+            preferredPackage = preferredPackage,
+            preferredIsNativeRadio = JancarAppCatalog.isNativeRadioPackage(preferredPackage),
+            radioActiveNative = radioActiveNative,
+            bluetoothActiveNative = bluetoothActiveNative
         )
     }
 
