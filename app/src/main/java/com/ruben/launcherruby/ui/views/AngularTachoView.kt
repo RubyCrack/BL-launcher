@@ -19,68 +19,160 @@ import kotlin.math.exp
 import kotlin.math.hypot
 
 /**
- * Pure interpolation & peak-hold dynamics for AngularTachoView.
- * Time-constant exponential smoothing keeps needle motion continuous across slow OBD intervals (3–10 Hz).
+ * Stateful interpolation & peak-hold dynamics for [AngularTachoView].
+ * Mutates internal primitive fields in place so [AngularTachoView.onDraw] allocates zero objects.
  */
-internal object TachoDynamics {
-    const val SNAP_THRESHOLD = 4f
-    private const val LERP_TAU_SEC = 0.058f
-    private const val MIN_ALPHA = 0.08f
-    private const val MAX_ALPHA = 0.72f
-    const val PEAK_HOLD_MS = 1_100L
-    const val PEAK_DECAY_RPM_PER_SEC = 1_150f
+internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX.toFloat()) {
+    companion object {
+        const val SNAP_THRESHOLD = 4f
+        private const val LERP_TAU_SEC = 0.058f
+        private const val MIN_ALPHA = 0.08f
+        private const val MAX_ALPHA = 0.72f
+        const val PEAK_HOLD_MS = 1_100L
+        const val PEAK_DECAY_RPM_PER_SEC = 1_150f
+        const val PEAK_MIN_RPM = 100f
 
-    data class FrameStep(
-        val displayRpm: Float,
-        val peakRpm: Float,
-        val needsNextFrame: Boolean
-    )
-
-    fun stepDisplayRpm(current: Float, target: Float, dtNs: Long): Float {
-        val diff = target - current
-        if (abs(diff) <= SNAP_THRESHOLD) return target
-        val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
-        val alpha = (1f - exp(-dtSec / LERP_TAU_SEC)).coerceIn(MIN_ALPHA, MAX_ALPHA)
-        val next = current + diff * alpha
-        return if (abs(target - next) <= SNAP_THRESHOLD) target else next
-    }
-
-    fun stepPeakRpm(
-        currentPeak: Float,
-        displayRpm: Float,
-        holdElapsedMs: Long,
-        dtNs: Long
-    ): Float {
-        if (displayRpm >= currentPeak) return displayRpm
-        if (holdElapsedMs < PEAK_HOLD_MS) return currentPeak
-        val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
-        val next = currentPeak - PEAK_DECAY_RPM_PER_SEC * dtSec
-        val clamped = maxOf(displayRpm, next)
-        return if (clamped <= 100f && displayRpm <= 100f) 0f else clamped
-    }
-
-    fun stepFrame(
-        currentDisplay: Float,
-        targetRpm: Float,
-        currentPeak: Float,
-        holdStartMs: Long,
-        nowMs: Long,
-        dtNs: Long
-    ): FrameStep {
-        val nextDisplay = stepDisplayRpm(currentDisplay, targetRpm, dtNs)
-        val displayActive = nextDisplay != targetRpm
-        val holdElapsedMs = (nowMs - holdStartMs).coerceAtLeast(0L)
-        val nextPeak = if (currentPeak > nextDisplay && currentPeak > 100f) {
-            stepPeakRpm(currentPeak, nextDisplay, holdElapsedMs, dtNs)
-        } else {
-            currentPeak
+        fun stepDisplayRpm(current: Float, target: Float, dtNs: Long): Float {
+            val diff = target - current
+            if (abs(diff) <= SNAP_THRESHOLD) return target
+            val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
+            val alpha = (1f - exp(-dtSec / LERP_TAU_SEC)).coerceIn(MIN_ALPHA, MAX_ALPHA)
+            val next = current + diff * alpha
+            return if (abs(target - next) <= SNAP_THRESHOLD) target else next
         }
-        val peakDecaying = nextPeak > nextDisplay && nextPeak > 100f && holdElapsedMs >= PEAK_HOLD_MS
-        return FrameStep(
-            displayRpm = nextDisplay,
-            peakRpm = nextPeak,
-            needsNextFrame = displayActive || peakDecaying
-        )
+
+        fun stepPeakRpm(
+            currentPeak: Float,
+            displayRpm: Float,
+            holdElapsedMs: Long,
+            dtNs: Long
+        ): Float {
+            if (displayRpm >= currentPeak) return displayRpm
+            if (holdElapsedMs < PEAK_HOLD_MS) return currentPeak
+            val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
+            val next = currentPeak - PEAK_DECAY_RPM_PER_SEC * dtSec
+            val clamped = maxOf(displayRpm, next)
+            return if (clamped <= PEAK_MIN_RPM && displayRpm <= PEAK_MIN_RPM) 0f else clamped
+        }
+    }
+
+    var targetRpm: Float = 0f
+        private set
+    var displayRpm: Float = 0f
+        private set
+    var peakRpm: Float = 0f
+        private set
+    private var peakHoldStartMs: Long = 0L
+    private var lastFrameTimeNs: Long = 0L
+
+    var displayChanged: Boolean = false
+        private set
+    var peakChanged: Boolean = false
+        private set
+    var needsNextFrame: Boolean = false
+        private set
+    var shouldSchedulePeakWake: Boolean = false
+        private set
+    var shouldCancelPeakWake: Boolean = false
+        private set
+
+    fun setTarget(rpm: Int, nowMs: Long, animate: Boolean, trackPeak: Boolean): Boolean {
+        val clamped = rpm.toFloat().coerceIn(0f, maxRpm)
+        if (clamped == targetRpm && (animate || (displayRpm == clamped && peakRpm <= clamped))) {
+            return false
+        }
+        val prevDisplay = displayRpm
+        val prevPeak = peakRpm
+        val wasAtPeak = trackPeak && targetRpm >= peakRpm && peakRpm > PEAK_MIN_RPM
+        targetRpm = clamped
+        shouldSchedulePeakWake = false
+        shouldCancelPeakWake = false
+
+        if (trackPeak) {
+            if (clamped >= peakRpm) {
+                peakRpm = clamped
+                peakHoldStartMs = nowMs
+                shouldCancelPeakWake = true
+            } else if (!animate) {
+                peakRpm = clamped
+                shouldCancelPeakWake = true
+            } else if (wasAtPeak) {
+                peakHoldStartMs = nowMs
+                shouldSchedulePeakWake = true
+            }
+        } else if (!animate && peakRpm > clamped) {
+            peakRpm = clamped
+            shouldCancelPeakWake = true
+        }
+
+        if (!animate) {
+            displayRpm = clamped
+            lastFrameTimeNs = 0L
+        }
+        displayChanged = displayRpm != prevDisplay
+        peakChanged = peakRpm != prevPeak
+        return true
+    }
+
+    fun snapDisabled(): Boolean {
+        val prevDisplay = displayRpm
+        val prevPeak = peakRpm
+        if (displayRpm != targetRpm) displayRpm = targetRpm
+        if (peakRpm > targetRpm) peakRpm = targetRpm
+        displayChanged = displayRpm != prevDisplay
+        peakChanged = peakRpm != prevPeak
+        if (!displayChanged && !peakChanged) return false
+        lastFrameTimeNs = 0L
+        needsNextFrame = false
+        shouldSchedulePeakWake = false
+        shouldCancelPeakWake = peakChanged
+        return true
+    }
+
+    fun stepFrame(nowMs: Long, nowNs: Long) {
+        val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L
+        else (nowNs - lastFrameTimeNs).coerceAtMost(64_000_000L)
+        lastFrameTimeNs = nowNs
+
+        val prevDisplay = displayRpm
+        val prevPeak = peakRpm
+        val nextDisplay = stepDisplayRpm(prevDisplay, targetRpm, dtNs)
+        val displayActive = nextDisplay != targetRpm
+        val holdElapsedMs = (nowMs - peakHoldStartMs).coerceAtLeast(0L)
+        val nextPeak = if (prevPeak > nextDisplay && prevPeak > PEAK_MIN_RPM) {
+            stepPeakRpm(prevPeak, nextDisplay, holdElapsedMs, dtNs)
+        } else {
+            prevPeak
+        }
+        val peakDecaying = nextPeak > nextDisplay && nextPeak > PEAK_MIN_RPM && holdElapsedMs >= PEAK_HOLD_MS
+
+        displayRpm = nextDisplay
+        peakRpm = nextPeak
+        displayChanged = nextDisplay != prevDisplay
+        peakChanged = nextPeak != prevPeak
+        needsNextFrame = displayActive || peakDecaying
+        if (!needsNextFrame) lastFrameTimeNs = 0L
+    }
+
+    fun onPeakDecayWake(): Boolean {
+        if (peakRpm <= displayRpm || peakRpm <= PEAK_MIN_RPM) return false
+        lastFrameTimeNs = 0L
+        return true
+    }
+
+    fun alignDisplay(rpm: Float) {
+        displayRpm = rpm.coerceIn(0f, maxRpm)
+    }
+
+    fun reset() {
+        displayRpm = targetRpm
+        peakRpm = targetRpm
+        lastFrameTimeNs = 0L
+        displayChanged = true
+        peakChanged = true
+        needsNextFrame = false
+        shouldSchedulePeakWake = false
+        shouldCancelPeakWake = true
     }
 }
 
@@ -123,11 +215,10 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     // ── Estado ───────────────────────────────────────────────────────────
+    private val dynamics = TachoDynamics(MAX_RPM)
     private var rpmTarget  = 0f
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
-    private var peakHoldStartMs = 0L
-    private var lastFrameTimeNs = 0L
     private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
     private val frameScheduler = ViewFrameScheduler(this, frameIntervalMs, ::canRender)
 
@@ -254,8 +345,7 @@ class AngularTachoView @JvmOverloads constructor(
     private var demoActive = false
 
     private val peakDecayWakeRunnable = Runnable {
-        if (canAnimate() && rpmPeak > rpmDisplay && rpmPeak > 100f) {
-            lastFrameTimeNs = 0L
+        if (canAnimate() && dynamics.onPeakDecayWake()) {
             frameScheduler.request()
         }
     }
@@ -283,30 +373,32 @@ class AngularTachoView @JvmOverloads constructor(
     // API pública
     // ─────────────────────────────────────────────────────────────────────
 
-    fun setRpm(rpm: Int) {
-        val target = rpm.toFloat().coerceIn(0f, MAX_RPM)
-        if (target == rpmTarget) return
-        val wasAtPeak = rpmTarget >= rpmPeak && rpmPeak > 100f
-        rpmTarget = target
+    fun setRpm(rpm: Int) = applyRpm(rpm, trackPeak = true)
 
-        if (target >= rpmPeak) {
-            rpmPeak = target
-            peakHoldStartMs = SystemClock.elapsedRealtime()
+    fun renderSweep(rpm: Int) = applyRpm(rpm, trackPeak = false)
+
+    private fun applyRpm(rpm: Int, trackPeak: Boolean) {
+        if (rpm > 0 && (demoActive || calibrationAnimator.isRunning)) {
+            dynamics.alignDisplay(rpmDisplay)
+        }
+        val animate = canAnimate()
+        if (!dynamics.setTarget(rpm, SystemClock.elapsedRealtime(), animate, trackPeak)) return
+        syncRpmFields()
+
+        if (dynamics.shouldCancelPeakWake) {
             removeCallbacks(peakDecayWakeRunnable)
-            updatePeakAlpha()
-            peakPathDirty = true
-        } else if (!canAnimate()) {
-            rpmPeak = target
-            removeCallbacks(peakDecayWakeRunnable)
-            updatePeakAlpha()
-            peakPathDirty = true
-        } else if (wasAtPeak) {
-            // Arranca la ventana de retención de 1.1s en cuanto las RPM empiezan a caer desde el pico
-            peakHoldStartMs = SystemClock.elapsedRealtime()
+        } else if (dynamics.shouldSchedulePeakWake) {
             schedulePeakDecayWake(TachoDynamics.PEAK_HOLD_MS)
         }
+        if (dynamics.peakChanged) {
+            updatePeakAlpha()
+            peakPathDirty = true
+        }
+        if (dynamics.displayChanged) {
+            fillPathDirty = true
+        }
 
-        if (target > 0f) {
+        if (rpm > 0) {
             demoAllowed = false
             demoRequested = false
             removeCallbacks(demoStartRunnable)
@@ -314,12 +406,13 @@ class AngularTachoView @JvmOverloads constructor(
             stopDemoMode()
             calibrationAnimator.cancel()
         }
-
-        if (!canAnimate()) {
-            rpmDisplay = target
-            fillPathDirty = true
-        }
         frameScheduler.request()
+    }
+
+    private fun syncRpmFields() {
+        rpmTarget = dynamics.targetRpm
+        rpmDisplay = dynamics.displayRpm
+        rpmPeak = dynamics.peakRpm
     }
 
     private fun schedulePeakDecayWake(delayMs: Long) {
@@ -364,12 +457,11 @@ class AngularTachoView @JvmOverloads constructor(
         removeCallbacks(peakDecayWakeRunnable)
         stopDemoMode()
         calibrationAnimator.cancel()
-        rpmDisplay = rpmTarget
-        rpmPeak = rpmTarget
+        dynamics.reset()
+        syncRpmFields()
         updatePeakAlpha()
         fillPathDirty = true
         peakPathDirty = true
-        lastFrameTimeNs = 0L
     }
 
     private fun syncMotionVisibility() {
@@ -542,7 +634,7 @@ class AngularTachoView @JvmOverloads constructor(
         // Ticks mayores en un único buffer contiguo (base, yellow, red) y etiquetas alineadas por normal
         val tickMajorLen   = 11f * s
         val tickNumberDist = 22f * s
-        val edgePad = 12f * s
+        val edgePad = (12f * s).coerceAtMost(w * 0.5f)
         var baseCount = 0
         var yellowCount = 0
         var redCount = 0
@@ -620,36 +712,23 @@ class AngularTachoView @JvmOverloads constructor(
         if (totalLen <= 0f) return
 
         if (canAnimate() && !calibrationAnimator.isRunning && !demoActive) {
-            val nowNs = SystemClock.elapsedRealtimeNanos()
-            val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L
-                       else (nowNs - lastFrameTimeNs).coerceAtMost(64_000_000L)
-            lastFrameTimeNs = nowNs
-
-            val step = TachoDynamics.stepFrame(
-                currentDisplay = rpmDisplay,
-                targetRpm = rpmTarget,
-                currentPeak = rpmPeak,
-                holdStartMs = peakHoldStartMs,
+            dynamics.stepFrame(
                 nowMs = SystemClock.elapsedRealtime(),
-                dtNs = dtNs
+                nowNs = SystemClock.elapsedRealtimeNanos()
             )
-            if (step.displayRpm != rpmDisplay) {
-                rpmDisplay = step.displayRpm
-                fillPathDirty = true
-            }
-            if (step.peakRpm != rpmPeak) {
-                rpmPeak = step.peakRpm
+            syncRpmFields()
+            if (dynamics.displayChanged) fillPathDirty = true
+            if (dynamics.peakChanged) {
                 updatePeakAlpha()
                 peakPathDirty = true
             }
-
-            if (step.needsNextFrame) frameScheduler.request()
-            else lastFrameTimeNs = 0L
-        }
-
-        if (!canAnimate() && rpmDisplay != rpmTarget) {
-            rpmDisplay = rpmTarget
-            fillPathDirty = true
+            if (dynamics.needsNextFrame) frameScheduler.request()
+        } else if (!canAnimate() && dynamics.snapDisabled()) {
+            removeCallbacks(peakDecayWakeRunnable)
+            syncRpmFields()
+            updatePeakAlpha()
+            if (dynamics.displayChanged) fillPathDirty = true
+            if (dynamics.peakChanged) peakPathDirty = true
         }
 
         if (fillPathDirty) rebuildFillPath()

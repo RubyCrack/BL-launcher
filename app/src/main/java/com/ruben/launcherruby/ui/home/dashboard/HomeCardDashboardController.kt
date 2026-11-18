@@ -214,7 +214,7 @@ class HomeCardDashboardController(
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
-        binding.tachoViewCard.setRpm(rpm)
+        binding.tachoViewCard.renderSweep(rpm)
     }
 
     fun setSafetyMode(active: Boolean) {

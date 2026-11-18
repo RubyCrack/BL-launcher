@@ -111,6 +111,43 @@ class GaugeDisabledMotionTest {
         }
     }
 
+    @Test fun tinyTachoBoundsSweepIsolationAndMidHoldAnimationDisable() {
+        val scale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
+        scale.invoke(null, 1f)
+        val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        val bitmap = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+        try {
+            val tacho = AngularTachoView(host.get())
+            host.get().setContentView(FrameLayout(host.get()).apply { addView(tacho, 10, 80) })
+            host.visible()
+            val canvas = Canvas(bitmap)
+            // Point 4: tiny 10x80 width must not throw IllegalArgumentException in coerceIn
+            tacho.layout(0, 0, 10, 80)
+            tacho.draw(canvas)
+
+            tacho.layout(0, 0, 240, 240)
+            // Point 1: sweep does not contaminate rpmPeak
+            tacho.renderSweep(8000)
+            assertEquals(0f, field(tacho, "rpmPeak") as Float, 0f)
+            tacho.renderSweep(0)
+            assertEquals(0f, field(tacho, "rpmPeak") as Float, 0f)
+
+            // Point 2: disabling animations mid-hold snaps both display and frozen peak on draw
+            tacho.setRpm(4200)
+            tacho.draw(canvas)
+            tacho.setRpm(800)
+            assertEquals(4200f, field(tacho, "rpmPeak") as Float, 0f)
+            scale.invoke(null, 0f)
+            tacho.draw(canvas)
+            assertEquals(800f, field(tacho, "rpmDisplay") as Float, 0f)
+            assertEquals(800f, field(tacho, "rpmPeak") as Float, 0f)
+        } finally {
+            host.pause().stop().destroy()
+            bitmap.recycle()
+            scale.invoke(null, 1f)
+        }
+    }
+
     private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name).run {
         isAccessible = true; get(owner)
     }

@@ -157,7 +157,7 @@ class HomePerformanceDashboardController(
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
-        binding.tachoViewPerformance.setRpm(rpm)
+        binding.tachoViewPerformance.renderSweep(rpm)
     }
 
     fun renderDate(date: String) { binding.txtWeatherDateCruise.setTextIfChanged(date) }
