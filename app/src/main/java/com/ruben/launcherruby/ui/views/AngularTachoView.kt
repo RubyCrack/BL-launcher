@@ -7,49 +7,87 @@ import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import com.ruben.launcherruby.ui.common.UiTypography
 import android.content.Context
 import android.graphics.*
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
-import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.ui.common.ViewFrameScheduler
+import com.ruben.launcherruby.ui.home.dashboard.GaugeThresholds
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 
 /**
- * AngularTachoView v14.2 — PathFill-Dirty + NeonPeak-NoMutate + Companion-Constants Edition
- *
- * Correcciones v14.2 sobre v14.1:
- *
- *  FIX-I  MAX_RPM / REDLINE_RPM / YELLOW_RPM / MAJOR_MARKS / MINOR_MARKS eran
- *         `private val` de instancia. Se duplicaban por cada instancia de la vista.
- *         En la práctica suele haber una sola instancia, pero es incorrecto
- *         semánticamente: son constantes del motor, no estado de la vista.
- *         Movidas a companion object. MAJOR_MARKS / MINOR_MARKS como val porque
- *         Kotlin no permite const IntArray, pero se inicializan una sola vez a
- *         nivel de clase, no de instancia.
- *
- *  FIX-J  drawFillAndGlow() llamaba pathFill.reset() + measureMain.getSegment()
- *         en cada frame de onDraw(). getSegment() internamente itera el path y
- *         puede allocar en la primera llamada con un path reseteado. El segmento
- *         de relleno solo cambia cuando rpmDisplay cambia, y rpmDisplay solo
- *         cambia desde el UpdateListener de smoothAnimator (máx. ~60Hz) y
- *         calibrationAnimator / demoAnimator. Aplicar la misma estrategia que
- *         pathPeak (FIX-F v14.0): flag fillPathDirty, reconstruir pathFill
- *         en rebuildFillPath() solo cuando rpmDisplay cambia, no en onDraw().
- *         Ahora onDraw() es puro draw: cero getSegment(), cero reset() de path.
- *
- *  FIX-K  drawNeonPeak() mutaba strokeWidth y alpha de paintPeak en cada frame,
- *         contradiciendo FIX-E y FIX-G (objetivo: cero mutación de Paint en
- *         onDraw). strokeWidth se restauraba al final pero alpha se calculaba
- *         desde el campo peakAlpha: correcto, pero la mutación por sí misma es
- *         un antipatrón en el hot-path.
- *         Fix: dos Paint extra fijos paintPeakGlow1 / paintPeakGlow2, configurados
- *         en rebuildPeakPath() cuando cambia rpmPeak (igual que peakAlpha y
- *         peakPathDirty). drawNeonPeak() ya no escribe en ningún Paint; solo
- *         llama canvas.drawPath() tres veces con tres Paint distintos.
- *
- * Mantenidas todas las correcciones de v14.1 (FIX-I runnable) y v14.0
- * (FIX-A..FIX-H).
+ * Pure interpolation & peak-hold dynamics for AngularTachoView.
+ * Time-constant exponential smoothing keeps needle motion continuous across slow OBD intervals (3–10 Hz).
+ */
+internal object TachoDynamics {
+    const val SNAP_THRESHOLD = 4f
+    private const val LERP_TAU_SEC = 0.058f
+    private const val MIN_ALPHA = 0.08f
+    private const val MAX_ALPHA = 0.72f
+    const val PEAK_HOLD_MS = 1_100L
+    const val PEAK_DECAY_RPM_PER_SEC = 1_150f
+
+    data class FrameStep(
+        val displayRpm: Float,
+        val peakRpm: Float,
+        val needsNextFrame: Boolean
+    )
+
+    fun stepDisplayRpm(current: Float, target: Float, dtNs: Long): Float {
+        val diff = target - current
+        if (abs(diff) <= SNAP_THRESHOLD) return target
+        val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
+        val alpha = (1f - exp(-dtSec / LERP_TAU_SEC)).coerceIn(MIN_ALPHA, MAX_ALPHA)
+        val next = current + diff * alpha
+        return if (abs(target - next) <= SNAP_THRESHOLD) target else next
+    }
+
+    fun stepPeakRpm(
+        currentPeak: Float,
+        displayRpm: Float,
+        holdElapsedMs: Long,
+        dtNs: Long
+    ): Float {
+        if (displayRpm >= currentPeak) return displayRpm
+        if (holdElapsedMs < PEAK_HOLD_MS) return currentPeak
+        val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
+        val next = currentPeak - PEAK_DECAY_RPM_PER_SEC * dtSec
+        val clamped = maxOf(displayRpm, next)
+        return if (clamped <= 100f && displayRpm <= 100f) 0f else clamped
+    }
+
+    fun stepFrame(
+        currentDisplay: Float,
+        targetRpm: Float,
+        currentPeak: Float,
+        holdStartMs: Long,
+        nowMs: Long,
+        dtNs: Long
+    ): FrameStep {
+        val nextDisplay = stepDisplayRpm(currentDisplay, targetRpm, dtNs)
+        val displayActive = nextDisplay != targetRpm
+        val holdElapsedMs = (nowMs - holdStartMs).coerceAtLeast(0L)
+        val nextPeak = if (currentPeak > nextDisplay && currentPeak > 100f) {
+            stepPeakRpm(currentPeak, nextDisplay, holdElapsedMs, dtNs)
+        } else {
+            currentPeak
+        }
+        val peakDecaying = nextPeak > nextDisplay && nextPeak > 100f && holdElapsedMs >= PEAK_HOLD_MS
+        return FrameStep(
+            displayRpm = nextDisplay,
+            peakRpm = nextPeak,
+            needsNextFrame = displayActive || peakDecaying
+        )
+    }
+}
+
+/**
+ * AngularTachoView — Audi RS inspired tachometer calibrated via [GaugeThresholds].
+ * Precomputes geometry, zone gradients, and normal-aligned tick arrays in [onSizeChanged]
+ * so [onDraw] performs zero allocations, zero path/shader creation, and zero Handler calls.
  */
 class AngularTachoView @JvmOverloads constructor(
     context: Context,
@@ -57,43 +95,43 @@ class AngularTachoView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    // ── Motor (C4 1.6 HDi) — constantes de clase, no de instancia ────────
-    // FIX-I (v14.2): movidas a companion object. Son constantes del motor,
-    // no estado de la vista. Se inicializan una sola vez a nivel de clase.
+    // ── Motor (C4 1.6 HDi) — constantes de escala desde GaugeThresholds ──
     companion object {
-        private const val MAX_RPM     = 5000f
-        private const val REDLINE_RPM = 4000f
-        private const val YELLOW_RPM  = 3000f
+        private const val MAX_RPM     = GaugeThresholds.RPM_MAX.toFloat()
+        private const val REDLINE_RPM = GaugeThresholds.RPM_REDLINE.toFloat()
+        private const val YELLOW_RPM  = GaugeThresholds.RPM_YELLOW.toFloat()
 
-        // IntArray no puede ser const, pero val en companion = inicialización única.
         private val MAJOR_MARKS = intArrayOf(1000, 2000, 3000, 4000, 5000)
-        private val MINOR_MARKS = intArrayOf(500, 1500, 2500, 3500, 4500)
+        private val MINOR_MARKS = intArrayOf(
+            250, 500, 750, 1250, 1500, 1750, 2250, 2500,
+            2750, 3250, 3500, 3750, 4250, 4500, 4750
+        )
 
-        // Colores — parseColor UNA vez en tiempo de carga de clase
-        private val COLOR_TRACK     = Color.parseColor("#30FFFFFF")
-        private val COLOR_WHITE     = Color.WHITE
-        private val COLOR_RED_SOLID = Color.parseColor("#E53935")
-        private val COLOR_RED_ZONE  = Color.parseColor("#55E53935")
-        private val COLOR_YELLOW    = Color.parseColor("#FFC107")
-        private val COLOR_LABEL     = Color.parseColor("#AAFFFFFF")
-        private val COLOR_SUB       = Color.parseColor("#88FFFFFF")
+        private const val COLOR_TRACK       = 0x2AFFFFFF
+        private const val COLOR_WHITE       = Color.WHITE
+        private const val COLOR_RED_SOLID   = 0xFFE53935.toInt()
+        private const val COLOR_RED_ZONE    = 0x66E53935
+        private const val COLOR_YELLOW      = 0xFFFFC107.toInt()
+        private const val COLOR_YELLOW_ZONE = 0x44FFC107
+        private const val COLOR_LABEL       = 0xAAFFFFFF.toInt()
+        private const val COLOR_SUB         = 0x88FFFFFF.toInt()
 
-        private const val RPM_LERP_BASE_ALPHA = 0.28f
-        private const val RPM_LERP_MIN_ALPHA  = 0.08f
-        private const val RPM_LERP_MAX_ALPHA  = 0.65f
-        private const val RPM_SNAP_THRESHOLD  = 5f
+        private const val LABEL_A = (COLOR_LABEL ushr 24) and 0xFF
+        private const val LABEL_R = (COLOR_LABEL ushr 16) and 0xFF
+        private const val LABEL_G = (COLOR_LABEL ushr 8)  and 0xFF
+        private const val LABEL_B =  COLOR_LABEL          and 0xFF
     }
 
     // ── Estado ───────────────────────────────────────────────────────────
     private var rpmTarget  = 0f
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
+    private var peakHoldStartMs = 0L
     private var lastFrameTimeNs = 0L
     private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
     private val frameScheduler = ViewFrameScheduler(this, frameIntervalMs, ::canRender)
 
-    // FIX-E: alpha del peak precomputado, sólo se recalcula en setRpm.
-    private var peakAlpha  = 0
+    private var peakAlpha = 0
 
     var isNeonGlowEnabled = true
         set(value) {
@@ -103,54 +141,41 @@ class AngularTachoView @JvmOverloads constructor(
         }
 
     // ── Paths ─────────────────────────────────────────────────────────────
-    private val pathTrack   = Path()
-    private val pathFill    = Path()
-    private val pathRedZone = Path()
-
-    // FIX-F (v14.0): pathPeak reconstruido solo cuando cambia rpmPeak, no en onDraw.
-    private val pathPeak    = Path()
-    private var peakPathDirty = true
-
-    // FIX-J (v14.2): pathFill reconstruido solo cuando cambia rpmDisplay, no en onDraw.
-    private var fillPathDirty = true
-    private var lastFillLen   = 0f   // para detectar cambio efectivo de longitud
+    private val pathTrack      = Path()
+    private val pathFill       = Path()
+    private val pathYellowZone = Path()
+    private val pathRedZone    = Path()
+    private val pathPeak       = Path()
+    private var peakPathDirty  = true
+    private var fillPathDirty  = true
+    private var lastFillLen    = 0f
 
     private val measureMain = PathMeasure()
 
     // ── Geometría precalculada en buildGeometry ───────────────────────────
-    private var density      = 1f
-    private var glowRadius   = 0f
-
-    // Posiciones absolutas de ticks:
-    //   [0..4]  → MINOR_MARKS
-    //   [5..9]  → MAJOR_MARKS
-    private val tickPos = Array(10) { FloatArray(2) }
-
-    private var tickMinorLen = 0f
-    private var tickMajorLen = 0f
-    private var tickNumberY  = 0f
+    private var glowRadius        = 0f
+    private var peakHalfSegmentPx = 3f
     private var textSizeNormal    = 0f
     private var textSizeHighlight = 0f
-    private var subTextX = 0f
-    private var subTextY = 0f
+    private var subTextX          = 0f
+    private var subTextY          = 0f
 
-    // Shaders para el glow en punta de aguja
+    // Coordenadas de texto para MAJOR_MARKS (ya compensadas por normal y borde)
+    private val majorLabelPos = Array(MAJOR_MARKS.size) { FloatArray(2) }
+    // Buffers planos para canvas.drawLines() sin asignaciones ni bucles por tick en onDraw()
+    private val minorTickLines = FloatArray(MINOR_MARKS.size * 4)
+    private val majorTickLines = FloatArray(MAJOR_MARKS.size * 4)
+    private var majorBaseFloatCount   = 0
+    private var majorYellowFloatCount = 0
+    private var majorRedFloatCount    = 0
+
     private var glowShaderWhite:  RadialGradient? = null
     private var glowShaderYellow: RadialGradient? = null
     private var glowShaderRed:    RadialGradient? = null
     private val posTip = FloatArray(2)
 
-    // Color de zona por cada MAJOR_MARK
-    private val majorColors = IntArray(5)
-
-    // Etiquetas pre-generadas — evita toString() en onDraw
+    private val majorColors = IntArray(MAJOR_MARKS.size)
     private val majorLabels = Array(MAJOR_MARKS.size) { (MAJOR_MARKS[it] / 1000).toString() }
-
-    // FIX-D (v13): Componentes ARGB de COLOR_LABEL pre-descompuestos
-    private var labelA = 0
-    private var labelR = 0
-    private var labelG = 0
-    private var labelB = 0
 
     // ── Paints ────────────────────────────────────────────────────────────
     private val paintTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -162,20 +187,19 @@ class AngularTachoView @JvmOverloads constructor(
     private val paintGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val paintYellowZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_YELLOW_ZONE
+    }
     private val paintRedZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_RED_ZONE
     }
-    // FIX-E (v14.0): paintPeak sin mutación de alpha en onDraw.
-    // FIX-K (v14.2): paintPeakGlow1/2 para neon sin mutación en drawNeonPeak.
     private val paintPeak = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         color = COLOR_WHITE; strokeWidth = 2f
     }
-    // Halo exterior: stroke 3x, alpha 1/3 del peak. Configurados en rebuildPeakPath().
     private val paintPeakGlow1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_WHITE
     }
-    // Halo intermedio: stroke 1.5x, alpha 1/2 del peak.
     private val paintPeakGlow2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_WHITE
     }
@@ -185,11 +209,13 @@ class AngularTachoView @JvmOverloads constructor(
     private val paintTickMajorLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_LABEL
     }
+    private val paintTickMajorYellow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_YELLOW
+    }
     private val paintTickMajorRed = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = COLOR_RED_SOLID
     }
 
-    // FIX-G (v14.0): dos instancias de Paint separadas para normal e highlighted.
     private val paintNumberNormal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER; color = COLOR_LABEL; typeface = UiTypography.condensedBold
     }
@@ -202,17 +228,16 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     // ── Animadores ────────────────────────────────────────────────────────
-
-    // Interpolator compartido — stateless, reutilizable sin restricciones.
     private var motionActive = true
     private var motionVisible = false
     private var calibrationStarted = false
-    // Once real RPM arrive, zero is a real reading rather than permission for a demo.
+    // Once real RPM arrive, zero is a real reading rather than permission for calibration/demo.
     private var demoAllowed = true
+    // Only run the infinite demo loop when explicitly requested (e.g. UI showcase/tests), never on idle 0 RPM.
+    private var demoRequested = false
 
     private val smoothInterpolator = UiMotionInterpolators.automotive
 
-    // FIX-A (v14.0): calibrationAnimator como campo de clase; nunca se alloca dos veces.
     private val calibrationAnimator: ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration     = 1800L
         interpolator = smoothInterpolator
@@ -220,7 +245,6 @@ class AngularTachoView @JvmOverloads constructor(
             if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
             val f = it.animatedFraction
             rpmDisplay = (if (f <= 0.5f) f * 2f else (1f - f) * 2f) * MAX_RPM
-            // FIX-J (v14.2): ídem para calibración.
             fillPathDirty = true
             frameScheduler.request()
         }
@@ -229,9 +253,15 @@ class AngularTachoView @JvmOverloads constructor(
     private var demoAnimator: ValueAnimator? = null
     private var demoActive = false
 
-    // FIX-I (v14.1): Runnable de arranque de demo separado y cancelable.
+    private val peakDecayWakeRunnable = Runnable {
+        if (canAnimate() && rpmPeak > rpmDisplay && rpmPeak > 100f) {
+            lastFrameTimeNs = 0L
+            frameScheduler.request()
+        }
+    }
+
     private val demoModeRunnable = Runnable {
-        if (canAnimate() && demoAllowed && rpmTarget == 0f) {
+        if (canAnimate() && demoRequested && demoAllowed && rpmTarget == 0f) {
             startDemoMode()
         }
     }
@@ -239,14 +269,9 @@ class AngularTachoView @JvmOverloads constructor(
     private val demoStartRunnable = Runnable {
         if (canAnimate() && demoAllowed && rpmTarget == 0f) {
             runCalibration()
-            removeCallbacks(demoModeRunnable)
-            postDelayed(demoModeRunnable, 2_000L)
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // FIX-A + FIX-C (v14.0): runCalibration reutiliza calibrationAnimator.
-    // ─────────────────────────────────────────────────────────────────────
     private fun runCalibration() {
         if (!canAnimate() || !demoAllowed) return
         calibrationStarted = true
@@ -261,18 +286,29 @@ class AngularTachoView @JvmOverloads constructor(
     fun setRpm(rpm: Int) {
         val target = rpm.toFloat().coerceIn(0f, MAX_RPM)
         if (target == rpmTarget) return
+        val wasAtPeak = rpmTarget >= rpmPeak && rpmPeak > 100f
         rpmTarget = target
 
-        // FIX-E + FIX-F (v14.0): actualización de peak FUERA de onDraw.
-        if (target > rpmPeak || target < rpmPeak * 0.7f) {
+        if (target >= rpmPeak) {
             rpmPeak = target
-            peakAlpha = (100 * (rpmPeak / MAX_RPM)).toInt().coerceIn(40, 150)
-            paintPeak.alpha = peakAlpha
+            peakHoldStartMs = SystemClock.elapsedRealtime()
+            removeCallbacks(peakDecayWakeRunnable)
+            updatePeakAlpha()
             peakPathDirty = true
+        } else if (!canAnimate()) {
+            rpmPeak = target
+            removeCallbacks(peakDecayWakeRunnable)
+            updatePeakAlpha()
+            peakPathDirty = true
+        } else if (wasAtPeak) {
+            // Arranca la ventana de retención de 1.1s en cuanto las RPM empiezan a caer desde el pico
+            peakHoldStartMs = SystemClock.elapsedRealtime()
+            schedulePeakDecayWake(TachoDynamics.PEAK_HOLD_MS)
         }
 
         if (target > 0f) {
             demoAllowed = false
+            demoRequested = false
             removeCallbacks(demoStartRunnable)
             removeCallbacks(demoModeRunnable)
             stopDemoMode()
@@ -286,6 +322,18 @@ class AngularTachoView @JvmOverloads constructor(
         frameScheduler.request()
     }
 
+    private fun schedulePeakDecayWake(delayMs: Long) {
+        removeCallbacks(peakDecayWakeRunnable)
+        if (canAnimate() && rpmPeak > 100f) {
+            postDelayed(peakDecayWakeRunnable, delayMs)
+        }
+    }
+
+    private fun updatePeakAlpha() {
+        peakAlpha = (110 * (rpmPeak / MAX_RPM)).toInt().coerceIn(45, 170)
+        paintPeak.alpha = peakAlpha
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // Ciclo de vida
     // ─────────────────────────────────────────────────────────────────────
@@ -293,7 +341,7 @@ class AngularTachoView @JvmOverloads constructor(
     fun setMotionActive(active: Boolean) {
         motionActive = active
         syncMotionVisibility()
-        if (active && frameIntervalMs == null) frameScheduler.request()
+        if (active && !motionVisible) frameScheduler.request()
     }
 
     fun setThermalLevel(level: ThermalLevel) {
@@ -309,24 +357,31 @@ class AngularTachoView @JvmOverloads constructor(
 
     private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null && ValueAnimator.areAnimatorsEnabled()
 
+    private fun resetMotionState() {
+        frameScheduler.cancel()
+        removeCallbacks(demoStartRunnable)
+        removeCallbacks(demoModeRunnable)
+        removeCallbacks(peakDecayWakeRunnable)
+        stopDemoMode()
+        calibrationAnimator.cancel()
+        rpmDisplay = rpmTarget
+        rpmPeak = rpmTarget
+        updatePeakAlpha()
+        fillPathDirty = true
+        peakPathDirty = true
+        lastFrameTimeNs = 0L
+    }
+
     private fun syncMotionVisibility() {
         val visible = canAnimate()
         if (visible == motionVisible) return
         motionVisible = visible
-        frameScheduler.cancel()
-        removeCallbacks(demoStartRunnable)
-        removeCallbacks(demoModeRunnable)
-        stopDemoMode()
-        calibrationAnimator.cancel()
-        rpmDisplay = rpmTarget
-        fillPathDirty = true
-        lastFrameTimeNs = 0L
+        resetMotionState()
         if (visible) {
             frameScheduler.request()
             if (demoAllowed && rpmTarget == 0f) {
-                // Run the entrance calibration once; never replay a cancelled sweep.
-                if (calibrationStarted) postDelayed(demoModeRunnable, 2_000L)
-                else postDelayed(demoStartRunnable, 1_200L)
+                if (demoRequested) postDelayed(demoModeRunnable, 2_000L)
+                else if (!calibrationStarted) postDelayed(demoStartRunnable, 1_200L)
             }
         }
     }
@@ -347,15 +402,8 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        frameScheduler.cancel()
         motionVisible = false
-        removeCallbacks(demoStartRunnable)
-        removeCallbacks(demoModeRunnable)
-        stopDemoMode()
-        calibrationAnimator.cancel()
-        rpmDisplay = rpmTarget
-        fillPathDirty = true
-        lastFrameTimeNs = 0L
+        resetMotionState()
         super.onDetachedFromWindow()
     }
 
@@ -363,7 +411,6 @@ class AngularTachoView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
         buildGeometry(w, h)
-        // FIX-F (v14.0) + FIX-J (v14.2): geometría cambiada → reconstruir ambos paths.
         peakPathDirty = true
         fillPathDirty = true
     }
@@ -373,28 +420,32 @@ class AngularTachoView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     private fun buildGeometry(w: Int, h: Int) {
-        density = resources.displayMetrics.density
-        val d = density
+        val d = resources.displayMetrics.density
+        val scale = minOf(w / (320f * d), h / (200f * d)).coerceIn(0.60f, 1.35f)
+        val s = d * scale
 
-        glowRadius = 18f * d
+        glowRadius = 16f * s
+        peakHalfSegmentPx = 3f * s
 
-        val sharpW = 4.5f * d
-        paintTrack.strokeWidth     = sharpW
-        paintSharp.strokeWidth     = sharpW
-        paintRedZone.strokeWidth   = sharpW
-        paintTickMinor.strokeWidth = 2.0f * d
-        paintTickMajorLabel.strokeWidth = 3.8f * d
-        paintTickMajorRed.strokeWidth = 3.8f * d
+        val sharpW = 4.8f * s
+        val trackW = 4.4f * s
+        paintTrack.strokeWidth      = trackW
+        paintSharp.strokeWidth      = sharpW
+        paintYellowZone.strokeWidth = trackW
+        paintRedZone.strokeWidth    = trackW
+        paintPeak.strokeWidth       = 2.2f * s
+        paintTickMinor.strokeWidth       = 1.8f * s
+        paintTickMajorLabel.strokeWidth  = 3.4f * s
+        paintTickMajorYellow.strokeWidth = 3.4f * s
+        paintTickMajorRed.strokeWidth    = 3.6f * s
 
-        // FIX-G (v14.0): textSize asignado una sola vez en buildGeometry.
-        textSizeNormal    = 24f * d
-        textSizeHighlight = 28f * d
+        textSizeNormal    = 22f * s
+        textSizeHighlight = 26f * s
 
         paintNumberNormal.textSize    = textSizeNormal
         paintNumberHighlight.textSize = textSizeHighlight
-        paintSub.textSize             = 13f * d
+        paintSub.textSize             = 12f * s
 
-        // Shaders de glow pre-generados (centro en 0,0; canvas.translate en onDraw)
         glowShaderWhite = RadialGradient(
             0f, 0f, glowRadius,
             intArrayOf(Color.argb(180, 255, 255, 255), Color.TRANSPARENT),
@@ -402,25 +453,25 @@ class AngularTachoView @JvmOverloads constructor(
         )
         glowShaderYellow = RadialGradient(
             0f, 0f, glowRadius,
-            intArrayOf(Color.argb(180, 255, 193, 7), Color.TRANSPARENT),
+            intArrayOf(Color.argb(185, 255, 193, 7), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP
         )
         glowShaderRed = RadialGradient(
             0f, 0f, glowRadius,
-            intArrayOf(Color.argb(200, 229, 57, 53), Color.TRANSPARENT),
+            intArrayOf(Color.argb(205, 229, 57, 53), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP
         )
 
-        // Geometría Audi RS
-        val padX = 20f * d
-        val topM = 54f * d
-        val botM = 20f * d
+        // Geometría Audi RS adaptada al tamaño del contenedor (perf o card)
+        val padX = 20f * s
+        val topM = 46f * s
+        val botM = 18f * s
         val pt1x = padX;      val pt1y = h - botM
         val pt2x = w * 0.35f; val pt2y = topM
         val pt3x = w * 0.75f; val pt3y = topM
-        val pt4x = w - padX;  val pt4y = topM + 30f * d
+        val pt4x = w - padX;  val pt4y = topM + 26f * s
 
-        val r = 12f * d
+        val r = 12f * s
         val len1 = hypot(pt1x - pt2x, pt1y - pt2y)
         val c1sX = pt2x + (pt1x - pt2x) / len1 * r
         val c1sY = pt2y + (pt1y - pt2y) / len1 * r
@@ -445,54 +496,100 @@ class AngularTachoView @JvmOverloads constructor(
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
 
+        val yellowStartLen = totalLen * (YELLOW_RPM / MAX_RPM)
+        val redStartLen = totalLen * (REDLINE_RPM / MAX_RPM)
+
+        pathYellowZone.reset()
+        measureMain.getSegment(yellowStartLen, redStartLen, pathYellowZone, true)
+
         pathRedZone.reset()
-        measureMain.getSegment(totalLen * (REDLINE_RPM / MAX_RPM), totalLen, pathRedZone, true)
+        measureMain.getSegment(redStartLen, totalLen, pathRedZone, true)
 
         val tmpPos = FloatArray(2)
+        val tmpTan = FloatArray(2)
 
+        // Gradiente progresivo precomputado (blanco -> ámbar -> rojo) sin trabajo por frame
+        measureMain.getPosTan(yellowStartLen, tmpPos, null)
+        val yellowX = tmpPos[0]
+        measureMain.getPosTan(redStartLen, tmpPos, null)
+        val redX = tmpPos[0]
+        val span = (pt4x - pt1x).coerceAtLeast(1f)
+        val yellowStartStop = ((yellowX - pt1x) / span - 0.08f).coerceIn(0.05f, 0.88f)
+        val yellowStop = ((yellowX - pt1x) / span).coerceIn(yellowStartStop + 0.01f, 0.93f)
+        val redStop = ((redX - pt1x) / span).coerceIn(yellowStop + 0.01f, 0.98f)
+        paintSharp.shader = LinearGradient(
+            pt1x, 0f, pt4x, 0f,
+            intArrayOf(COLOR_WHITE, COLOR_WHITE, COLOR_YELLOW, COLOR_RED_SOLID),
+            floatArrayOf(0f, yellowStartStop, yellowStop, redStop),
+            Shader.TileMode.CLAMP
+        )
+
+        // Ticks menores (cada 250 RPM; múltiplos de 500 un poco más largos) empaquetados en FloatArray
+        val tickQuarterLen = 4.0f * s
+        val tickHalfLen    = 6.8f * s
         MINOR_MARKS.forEachIndexed { i, rpm ->
-            measureMain.getPosTan(totalLen * rpm / MAX_RPM, tmpPos, null)
-            tickPos[i][0] = tmpPos[0]
-            tickPos[i][1] = tmpPos[1]
+            measureMain.getPosTan(totalLen * rpm / MAX_RPM, tmpPos, tmpTan)
+            val nx = tmpTan[1]
+            val ny = -tmpTan[0]
+            val len = if (rpm % 500 == 0) tickHalfLen else tickQuarterLen
+            val base = i * 4
+            minorTickLines[base]     = tmpPos[0]
+            minorTickLines[base + 1] = tmpPos[1]
+            minorTickLines[base + 2] = tmpPos[0] + nx * len
+            minorTickLines[base + 3] = tmpPos[1] + ny * len
         }
+
+        // Ticks mayores en un único buffer contiguo (base, yellow, red) y etiquetas alineadas por normal
+        val tickMajorLen   = 11f * s
+        val tickNumberDist = 22f * s
+        val edgePad = 12f * s
+        var baseCount = 0
+        var yellowCount = 0
+        var redCount = 0
         MAJOR_MARKS.forEachIndexed { i, rpm ->
-            measureMain.getPosTan(totalLen * rpm / MAX_RPM, tmpPos, null)
-            tickPos[5 + i][0] = tmpPos[0]
-            tickPos[5 + i][1] = tmpPos[1]
+            measureMain.getPosTan(totalLen * rpm / MAX_RPM, tmpPos, tmpTan)
+            val nx = tmpTan[1]
+            val ny = -tmpTan[0]
+            val x1 = tmpPos[0]
+            val y1 = tmpPos[1]
+            val base = i * 4
+            majorTickLines[base]     = x1
+            majorTickLines[base + 1] = y1
+            majorTickLines[base + 2] = x1 + nx * tickMajorLen
+            majorTickLines[base + 3] = y1 + ny * tickMajorLen
+
+            when {
+                rpm >= REDLINE_RPM -> redCount++
+                rpm >= YELLOW_RPM  -> yellowCount++
+                else               -> baseCount++
+            }
+
+            // Compensa baseline vertical en segmentos inclinados para mantener simetría visual
+            val baselineOffset = (1f + ny) * textSizeNormal * 0.35f
+            majorLabelPos[i][0] = (x1 + nx * tickNumberDist).coerceIn(edgePad, w - edgePad)
+            majorLabelPos[i][1] = y1 + ny * tickNumberDist + baselineOffset
             majorColors[i] = barColor(rpm.toFloat())
         }
+        majorBaseFloatCount   = baseCount * 4
+        majorYellowFloatCount = yellowCount * 4
+        majorRedFloatCount    = redCount * 4
 
-        tickMinorLen = 6f * d
-        tickMajorLen = 12f * d
-        tickNumberY  = 26f * d
-
-        subTextX = w - 16f * d
-        subTextY = h - 12f * d
-
-        // FIX-D (v13): descomponer COLOR_LABEL una sola vez
-        labelA = (COLOR_LABEL ushr 24) and 0xFF
-        labelR = (COLOR_LABEL ushr 16) and 0xFF
-        labelG = (COLOR_LABEL ushr 8)  and 0xFF
-        labelB =  COLOR_LABEL          and 0xFF
+        subTextX = w - 16f * s
+        subTextY = h - 12f * s
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // FIX-F (v14.0): reconstrucción de pathPeak fuera de onDraw.
-    // FIX-K (v14.2): también actualiza paintPeakGlow1/2 para drawNeonPeak.
-    // ─────────────────────────────────────────────────────────────────────
     private fun rebuildPeakPath() {
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
         val peakFrac = (rpmPeak / MAX_RPM).coerceIn(0f, 1f)
+        val center = totalLen * peakFrac
         pathPeak.reset()
         measureMain.getSegment(
-            totalLen * peakFrac - 2f,
-            totalLen * peakFrac + 2f,
+            (center - peakHalfSegmentPx).coerceAtLeast(0f),
+            (center + peakHalfSegmentPx).coerceAtMost(totalLen),
             pathPeak, true
         )
-        // FIX-K (v14.2): configurar los Paint de neon con el alpha correcto
-        // una sola vez aquí, no en cada frame de drawNeonPeak().
-        val baseStroke = paintPeak.strokeWidth   // ya configurado en buildGeometry
+        val baseStroke = paintPeak.strokeWidth
         paintPeakGlow1.strokeWidth = baseStroke * 3f
         paintPeakGlow1.alpha       = peakAlpha / 3
         paintPeakGlow2.strokeWidth = baseStroke * 1.5f
@@ -500,31 +597,22 @@ class AngularTachoView @JvmOverloads constructor(
         peakPathDirty = false
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // FIX-J (v14.2): reconstrucción de pathFill fuera de onDraw.
-    // Se llama desde onDraw() si fillPathDirty=true.
-    // El flag se activa desde el UpdateListener del animator (máx. ~60Hz),
-    // no en cada frame de render si rpmDisplay no ha cambiado.
-    // ─────────────────────────────────────────────────────────────────────
     private fun rebuildFillPath() {
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
         val fillLen = totalLen * (rpmDisplay / MAX_RPM).coerceIn(0f, 1f)
-        // Evitar reconstruir si la longitud efectiva no cambió (p.ej. clamp a 0 o MAX).
         if (fillLen == lastFillLen) { fillPathDirty = false; return }
         lastFillLen = fillLen
         pathFill.reset()
         if (fillLen > 1f) {
             measureMain.getSegment(0f, fillLen, pathFill, true)
+            measureMain.getPosTan(fillLen, posTip, null)
         }
-        // Actualizar posTip para el glow mientras reconstruimos.
-        if (fillLen > 1f) measureMain.getPosTan(fillLen, posTip, null)
         fillPathDirty = false
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Dibujo — CERO layout math, CERO getSegment() en onDraw,
-    //          CERO asignaciones de textSize, CERO mutación de Paint
+    // Dibujo — sin Handler, sin asignaciones, sin cálculos de geometría
     // ─────────────────────────────────────────────────────────────────────
 
     override fun onDraw(canvas: Canvas) {
@@ -532,25 +620,31 @@ class AngularTachoView @JvmOverloads constructor(
         if (totalLen <= 0f) return
 
         if (canAnimate() && !calibrationAnimator.isRunning && !demoActive) {
-            val now = android.os.SystemClock.elapsedRealtimeNanos()
+            val nowNs = SystemClock.elapsedRealtimeNanos()
             val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L
-                       else (now - lastFrameTimeNs).coerceAtMost(64_000_000L)
-            lastFrameTimeNs = now
+                       else (nowNs - lastFrameTimeNs).coerceAtMost(64_000_000L)
+            lastFrameTimeNs = nowNs
 
-            val diff = rpmTarget - rpmDisplay
-            if (abs(diff) > RPM_SNAP_THRESHOLD) {
-                val dtMs = dtNs / 1_000_000f
-                val alpha = (RPM_LERP_BASE_ALPHA * dtMs / 16f).coerceIn(RPM_LERP_MIN_ALPHA, RPM_LERP_MAX_ALPHA)
-                rpmDisplay += diff * alpha
+            val step = TachoDynamics.stepFrame(
+                currentDisplay = rpmDisplay,
+                targetRpm = rpmTarget,
+                currentPeak = rpmPeak,
+                holdStartMs = peakHoldStartMs,
+                nowMs = SystemClock.elapsedRealtime(),
+                dtNs = dtNs
+            )
+            if (step.displayRpm != rpmDisplay) {
+                rpmDisplay = step.displayRpm
                 fillPathDirty = true
-                frameScheduler.request()
-            } else {
-                if (rpmDisplay != rpmTarget) {
-                    rpmDisplay = rpmTarget
-                    fillPathDirty = true
-                }
-                lastFrameTimeNs = 0L
             }
+            if (step.peakRpm != rpmPeak) {
+                rpmPeak = step.peakRpm
+                updatePeakAlpha()
+                peakPathDirty = true
+            }
+
+            if (step.needsNextFrame) frameScheduler.request()
+            else lastFrameTimeNs = 0L
         }
 
         if (!canAnimate() && rpmDisplay != rpmTarget) {
@@ -558,28 +652,24 @@ class AngularTachoView @JvmOverloads constructor(
             fillPathDirty = true
         }
 
-        // FIX-J (v14.2): reconstruir paths sucios antes de dibujar.
-        // Solo ocurre cuando rpmDisplay o rpmPeak han cambiado desde el
-        // último frame; en frames sin cambio es un simple test de bool.
         if (fillPathDirty) rebuildFillPath()
         if (peakPathDirty) rebuildPeakPath()
 
-        val color = barColor(rpmDisplay)
-
-        // 1 — Track base + zona roja
-        canvas.drawPath(pathTrack,   paintTrack)
-        canvas.drawPath(pathRedZone, paintRedZone)
+        // 1 — Track base + zonas ámbar y roja
+        canvas.drawPath(pathTrack,      paintTrack)
+        canvas.drawPath(pathYellowZone, paintYellowZone)
+        canvas.drawPath(pathRedZone,    paintRedZone)
 
         // 2 — Peak Hold
         drawPeak(canvas)
 
-        // 3 — Barra de progreso + glow en punta
-        drawFillAndGlow(canvas, color)
+        // 3 — Barra de progreso con gradiente por zonas + glow en punta
+        drawFillAndGlow(canvas)
 
-        // 4 — Ticks menores
-        drawMinorTicks(canvas)
+        // 4 — Ticks menores (1 sola llamada drawLines)
+        canvas.drawLines(minorTickLines, paintTickMinor)
 
-        // 5 — Ticks mayores + iluminación dinámica
+        // 5 — Ticks mayores (slices por zona) + números dinámicos
         drawMajorTicks(canvas)
 
         // 6 — Subtítulo
@@ -590,29 +680,14 @@ class AngularTachoView @JvmOverloads constructor(
         if (rpmPeak <= 100f) return
 
         if (isNeonGlowEnabled) {
-            drawNeonPeak(canvas)
-        } else {
-            canvas.drawPath(pathPeak, paintPeak)
+            canvas.drawPath(pathPeak, paintPeakGlow1)
+            canvas.drawPath(pathPeak, paintPeakGlow2)
         }
+        canvas.drawPath(pathPeak, paintPeak)
     }
 
-    /**
-     * FIX-K (v14.2): cero mutación de Paint en el hot-path.
-     * paintPeakGlow1/2 ya tienen strokeWidth y alpha correctos desde rebuildPeakPath().
-     */
-    private fun drawNeonPeak(canvas: Canvas) {
-        canvas.drawPath(pathPeak, paintPeakGlow1)   // halo exterior, stroke 3x, alpha/3
-        canvas.drawPath(pathPeak, paintPeakGlow2)   // halo intermedio, stroke 1.5x, alpha/2
-        canvas.drawPath(pathPeak, paintPeak)         // núcleo, stroke 1x, alpha original
-    }
-
-    /**
-     * FIX-J (v14.2): drawFillAndGlow ya no llama getSegment() ni reset().
-     * pathFill y posTip están actualizados desde rebuildFillPath().
-     */
-    private fun drawFillAndGlow(canvas: Canvas, color: Int) {
+    private fun drawFillAndGlow(canvas: Canvas) {
         if (lastFillLen <= 1f) return
-        paintSharp.color = color
         canvas.drawPath(pathFill, paintSharp)
         if (!isNeonGlowEnabled || glowShaderWhite == null) return
 
@@ -627,55 +702,50 @@ class AngularTachoView @JvmOverloads constructor(
         canvas.restore()
     }
 
-    private fun drawMinorTicks(canvas: Canvas) {
-        for (i in 0..4) {
-            val x = tickPos[i][0]
-            val y = tickPos[i][1]
-            canvas.drawLine(x, y, x, y - tickMinorLen, paintTickMinor)
-        }
-    }
-
     private fun drawMajorTicks(canvas: Canvas) {
-        for (i in 0..4) {
-            val x       = tickPos[5 + i][0]
-            val y       = tickPos[5 + i][1]
-            val rpmMark = MAJOR_MARKS[i].toFloat()
+        if (majorBaseFloatCount > 0) {
+            canvas.drawLines(majorTickLines, 0, majorBaseFloatCount, paintTickMajorLabel)
+        }
+        if (majorYellowFloatCount > 0) {
+            canvas.drawLines(majorTickLines, majorBaseFloatCount, majorYellowFloatCount, paintTickMajorYellow)
+        }
+        if (majorRedFloatCount > 0) {
+            canvas.drawLines(
+                majorTickLines,
+                majorBaseFloatCount + majorYellowFloatCount,
+                majorRedFloatCount,
+                paintTickMajorRed
+            )
+        }
 
-            val paintMajor = if (rpmMark >= REDLINE_RPM) paintTickMajorRed else paintTickMajorLabel
-            canvas.drawLine(x, y, x, y - tickMajorLen, paintMajor)
-
-            val dist          = abs(rpmMark - rpmDisplay)
+        for (i in MAJOR_MARKS.indices) {
+            val x = majorLabelPos[i][0]
+            val y = majorLabelPos[i][1]
+            val dist = abs(MAJOR_MARKS[i].toFloat() - rpmDisplay)
             val highlightFrac = (1f - (dist / 1000f)).coerceIn(0f, 1f)
 
             if (highlightFrac > 0.1f) {
                 paintNumberHighlight.color = interpolateColorFast(majorColors[i], highlightFrac)
-                canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberHighlight)
+                canvas.drawText(majorLabels[i], x, y, paintNumberHighlight)
             } else {
-                canvas.drawText(majorLabels[i], x, y - tickNumberY, paintNumberNormal)
+                canvas.drawText(majorLabels[i], x, y, paintNumberNormal)
             }
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // FIX-D (v13): interpolateColorFast — aritmética de bits pura, sin JNI
-    // ─────────────────────────────────────────────────────────────────────
     private fun interpolateColorFast(colorEnd: Int, fraction: Float): Int {
         val endA = (colorEnd ushr 24) and 0xFF
         val endR = (colorEnd ushr 16) and 0xFF
         val endG = (colorEnd ushr 8)  and 0xFF
         val endB =  colorEnd          and 0xFF
 
-        val a = (labelA + (endA - labelA) * fraction).toInt()
-        val r = (labelR + (endR - labelR) * fraction).toInt()
-        val g = (labelG + (endG - labelG) * fraction).toInt()
-        val b = (labelB + (endB - labelB) * fraction).toInt()
+        val a = (LABEL_A + (endA - LABEL_A) * fraction).toInt()
+        val r = (LABEL_R + (endR - LABEL_R) * fraction).toInt()
+        val g = (LABEL_G + (endG - LABEL_G) * fraction).toInt()
+        val b = (LABEL_B + (endB - LABEL_B) * fraction).toInt()
 
         return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // Helpers
-    // ─────────────────────────────────────────────────────────────────────
 
     private fun barColor(rpm: Float): Int = when {
         rpm >= REDLINE_RPM -> COLOR_RED_SOLID
@@ -684,10 +754,10 @@ class AngularTachoView @JvmOverloads constructor(
     }
 
     private fun startDemoMode() {
+        demoRequested = true
         if (!canAnimate() || !demoAllowed || rpmTarget != 0f || demoActive) return
         calibrationStarted = true
         demoActive = true
-        // FIX-H (v14.0): reutiliza smoothInterpolator.
         demoAnimator = ValueAnimator.ofFloat(0f, 2500f, 1500f, 4800f, 800f).apply {
             duration     = 6_000L
             repeatCount  = ValueAnimator.INFINITE
@@ -695,7 +765,7 @@ class AngularTachoView @JvmOverloads constructor(
             addUpdateListener {
                 if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
                 rpmDisplay = it.animatedValue as Float
-                fillPathDirty = true   // FIX-J (v14.2)
+                fillPathDirty = true
                 frameScheduler.request()
             }
             start()

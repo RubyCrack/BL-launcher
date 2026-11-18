@@ -77,6 +77,12 @@ class PerformanceThermalBudgetTest {
         } finally { bitmap.recycle() }
     }
 
+    @Test fun idleZeroRpmRunsEntranceCalibrationWithoutInfiniteDemoLoop() = withInstruments { tacho, _ ->
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertFalse(field(tacho, "demoActive") as Boolean)
+        assertNull(field(tacho, "demoAnimator"))
+    }
+
     private fun thermal(view: View, level: ThermalLevel) =
         view.javaClass.getMethod("setThermalLevel", ThermalLevel::class.java).invoke(view, level)
     private fun interval(view: View): Any? = field(field(view, "frameScheduler")!!, "intervalMs")

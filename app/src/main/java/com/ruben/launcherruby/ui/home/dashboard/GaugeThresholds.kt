@@ -15,6 +15,10 @@ import androidx.core.graphics.toColorInt
  * tienen zona fría. `NaN` (sin dato) → neutro, nunca una alarma falsa.
  */
 object GaugeThresholds {
+    const val RPM_MAX = 5000
+    const val RPM_YELLOW = 3000
+    const val RPM_REDLINE = 4000
+
     private val BLUE    = "#2196F3".toColorInt()   // frío / por debajo
     private val GREEN   = "#4CAF50".toColorInt()   // normal
     private val YELLOW  = "#FFC107".toColorInt()   // precaución

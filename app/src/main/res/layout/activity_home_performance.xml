@@ -732,6 +732,8 @@
         android:textColor="#FFFFFF"
         android:textSize="42sp"
         android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
+        android:fontFeatureSettings="tnum"
         android:gravity="center"
         android:includeFontPadding="false"
         app:layout_constraintWidth_percent="0.38"
@@ -748,6 +750,7 @@
         android:text="RPM"
         android:textColor="#CCFFFFFF"
         android:textSize="12sp"
+        android:fontFamily="sans-serif-condensed"
         android:includeFontPadding="false"
         android:importantForAccessibility="no"
         app:layout_constraintTop_toBottomOf="@id/txtRpmPerf"
@@ -762,6 +765,8 @@
         android:textColor="#FFFFFF"
         android:textSize="30sp"
         android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
+        android:fontFeatureSettings="tnum"
         android:gravity="center"
         android:includeFontPadding="false"
         app:layout_constraintWidth_percent="0.34"
@@ -778,6 +783,7 @@
         android:text="BOOST"
         android:textColor="#CCFFFFFF"
         android:textSize="11sp"
+        android:fontFamily="sans-serif-condensed"
         android:includeFontPadding="false"
         android:importantForAccessibility="no"
         app:layout_constraintTop_toBottomOf="@id/txtBoostPerf"
@@ -785,35 +791,38 @@
         app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
 
     <TextView
-        android:id="@+id/txtTelemetryStatusPerf"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="20dp"
-        android:text="OBD --"
-        android:textColor="#CCFFFFFF"
-        android:textSize="17sp"
-        android:textStyle="bold"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        app:layout_constraintWidth_percent="0.42"
-        app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
-        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
-        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
-
-    <TextView
         android:id="@+id/txtThermalStatusPerf"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="20dp"
+        android:layout_marginBottom="18dp"
+        android:layout_marginEnd="18dp"
         android:text="TEMP N/A"
         android:textColor="#CCFFFFFF"
-        android:textSize="17sp"
+        android:textSize="16sp"
         android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        app:layout_constraintHorizontal_chainStyle="packed"
+        app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
+        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
+        app:layout_constraintEnd_toStartOf="@id/txtTelemetryStatusPerf" />
+
+    <TextView
+        android:id="@+id/txtTelemetryStatusPerf"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="18dp"
+        android:text="OBD --"
+        android:textColor="#CCFFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
         android:gravity="center"
         android:includeFontPadding="false"
         app:layout_constraintBottom_toBottomOf="@id/tachoViewPerformance"
-        app:layout_constraintStart_toStartOf="@id/tachoViewPerformance"
-        android:layout_marginStart="60dp" />
+        app:layout_constraintStart_toEndOf="@id/txtThermalStatusPerf"
+        app:layout_constraintEnd_toEndOf="@id/tachoViewPerformance" />
 
     <!--
         FIX-4: txtVelocidadPerf con tamaño fijo via constraintWidth_percent.
@@ -830,6 +839,8 @@
         android:textColor="#FFFFFF"
         android:textSize="32sp"
         android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
+        android:fontFeatureSettings="tnum"
         android:gravity="end"
         android:includeFontPadding="false"
         app:layout_constraintWidth_percent="0.25"
