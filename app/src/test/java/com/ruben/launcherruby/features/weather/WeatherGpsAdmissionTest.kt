@@ -73,6 +73,20 @@ class WeatherGpsAdmissionTest {
         } finally { f.manager.liberar() }
     }
 
+    @Test fun disablingGpsBeforeAQueuedRequestUsesOnlyConfiguredCoordinates() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        try {
+            f.manager.actualizarPosicionGps(fix(42.0, 100_000L))
+            f.disableGps()
+            runCurrent()
+            assertTrue(f.requests.isEmpty())
+
+            f.manager.pedirConPrefs(true)
+            runCurrent()
+            assertEquals("40.000000", f.requests.single().url.queryParameter("latitude"))
+        } finally { f.manager.liberar() }
+    }
+
     @Test fun locationReplacementCancelsOldCallAndReleaseRejectsLateCallbacks() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         try {
@@ -107,6 +121,10 @@ class WeatherGpsAdmissionTest {
         val callbacks = mutableListOf<Callback>()
         private val factory = mockk<Call.Factory>()
         private val context = RuntimeEnvironment.getApplication()
+        fun disableGps() {
+            context.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean(Prefs.Key.GPS_ACTIVADO, false).apply()
+        }
         private val profile = ProfilePrefsManager(context).apply {
             putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.0)
             putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, -3.0)

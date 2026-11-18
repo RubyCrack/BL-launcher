@@ -68,7 +68,7 @@ class WeatherManager internal constructor(
     private val appContext: Context        = context.applicationContext
     @Volatile private var lastGpsFix: WeatherLocationPolicy.GpsFix? = null
     private val cityResolver = cityResolver ?: AndroidWeatherGeocoder(appContext) {
-        lastGpsFix?.recentCoordinates(android.os.SystemClock.elapsedRealtime())
+        if (gpsEnabled()) lastGpsFix?.recentCoordinates(elapsedNowMs()) else null
     }.let { geocoder -> WeatherCityResolver(geocoder::resolve) }
     private val appPrefs = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
     private val cacheStore = WeatherCacheStore(appPrefs)
@@ -99,9 +99,11 @@ class WeatherManager internal constructor(
     @Volatile private var lastFetchCoordinates: WeatherLocationPolicy.Coordinates? = null
     @Volatile private var lastAttemptCoordinates: WeatherLocationPolicy.Coordinates? = null
 
+    private enum class LocationSource { EXPLICIT, CONFIGURED, GPS }
+
     private data class RequestTarget(
         val coordinates: WeatherLocationPolicy.Coordinates,
-        val configured: Boolean = false
+        val source: LocationSource = LocationSource.EXPLICIT
     )
 
     private data class ActiveRequest(val coordinates: WeatherLocationPolicy.Coordinates, val job: Job)
@@ -171,7 +173,7 @@ class WeatherManager internal constructor(
     }
 
     fun actualizarPosicionGps(location: Location) {
-        if (liberado.get()) return
+        if (liberado.get() || !gpsEnabled()) return
         val coordinates = WeatherLocationPolicy.Coordinates(location.latitude, location.longitude)
         if (!coordinates.isValid()) return
         val fix = WeatherLocationPolicy.GpsFix(coordinates, location.elapsedRealtimeNanos / 1_000_000L)
@@ -183,7 +185,7 @@ class WeatherManager internal constructor(
         val previous = lastFetchCoordinates
         if (previous == null || WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)) {
             lanzarPeticion(ignorarThrottle = false, throttleMs = GPS_THROTTLE_MS) {
-                RequestTarget(lastGpsCoordinates ?: coordinates)
+                RequestTarget(lastGpsCoordinates ?: coordinates, LocationSource.GPS)
             }
         }
     }
@@ -221,9 +223,9 @@ class WeatherManager internal constructor(
     /** Lee coordenadas y valida el throttle dentro del scope de IO. */
     fun pedirConPrefs(ignorarThrottle: Boolean = false) {
         lanzarPeticion(ignorarThrottle) {
-            val gps = lastGpsCoordinates.takeIf { appPrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true) }
+            val gps = lastGpsCoordinates.takeIf { gpsEnabled() }
             if (gps != null) {
-                return@lanzarPeticion RequestTarget(gps)
+                return@lanzarPeticion RequestTarget(gps, LocationSource.GPS)
             }
 
             // I/O de prefs en ioDispatcher, fuera del UI thread.
@@ -237,9 +239,11 @@ class WeatherManager internal constructor(
                 Prefs.Key.LON_DEFAULT_STR,
                 Prefs.Default.LON_DEFAULT
             )
-            RequestTarget(WeatherLocationPolicy.Coordinates(lat, lon), configured = true)
+            RequestTarget(WeatherLocationPolicy.Coordinates(lat, lon), LocationSource.CONFIGURED)
         }
     }
+
+    private fun gpsEnabled(): Boolean = appPrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
 
     private fun lanzarPeticion(
         ignorarThrottle: Boolean,
@@ -257,10 +261,12 @@ class WeatherManager internal constructor(
                 requestMutex.withLock {
                     val destination = target()
                     val coordinates = destination.coordinates
-                    if (!coordinates.isValid()) return@withLock
+                    val requiresGps = destination.source == LocationSource.GPS
+                    if (!coordinates.isValid() || (requiresGps && !gpsEnabled())) return@withLock
+                    val configured = destination.source == LocationSource.CONFIGURED
                     val previous = activeRequest?.takeUnless { it.job.isCompleted }
                     fun locationChanged(previous: WeatherLocationPolicy.Coordinates): Boolean =
-                        if (destination.configured) previous != coordinates
+                        if (configured) previous != coordinates
                         else WeatherLocationPolicy.hasMovedBeyond(coordinates, previous, 10_000f)
                     val sameRequest = previous != null && !locationChanged(previous.coordinates)
                     if (previous != null && !sameRequest) {
@@ -279,11 +285,11 @@ class WeatherManager internal constructor(
                         elapsedNowMs() < retryAfterElapsedMs) return@withLock
                     if (!WeatherPolicy.puedePedir(elapsedNowMs(), 0L, ultimoIntentoElapsedMs,
                             throttleMs, ignorarThrottle ||
-                                (destination.configured && lastAttemptCoordinates != coordinates))) return@withLock
+                                (configured && lastAttemptCoordinates != coordinates))) return@withLock
 
                     val job = scope.launch(start = CoroutineStart.LAZY) request@ {
                         val power = JancarMcuEventMonitor.state.value
-                        if (!power.powerAwake || !networkAvailable()) return@request
+                        if (!power.powerAwake || !networkAvailable() || (requiresGps && !gpsEnabled())) return@request
                         val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
                             JancarMcuEventMonitor.state.first { !it.powerAwake || it.powerRevision != power.powerRevision }
                             this@request.cancel()
