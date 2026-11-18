@@ -190,11 +190,14 @@ internal class MusicSessionConnectionController(
         }
         if (activeController != null && candidates.none { it === activeController }) select(null)
         candidateRead = reads.launch {
-            val pending = missing.iterator()
+            val pending = ArrayDeque(missing)
             coroutineScope {
                 repeat(minOf(READ_WORKERS, missing.size)) {
                     launch {
-                        while (pending.hasNext()) warmCandidate(pending.next())
+                        while (true) {
+                            val next = pending.removeFirstOrNull() ?: break
+                            warmCandidate(next)
+                        }
                     }
                 }
             }

@@ -37,9 +37,9 @@ class ClassicObdTransportTest {
     class Device : ShadowBluetoothDevice() {
         companion object {
             val attempts = CopyOnWriteArrayList<String>()
-            var secureSocket: BluetoothSocket? = null
-            var insecureSocket: BluetoothSocket? = null
-            var beforeCreate: () -> Unit = {}
+            @Volatile var secureSocket: BluetoothSocket? = null
+            @Volatile var insecureSocket: BluetoothSocket? = null
+            @Volatile var beforeCreate: () -> Unit = {}
         }
 
         @Implementation override fun createRfcommSocketToServiceRecord(uuid: UUID): BluetoothSocket {
@@ -65,14 +65,14 @@ class ClassicObdTransportTest {
         val isClosed get() = closeCount > 0
 
         companion object {
-            var entered = CountDownLatch(1)
-            var released = CountDownLatch(1)
-            var blockConnect = false
-            var blockWrite = false
+            @Volatile var entered = CountDownLatch(1)
+            @Volatile var released = CountDownLatch(1)
+            @Volatile var blockConnect = false
+            @Volatile var blockWrite = false
             @Volatile var closed = false
-            var rejectSecure = false
-            var beforeClose: () -> Unit = {}
-            var written = ByteArrayOutputStream()
+            @Volatile var rejectSecure = false
+            @Volatile var beforeClose: () -> Unit = {}
+            @Volatile var written = ByteArrayOutputStream()
         }
         private fun blocked(): Nothing {
             entered.countDown()
@@ -132,7 +132,9 @@ class ClassicObdTransportTest {
             assertTrue(job.isCancelled)
             assertTrue("No leaked resume exception: $failures", failures.isEmpty())
         } finally {
+            Socket.released.countDown()
             transport.close()
+            transport.awaitClosed()
             owner.cancel()
             owner.coroutineContext[Job]?.children?.forEach { it.join() }
         }
@@ -218,7 +220,9 @@ class ClassicObdTransportTest {
             assertTrue(Shadow.extract<Socket>(checkNotNull(Device.secureSocket)).isClosed)
         } finally {
             release.countDown()
+            Socket.released.countDown()
             transport.close()
+            transport.awaitClosed()
             job.join()
         }
     }
@@ -244,7 +248,9 @@ class ClassicObdTransportTest {
             assertEquals(listOf("secure"), Device.attempts)
         } finally {
             release.countDown()
+            Socket.released.countDown()
             transport.close()
+            transport.awaitClosed()
             job.join()
         }
     }
@@ -269,7 +275,9 @@ class ClassicObdTransportTest {
             assertNull(Device.secureSocket)
         } finally {
             release.countDown()
+            Socket.released.countDown()
             transport.close()
+            transport.awaitClosed()
             job.join()
         }
     }

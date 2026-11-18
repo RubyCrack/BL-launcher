@@ -9,8 +9,18 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** A fixed, isolated budget: stuck Binder calls cannot consume shared dispatcher workers. */
-internal class IsolatedBlockingCallExecutor(threadName: String, threads: Int = 1) : AutoCloseable {
-    private val executor = ThreadPoolExecutor(threads, threads, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue<Runnable>(1)) { runnable ->
+internal class IsolatedBlockingCallExecutor(
+    threadName: String,
+    threads: Int = 1,
+    queueCapacity: Int = 8
+) : AutoCloseable {
+    private val executor = ThreadPoolExecutor(
+        threads,
+        threads,
+        0L,
+        TimeUnit.MILLISECONDS,
+        LinkedBlockingQueue<Runnable>(queueCapacity.coerceAtLeast(1))
+    ) { runnable ->
         Thread(runnable, threadName).apply { isDaemon = true }
     }
 

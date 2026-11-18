@@ -41,11 +41,13 @@ class MusicSessionSnapshotTest {
             check(release.await(5, TimeUnit.SECONDS))
             null
         }
+        var seededController: MediaController? = null
         val connection = MusicSessionConnectionController(
             context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
             selectController = { it.firstOrNull() },
             onControllerChanged = {}, onMetadataChanged = {}, onPlaybackChanged = {}, onQueueChanged = {},
             onShuffleChanged = {}, onRepeatChanged = {},
+            onSnapshotSeeded = { seededController = it },
             registerNative = { controller, _ ->
                 if (controller === slow) assertEquals(0L, release.count)
             }, registerCompat = { _, _ -> }
@@ -58,13 +60,16 @@ class MusicSessionSnapshotTest {
                 runCurrent()
                 Thread.sleep(5)
             }
+            runCurrent()
             assertSame(fast, connection.activeController)
             release.countDown()
-            while (connection.activeController !== slow && System.nanoTime() < deadline) {
+            while ((connection.activeController !== slow || seededController !== slow) && System.nanoTime() < deadline) {
                 runCurrent()
                 Thread.sleep(5)
             }
+            runCurrent()
             assertSame(slow, connection.activeController)
+            assertSame(slow, seededController)
         } finally {
             release.countDown()
             connection.stop()
@@ -102,14 +107,19 @@ class MusicSessionSnapshotTest {
             connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
                 .invoke(connection, listOf(remote))
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-            while (!entered.await(5, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline) runCurrent()
+            while (entered.count > 0 && System.nanoTime() < deadline) {
+                runCurrent()
+                if (entered.count > 0) entered.await(5, TimeUnit.MILLISECONDS)
+            }
+            runCurrent()
             assertEquals(0L, entered.count)
             callback.onMetadataChanged(current)
             release.countDown()
             while (!seeded && System.nanoTime() < deadline) {
-                Thread.sleep(5)
                 runCurrent()
+                if (!seeded) Thread.sleep(5)
             }
+            runCurrent()
             assertTrue(seeded)
             assertSame(current, connection.snapshot.metadata)
         } finally {

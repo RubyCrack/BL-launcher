@@ -28,7 +28,6 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
                     connectSocket(insecure = false)
                 } catch (failure: IOException) {
                     if (closed) throw failure
-                    withContext(DispatcherProvider.io) { closeRejectedSocket() }
                     connectSocket(insecure = true)
                 }
             }
@@ -60,7 +59,12 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
         } finally {
             finishSocketOperation()
         }
-        opened.connect()
+        try {
+            opened.connect()
+        } catch (failure: Throwable) {
+            closeRejectedSocket()
+            throw failure
+        }
     }
 
     override suspend fun write(bytes: ByteArray) = withTimeout(TRANSFER_TIMEOUT_MS) {
@@ -85,8 +89,12 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
             // shortcut: relies on socket.close() to unblock Android I/O, revisit if OEM firmware does not unblock it.
             continuation.invokeOnCancellation { close() }
             if (!continuation.isActive) return@suspendCancellableCoroutine
-            try { continuation.resume(block()) }
-            catch (failure: Exception) { continuation.resumeWithException(failure) }
+            try {
+                val value = block()
+                if (continuation.isActive) continuation.resume(value)
+            } catch (failure: Exception) {
+                if (continuation.isActive) continuation.resumeWithException(failure)
+            }
         }
     }
 

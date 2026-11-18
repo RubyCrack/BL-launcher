@@ -64,6 +64,7 @@ class MusicSessionConnectionControllerContractTest {
                 runCurrent()
                 if (initialQueuePublished.count > 0) initialQueuePublished.await(5, TimeUnit.MILLISECONDS)
             }
+            runCurrent()
             assertTrue(initialQueuePublished.await(0, TimeUnit.MILLISECONDS))
             assertEquals(listOf<MediaController?>(controller), queueNotifications)
 
