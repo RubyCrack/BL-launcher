@@ -69,6 +69,48 @@ class GaugeDisabledMotionTest {
         assertEquals(357.5f, resolver.interpolate(355f, 5f, 0.25f), 0f)
     }
 
+    @Test fun resumingWithSystemAnimationsDisabledRequestsOneDrawForBothInstruments() {
+        val scale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
+        scale.invoke(null, 0f)
+        val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        try {
+            val circular = CircularGaugeView(host.get()).apply { configure(0f, 100f, "SENSOR", "", Color.CYAN) }
+            val tacho = AngularTachoView(host.get())
+            val parent = FrameLayout(host.get()).apply {
+                addView(circular, 240, 240)
+                addView(tacho, 240, 240)
+            }
+            host.get().setContentView(parent)
+            host.visible()
+            val looper = shadowOf(Looper.getMainLooper())
+            looper.idleFor(Duration.ofMillis(100))
+
+            circular.setMotionActive(false)
+            tacho.setMotionActive(false)
+            val gaugeShadow = shadowOf(circular)
+            val tachoShadow = shadowOf(tacho)
+            gaugeShadow.clearWasInvalidated()
+            tachoShadow.clearWasInvalidated()
+            circular.updateValue(72f)
+            tacho.setRpm(3200)
+            assertFalse(gaugeShadow.wasInvalidated())
+            assertFalse(tachoShadow.wasInvalidated())
+
+            circular.setMotionActive(true)
+            tacho.setMotionActive(true)
+            assertTrue(gaugeShadow.wasInvalidated())
+            assertTrue(tachoShadow.wasInvalidated())
+            gaugeShadow.clearWasInvalidated()
+            tachoShadow.clearWasInvalidated()
+            looper.idleFor(Duration.ofSeconds(3))
+            assertFalse(gaugeShadow.wasInvalidated())
+            assertFalse(tachoShadow.wasInvalidated())
+        } finally {
+            host.pause().stop().destroy()
+            scale.invoke(null, 1f)
+        }
+    }
+
     private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name).run {
         isAccessible = true; get(owner)
     }

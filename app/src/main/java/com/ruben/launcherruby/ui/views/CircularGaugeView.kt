@@ -242,7 +242,7 @@ class CircularGaugeView @JvmOverloads constructor(
     fun setMotionActive(active: Boolean) {
         motionActive = active
         syncMotionVisibility()
-        if (active && frameIntervalMs == null) frameScheduler.request()
+        if (active && !motionVisible) frameScheduler.request()
     }
 
     fun setThermalLevel(level: ThermalLevel) {
