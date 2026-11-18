@@ -50,7 +50,6 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                 override fun isHostAvailable() = host?.let {
                     !stopped && it.dashboardCoordinator.isAttached && !it.isFinishing && !it.isDestroyed
                 } == true
-                override fun cancelPendingReturn() = activity.autoLaunchController.cancelPendingReturn()
                 override fun hasDashboardChanged() = HomeMapSurfacePolicy.requiresRecreation(
                     currentDashboard = activity.dashboardCoordinator.dashboardActual,
                     requestedDashboard = activity.profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO),

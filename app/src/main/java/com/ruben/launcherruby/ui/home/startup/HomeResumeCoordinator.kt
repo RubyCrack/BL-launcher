@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.home.startup
 /** Synchronous ports only; Android lifecycle, subscriptions and resources stay with Home. */
 internal interface HomeResumePort {
     fun isHostAvailable(): Boolean
-    fun cancelPendingReturn()
     fun hasDashboardChanged(): Boolean
     fun replaceDashboard(): Boolean = false
     fun synchronizeManagerProfile()
@@ -50,7 +49,6 @@ internal class HomeResumeCoordinator(private val port: HomeResumePort) {
 
     fun resume(): HomeResumeResult {
         if (!port.isHostAvailable()) return HomeResumeResult.DEFERRED
-        port.cancelPendingReturn()
         try {
             port.synchronizeManagerProfile()
             if (port.hasDashboardChanged() && !port.replaceDashboard()) return HomeResumeResult.RECREATE

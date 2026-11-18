@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
 import android.os.ResultReceiver
+import android.os.SystemClock
 import android.provider.Settings
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
 import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeCountdownController
@@ -96,12 +97,6 @@ class HomeAutoLaunchController(
                 val plan = returnPlan
                 returnJob = lifecycleScope.launch { returnToHome(target, "auto_resume_overlay", manual, plan) }
             }
-        },
-        fallback = {
-            selectionTarget?.let { target ->
-                scheduleReturnAfterDelay(returnPlan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
-                    ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS, target, "auto_resume_overlay_unavailable", returnPlan)
-            }
         }
     )
 
@@ -186,7 +181,7 @@ class HomeAutoLaunchController(
         selectionTarget = AutoLaunchTarget(packageName, System.currentTimeMillis())
     }
 
-    fun cancelPendingReturn() {
+    private fun cancelPendingReturn() {
         returnJob?.cancel()
         returnJob = null
         overlayReturnController.cancel()
@@ -244,11 +239,18 @@ class HomeAutoLaunchController(
         val target = selectionTarget?.takeIf { it.packageName == packageName } ?: return
         if (overlayReturnController.isManual || !hostAvailable()) return
         cancelPendingReturn()
+        val plan = returnPlan
+        val startupDelayMs = plan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
         if (runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)) {
-            overlayReturnController.start()
+            val deadline = startupDelayMs?.let { SystemClock.elapsedRealtime() + it }
+            overlayReturnController.start {
+                val remainingMs = deadline?.let { (it - SystemClock.elapsedRealtime()).coerceAtLeast(0L) }
+                    ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS
+                scheduleReturnAfterDelay(remainingMs, target, "auto_resume_overlay_unavailable", plan)
+            }
         } else {
-            scheduleReturnAfterDelay(returnPlan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
-                ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS, target, "auto_resume_ready", returnPlan)
+            scheduleReturnAfterDelay(startupDelayMs ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
+                target, "auto_resume_ready", plan)
         }
     }
 
@@ -281,7 +283,7 @@ class HomeAutoLaunchController(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         val launched = runCatching { appContext.startActivity(intent) }.isSuccess
-        CanBusDiagnosticLogger.log("AUTO_RETURN_FIRE reason=$reason launched=$launched elapsedMs=${android.os.SystemClock.elapsedRealtime()}")
+        CanBusDiagnosticLogger.log("AUTO_RETURN_FIRE reason=$reason launched=$launched elapsedMs=${SystemClock.elapsedRealtime()}")
     }
 
     private companion object {

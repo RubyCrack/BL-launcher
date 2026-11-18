@@ -75,7 +75,7 @@ class HomeResumeCoordinatorTest {
     fun unavailablePresentationReplacementReturnsBeforeResourceActivation() {
         val port = RecordingPort().apply { dashboardChanged = true }
         assertEquals(HomeResumeResult.RECREATE, HomeResumeCoordinator(port).resume())
-        assertEquals(listOf("cancel_return", "manager_profile", "dashboard", "replace_dashboard"), port.calls)
+        assertEquals(listOf("manager_profile", "dashboard", "replace_dashboard"), port.calls)
     }
 
     @Test
@@ -213,7 +213,6 @@ class HomeResumeCoordinatorTest {
         var navigationModel: HomeNavigationPresentation.Model? = null
         private val presentation = HomeNavigationPresentation().apply { bind { navigationModel = it } }
         override fun isHostAvailable() = available
-        override fun cancelPendingReturn() { calls += "cancel_return" }
         override fun hasDashboardChanged(): Boolean { calls += "dashboard"; return dashboardChanged }
         override fun replaceDashboard(): Boolean { calls += "replace_dashboard"; return replacementSucceeded }
         override fun synchronizeManagerProfile() {

@@ -418,7 +418,7 @@ class HomeAutoLaunchControllerTest {
             instrumentation.runOnMainSync {
                 f.resume()
                 f.controller.onMusicAppOpening("player")
-                f.overlayController().start()
+                f.overlayController().start { error("Destroyed Home must not schedule a fallback") }
                 assertEquals(1, f.overlayStarts)
                 assertTrue(f.overlayController().isActive)
                 receiver = requireNotNull(f.overlayReceiver)

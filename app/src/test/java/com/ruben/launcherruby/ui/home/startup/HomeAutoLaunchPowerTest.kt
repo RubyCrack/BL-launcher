@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 class HomeAutoLaunchPowerTest {
     @Test fun sleepRetiresCountdownSequenceReturnAndOverlay() = runTest {
         for (countdown in listOf(true, false)) Fixture(countdown, testScheduler).use { f ->
-            f.overlay.start()
+            f.overlay.start {}
             f.publish(McuState(accActive = false, powerAwake = false, powerRevision = 1))
             assertTrue(f.launch.isCancelled)
             assertTrue(f.returnJob.isCancelled)
@@ -89,7 +89,7 @@ class HomeAutoLaunchPowerTest {
         var startupReadyReads = 0
         val overlay = AutoResumeOverlayReturnController(
             showOverlay = { true }, stopOverlay = { overlayStops++ },
-            canReturnHome = { true }, returnHome = {}, fallback = {}
+            canReturnHome = { true }, returnHome = {}
         )
         private val activityFixture = run {
             Dispatchers.setMain(StandardTestDispatcher(scheduler))
