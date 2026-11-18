@@ -72,7 +72,9 @@ class AppsActivity : AppCompatActivity() {
             ThemeManager.applyTheme(temaActual, binding.animatedBackground, binding.backgroundGradient)
             temaAplicado = temaActual
         }
-        if (MotionSettingsManager.config(profilePrefs).ambient) {
+        val showAnimatedBackground = temaActual != "Light"
+        binding.backgroundGradient.visibility = if (showAnimatedBackground) View.GONE else View.VISIBLE
+        if (showAnimatedBackground && MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
             binding.animatedBackground.pausarAnimador()
