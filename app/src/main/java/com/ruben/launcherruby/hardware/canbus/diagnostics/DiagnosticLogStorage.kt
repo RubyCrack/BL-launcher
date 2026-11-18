@@ -105,14 +105,18 @@ internal object DiagnosticLogStorage {
         }
     }
 
-    fun pruneOldLogs(logDir: File, protectInterrupted: Boolean = false) {
+    fun pruneOldLogs(
+        logDir: File,
+        protectInterrupted: Boolean = false,
+        preserveFileName: String? = null
+    ) {
         val logs = logDir.listFiles { file ->
             file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt")
         } ?: return
         val byName = logs.associateBy { it.name }
         selectDiagnosticFilesToDelete(
             files = logs.map { file ->
-                val protectFromPruning = isPinned(file) ||
+                val protectFromPruning = file.name == preserveFileName || isPinned(file) ||
                     (protectInterrupted && !file.name.endsWith("_autosave.txt") &&
                     runCatching {
                         file.useLines { lines ->
@@ -563,7 +567,7 @@ internal object DiagnosticLogStorage {
         } finally {
             staged.delete()
         }
-        pruneOldLogs(destinationDir)
+        pruneOldLogs(destinationDir, preserveFileName = source.name)
         AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
             pruneAuxiliaryLogs(destinationDir, prefix, source.name)
         }

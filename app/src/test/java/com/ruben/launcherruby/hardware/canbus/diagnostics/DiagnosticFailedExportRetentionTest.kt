@@ -85,6 +85,36 @@ class DiagnosticFailedExportRetentionTest {
         assertEquals("replacement", destination.readText())
     }
 
+    @Test fun legacyRetentionKeepsThePublishedDownloadWhenExistingLogsHaveLaterTimestamps() {
+        val application = RuntimeEnvironment.getApplication()
+        shadowOf(application).grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        DiagnosticLogStorage.useDefaultExportFolder(application)
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val directory = File(downloads, "BlackBird/CanBusLogs").apply { mkdirs() }
+        val later = System.currentTimeMillis() + 86_400_000L
+        for ((suffix, limit) in listOf(".txt" to 96, "_autosave.txt" to 12)) {
+            val older = File(directory, "canbus_older$suffix").apply {
+                writeText("older")
+                assertTrue(setLastModified(later))
+            }
+            repeat(limit - 1) { index ->
+                File(directory, "canbus_old_$index$suffix").apply {
+                    writeText("old")
+                    assertTrue(setLastModified(later + 60_000L))
+                }
+            }
+            val source = File(application.cacheDir, "canbus_checkpoint$suffix").apply { writeText("verified") }
+
+            val result = DiagnosticLogStorage.export(application, source)
+
+            assertTrue(result.message, result.success && result.verified)
+            val destination = File(directory, source.name)
+            assertTrue("Verified download should survive retention", destination.isFile)
+            assertEquals("verified", destination.readText())
+            assertFalse(older.exists())
+        }
+    }
+
     @Test fun failedOemExportsStillBoundInternalCopiesAndPreserveCurrent() {
         DiagnosticLogStorage.useDefaultExportFolder(context)
         seed("oem_logcat_")
