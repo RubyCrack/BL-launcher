@@ -27,6 +27,7 @@ import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.core.updater.OtaChannel
 import com.ruben.launcherruby.core.updater.OtaNotesFormatter
+import com.ruben.launcherruby.core.updater.OtaUpdateNotifications
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
 import com.ruben.launcherruby.databinding.TabGeneralExitBinding
 import com.ruben.launcherruby.databinding.TabGeneralRadioBinding
@@ -396,8 +397,10 @@ class SettingsGeneralController(
     }
 
     private fun selectUpdateChannel(binding: TabGeneralUpdateBinding, channel: OtaChannel) {
+        val previousChannel = OtaUpdater.channel
         if (!OtaUpdater.selectChannel(channel)) return
         preferences.edit().putString(Prefs.Key.OTA_CHANNEL, channel.storedValue).apply()
+        if (channel != previousChannel) OtaUpdateNotifications.clearStatus(activity)
         renderUpdateChannel(binding, OtaUpdater.state.value)
         channelRestoreJob?.cancel()
         channelRestoreJob = activity.lifecycleScope.launch {

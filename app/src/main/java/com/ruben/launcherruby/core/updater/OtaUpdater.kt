@@ -145,9 +145,14 @@ internal object OtaUpdater {
         OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
 
     suspend fun check(context: Context, startupChannel: OtaChannel? = null): OtaState? = withContext(DispatcherProvider.network) {
+        val requestedChannel = startupChannel ?: selectedChannel
+        if (startupChannel == null && state.value.phase == OtaState.Phase.IDLE) {
+            restoreVerifiedApk(context)
+        }
         val start = synchronized(channelLock) {
             if (checkInFlight || downloadRequested || state.value.phase == OtaState.Phase.DOWNLOADING ||
-                (startupChannel != null && (selectedChannel != startupChannel || state.value.phase != OtaState.Phase.IDLE))) null
+                selectedChannel != requestedChannel ||
+                (startupChannel != null && state.value.phase != OtaState.Phase.IDLE)) null
             else {
                 checkInFlight = true
                 val channel = selectedChannel
@@ -310,10 +315,10 @@ internal object OtaUpdater {
                     .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
                     .build()
                 var response = client.newCall(request).also { activeCall = it; if (paused) it.cancel() }.execute()
-                if (offset > 0L && response.code in listOf(200, 416)) {
+                val restartingPartial = offset > 0L && response.code in listOf(200, 416)
+                if (restartingPartial) {
                     response.close()
                     offset = 0L
-                    require(!partial.exists() || partial.delete()) { "No se pudo reiniciar la descarga parcial" }
                     requireDownloadSpace(partial, release.size)
                     response = client.newCall(request.newBuilder().removeHeader("Range").build())
                         .also { activeCall = it; if (paused) it.cancel() }.execute()
@@ -330,7 +335,14 @@ internal object OtaUpdater {
                     } else {
                         require(result.code == 200) { "Respuesta de descarga no válida" }
                     }
-                    val stream = result.body?.byteStream() ?: error("Descarga vacía")
+                    val body = result.body ?: error("Descarga vacía")
+                    if (restartingPartial) {
+                        // Opening the output truncates the saved bytes, so wait for replacement data first.
+                        require(body.source().request(1L)) { "Descarga vacía" }
+                        currentCoroutineContext().ensureActive()
+                        if (paused) error("Descarga pausada")
+                    }
+                    val stream = body.byteStream()
                     FileOutputStream(partial, offset > 0L).use { output ->
                         val buffer = ByteArray(32 * 1024)
                         var written = offset

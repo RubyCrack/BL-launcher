@@ -183,7 +183,7 @@ class OtaPartialRecoveryTest {
         assertArrayEquals(bytes.copyOf(25000), partial.readBytes())
     }
 
-    @Test fun rangeResetRechecksSpaceForTheWholePayload() = runTest {
+    @Test fun rangeResetRechecksSpaceWithoutDeletingThePartial() = runTest {
         val large = release.copy(size = cache.usableSpace - 64L * 1024 * 1024)
         val partial = File(cache, "${large.sha256}.part")
         java.io.RandomAccessFile(partial, "rw").use { it.setLength(large.size - 1024) }
@@ -198,7 +198,31 @@ class OtaPartialRecoveryTest {
         OtaUpdater.download(context, large.sha256) { }
         assertEquals(1, calls)
         assertTrue(state.value.message.contains("Espacio libre"))
-        assertFalse(partial.exists())
+        assertEquals(large.size - 1024, partial.length())
+    }
+
+    @Test fun unsuccessfulRangeResetKeepsThePartialUntilReplacementBytesArrive() = runTest {
+        val saved = bytes.copyOf(25000)
+        for ((firstStatus, emptyReplacement) in listOf(200 to false, 416 to false, 416 to true)) {
+            val partial = File(cache, "${release.sha256}.part").apply { writeBytes(saved) }
+            val ranges = mutableListOf<String?>()
+            setClient(originalClient.newBuilder().addInterceptor { chain ->
+                ranges += chain.request().header("Range")
+                if (ranges.size == 2 && !emptyReplacement) throw java.io.IOException("offline")
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(if (ranges.size == 1) firstStatus else 200).message("fixture")
+                    .body(ByteArray(0).toResponseBody()).build()
+            }.build())
+            state.value = OtaState(OtaState.Phase.PAUSED, release = release)
+
+            OtaUpdater.requestDownload { }
+            OtaUpdater.download(context, release.sha256) { }
+
+            assertEquals(listOf("bytes=25000-", null), ranges)
+            assertEquals(OtaState.Phase.ERROR, state.value.phase)
+            assertTrue("Partial must survive reset status=$firstStatus, empty=$emptyReplacement", partial.isFile)
+            assertArrayEquals(saved, partial.readBytes())
+        }
     }
 
     @Test fun range416DiscardsOldPartialAndRetriesExactlyOnceAtZero() = runTest {
@@ -299,6 +323,21 @@ class OtaPartialRecoveryTest {
         assertEquals(release, state.value.release)
         assertEquals(25, state.value.progress)
         assertEquals(25000L, partial.length())
+    }
+
+    @Test fun failedManualCheckKeepsOfflineRecoveryAvailableOnFirstCheck() = runBlocking {
+        saveMetadata()
+        val saved = bytes.copyOf(25000)
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(saved) }
+        setClient(originalClient.newBuilder().addInterceptor { throw java.io.IOException("offline") }.build())
+
+        val result = requireNotNull(OtaUpdater.check(context))
+
+        assertEquals(OtaState.Phase.PAUSED, result.phase)
+        assertEquals(release, result.release)
+        assertEquals(25, result.progress)
+        assertTrue(result.message.contains("offline"))
+        assertArrayEquals(saved, partial.readBytes())
     }
 
     @Test fun incompletePayloadRestoresPausedOfflineWithoutBecomingInstallable() = runBlocking {

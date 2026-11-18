@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.CompoundButton
@@ -10,6 +11,11 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.PrefsScope
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.updater.OtaChannel
+import com.ruben.launcherruby.core.updater.OtaRelease
+import com.ruben.launcherruby.core.updater.OtaState
+import com.ruben.launcherruby.core.updater.OtaUpdateNotifications
+import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import org.junit.Assert.*
@@ -79,6 +85,39 @@ class OtaStartupOptionTest {
             ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
             prefs.edit().remove(Prefs.Key.OTA_PREPARE_ON_START).commit()
             controller.dismissDialogs()
+            guard.close()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun switchingChannelsClearsTheNotificationFromThePreviousChannel() {
+        val owner = Robolectric.buildActivity(Host::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsGeneralController(activity, {}, {}, {}, "test", guard,
+            SettingsUiStyler(activity, ProfilePrefsManager(activity)))
+        val binding = TabGeneralUpdateBinding.inflate(activity.layoutInflater)
+        val preferences = activity.getSharedPreferences(Prefs.FILE, 0)
+        val notifications = shadowOf(activity.getSystemService(NotificationManager::class.java))
+        val beta = OtaRelease(99999, "99.0.0-beta", "", "https://example.invalid/update.apk",
+            100, "a".repeat(64), prerelease = true)
+        try {
+            preferences.edit().putString(Prefs.Key.OTA_CHANNEL, OtaChannel.BETA.storedValue).commit()
+            controller.bindUpdate(binding)
+            assertEquals(OtaChannel.BETA, OtaUpdater.channel)
+            OtaUpdateNotifications.showStatus(activity, OtaState(OtaState.Phase.READY, release = beta))
+
+            binding.btnUpdateBetaChannel.performClick()
+            assertNotNull(notifications.getNotification(OtaUpdateNotifications.STATUS_ID))
+
+            binding.btnUpdateStableChannel.performClick()
+            assertEquals(OtaChannel.STABLE, OtaUpdater.channel)
+            assertNull(notifications.getNotification(OtaUpdateNotifications.STATUS_ID))
+        } finally {
+            OtaUpdateNotifications.clearStatus(activity)
+            controller.dismissDialogs()
+            OtaUpdater.selectChannel(OtaChannel.STABLE)
+            preferences.edit().remove(Prefs.Key.OTA_CHANNEL).commit()
             guard.close()
             owner.pause().stop().destroy()
         }
