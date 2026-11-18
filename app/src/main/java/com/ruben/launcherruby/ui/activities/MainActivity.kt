@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         cancelarNavegacionPendiente()
         profileSessionCoordinator.clear()
         if (showToast) {
-            AlertUtils.show(this, "Sesión cerrada")
+            AlertUtils.show(this, getString(R.string.profile_session_closed))
         }
         inflarUI()
     }
@@ -162,6 +162,14 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         legalNoticeController.dismiss()
         cancelarNavegacionPendiente()
+        if (::binding.isInitialized) {
+            listOf(
+                binding.btnPapa,
+                binding.btnRuben,
+                binding.adminPerfiles,
+                binding.btnConfiguracion
+            ).forEach { it.setOnClickListener(null) }
+        }
 
         if (::profilePhotoController.isInitialized) profilePhotoController.release()
 

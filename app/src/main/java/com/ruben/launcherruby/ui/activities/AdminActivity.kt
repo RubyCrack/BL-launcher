@@ -43,6 +43,7 @@ class AdminActivity : AppCompatActivity() {
     private var opcionesLauncher: List<Pair<String, String>> = emptyList()
     private var indicePapa = 0
     private var indiceRuben = 0
+    private var temaAplicado: String? = null
 
     private val photoController by lazy { MainProfilePhotoController(lifecycleScope) }
     private val photoSelectionController by lazy {
@@ -121,6 +122,20 @@ class AdminActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::binding.isInitialized) {
+            listOf(
+                binding.framePapaAdmin,
+                binding.frameRubenAdmin,
+                binding.imgPapaAdmin,
+                binding.imgRubenAdmin,
+                binding.radioPapaDefault,
+                binding.radioRubenDefault,
+                binding.radioNoneDefault,
+                binding.btnSelectorManual,
+                binding.btnGuardar,
+                binding.btnVolver
+            ).forEach { it.setOnClickListener(null) }
+        }
         photoSelectionController.release()
         photoController.release()
         super.onDestroy()
@@ -128,7 +143,10 @@ class AdminActivity : AppCompatActivity() {
 
     private fun aplicarTema() {
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, emptyList())
+        if (tema != temaAplicado) {
+            ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, emptyList())
+            temaAplicado = tema
+        }
         if (MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
@@ -140,17 +158,23 @@ class AdminActivity : AppCompatActivity() {
         binding.framePapaAdmin.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indicePapa = (indicePapa + 1) % opcionesLauncher.size
-                binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
-                binding.framePapaAdmin.contentDescription = getString(
-                    R.string.admin_papa_launcher_selection, binding.txtLauncherPapa.text)
+                renderLauncherSelection(
+                    binding.framePapaAdmin,
+                    binding.txtLauncherPapa,
+                    R.string.admin_papa_launcher_selection,
+                    indicePapa
+                )
             }
         }
         binding.frameRubenAdmin.setOnClickListener {
             if (opcionesLauncher.isNotEmpty()) {
                 indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
-                binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
-                binding.frameRubenAdmin.contentDescription = getString(
-                    R.string.admin_ruben_launcher_selection, binding.txtLauncherRuben.text)
+                renderLauncherSelection(
+                    binding.frameRubenAdmin,
+                    binding.txtLauncherRuben,
+                    R.string.admin_ruben_launcher_selection,
+                    indiceRuben
+                )
             }
         }
 
@@ -217,16 +241,33 @@ class AdminActivity : AppCompatActivity() {
         if (opcionesLauncher.isNotEmpty()) {
             val pkgP = validarLauncherGuardado(Prefs.Key.PKG_PAPA)
             indicePapa = opcionesLauncher.indexOfFirst { it.second == pkgP }.takeIf { it >= 0 } ?: 0
-            binding.txtLauncherPapa.text = opcionesLauncher[indicePapa].first
-            binding.framePapaAdmin.contentDescription = getString(
-                R.string.admin_papa_launcher_selection, binding.txtLauncherPapa.text)
+            renderLauncherSelection(
+                binding.framePapaAdmin,
+                binding.txtLauncherPapa,
+                R.string.admin_papa_launcher_selection,
+                indicePapa
+            )
 
             val pkgR = validarLauncherGuardado(Prefs.Key.PKG_RUBEN)
             indiceRuben = opcionesLauncher.indexOfFirst { it.second == pkgR }.takeIf { it >= 0 } ?: 0
-            binding.txtLauncherRuben.text = opcionesLauncher[indiceRuben].first
-            binding.frameRubenAdmin.contentDescription = getString(
-                R.string.admin_ruben_launcher_selection, binding.txtLauncherRuben.text)
+            renderLauncherSelection(
+                binding.frameRubenAdmin,
+                binding.txtLauncherRuben,
+                R.string.admin_ruben_launcher_selection,
+                indiceRuben
+            )
         }
+    }
+
+    private fun renderLauncherSelection(
+        frame: View,
+        labelView: android.widget.TextView,
+        contentDescRes: Int,
+        index: Int
+    ) {
+        val label = opcionesLauncher[index].first
+        labelView.text = label
+        frame.contentDescription = getString(contentDescRes, label)
     }
 
     private fun validarLauncherGuardado(key: String): String {

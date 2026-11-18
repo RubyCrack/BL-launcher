@@ -367,7 +367,7 @@
                 android:layout_marginTop="12dp"
                 android:text="@string/admin_system_button"
                 android:textColor="#DDDDDD"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 app:icon="@android:drawable/ic_menu_manage"
                 app:iconSize="18dp"
                 app:iconTint="#DDDDDD" />

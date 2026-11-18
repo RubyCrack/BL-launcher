@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.ScreenBrightnessPolicy
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.ui.common.AlertUtils
@@ -68,7 +69,7 @@ class AppsActivity : AppCompatActivity() {
         window.ocultarBarrasSistema()
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (temaActual != temaAplicado) {
-            ThemeManager.applyTheme(temaActual, binding.animatedBackground)
+            ThemeManager.applyTheme(temaActual, binding.animatedBackground, binding.backgroundGradient)
             temaAplicado = temaActual
         }
         if (MotionSettingsManager.config(profilePrefs).ambient) {
@@ -90,6 +91,16 @@ class AppsActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        binding.animatedBackground.pausarAnimador()
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.ocultarBarrasSistema()
+    }
+
     // FIX-C: liberar la caché de iconos cuando el sistema notifica presión de memoria.
     // En 1 GB de RAM el LowMemoryKiller mata procesos en background; si antes
     // pasa por TRIM_MEMORY_RUNNING_LOW, vaciamos la LruCache para darle margen.
@@ -102,6 +113,7 @@ class AppsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        binding.btnCerrarApps.setOnClickListener(null)
         binding.rvApps.adapter = null
         appsAdapter = null
         super.onDestroy()
@@ -128,7 +140,14 @@ class AppsActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            AppRegistryManager.loadApps(applicationContext)
+            runCatching { AppRegistryManager.loadApps(applicationContext) }
+                .onFailure { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    android.util.Log.w("AppsActivity", "No se pudieron cargar las aplicaciones", error)
+                    if (AppRegistryManager.getCachedApps() == null && !isFinishing && !isDestroyed) {
+                        mostrarApps(emptyList())
+                    }
+                }
         }
     }
 
@@ -179,7 +198,7 @@ class AppsActivity : AppCompatActivity() {
         if (!abierta) {
             launchInProgress = false
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
-            AlertUtils.show(this, "No se pudo abrir ${app.label}")
+            AlertUtils.show(this, getString(R.string.apps_drawer_launch_error, app.label))
         }
     }
 

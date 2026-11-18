@@ -498,6 +498,9 @@
     <string name="apps_drawer_title">Aplicaciones</string>
     <string name="apps_drawer_close">Cerrar aplicaciones</string>
     <string name="apps_drawer_empty">No hay aplicaciones disponibles</string>
+    <string name="apps_drawer_launch_error">No se pudo abrir %1$s</string>
+    <string name="profile_session_closed">Sesión cerrada</string>
+    <string name="settings_title">Ajustes</string>
     <!-- Automatización y selección -->
     <string name="settings_auto_start_title">Inicio inteligente de apps</string>
     <string name="btn_elegir">Elegir</string>

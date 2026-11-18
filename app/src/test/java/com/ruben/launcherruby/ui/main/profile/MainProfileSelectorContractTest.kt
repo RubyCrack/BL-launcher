@@ -70,6 +70,9 @@ class MainProfileSelectorContractTest {
         }
         assertTrue(openingTag("adminPerfiles").contains("android:layout_height=\"54dp\""))
         assertTrue(openingTag("btnConfiguracion").contains("android:layout_height=\"54dp\""))
+        assertTrue(openingTag("btnConfiguracion").contains("android:contentDescription=\"@string/settings_title\""))
+        assertTrue(openingTag("fecha").contains("android:textColor=\"#DDFFFFFF\""))
+        assertTrue(openingTag("txtAutoLaunchCountdown").contains("android:textColor=\"#DDFFFFFF\""))
         assertTrue(main.contains("AdminActivity::class.java"))
         assertTrue(main.contains("SettingsActivity::class.java"))
     }

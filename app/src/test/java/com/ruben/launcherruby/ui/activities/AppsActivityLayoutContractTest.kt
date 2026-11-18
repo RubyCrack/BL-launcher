@@ -33,6 +33,9 @@ class AppsActivityLayoutContractTest {
             }
         }
         val activity = layouts.getValue("activity_apps")
+        val animatedBgIndex = activity.indexOfFirst { it.getAttribute("android:id") == "@+id/animatedBackground" }
+        val bgGradientIndex = activity.indexOfFirst { it.getAttribute("android:id") == "@+id/backgroundGradient" }
+        assertTrue(animatedBgIndex >= 0 && bgGradientIndex == animatedBgIndex + 1)
         val close = activity.single { it.getAttribute("android:id") == "@+id/btnCerrarApps" }
         assertEquals("64dp", close.getAttribute("android:layout_width"))
         assertEquals("64dp", close.getAttribute("android:layout_height"))

@@ -16,6 +16,7 @@
         android:layout_height="0dp"
         android:background="@drawable/bg_map_gradient"
         android:scaleType="centerCrop"
+        android:importantForAccessibility="no"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -53,7 +54,7 @@
             android:fontFamily="@font/inter"
             android:letterSpacing="0.08"
             android:text="Friday, 15 May"
-            android:textColor="#80FFFFFF"
+            android:textColor="#DDFFFFFF"
             android:textSize="18sp" />
 
     </LinearLayout>
@@ -101,7 +102,8 @@
                     android:src="@drawable/bg_album_glow"
                     android:scaleType="fitXY"
                     android:alpha="0"
-                    android:layout_gravity="center" />
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no" />
 
                 <FrameLayout
                     android:layout_width="188dp"
@@ -118,7 +120,8 @@
                         android:layout_height="180dp"
                         android:layout_gravity="center"
                         android:scaleType="centerCrop"
-                        android:src="@drawable/ic_sidebar_user" />
+                        android:src="@drawable/ic_sidebar_user"
+                        android:importantForAccessibility="no" />
 
                 </FrameLayout>
 
@@ -164,7 +167,8 @@
                     android:src="@drawable/bg_album_glow"
                     android:scaleType="fitXY"
                     android:alpha="0"
-                    android:layout_gravity="center" />
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no" />
 
                 <FrameLayout
                     android:layout_width="188dp"
@@ -181,7 +185,8 @@
                         android:layout_height="180dp"
                         android:layout_gravity="center"
                         android:scaleType="centerCrop"
-                        android:src="@drawable/ic_sidebar_user" />
+                        android:src="@drawable/ic_sidebar_user"
+                        android:importantForAccessibility="no" />
 
                 </FrameLayout>
 
@@ -212,7 +217,7 @@
         android:layout_marginBottom="28dp"
         android:fontFamily="@font/inter"
         android:gravity="center"
-        android:textColor="#AAFFFFFF"
+        android:textColor="#DDFFFFFF"
         android:textSize="16sp"
         android:textStyle="bold"
         android:visibility="gone"
@@ -250,7 +255,7 @@
             android:fontFamily="@font/inter"
             android:gravity="center"
             android:letterSpacing="0.08"
-            android:text="ADMIN. PERFILES"
+            android:text="@string/admin_perfiles"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -262,6 +267,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:padding="12dp"
             android:src="@drawable/ic_gear"
+            android:contentDescription="@string/settings_title"
             app:tint="#FFFFFF" />
 
     </LinearLayout>
