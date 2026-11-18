@@ -78,7 +78,7 @@ versionCode: 60
 - **Memoria y Bitmaps:** `AlbumArtProcessor` implementa caché por pista (`ArtworkTrack`), backoff de 2.000 ms ante fallos URI y verificación de identidad estricta de objeto para bitmaps reciclados (`WeakReference`); `MusicManager.kt` se reduce a **943 líneas** al profundizar `MusicStateAssembler` (estados fallback sin controlador y `currentTrack`) y `MusicSourceProfileResolver` (`isStandardSessionPackage`, `selectSession`).
 
 ### 🏎️ Telemetría, Frecuencias y Gráficos
-- **Módulo `TachoDynamics` sin asignaciones:** Suavizado continuo de aguja y retención de pico encapsulados con estado reutilizable sin asignar memoria en `onDraw`, ruta `renderSweep` aislada para no registrar picos ficticios en el barrido de bienvenida, limpieza conjunta de barra y pico al desactivar animaciones y desacoplamiento de `GaugeThresholds` en `HomeTelemetryUiMapper`.
+- **Módulo `TachoDynamics` sin asignaciones:** Suavizado continuo de aguja y retención de pico encapsulados con estado reutilizable sin asignar memoria en `onDraw`, ruta `renderSweep` aislada para no registrar picos ficticios en el barrido de bienvenida (conservando `realRpm` al reiniciar estado), limpieza conjunta de barra y pico al desactivar animaciones y desacoplamiento de `GaugeThresholds` en `HomeTelemetryUiMapper`.
 - **Renderizado por Hardware:** Reemplazo de marcas individuales por búfer único de segmentos (`canvas.drawLines`) en `AngularTachoView`, shader de gradiente por zonas precalculado en `onSizeChanged` y eliminación de llamadas al despachador dentro de `onDraw()`.
 - **Deduplicación en `ViewFrameScheduler`:** Deduplica `pendingDeadline` para evitar reprogramar callbacks ya encolados en el mismo frame de pantalla.
 - **Optimización en salpicaderos:** Supresión del throttle redundante de 25 ms y unificación de efectos visuales en `HomePerformanceDashboardController.applyVisualEffects(neon, metal)`.
@@ -95,7 +95,9 @@ versionCode: 60
 - **Reloj monotónico:** `WeatherManager` y caducidad de velocidad utilizan `SystemClock.elapsedRealtime()` para ser inmunes a saltos de hora civil por red celular o sincronización GPS.
 
 ### ⚙️ Ciclo de Vida en Ajustes, SAF y Gestión de Memoria
-- **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned`) ancla los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de una transferencia.
+- **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned` y `preserveFileName` en `pruneOldLogs`) ancla y preserva los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de o tras una transferencia.
+- **Estado OBD ante cancelación/ACC_OFF:** `SettingsObdController.showFailure` verifica `currentCoroutineContext().isActive` para no sobrescribir el estado de desconexión tras un corte de energía o cancelación.
+- **Cajón de apps en tema Claro:** `AppsActivity` muestra `backgroundGradient` únicamente bajo tema `Light` y conserva `animatedBackground` en temas oscuros/coloreados.
 - **Fugas de vista en Ajustes:** Retención mediante `WeakReference<View>` sobre raíces y anulación de listeners/adaptadores en los controladores de las 6 secciones, evitando retención indebida del árbol de vistas tras cerrar la actividad.
 - **Decodificación de iconos segura:** `AppIconCache` normaliza el contexto a `applicationContext` antes de encolar decodificaciones de bitmaps.
 
