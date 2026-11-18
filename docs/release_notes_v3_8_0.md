@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
 >
-> Validada con **3.053 pruebas unitarias en 539 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro/salpicadero (pendientes de reejecución; compilación `androidTest` verificada).
+> Validada con **3.055 pruebas unitarias en 539 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (pendientes de reejecución; compilación `androidTest` verificada).
 
 ---
 
@@ -49,6 +49,7 @@ versionCode: 60
 
 ### ⚙️ Ajustes y Gestión de Perfiles
 - **HMI / Fix:** Auditoría ergonómica integral en las 6 pestañas de Ajustes: botones de 56–64 dp, textos legibles en pantallas de 1024×600, scroll horizontal en subpestañas y corrección de contraste en tema Claro.
+- **HMI / Fix:** Cajón de aplicaciones, administración de perfiles y selector de inicio homogeneizados: fondo de contraste garantizado en tema Claro para el cajón de apps, recuperación limpia ante errores de escaneo, legibilidad mejorada en fechas/cuenta atrás y accesibilidad completa en controles.
 - **Feat:** Selector de aplicaciones con estado de carga interactivo, reintento ante errores y preservación de la selección previa.
 - **Fix:** Exportación segura de registros diagnósticos CAN y OBD a memorias USB/SAF en segundo plano sin congelar la interfaz ni corromper datos.
 - **Fix:** Purga atómica de fondos de pantalla y fotos de perfil huérfanas en disco al restablecer valores por defecto.
@@ -73,8 +74,8 @@ versionCode: 60
 ### ⚡ Ciclo de Energía MCU (STR), Binders e IPC
 - **Aislamiento por generación:** `powerRevision` invalida transacciones y callbacks iniciados antes del reposo profundo (ACC_OFF), evitando reanudaciones fantasma al despertar.
 - **Desacople en `wakeDispatcher`:** `JancarCanBusConnectionController` y `JancarCarServiceClient` desacoplan el `pingBinder()` al despertar hacia `wakeDispatcher` con guardas `isCurrentWake()` por generación.
-- **Sincronización `MediaSession` y Carátulas:** `MusicSessionConnectionController` traslada lecturas Binder (`getActiveSessions`, metadatos, estado, cola) a `IsolatedBlockingCallExecutor` (timeout 1.000 ms), fusionando callbacks recibidos en vuelo con `receivedDuringRead`.
-- **Memoria y Bitmaps:** `AlbumArtProcessor` implementa caché por pista (`ArtworkTrack`), backoff de 2.000 ms ante fallos URI y verificación de identidad estricta de objeto para bitmaps reciclados (`WeakReference`), reduciendo `MusicManager.kt` a 981 líneas.
+- **Sincronización `MediaSession` y Carátulas:** `MusicSessionConnectionController` traslada lecturas Binder (`getActiveSessions`, metadatos, estado, cola) a `IsolatedBlockingCallExecutor` (timeout 1.000 ms, cola acotada `queueCapacity = 8` y drenaje `ArrayDeque` en `refreshCandidates()`), fusionando callbacks recibidos en vuelo con `receivedDuringRead`.
+- **Memoria y Bitmaps:** `AlbumArtProcessor` implementa caché por pista (`ArtworkTrack`), backoff de 2.000 ms ante fallos URI y verificación de identidad estricta de objeto para bitmaps reciclados (`WeakReference`); `MusicManager.kt` se reduce a **943 líneas** al profundizar `MusicStateAssembler` (estados fallback sin controlador y `currentTrack`) y `MusicSourceProfileResolver` (`isStandardSessionPackage`, `selectSession`).
 
 ### 🏎️ Telemetría, Frecuencias y Gráficos
 - **Módulo `TachoDynamics` sin asignaciones:** Suavizado continuo de aguja y retención de pico encapsulados con estado reutilizable sin asignar memoria en `onDraw`, ruta `renderSweep` aislada para no registrar picos ficticios en el barrido de bienvenida, limpieza conjunta de barra y pico al desactivar animaciones y desacoplamiento de `GaugeThresholds` en `HomeTelemetryUiMapper`.
@@ -85,7 +86,7 @@ versionCode: 60
 ### 🔌 Arquitectura OBD2, GATT BLE y Sockets SPP
 - **Transacciones seguras BLE:** Sincronización con `Mutex`, verificación obligatoria de descriptor CCCD (`0x2902`) en características RX/TX y descarte de notificaciones no suscritas o callbacks tardíos en `BleObdTransport`.
 - **Control de tiempos SPP:** Plazo de 10 s compartido entre conexión segura y fallback inseguro, límites de escritura a 5 s y lecturas a 10 s, con cierre inmediato de sockets bloqueados ante cancelación.
-- **Rastreo atómico de sockets:** `pendingSocketOperations` en Classic SPP garantiza que `awaitClosed()` espere ordenadamente la finalización del cierre físico antes de notificar fin de transporte.
+- **Rastreo atómico de sockets:** `pendingSocketOperations` en Classic SPP garantiza que `awaitClosed()` espere ordenadamente la finalización del cierre físico antes de notificar fin de transporte; retirada inmediata de sockets rechazados en el hilo de E/S dentro de `connectSocket` y guarda `continuation.isActive` antes de reanudar `suspendCancellableCoroutine`.
 - **Límites de tamaño:** Cada intercambio de capacidades inicializa el ELM327 (`ATZ` → `ATE0` → `ATL0` → `ATH0` → `ATSP0`) con un límite de hasta 4 KiB y 8 s de plazo máximo.
 
 ### 🗺️ Sensores, Navegación y Clima Monótono
@@ -99,8 +100,8 @@ versionCode: 60
 - **Decodificación de iconos segura:** `AppIconCache` normaliza el contexto a `applicationContext` antes de encolar decodificaciones de bitmaps.
 
 ### 🛡️ Calidad de Código y Métricas
-- **Límites de tamaño:** Todos los ficheros de producción del proyecto se mantienen estrictamente por debajo de 1.000 líneas.
-- **Consistencia de APIs:** Se preservan intactas las APIs públicas, formatos persistidos en disco y políticas de sesión `boot_id` sin dependencias externas añadidas.
+- **Límites de tamaño:** Todos los ficheros de producción se mantienen ampliamente bajo el techo de 1.000 líneas (`MusicManager.kt` en 943; layouts de Inicio en 896, 912 y 927 líneas).
+- **Consistencia de APIs y ciclo de vida:** Se preservan intactas las APIs públicas, formatos persistidos en disco y políticas `boot_id` sin dependencias externas; `AppsActivity`, `AdminActivity` y `MainActivity` liberan sus `OnClickListener` en `onDestroy()`.
 - **Desacople en arquitectura:** Separación modular de pestañas de fondo (`SettingsImageController`) y delegación directa al motor gráfico HWUI de Android eliminando capas estáticas intermedias en `CircularGaugeView`.
 
 </details>
@@ -109,6 +110,6 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.053 pruebas en 539 ficheros XML de resultados (0 fallos, 0 errores, 0 omitidas).**
-- **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro/salpicadero (compilación `compileDebugAndroidTestKotlin` verificada; reejecución en emulador pendiente).
+- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.055 pruebas en 539 ficheros (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (compilación `compileDebugAndroidTestKotlin` verificada; reejecución en emulador pendiente).
 - **Validación en hardware:** Las pruebas automatizadas no sustituyen la comprobación en el autorradio físico; el comportamiento de ciclos STR de la MCU, audio OEM y adaptadores OBD reales requieren validación final en vehículo.
