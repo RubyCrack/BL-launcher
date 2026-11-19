@@ -439,6 +439,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
                 launch { CombinedDiagnosticRecording.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
                 launch { DiagnosticRecordingTransitions.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
+                launch { com.ruben.launcherruby.hardware.obd.C4FapProbe.latestReading.collectLatest { dashboardCoordinator.perfDashboard?.onC4FapReading(it) } }
             }
         }
         periodicTasksController.startDashboard(when (dashboardCoordinator.dashboardActual) {

@@ -1,5 +1,9 @@
 package com.ruben.launcherruby.hardware.obd
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 internal data class C4FapReading(
     val regenerationActive: Boolean,
     val distanceSinceRegenerationKm: Int,
@@ -22,6 +26,12 @@ internal object C4FapProbe {
     private val setup = listOf(
         "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1", "ATFCSH6A8", "ATFCSD300000", "ATFCSM1"
     )
+    private val _latestReading = MutableStateFlow<C4FapReading?>(null)
+    val latestReading: StateFlow<C4FapReading?> = _latestReading.asStateFlow()
+
+    internal fun publish(reading: C4FapReading) {
+        _latestReading.value = reading
+    }
 
     suspend fun read(exchange: suspend (String) -> String): C4FapReading? {
         val protocol = exchange("ATDPN").trim()

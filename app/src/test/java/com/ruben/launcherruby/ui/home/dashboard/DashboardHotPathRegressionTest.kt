@@ -7,6 +7,7 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -57,28 +58,31 @@ class DashboardHotPathRegressionTest {
     }
 
     @Test
-    fun performanceReadingsKeepRoundingUnknownValuesAndCacheRefresh() {
+    fun performanceReadingsKeepObdAndFapStatusAndCacheRefresh() {
         val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
         val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
         try {
-            val reading = TelemetryUiState(rangeKm = 120, avgConsumption = 5.91f)
-            controller.renderTelemetry(reading, 100L)
-            assertEquals("120 km", binding.txtRangePerf.text.toString())
-            assertEquals("5.9", binding.txtAvgConsPerf.text.toString())
-            controller.renderTelemetry(reading.copy(rpm = 1500, avgConsumption = 5.92f), 140L)
-            assertEquals("5.9", binding.txtAvgConsPerf.text.toString())
+            controller.renderTelemetry(TelemetryUiState(status = LauncherEventBus.TelemetryStatus.TORQUE), 100L)
+            assertEquals("CONECTADO", binding.txtObdStatusPerf.text.toString())
+            controller.onC4FapReading(
+                com.ruben.launcherruby.hardware.obd.C4FapReading(true, 226, 224, 4.045, 5, 12, 12000)
+            )
+            assertEquals("ACTIVA", binding.txtFapRegenPerf.text.toString())
+            assertEquals("226", binding.txtFapLastRegenPerf.text.toString())
 
-            val unknown = TelemetryUiState()
-            controller.renderTelemetry(unknown, 180L)
-            assertEquals("--", binding.txtRangePerf.text.toString())
-            assertEquals("--", binding.txtAvgConsPerf.text.toString())
-            binding.txtRangePerf.text = "stale"
-            binding.txtAvgConsPerf.text = "stale"
+            controller.renderTelemetry(TelemetryUiState(status = LauncherEventBus.TelemetryStatus.CANBUS), 140L)
+            assertEquals("OFFLINE", binding.txtObdStatusPerf.text.toString())
+            controller.onC4FapReading(null)
+            assertEquals("--", binding.txtFapRegenPerf.text.toString())
+            assertEquals("--", binding.txtFapLastRegenPerf.text.toString())
+
+            binding.txtObdStatusPerf.text = "stale"
+            binding.txtFapRegenPerf.text = "stale"
             controller.invalidateTelemetryCache()
-            controller.renderTelemetry(unknown, 220L)
-            assertEquals("--", binding.txtRangePerf.text.toString())
-            assertEquals("--", binding.txtAvgConsPerf.text.toString())
+            controller.renderTelemetry(TelemetryUiState(status = LauncherEventBus.TelemetryStatus.CANBUS), 220L)
+            assertEquals("OFFLINE", binding.txtObdStatusPerf.text.toString())
+            assertEquals("--", binding.txtFapRegenPerf.text.toString())
         } finally {
             controller.destroy()
             host.pause().stop().destroy()

@@ -23,8 +23,7 @@ class HomePerformanceDashboardRenderingTest {
     private class Fixture(val binding: ActivityHomePerformanceBinding) {
         val views = HomeViews()
         val trip = TripComputer()
-        var consumption: com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading? = null
-        val controller = HomePerformanceDashboardController(binding, views, trip, resolveConsumption = { consumption })
+        val controller = HomePerformanceDashboardController(binding, views, trip)
         init { controller.bindShell(); controller.bindTripReset() }
     }
     private fun fixture(): Fixture {
@@ -111,19 +110,15 @@ class HomePerformanceDashboardRenderingTest {
         assertEquals(Color.parseColor("#66FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
     }
 
-    @Test fun canonicalConsumptionExpiresOnTripTickIndependentlyOfAverageConsumption() = instrumentation.runOnMainSync {
+    @Test fun obdAndC4FapStripReflectsLiveStatusAndLastRegeneration() = instrumentation.runOnMainSync {
         val f = fixture()
-        f.consumption = com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading(
-            6f, com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource.TORQUE
+        f.controller.renderTelemetry(TelemetryUiState(status = com.ruben.launcherruby.core.events.LauncherEventBus.TelemetryStatus.TORQUE), 1_000L)
+        assertEquals("CONECTADO", f.binding.txtObdStatusPerf.text.toString())
+        f.controller.onC4FapReading(
+            com.ruben.launcherruby.hardware.obd.C4FapReading(false, 180, 224, 2.5, 4, 10, 12000)
         )
-        val state = TelemetryUiState(avgConsumption = 99f)
-        f.controller.renderTelemetry(state, 1_000L)
-        f.controller.onTripTick(null, null, 1_000L)
-        assertTrue(f.binding.txtInstConsPerf.text.toString().contains("6"))
-        assertFalse(f.binding.txtInstConsPerf.text.toString().contains("99"))
-        f.consumption = null
-        f.controller.onTripTick(null, null, 7_000L)
-        assertEquals("--", f.binding.txtInstConsPerf.text.toString())
+        assertEquals("INACTIVA", f.binding.txtFapRegenPerf.text.toString())
+        assertEquals("180", f.binding.txtFapLastRegenPerf.text.toString())
     }
 
     private class TextWrites(view: TextView) : TextWatcher {

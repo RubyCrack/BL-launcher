@@ -123,8 +123,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 onMapCenter = { host.mapManager?.centrarEnMiUbicacion() })
             "performance" -> HomePerformanceDashboardController(
                 ActivityHomePerformanceBinding.inflate(host.layoutInflater), views, tripComputer,
-                renderCruiseWeather = { cruisePanel?.onWeatherUi(it) },
-                resolveConsumption = { viewModel.carManager.resolvedInstantConsumption(it).reading })
+                renderCruiseWeather = { cruisePanel?.onWeatherUi(it) })
             else -> HomeClassicDashboardController(host, host.homeScope,
                 ActivityHomeBinding.inflate(host.layoutInflater), views,
                 onWeatherRefresh = { viewModel.weatherManager.pedirConPrefs(true) })
@@ -508,6 +507,9 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
         views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
+        host.mapManager?.setPreferenciaEstilo(
+            profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
+        )
         nightModeController.setMode(
             profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE)
         )

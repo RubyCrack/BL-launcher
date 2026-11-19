@@ -62,6 +62,9 @@ class HomeCruisePanelController(
 
     fun unbind() {
         onMusicStripVisibilityChanged = null
+        cacheText = null
+        cacheWeather = null
+        cacheExtras = null
         binding.cruiseMusicStripPerf.setOnClickListener(null)
         binding.btnPrevCruise.setOnClickListener(null)
         binding.btnNextCruise.setOnClickListener(null)

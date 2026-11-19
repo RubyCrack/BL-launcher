@@ -5,7 +5,8 @@ import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import androidx.appcompat.app.AlertDialog
-import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
+import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import androidx.core.graphics.toColorInt
 import com.ruben.launcherruby.R
@@ -19,14 +20,14 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
+import kotlin.math.roundToInt
 
 /** Owns Performance's view binding and presentation; capture and safety stay in their owners. */
 class HomePerformanceDashboardController(
     internal val binding: ActivityHomePerformanceBinding,
     private val views: HomeViews,
     private val tripComputer: TripComputer,
-    private val renderCruiseWeather: (WeatherUiState) -> Unit = {},
-    private val resolveConsumption: (Long) -> InstantConsumptionReading? = { null }
+    private val renderCruiseWeather: (WeatherUiState) -> Unit = {}
 ) : HomeDashboardPresentation {
     override val dashboardType: String get() = "performance"
     override val frameSection: String get() = FrameSectionPolicy.SECTION_PERFORMANCE
@@ -67,6 +68,8 @@ class HomePerformanceDashboardController(
         renderTripUnitLabels()
         renderSpeed(speedSource.speedKmh)
         renderTrip()
+        cacheFap = null
+        renderFapReading(lastFapReading)
     }
 
     private var lastRenderedSpeedKmh: Int? = null
@@ -89,8 +92,8 @@ class HomePerformanceDashboardController(
     override fun invalidateTelemetryCache() {
         cacheBoost = null
         cacheTelemetry = null
-        cacheInstCons = null
-        hasRenderedFuelReadings = false
+        cacheObdStatus = null
+        cacheFap = null
         cacheTripDist = null
         cacheTripAvg = null
         cacheTripTime = null
@@ -99,16 +102,16 @@ class HomePerformanceDashboardController(
         lastRenderedSpeedInKm = null
         renderSpeed(speedSource.speedKmh)
         renderTrip()
+        renderFapReading(lastFapReading)
     }
 
-    private var hasRenderedFuelReadings = false
-    private var lastRangeKm = 0
-    private var lastAvgConsumptionBits = 0
+    private var lastFapReading: C4FapReading? = null
 
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
-    private var cacheInstCons: String? = null
+    private var cacheObdStatus: Boolean? = null
+    private var cacheFap: String? = null
     private var cacheTripDist: String? = null
     private var cacheTripAvg: String? = null
     private var cacheTripTime: String? = null
@@ -154,6 +157,7 @@ class HomePerformanceDashboardController(
         bindGauges()
         renderTripUnitLabels()
         renderTrip()
+        renderFapReading(C4FapProbe.latestReading.value)
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
@@ -192,7 +196,6 @@ class HomePerformanceDashboardController(
 
     /** Integra la última muestra mientras Performance está visible. */
     fun onTripTick(speedKmh: Int?, sampledAtMs: Long?, nowMillis: Long) {
-        renderInstantConsumption(nowMillis)
         val power = JancarMcuEventMonitor.state.value
         tripComputer.tick(speedKmh, sampledAtMs, nowMillis, power.powerAwake, power.powerRevision)
         renderTrip()
@@ -239,14 +242,6 @@ class HomePerformanceDashboardController(
         views.gaugeMap?.isMetalGlowEnabled = metal
     }
 
-    private fun renderInstantConsumption(nowMs: Long) {
-        val text = formatConsumption(resolveConsumption(nowMs)?.litersPer100Km ?: Float.NaN)
-        if (text != cacheInstCons) {
-            binding.txtInstConsPerf.text = text
-            cacheInstCons = text
-        }
-    }
-
     fun onTelemetry(state: TelemetryUiState) {
         binding.txtRpmPerf.setTextIfChanged(state.rpmText)
 
@@ -286,19 +281,13 @@ class HomePerformanceDashboardController(
         views.gaugeThrottle?.setData(throttle, 0f, 100f, "THROTTLE", "%", COLOR_GAUGE_THROTTLE)
         views.gaugeMap?.setData(map, 0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
 
-        // Autonomía (km): dato de CANbus (type-B lo reporta; inst/avg no).
-        if (!hasRenderedFuelReadings || state.rangeKm != lastRangeKm) {
-            binding.txtRangePerf.setTextIfChanged(HomeTelemetryFormatter.formatRange(state.rangeKm))
-            lastRangeKm = state.rangeKm
+        val obdConnected = state.status == LauncherEventBus.TelemetryStatus.TORQUE ||
+            state.status == LauncherEventBus.TelemetryStatus.HYBRID
+        if (obdConnected != cacheObdStatus) {
+            binding.txtObdStatusPerf.text = if (obdConnected) "CONECTADO" else "OFFLINE"
+            binding.txtObdStatusPerf.setTextColor(if (obdConnected) COLOR_OBD_OK else COLOR_TEXT_DIM)
+            cacheObdStatus = obdConnected
         }
-
-        // El consumo medio sigue su contrato Torque independiente.
-        val avgConsumptionBits = state.avgConsumption.toBits()
-        if (!hasRenderedFuelReadings || avgConsumptionBits != lastAvgConsumptionBits) {
-            binding.txtAvgConsPerf.setTextIfChanged(formatConsumption(state.avgConsumption))
-            lastAvgConsumptionBits = avgConsumptionBits
-        }
-        hasRenderedFuelReadings = true
 
         // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
         val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
@@ -324,6 +313,38 @@ class HomePerformanceDashboardController(
             R.string.trip_distance_unit, if (speedInKm) "km" else "mi"))
         binding.txtTripAvgUnitPerf.setTextIfChanged(root.context.getString(
             R.string.trip_average_unit, HomeTelemetryFormatter.speedUnit(speedInKm)))
+        binding.txtFapLastRegenUnitPerf.setTextIfChanged(
+            if (speedInKm) "ÚLT. REGEN · km" else "ÚLT. REGEN · mi"
+        )
+    }
+
+    internal fun onC4FapReading(reading: C4FapReading?) {
+        renderFapReading(reading)
+    }
+
+    private fun renderFapReading(reading: C4FapReading?) {
+        lastFapReading = reading
+        val key = "${reading?.regenerationActive}|${reading?.distanceSinceRegenerationKm}|$speedInKm"
+        if (key == cacheFap) return
+        cacheFap = key
+        if (reading == null) {
+            binding.txtFapRegenPerf.text = "--"
+            binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_DIM)
+            binding.txtFapLastRegenPerf.text = "--"
+            binding.txtFapLastRegenPerf.setTextColor(COLOR_TEXT_DIM)
+            return
+        }
+        if (reading.regenerationActive) {
+            binding.txtFapRegenPerf.text = "ACTIVA"
+            binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_WARNING)
+        } else {
+            binding.txtFapRegenPerf.text = "INACTIVA"
+            binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_BRIGHT)
+        }
+        val distance = if (speedInKm) reading.distanceSinceRegenerationKm
+            else (reading.distanceSinceRegenerationKm * KM_TO_MILES).roundToInt()
+        binding.txtFapLastRegenPerf.text = distance.toString()
+        binding.txtFapLastRegenPerf.setTextColor(COLOR_TEXT_BRIGHT)
     }
 
     private fun renderTrip() {
@@ -344,9 +365,6 @@ class HomePerformanceDashboardController(
         }
     }
 
-    private fun formatConsumption(v: Float): String =
-        if (v.isNaN() || v < 0f) "--" else String.format(java.util.Locale.US, "%.1f", v)
-
     fun onStatus(status: LauncherEventBus.TelemetryStatus) {
         val texto = when (status) {
             LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
@@ -364,6 +382,9 @@ class HomePerformanceDashboardController(
     }
 
     private companion object {
+        const val KM_TO_MILES = 0.621371f
+        val COLOR_OBD_OK = "#4CAF50".toColorInt()
+        val COLOR_TEXT_BRIGHT = "#FFFFFFFF".toColorInt()
         val COLOR_TEXT_MUTED = "#66FFFFFF".toColorInt()
         val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
         val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()

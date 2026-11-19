@@ -103,8 +103,6 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="16dp"
         android:background="@drawable/bg_card_tacho"
         android:clipChildren="true"
         android:clipToOutline="true"
@@ -140,6 +138,9 @@
             android:id="@+id/cardAlbumCruise"
             android:layout_width="100dp"
             android:layout_height="100dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="16dp"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
             app:cardBackgroundColor="#22FFFFFF"
@@ -158,6 +159,7 @@
             android:id="@+id/btnNextCruise"
             android:layout_width="58dp"
             android:layout_height="58dp"
+            android:layout_marginEnd="14dp"
             android:background="@android:color/transparent"
             android:src="@android:drawable/ic_media_next"
             app:tint="#FFFFFF"
@@ -396,10 +398,9 @@
         </LinearLayout>
     </LinearLayout>
     <!--
-        Combustible: aprovecha el hueco vacío bajo el widget de tiempo (mismo
-        ancho/estilo de tarjeta que música y tiempo). RANGE es el único dato
-        real de este bus PSA type-B; INST/AVG llegan por OBD/Torque y quedan sin
-        dato hasta confirmar el PID (ver doc torque_pid_map_and_capture.md).
+        Estado OBD + FAP (Citroën C4 II 9HP): reemplaza la tarjeta redundante de
+        autonomía/consumo (RANGE ya está en SafeRouteView). Muestra enlace OBD en vivo,
+        regeneración activa/inactiva y distancia desde la última regeneración.
     -->
     <LinearLayout
         android:id="@+id/cruiseFuelStripPerf"
@@ -422,14 +423,14 @@
             android:orientation="vertical"
             android:gravity="center">
             <TextView
-                android:id="@+id/txtRangePerf"
+                android:id="@+id/txtObdStatusPerf"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:textStyle="bold"
-                android:textSize="26sp"
-                android:textColor="#FFFFFFFF"
-                android:text="--" />
+                android:textSize="20sp"
+                android:textColor="#80FFFFFF"
+                android:text="OFFLINE" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -437,7 +438,7 @@
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
                 android:textColor="#B3FFFFFF"
-                android:text="RANGE · km" />
+                android:text="OBD · ESTADO" />
         </LinearLayout>
         <LinearLayout
             android:layout_width="0dp"
@@ -446,13 +447,13 @@
             android:orientation="vertical"
             android:gravity="center">
             <TextView
-                android:id="@+id/txtInstConsPerf"
+                android:id="@+id/txtFapRegenPerf"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:textStyle="bold"
-                android:textSize="26sp"
-                android:textColor="#FFFFFFFF"
+                android:textSize="20sp"
+                android:textColor="#80FFFFFF"
                 android:text="--" />
             <TextView
                 android:layout_width="wrap_content"
@@ -461,7 +462,7 @@
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
                 android:textColor="#B3FFFFFF"
-                android:text="INST · L/100km" />
+                android:text="FAP · REGEN" />
         </LinearLayout>
         <LinearLayout
             android:layout_width="0dp"
@@ -470,22 +471,23 @@
             android:orientation="vertical"
             android:gravity="center">
             <TextView
-                android:id="@+id/txtAvgConsPerf"
+                android:id="@+id/txtFapLastRegenPerf"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:textStyle="bold"
-                android:textSize="26sp"
+                android:textSize="20sp"
                 android:textColor="#FFFFFFFF"
                 android:text="--" />
             <TextView
+                android:id="@+id/txtFapLastRegenUnitPerf"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
                 android:textColor="#B3FFFFFF"
-                android:text="AVG · L/100km" />
+                android:text="ÚLT. REGEN · km" />
         </LinearLayout>
     </LinearLayout>
     <!--
@@ -499,7 +501,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:paddingVertical="4dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
         android:background="@drawable/bg_card_tacho"
         android:orientation="horizontal"
         android:gravity="center"
@@ -581,10 +584,12 @@
         </LinearLayout>
         <TextView
             android:id="@+id/btnResetTripPerf"
-            android:layout_width="112dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="104dp"
             android:minHeight="48dp"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
             android:gravity="center"
             android:clickable="true"
             android:focusable="true"

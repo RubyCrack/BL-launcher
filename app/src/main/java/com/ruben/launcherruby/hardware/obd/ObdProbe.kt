@@ -118,6 +118,7 @@ internal object ObdProbe {
             trace.event("TRANSPORT_CLOSED")
         }
         currentCoroutineContext().ensureActive()
+        result.c4Fap?.let(C4FapProbe::publish)
         onResult(result)
     }
 
