@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.AppIconCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -77,6 +78,8 @@ internal class AppSelectionAdapter(
         holder.loadJob = adapterScope.launch(DispatcherProvider.telemetry) {
             val icon: Drawable? = try {
                 AppIconCache.load(appContext, pkg)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Icon fail: ${e.message}")
                 null

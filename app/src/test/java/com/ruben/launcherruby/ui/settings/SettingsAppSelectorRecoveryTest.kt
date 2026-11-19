@@ -9,13 +9,19 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import java.util.ArrayDeque
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,5 +116,63 @@ class SettingsAppSelectorRecoveryTest {
         prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_2, "nav")
         selector.bindAutomationApps(binding)
         assertEquals("Orden de inicio: Maps", binding.txtAutoStartSummary.text.toString())
+    }
+
+    @Test fun rebindingOneTabCancelsOnlyThatTabsIconJobs() {
+        AppIconCache.trim()
+        val ioTasks = ArrayDeque<Runnable>()
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                ioTasks.addLast(block)
+            }
+        }
+        mockkObject(AppRegistryManager)
+        mockkObject(AppIconCache)
+        val host = Robolectric.buildActivity(AppCompatActivity::class.java)
+        host.get().setTheme(R.style.Theme_LauncherRuby)
+        host.setup()
+        val activity = host.get()
+        val prefs = ProfilePrefsManager(activity)
+        val selector = SettingsAppSelectorController(activity, prefs, activity.lifecycleScope, io)
+        try {
+            prefs.putString(Prefs.Key.PKG_NAV, "nav.pkg")
+            prefs.putString(Prefs.Key.AUTO_LAUNCH_APP_1, "auto.pkg")
+            coEvery { AppRegistryManager.loadPackageApps(any()) } returns listOf("Nav" to "nav.pkg", "Auto" to "auto.pkg")
+            every { AppIconCache[any<String>()] } returns null
+
+            val generalBinding = TabFeaturesGeneralBinding.inflate(activity.layoutInflater)
+            val autoBinding = TabFeaturesAutomationBinding.inflate(activity.layoutInflater)
+
+            selector.bindFeatureGeneralApps(generalBinding)
+            ioTasks.removeFirst().run() // completes loadLauncherApps for general tab; queues icon job for imgNavApp
+            shadowOf(Looper.getMainLooper()).idle()
+
+            @Suppress("UNCHECKED_CAST")
+            val iconJobs = SettingsAppSelectorController::class.java.getDeclaredField("iconJobs")
+                .apply { isAccessible = true }.get(selector) as Map<Int, Job>
+            val navIconJob = iconJobs.getValue(generalBinding.imgNavApp.id)
+            assertTrue(navIconJob.isActive)
+
+            // Binding automation tab must NOT cancel general tab's pending icon job.
+            selector.bindAutomationApps(autoBinding)
+            assertTrue(navIconJob.isActive)
+            ioTasks.removeLast().run() // completes loadLauncherApps for automation tab; queues icon job for imgAutoLaunch1
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val autoIconJob = iconJobs.getValue(autoBinding.imgAutoLaunch1.id)
+            assertTrue(navIconJob.isActive)
+            assertTrue(autoIconJob.isActive)
+
+            // Rebinding general tab cancels general tab's icon job, leaving automation's intact.
+            selector.bindFeatureGeneralApps(generalBinding)
+            assertTrue(navIconJob.isCancelled)
+            assertTrue(autoIconJob.isActive)
+        } finally {
+            selector.dismissDialogs()
+            host.pause().stop().destroy()
+            unmockkObject(AppIconCache)
+            unmockkObject(AppRegistryManager)
+            AppIconCache.trim()
+        }
     }
 }

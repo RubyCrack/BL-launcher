@@ -7,6 +7,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.ui.common.SpotifyIconResolver
 import com.ruben.launcherruby.ui.home.HomeViews
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -121,7 +122,7 @@ private class AndroidHomeMusicAppIconPort(
             scaleType = ImageView.ScaleType.FIT_CENTER
             imageTintList = null
             clearColorFilter()
-            setImageDrawable(AppIconCache[packageName])
+            setImageDrawable(dockIcon.constantState?.newDrawable()?.mutate() ?: dockIcon)
         }
         views.btnMusic.apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -135,7 +136,13 @@ private class AndroidHomeMusicAppIconPort(
     override fun load(packageName: String, onLoaded: (Boolean) -> Unit) {
         job = scope.launch {
             val loaded = withContext(DispatcherProvider.telemetry) {
-                AppIconCache.load(context, packageName) != null
+                try {
+                    AppIconCache.load(context, packageName) != null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
             }
             onLoaded(loaded)
         }

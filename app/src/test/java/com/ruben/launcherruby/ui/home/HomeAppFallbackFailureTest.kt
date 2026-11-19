@@ -10,6 +10,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.hardware.apps.AppRegistryManager
+import io.mockk.coEvery
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -40,6 +44,30 @@ class HomeAppFallbackFailureTest {
 
     @Test fun absentBrowserDoesNotCloseHome() = verifyFailure(false)
     @Test fun blockedBrowserDoesNotCloseHome() = verifyFailure(true)
+
+    @Test fun discoveryFailureShowsToastAndClearsSelectionJob() = runTest {
+        mockkObject(AppRegistryManager)
+        coEvery { AppRegistryManager.loadPackageApps(any()) } throws RuntimeException("PM dead")
+        val host = Robolectric.buildActivity(UnavailableBrowserActivity::class.java).setup()
+        val activity = host.get()
+        val controller = HomeAppFallbackController(activity, this, ProfilePrefsManager(activity))
+        try {
+            controller.launchOrSelect("Buscador", "missing.package", {})
+            val jobField = HomeAppFallbackController::class.java.getDeclaredField("selectionJob")
+                .apply { isAccessible = true }
+            (jobField.get(controller) as Job).join()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(jobField.get(controller))
+            assertNull(HomeAppFallbackController::class.java.getDeclaredField("activeDialog")
+                .apply { isAccessible = true }.get(controller))
+            assertFalse(activity.isFinishing)
+            assertEquals(activity.getString(R.string.settings_apps_failed), ShadowToast.getTextOfLatestToast())
+        } finally {
+            controller.dismissDialogs()
+            host.pause().stop().destroy()
+            unmockkObject(AppRegistryManager)
+        }
+    }
 
     private fun verifyFailure(denied: Boolean) = runTest {
         val host = Robolectric.buildActivity(UnavailableBrowserActivity::class.java).setup()

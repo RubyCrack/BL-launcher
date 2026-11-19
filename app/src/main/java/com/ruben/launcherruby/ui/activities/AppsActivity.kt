@@ -7,12 +7,14 @@ import com.ruben.launcherruby.ui.common.AlertUtils
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
 import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -33,7 +35,7 @@ class AppsActivity : AppCompatActivity() {
     private var temaAplicado: String? = null
 
     private var appsAdapter: AppsAdapter? = null
-    private var launchInProgress = false
+    private var lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,7 +67,7 @@ class AppsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         ScreenBrightnessPolicy.apply(window, profilePrefs)
-        launchInProgress = false
+        lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
         window.ocultarBarrasSistema()
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (temaActual != temaAplicado) {
@@ -110,7 +112,7 @@ class AppsActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            appsAdapter?.trimCache()
+            AppIconCache.trim()
         }
     }
 
@@ -175,10 +177,12 @@ class AppsActivity : AppCompatActivity() {
      * catálogo); 2) fallback al launch intent genérico del paquete; 3) si ambos fallan, log + toast.
      */
     private fun lanzarApp(app: AppInfo) {
-        if (launchInProgress || isFinishing || isDestroyed ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val now = SystemClock.elapsedRealtime()
+        if (isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            (lastLaunchElapsedMs >= 0L && now - lastLaunchElapsedMs < LAUNCH_GUARD_MS)
         ) return
-        launchInProgress = true
+        lastLaunchElapsedMs = now
         val explicito = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = ComponentName(app.packageName, app.activityName)
@@ -198,10 +202,15 @@ class AppsActivity : AppCompatActivity() {
             route = "app_drawer"
         )
         if (!abierta) {
-            launchInProgress = false
+            lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
             AlertUtils.show(this, getString(R.string.apps_drawer_launch_error, app.label))
         }
+    }
+
+    private companion object {
+        private const val LAUNCH_GUARD_MS = 2_000L
+        private const val NO_LAUNCH_ELAPSED_MS = -1L
     }
 
 }

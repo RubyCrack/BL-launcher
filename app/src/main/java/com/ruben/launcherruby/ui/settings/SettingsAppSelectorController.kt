@@ -40,6 +40,7 @@ class SettingsAppSelectorController(
     private val iconJobs = mutableMapOf<Int, Job>()
 
     fun bindFeatureGeneralApps(binding: TabFeaturesGeneralBinding): Job {
+        cancelIconJobs(binding.imgNavApp.id, binding.imgPhoneApp.id, binding.imgSearchApp.id)
         selectionJob?.cancel()
         selectionJob = null
         restoreLoadingSelection = null
@@ -82,6 +83,7 @@ class SettingsAppSelectorController(
     }
 
     fun bindAutomationApps(binding: TabFeaturesAutomationBinding): Job {
+        cancelIconJobs(binding.imgAutoLaunch1.id, binding.imgAutoLaunch2.id)
         selectionJob?.cancel()
         selectionJob = null
         restoreLoadingSelection = null
@@ -296,6 +298,12 @@ class SettingsAppSelectorController(
         activeDialog = dialog
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)
+    }
+
+    private fun cancelIconJobs(vararg viewIds: Int) {
+        for (id in viewIds) {
+            iconJobs.remove(id)?.cancel()
+        }
     }
 
     /** Cierra cualquier diálogo abierto. Llamar desde la Activity en onDestroy. */

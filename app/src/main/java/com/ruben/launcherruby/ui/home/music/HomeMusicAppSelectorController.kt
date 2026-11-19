@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 
 import android.content.Intent
+import android.util.Log
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -18,6 +19,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -53,11 +55,22 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     fun showSelector(anchor: View) {
         dismiss()
         selectionJob = lifecycleScope.launch {
-            val activePackage = musicManager.getPaqueteActivo()
-            val apps = withContext(discoveryDispatcher) { getMusicApps(activePackage) }
-            if (activity.isFinishing || activity.isDestroyed) return@launch
-            showDialog(apps)
-        }
+            try {
+                val activePackage = musicManager.getPaqueteActivo()
+                val apps = try {
+                    withContext(discoveryDispatcher) { getMusicApps(activePackage) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "No se pudieron consultar las apps de música", e)
+                    return@launch
+                }
+                if (activity.isFinishing || activity.isDestroyed) return@launch
+                showDialog(apps)
+            } finally {
+                if (selectionJob === coroutineContext[Job]) selectionJob = null
+            }
+        }.takeUnless { it.isCompleted }
     }
 
     fun dismiss() {
@@ -113,6 +126,7 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     }
 
     private companion object {
+        private const val TAG = "HomeMusicAppSelector"
         private val MUSIC_APP_FALLBACKS = listOf(
             "com.spotify.music", "deezer.android.app", "fm.rockfm.radio", "com.google.android.music",
             "com.android.car.radio", "com.ivoox.app.android", "es.cope.android", "com.onda.android",

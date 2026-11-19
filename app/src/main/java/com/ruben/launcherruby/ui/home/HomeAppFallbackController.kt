@@ -4,10 +4,13 @@ import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import com.ruben.launcherruby.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
@@ -63,22 +66,36 @@ class HomeAppFallbackController(
         if (selectionJob?.isActive == true || activeDialog != null) return
 
         selectionJob = lifecycleScope.launch {
-            val apps = withContext(DispatcherProvider.telemetry) { loadLauncherApps() }
-            if (activity.isDestroyed || activity.isFinishing) return@launch
+            try {
+                val apps = try {
+                    withContext(DispatcherProvider.telemetry) { loadLauncherApps() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "No se pudieron cargar las aplicaciones", e)
+                    if (!activity.isDestroyed && !activity.isFinishing) {
+                        AlertUtils.show(activity, activity.getString(R.string.settings_apps_failed))
+                    }
+                    return@launch
+                }
+                if (activity.isDestroyed || activity.isFinishing) return@launch
 
-            showSelector(title, apps) { packageName ->
-                saveSelection(packageName)
-                if (!launchTracked(packageName) && fallbackUrl != null) {
-                    try {
-                        activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
-                    } catch (_: ActivityNotFoundException) {
-                        AlertUtils.show(activity, "No se pudo abrir el buscador")
-                    } catch (_: SecurityException) {
-                        AlertUtils.show(activity, "No se pudo abrir el buscador")
+                showSelector(title, apps) { packageName ->
+                    saveSelection(packageName)
+                    if (!launchTracked(packageName) && fallbackUrl != null) {
+                        try {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                        } catch (_: ActivityNotFoundException) {
+                            AlertUtils.show(activity, "No se pudo abrir el buscador")
+                        } catch (_: SecurityException) {
+                            AlertUtils.show(activity, "No se pudo abrir el buscador")
+                        }
                     }
                 }
+            } finally {
+                if (selectionJob === coroutineContext[Job]) selectionJob = null
             }
-        }
+        }.takeUnless { it.isCompleted }
     }
 
     private fun launchTracked(packageName: String): Boolean {
@@ -114,5 +131,9 @@ class HomeAppFallbackController(
         activeDialog = dialog
         dialog.show()
         AppSelectionDialogStyler.prepareWindow(dialog.window)
+    }
+
+    private companion object {
+        private const val TAG = "HomeAppFallback"
     }
 }

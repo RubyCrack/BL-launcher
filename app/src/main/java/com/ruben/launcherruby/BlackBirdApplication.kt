@@ -8,6 +8,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
@@ -124,6 +125,14 @@ class BlackBirdApplication : Application() {
             }, 5000)
         }
         PerfProbe.mark("App.onCreate.end")
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            AppIconCache.trim()
+        }
     }
 
     /** Called from Home only after its initial frame has been submitted to the renderer. */

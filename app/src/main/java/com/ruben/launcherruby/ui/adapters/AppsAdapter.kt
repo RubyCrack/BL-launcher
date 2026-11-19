@@ -42,9 +42,6 @@ class AppsAdapter(
         submitList(apps)
     }
 
-    /** Llamar desde Activity.onTrimMemory() para liberar bajo presión de RAM. */
-    fun trimCache() = AppIconCache.trim()
-
     // ── ViewHolder ────────────────────────────────────────────────────────
 
     inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -117,7 +114,13 @@ class AppsAdapter(
 
         val appContext = holder.itemView.context.applicationContext
         holder.loadJob = scope.launch(DispatcherProvider.telemetry) {
-            val drawable = AppIconCache.load(appContext, component)
+            val drawable = try {
+                AppIconCache.load(appContext, component)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
 
             if (!isActive) return@launch
             withContext(DispatcherProvider.main) {
