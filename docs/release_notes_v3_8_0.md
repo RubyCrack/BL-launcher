@@ -3,9 +3,9 @@ versionCode: 60
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento y el aislamiento atómico de perfiles y fondos.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, y la robustez del subsistema de aplicaciones y selectores.
 >
-> Validada con **3.055 pruebas unitarias en 539 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (pendientes de reejecución; compilación `androidTest` verificada).
+> Validada con **3.096 pruebas unitarias en 546 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (pendientes de reejecución; compilación `androidTest` verificada).
 
 ---
 
@@ -54,7 +54,8 @@ versionCode: 60
 ### ⚙️ Ajustes y Gestión de Perfiles
 - **HMI / Fix:** Auditoría ergonómica integral en las 6 pestañas de Ajustes: botones de 56–64 dp, textos legibles en pantallas de 1024×600, scroll horizontal en subpestañas y corrección de contraste en tema Claro.
 - **HMI / Fix:** Cajón de aplicaciones, administración de perfiles y selector de inicio homogeneizados: fondo de contraste garantizado en tema Claro para el cajón de apps, recuperación limpia ante errores de escaneo, legibilidad mejorada en fechas/cuenta atrás y accesibilidad completa en controles.
-- **Feat:** Selector de aplicaciones con estado de carga interactivo, reintento ante errores y preservación de la selección previa.
+- **Feat / Fix:** Guarda monotónica de lanzamiento en el cajón de aplicaciones (`2.000 ms` con autorrecuperación en caso de fallo o `onResume`) protegiendo contra toques dobles involuntarios sin sobrecarga de corrutinas ni bloqueos permanentes.
+- **Feat:** Selector de aplicaciones con estado de carga interactivo, reintento ante errores y preservación de la selección previa; aislamiento de errores en selectores rápidos y de música ante fallos transitorios en paquetes instalados.
 - **Fix:** Exportación segura de registros diagnósticos CAN y OBD a memorias USB/SAF en segundo plano sin congelar la interfaz ni corromper datos.
 - **Fix:** Purga atómica de fondos de pantalla y fotos de perfil huérfanas en disco al restablecer valores por defecto.
 - **Fix:** Selector de perfiles de inicio protegido contra fallos de disco (`IOException`) o cortes rápidos de alimentación, con cuenta atrás visible.
@@ -103,6 +104,10 @@ versionCode: 60
 - **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned` y `preserveFileName` en `pruneOldLogs`) ancla y preserva los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de o tras una transferencia.
 - **Estado OBD ante cancelación/ACC_OFF:** `SettingsObdController.showFailure` verifica `currentCoroutineContext().isActive` para no sobrescribir el estado de desconexión tras un corte de energía o cancelación.
 - **Cajón de apps en tema Claro:** `AppsActivity` muestra `backgroundGradient` únicamente bajo tema `Light` y conserva `animatedBackground` en temas oscuros/coloreados.
+- **Guarda monotónica de lanzamiento en `AppsActivity`:** Sustitución de bandera booleana susceptible a bloqueos por reloj monotónico `SystemClock.elapsedRealtime()` con umbral de 2.000 ms y centinela `-1L`, liberado de inmediato en `onResume()` o si la llamada a inicio falla.
+- **Registro de aplicaciones y ciclo de energía MCU:** `AppRegistryManager` ignora eventos de desinstalación transitorios durante actualizaciones de paquetes (`EXTRA_REPLACING`), difiere rescaneos en reposo (`!powerAwake`), sincroniza el registro del receptor broadcast con cerrojo privado y delega `loadPackageApps` fuera del hilo principal únicamente si es invocado desde el Main Looper.
+- **Resolución robusta en catálogo OEM:** `JancarAppCatalog.createLaunchIntent` resuelve componentes explícitos iterando sobre múltiples coincidencias de paquetes frecuentes sin secuestrar `com.android.settings` hacia menús de ingeniería.
+- **Aislamiento de fallos y poda de memoria en selectores:** `HomeAppFallbackController`, `HomeMusicAppSelectorController` y adaptadores (`AppsAdapter`, `AppSelectionAdapter`) capturan excepciones de E/S o de paquetes corruptos relanzando `CancellationException` de corrutinas; `SettingsAppSelectorController` aísla la cancelación de cargas de iconos por pestaña y `BlackBirdApplication.onTrimMemory` purga `AppIconCache` a nivel de proceso bajo presión de memoria del sistema (`TRIM_MEMORY_RUNNING_LOW`).
 - **Fugas de vista en Ajustes:** Retención mediante `WeakReference<View>` sobre raíces y anulación de listeners/adaptadores en los controladores de las 6 secciones, evitando retención indebida del árbol de vistas tras cerrar la actividad.
 - **Decodificación de iconos segura:** `AppIconCache` normaliza el contexto a `applicationContext` antes de encolar decodificaciones de bitmaps.
 
@@ -117,6 +122,6 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.055 pruebas en 539 ficheros (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.096 pruebas en 546 ficheros (0 fallos, 0 errores, 0 omitidas).**
 - **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (compilación `compileDebugAndroidTestKotlin` verificada; reejecución en emulador pendiente).
 - **Validación en hardware:** Las pruebas automatizadas no sustituyen la comprobación en el autorradio físico; el comportamiento de ciclos STR de la MCU, audio OEM y adaptadores OBD reales requieren validación final en vehículo.
