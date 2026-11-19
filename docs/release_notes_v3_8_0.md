@@ -3,9 +3,9 @@ versionCode: 60
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, y la robustez del subsistema de aplicaciones y selectores.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, la robustez del subsistema de aplicaciones y la durabilidad verificada en logs de CAN Bus y rendimiento.
 >
-> Validada con **3.096 pruebas unitarias en 546 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (pendientes de reejecución; compilación `androidTest` verificada).
+> Validada con **3.103 pruebas unitarias en 549 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (pendientes de reejecución; compilación `androidTest` verificada).
 
 ---
 
@@ -56,7 +56,7 @@ versionCode: 60
 - **HMI / Fix:** Cajón de aplicaciones, administración de perfiles y selector de inicio homogeneizados: fondo de contraste garantizado en tema Claro para el cajón de apps, recuperación limpia ante errores de escaneo, legibilidad mejorada en fechas/cuenta atrás y accesibilidad completa en controles.
 - **Feat / Fix:** Guarda monotónica de lanzamiento en el cajón de aplicaciones (`2.000 ms` con autorrecuperación en caso de fallo o `onResume`) protegiendo contra toques dobles involuntarios sin sobrecarga de corrutinas ni bloqueos permanentes.
 - **Feat:** Selector de aplicaciones con estado de carga interactivo, reintento ante errores y preservación de la selección previa; aislamiento de errores en selectores rápidos y de música ante fallos transitorios en paquetes instalados.
-- **Fix:** Exportación segura de registros diagnósticos CAN y OBD a memorias USB/SAF en segundo plano sin congelar la interfaz ni corromper datos.
+- **Fix:** Exportación segura y duradera de registros diagnósticos CAN, rendimiento y OBD a memorias USB/SAF y almacenamiento local en segundo plano sin congelar la interfaz ni corromper datos por cortes de alimentación o desconexiones de USB.
 - **Fix:** Purga atómica de fondos de pantalla y fotos de perfil huérfanas en disco al restablecer valores por defecto.
 - **Fix:** Selector de perfiles de inicio protegido contra fallos de disco (`IOException`) o cortes rápidos de alimentación, con cuenta atrás visible.
 
@@ -102,6 +102,11 @@ versionCode: 60
 
 ### ⚙️ Ciclo de Vida en Ajustes, SAF y Gestión de Memoria
 - **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned` y `preserveFileName` en `pruneOldLogs`) ancla y preserva los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de o tras una transferencia.
+- **Durabilidad física con `fsync` y fallback `ATOMIC_MOVE` en API 28:** `DiagnosticLogStorage.exportLegacy` y `writeDiagnosticCopy` sincronizan descriptores a disco (`fd.sync()`) antes de validar bytes para evitar archivos truncados tras cortes `ACC_OFF` o extracción de USB; degradación elegante a `REPLACE_EXISTING` si el sistema de archivos FUSE/sdcardfs rechaza `AtomicMoveNotSupportedException`.
+- **Retención balanceada de rendimiento en API 28:** Poda automática de informes `performance_*.txt` en la carpeta pública de descargas (límite de 10 archivos preservando el actual) evitando el crecimiento descontrolado en eMMC.
+- **Sincronización y persistencia atómica en diarios de rendimiento:** `PerformanceRuntimeJournal` previene carreras entre muestreadores y exportadores con `@Synchronized`; `FrameMetricsLogger` fija archivos temporales con pines de retención antes de exportar, haciéndolo inmune a reinicios o saltos hacia atrás del reloj RTC.
+- **Protección de permisos y transiciones atómicas:** `HomeDockController` canaliza la detención de rendimiento a través del flujo de permisos unificado; `DiagnosticRecordingTransitions` cancela limpiamente su estado ocupado ante excepciones o destrucción de actividades (`cancelIfAwaitingPermission`), previniendo bloqueos permanentes de interfaz.
+- **Idempotencia de métricas de frame:** `PerfProbe.attachFrames` deduplica registros sobre la misma ventana (`WeakHashMap`), evitando duplicación de listeners y conteos inflados tras el reemplazo dinámico de salpicaderos.
 - **Estado OBD ante cancelación/ACC_OFF:** `SettingsObdController.showFailure` verifica `currentCoroutineContext().isActive` para no sobrescribir el estado de desconexión tras un corte de energía o cancelación.
 - **Cajón de apps en tema Claro:** `AppsActivity` muestra `backgroundGradient` únicamente bajo tema `Light` y conserva `animatedBackground` en temas oscuros/coloreados.
 - **Guarda monotónica de lanzamiento en `AppsActivity`:** Sustitución de bandera booleana susceptible a bloqueos por reloj monotónico `SystemClock.elapsedRealtime()` con umbral de 2.000 ms y centinela `-1L`, liberado de inmediato en `onResume()` o si la llamada a inicio falla.
@@ -122,6 +127,6 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.096 pruebas en 546 ficheros (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.103 pruebas en 549 ficheros (0 fallos, 0 errores, 0 omitidas).**
 - **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero y pantallas secundarias (compilación `compileDebugAndroidTestKotlin` verificada; reejecución en emulador pendiente).
 - **Validación en hardware:** Las pruebas automatizadas no sustituyen la comprobación en el autorradio físico; el comportamiento de ciclos STR de la MCU, audio OEM y adaptadores OBD reales requieren validación final en vehículo.
