@@ -37,9 +37,11 @@ versionCode: 60
 
 ### 🔌 Conectividad y Hardware OBD2
 - **Feat / Fix:** Compatibilidad ampliada con adaptadores Bluetooth LE (vGate iCar Pro BLE 4.0, VLINK) y Classic SPP, verificando descriptor CCCD (`0x2902`) antes de suscribir notificaciones.
+- **Feat:** Consulta puntual opcional (*opt-in*) del filtro de partículas (FAP) para Citroën C4 II (9HP), mostrando estado de regeneración, km desde la última regeneración, media de las últimas 10, hollín (g/L), presión diferencial (mbar), nivel de cenizas (%) y distancia estimada hasta sustitución.
+- **Fix:** Búsqueda BLE resistente a ráfagas de anuncios de alta frecuencia sin desbordamientos de cola, conservando el nombre descubierto al actualizar la señal y sin contaminar la traza del adaptador si falla el escaneo.
 - **Fix:** Cierre asíncrono ordenado y rastreo atómico de operaciones en sockets Bluetooth, evitando bloqueos o sockets huérfanos tras fallos de conexión.
 - **Perf:** Detección de PIDs soportados por la ECU optimizada en una sola pasada de bits y decodificación hexadecimal sin asignación de objetos temporales.
-- **HMI:** Diagnóstico en Ajustes con lectura de voltaje de batería del adaptador y capacidades admitidas por el vehículo con cierre seguro de sesión.
+- **HMI:** Diagnóstico en Ajustes con indicador de progreso activo, lectura de voltaje de batería del adaptador y capacidades admitidas por el vehículo con cierre seguro de sesión.
 
 ### 🗺️ Sensores, Navegación, GPS y Clima
 - **Perf / HMI:** Ticker del marcador de navegación y radares ajustado a cadencia constante de 20 FPS (5 FPS en modo calmado) sin tirones en el mapa.
@@ -88,6 +90,7 @@ versionCode: 60
 - **Control de tiempos SPP:** Plazo de 10 s compartido entre conexión segura y fallback inseguro, límites de escritura a 5 s y lecturas a 10 s, con cierre inmediato de sockets bloqueados ante cancelación.
 - **Rastreo atómico de sockets:** `pendingSocketOperations` en Classic SPP garantiza que `awaitClosed()` espere ordenadamente la finalización del cierre físico antes de notificar fin de transporte; retirada inmediata de sockets rechazados en el hilo de E/S dentro de `connectSocket` y guarda `continuation.isActive` antes de reanudar `suspendCancellableCoroutine`.
 - **Límites de tamaño:** Cada intercambio de capacidades inicializa el ELM327 (`ATZ` → `ATE0` → `ATL0` → `ATH0` → `ATSP0`) con un límite de hasta 4 KiB y 8 s de plazo máximo, reforzando la decodificación en `ObdHexDecoder`, el reporte de `ObdProbe` y los mensajes de diagnóstico en `SettingsObdController`.
+- **Sonda FAP Citroën C4 II y descubrimiento BLE conflacionado:** `C4FapProbe` valida protocolo CAN (`6`/`A6`) y referencia de software `EDC17C10_BR2` (`21FE`) antes de leer el bloque multiframe `21CB` tras cerrar la lectura estándar; `ObdDiscovery` sustituye el canal sin acotar por un mapa `pending` sincronizado + `Channel.CONFLATED` (`MAX_DEVICES = 40`), y `SettingsObdController` aísla los fallos de búsqueda respecto a `ObdTrace` unificando `obdProgress` y el opt-in efímero `switchObdC4Fap` en `setOperationActive`.
 
 ### 🗺️ Sensores, Navegación y Clima Monótono
 - **Fusión de localización sin asignaciones:** Supresión de clonado de `Bundle` OEM GNSS en `LocationFusionAdapter` a 10 Hz y sustitución de objetos `Location` por primitivas en `MapRadarOverlayCoordinator`.
