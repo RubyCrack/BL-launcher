@@ -15,7 +15,8 @@ versionCode: 60
 - **HMI / Feat:** Tacómetro rediseñado con suavizado continuo de aguja ante frecuencias OBD (3–10 Hz) y memoria de pico (*Peak Hold* 1.1 s) con caída progresiva.
 - **HMI:** Marcas cada 250 RPM orientadas por la normal de la curva, gradiente dinámico precomputado y tipografía tabular numérica (`tnum`) de ancho fijo para lectura clara de un vistazo.
 - **Perf:** Escalonamiento térmico en instrumentación (30 FPS en uso normal, 20 FPS en modo térmico cálido y 0 FPS en reposo o pantalla apagada).
-- **Feat / HMI:** Soporte dinámico para unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los acumulados en kilómetros, y botón de reinicio de viaje con diálogo de confirmación táctil de 48 dp.
+- **Feat / HMI:** Soporte dinámico para unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los acumulados en kilómetros, botón de reinicio de viaje con diálogo de confirmación táctil de 48 dp y nueva tarjeta **OBD + FAP** en Performance (estado de enlace OBD, regeneración activa/inactiva y km/mi desde la última regeneración) reemplazando la fila redundante de consumo.
+- **HMI / Fix:** Tarjeta de música en Performance sin recuadro rectangular interior (fondo recortado de borde a borde al radio de 20 dp) y márgenes corregidos en el botón de reinicio de viaje.
 - **Safety:** Barrido de agujas de bienvenida condicionado estrictamente a velocidad confirmada de 0 km/h; lecturas dudosas o en movimiento lo bloquean por seguridad.
 - **Fix:** Caducidad estricta de velocidad a 1.501 ms sin muestras CAN/OBD con respaldo GPS automático, e invalidación inmediata de muestras previas tras un reposo rápido.
 
@@ -47,6 +48,7 @@ versionCode: 60
 - **Perf / HMI:** Ticker del marcador de navegación y radares ajustado a cadencia constante de 20 FPS (5 FPS en modo calmado) sin tirones en el mapa.
 - **Fix:** Posicionamiento fiable en túneles sin satélites: conservación del último rumbo fiable y límite de predicción de 12 segundos sin derivas anómalas.
 - **Fix:** Respaldo meteorológico monótono ante pérdida de red móvil (15/30/60 min) sin bucles de reintento en segundo plano ni consumo de batería en reposo.
+- **Fix:** Estilo automático del mapa según horario (`auto`) corregido bajo tema Claro: al llegar la noche fuerza mapa oscuro en lugar de mantenerse en claro, y sincroniza la preferencia de estilo del mapa al cambiar de perfil sin recrear Inicio.
 - **HMI:** Indicadores claros de estado GPS y fuentes meteorológicas («Vehículo», «Último dato», «Tiempo») eliminando tecnicismos y acrónimos internos.
 
 ### ⚙️ Ajustes y Gestión de Perfiles
@@ -83,7 +85,7 @@ versionCode: 60
 - **Módulo `TachoDynamics` sin asignaciones:** Suavizado continuo de aguja y retención de pico encapsulados con estado reutilizable sin asignar memoria en `onDraw`, ruta `renderSweep` aislada para no registrar picos ficticios en el barrido de bienvenida (conservando `realRpm` al reiniciar estado), limpieza conjunta de barra y pico al desactivar animaciones y desacoplamiento de `GaugeThresholds` en `HomeTelemetryUiMapper`.
 - **Renderizado por Hardware:** Reemplazo de marcas individuales por búfer único de segmentos (`canvas.drawLines`) en `AngularTachoView`, shader de gradiente por zonas precalculado en `onSizeChanged` y eliminación de llamadas al despachador dentro de `onDraw()`.
 - **Deduplicación en `ViewFrameScheduler`:** Deduplica `pendingDeadline` para evitar reprogramar callbacks ya encolados en el mismo frame de pantalla.
-- **Optimización en salpicaderos:** Supresión del throttle redundante de 25 ms y unificación de efectos visuales en `HomePerformanceDashboardController.applyVisualEffects(neon, metal)`.
+- **Optimización en salpicaderos:** Supresión del throttle redundante de 25 ms, unificación de efectos visuales en `HomePerformanceDashboardController.applyVisualEffects(neon, metal)`, estado reactivo `C4FapProbe.latestReading` observado en `HomeActivity` hacia la tarjeta OBD+FAP de Performance, y limpieza de cachés en `HomeCruisePanelController.unbind()`.
 
 ### 🔌 Arquitectura OBD2, GATT BLE y Sockets SPP
 - **Transacciones seguras BLE:** Sincronización con `Mutex`, verificación obligatoria de descriptor CCCD (`0x2902`) en características RX/TX y descarte de notificaciones no suscritas o callbacks tardíos en `BleObdTransport`.
@@ -95,7 +97,7 @@ versionCode: 60
 ### 🗺️ Sensores, Navegación y Clima Monótono
 - **Fusión de localización sin asignaciones:** Supresión de clonado de `Bundle` OEM GNSS en `LocationFusionAdapter` a 10 Hz y sustitución de objetos `Location` por primitivas en `MapRadarOverlayCoordinator`.
 - **Streaming de radares Overpass:** Lectura plana sin recursión mediante `JsonReader` acotada a 4 MB de memoria para evitar picos en el heap de Dalvik/ART.
-- **Reloj monotónico:** `WeatherManager` y caducidad de velocidad utilizan `SystemClock.elapsedRealtime()` para ser inmunes a saltos de hora civil por red celular o sincronización GPS, y `WeatherManager` revalida `GPS_ACTIVADO` antes de lanzar o completar peticiones dirigidas por GPS.
+- **Reloj monotónico y estilo de mapa:** `WeatherManager` y caducidad de velocidad utilizan `SystemClock.elapsedRealtime()` para ser inmunes a saltos de hora civil por red celular o sincronización GPS, `WeatherManager` revalida `GPS_ACTIVADO` antes de lanzar o completar peticiones dirigidas por GPS, y `MapSurfaceController.resolveStyleResId` junto con `HomeDashboardCoordinator.applyStaticProfileState` garantizan mapa oscuro nocturno en modo `auto` bajo tema `Light` y sincronización de `MAP_STYLE_MODE` entre perfiles.
 
 ### ⚙️ Ciclo de Vida en Ajustes, SAF y Gestión de Memoria
 - **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned` y `preserveFileName` en `pruneOldLogs`) ancla y preserva los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de o tras una transferencia.
