@@ -85,6 +85,7 @@ object CanBusDiagnosticLogger {
     private var currentFile: File? = null
     private var currentFileOwnerToken: Long? = null
     private var writer: BufferedWriter? = null
+    private var writerStream: java.io.FileOutputStream? = null
     private var writerOwnerToken: Long? = null
     private var writerFailureReportedToken: Long? = null
     private var stateOwnerToken: Long? = null
@@ -183,12 +184,18 @@ object CanBusDiagnosticLogger {
         DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
         DiagnosticLogStorage.ensureCanCapacity(logDir)
         val file = DiagnosticLogStorage.allocatePinned(logDir, "canbus_${recording.id}")
-        val newWriter = try { file.bufferedWriter() } catch (error: Throwable) {
+        val newStream = try { java.io.FileOutputStream(file) } catch (error: Throwable) {
+            DiagnosticLogStorage.unpin(file)
+            throw error
+        }
+        val newWriter = try { newStream.bufferedWriter() } catch (error: Throwable) {
+            runCatching { newStream.close() }
             DiagnosticLogStorage.unpin(file)
             throw error
         }
         currentFile = file
         currentFileOwnerToken = token
+        writerStream = newStream
         writer = newWriter
         writerOwnerToken = token
         linesSinceFlush = 0
@@ -222,7 +229,7 @@ object CanBusDiagnosticLogger {
     fun stopSession(silent: Boolean = false, onExport: ((Boolean) -> Unit)? = null, reason: String? = null) {
         val token = synchronized(dashboardSignalLock) {
             sessionAdmission.stop { sessionToken, droppedEvents ->
-                finishSessionStop(sessionToken, onExport, droppedEvents, reason)
+                finishSessionStop(sessionToken, silent, onExport, droppedEvents, reason)
             }.also { stoppedToken ->
                 stoppedToken?.let { dashboardSignalGapTracker.stopSession(it) }
             }
@@ -235,11 +242,11 @@ object CanBusDiagnosticLogger {
         cancelHealthSummaries(token)
         cancelDashboardGapChecks(token)
         mainHandler.post { diagnosticGpsSampler.stop(token) }
-        if (!silent) AlertUtils.show(appContext, "Registro CAN Detenido")
     }
 
     private fun finishSessionStop(
         token: Long,
+        silent: Boolean,
         onExport: ((Boolean) -> Unit)?,
         droppedEvents: Long,
         reason: String?
@@ -275,15 +282,20 @@ object CanBusDiagnosticLogger {
                 source?.let(DiagnosticLogStorage::unpin)
             }
             val completed = isCompleteSessionExport(locallyFinalized, exportResult)
+            val statusMessage = sessionStopStatus(locallyFinalized, exportResult)
             executor.execute {
                 if (sessionAdmission.isCurrent(token)) {
                     _state.value = SessionState(
                         active = false,
                         fileName = source?.name,
-                        exportStatus = sessionStopStatus(locallyFinalized, exportResult)
+                        exportStatus = statusMessage
                     )
                 }
-                onExport?.let { callback -> mainHandler.post { callback(completed) } }
+                if (onExport != null) {
+                    mainHandler.post { onExport(completed) }
+                } else if (!silent) {
+                    mainHandler.post { AlertUtils.show(appContext, statusMessage) }
+                }
             }
         }
     }
@@ -390,7 +402,7 @@ object CanBusDiagnosticLogger {
      * podrían quedarse en memoria y perderse en un corte. No-op si no hay sesión activa.
      */
     fun flushNow() {
-        sessionAdmission.flush { token -> flushWriter(token) }
+        sessionAdmission.flush { token -> flushWriter(token, syncToDisk = true) }
     }
 
     fun exportDiagnosticSnapshot(context: Context, content: String): String =
@@ -463,10 +475,11 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    private fun flushWriter(token: Long): Boolean {
+    private fun flushWriter(token: Long, syncToDisk: Boolean = false): Boolean {
         if (writerOwnerToken != token) return false
         return runCatching {
             writer?.let(::measuredFlush)
+            if (syncToDisk) runCatching { writerStream?.fd?.sync() }
             linesSinceFlush = 0
             lastFlushAtMs = SystemClock.elapsedRealtime()
             true
@@ -521,14 +534,19 @@ object CanBusDiagnosticLogger {
         if (expectedToken != null && ownerToken != expectedToken) return false
 
         val currentWriter = writer
+        val currentStream = writerStream
         // Detach before touching the stream. Any command that follows this one cannot accidentally
         // write through a writer whose close is still in progress.
         writer = null
+        writerStream = null
         writerOwnerToken = null
         var reportedFailure: Throwable? = null
         val closed = DiagnosticWriterCloser.close(
             writer = currentWriter,
-            flush = { measuredFlush(it) },
+            flush = {
+                measuredFlush(it)
+                runCatching { currentStream?.fd?.sync() }
+            },
             close = { it.close() },
             reportFailure = { error -> reportedFailure = error }
         )
@@ -552,6 +570,7 @@ object CanBusDiagnosticLogger {
         if (writerOwnerToken == token) {
             val failedWriter = writer
             writer = null
+            writerStream = null
             writerOwnerToken = null
             runCatching { failedWriter?.close() }
         }
@@ -841,13 +860,21 @@ object CanBusDiagnosticLogger {
             if (markVerifiedExport(file, result)) {
                 DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
             }
-        } else {
+        } else if (!isMissingLegacyWritePermission(context, result)) {
             appendRecoveryEvent(
                 file,
                 "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=${(previousAttempt + 1).coerceAtMost(MAX_EXPORT_RETRIES)}"
             )
         }
     }
+
+    private fun isMissingLegacyWritePermission(context: Context, result: DiagnosticExportResult): Boolean =
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            result.destination == DiagnosticExportDestination.DOWNLOADS &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun appendRecoveryEvent(file: File, event: String): Boolean = runCatching {
         file.appendText("${LocalDateTime.now().format(LINE_DATE_FORMAT)} +recovery $event\n")

@@ -93,15 +93,17 @@ internal object DiagnosticLogStorage {
     }
 
     suspend fun requiresLegacyWritePermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return false
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
         return try {
-            withProviderIo {
-                Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-                        PackageManager.PERMISSION_GRANTED && preferredTreeStatus(context)?.available != true
-            }
+            withProviderIo { preferredTreeStatus(context)?.available != true }
         } catch (_: IOException) {
             // An inaccessible SAF URI still needs permission for the Downloads fallback.
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
+            true
         }
     }
 
@@ -552,25 +554,49 @@ internal object DiagnosticLogStorage {
         check(destinationDir.isDirectory) { "No se pudo crear la carpeta de Descargas" }
         val staged = File.createTempFile(".blackbird-", ".tmp", destinationDir)
         try {
-            source.inputStream().use { input -> staged.outputStream().use { input.copyTo(it) } }
+            source.inputStream().use { input ->
+                staged.outputStream().use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
             val sourceBytes = source.length()
             val stagedBytes = staged.length()
             check(hasVerifiedByteCount(sourceBytes, stagedBytes)) {
                 "Verificación de Descargas fallida: origen=$sourceBytes destino=$stagedBytes"
             }
-            Files.move(
-                staged.toPath(),
-                File(destinationDir, source.name).toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING
-            )
+            val targetPath = File(destinationDir, source.name).toPath()
+            try {
+                Files.move(
+                    staged.toPath(),
+                    targetPath,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(staged.toPath(), targetPath, StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally {
             staged.delete()
         }
         pruneOldLogs(destinationDir, preserveFileName = source.name)
+        if (source.name.startsWith("performance_")) {
+            prunePerformanceLegacyLogs(destinationDir, source.name)
+        }
         AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
             pruneAuxiliaryLogs(destinationDir, prefix, source.name)
         }
+    }
+
+    private fun prunePerformanceLegacyLogs(destinationDir: File, preserveFileName: String) {
+        val logs = destinationDir.listFiles { file ->
+            file.isFile && file.name.startsWith("performance_") && file.name.endsWith(".txt")
+        } ?: return
+        logs.sortedWith(
+            compareByDescending<File> { it.name == preserveFileName || isPinned(it) }
+                .thenByDescending { it.lastModified() }
+        ).drop(PERF_TREE_LOG_FILES).forEach(::deleteUnlessPinned)
     }
 
     private const val MAX_LOG_FILES = 96
@@ -588,6 +614,10 @@ private fun exportCopyName(stage: String, name: String): String = "blackbird-$st
 private fun writeDiagnosticCopy(resolver: ContentResolver, source: File, destination: Uri) {
     checkNotNull(resolver.openOutputStream(destination, "wt")) { "No se pudo abrir el destino" }.use { output ->
         source.inputStream().use { input -> input.copyTo(output) }
+        output.flush()
+        if (output is java.io.FileOutputStream) {
+            runCatching { output.fd.sync() }
+        }
     }
 }
 

@@ -118,11 +118,17 @@ class BlackBirdApplication : Application() {
 
         val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG)) {
-            com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.startSession(this, silent = true)
-            // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                com.ruben.launcherruby.ui.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
-            }, 5000)
+            com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.startSession(
+                this,
+                silent = true,
+                onStarted = { started ->
+                    if (!started) return@startSession
+                    // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        com.ruben.launcherruby.ui.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
+                    }, 5000)
+                }
+            )
         }
         PerfProbe.mark("App.onCreate.end")
     }
