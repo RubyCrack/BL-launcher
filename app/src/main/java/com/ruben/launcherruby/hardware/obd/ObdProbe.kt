@@ -34,7 +34,8 @@ internal data class ObdProbeResult(
     val identity: String,
     val ecuConnected: Boolean,
     val metrics: ObdLiveMetrics = ObdLiveMetrics(),
-    val failureReason: EcuFailureReason? = null
+    val failureReason: EcuFailureReason? = null,
+    val c4Fap: C4FapReading? = null
 )
 
 /** A bounded, explicit diagnostic session; no vehicle identifiers are requested. */
@@ -84,6 +85,7 @@ internal object ObdProbe {
         onLinked: () -> Unit = {},
         onIdentity: (String) -> Unit = {},
         queryEcu: Boolean = false,
+        queryC4Fap: Boolean = false,
         onResult: (ObdProbeResult) -> Unit = {}
     ) {
         val result = try {
@@ -102,7 +104,10 @@ internal object ObdProbe {
 
             if (queryEcu) {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_PROBE_START")
-                readEcu(port, trace, identity)
+                val obd = readEcu(port, trace, identity)
+                if (queryC4Fap && obd.ecuConnected && obd.failureReason == null) {
+                    obd.copy(c4Fap = readC4Fap(port, trace))
+                } else obd
             } else {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_NOT_TESTED")
                 ObdProbeResult(identity, ecuConnected = false)
@@ -169,6 +174,20 @@ internal object ObdProbe {
             trace.event("$stage reason=${failureReason?.name?.lowercase()}")
         }
         return ObdProbeResult(identity, ecuConnected, metrics, failureReason)
+    }
+
+    private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapReading? {
+        val reading = try {
+            C4FapProbe.read { command -> exchange(port, trace, command, 2_000) }
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (failure: IOException) {
+            trace.event("C4_FAP_IO_ERROR ${failure.javaClass.simpleName}")
+            null
+        }
+        trace.event(if (reading == null) "C4_FAP_UNAVAILABLE" else "C4_FAP_READ")
+        return reading
     }
 
     private suspend fun exchange(port: ObdTransport, trace: ObdTrace, command: String, timeoutMs: Long = 5_000): String {

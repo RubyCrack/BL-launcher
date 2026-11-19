@@ -186,7 +186,7 @@ internal object ObdHexDecoder {
         return frames
     }
 
-    private fun parseHexLine(str: String): List<Int>? {
+    internal fun parseHexLine(str: String): List<Int>? {
         val bytes = ArrayList<Int>(str.length / 2)
         var high: Int? = null
         for (ch in str) {

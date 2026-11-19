@@ -12,6 +12,94 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObdProbeTest {
+    @Test fun c4FapReadsKnownSoftwareAndPublishesOnlyAfterClosing() = runTest {
+        val port = c4FapPort(fap = elmRecord(0xCB, IntArray(37).apply {
+            this[9] = 0x0F
+            this[10] = 0xCD
+            this[11] = 12
+            this[12] = 1
+            this[13] = 0x23
+            this[14] = 0x45
+            this[16] = 5
+            this[27] = 0x04
+            this[29] = 226
+            this[31] = 224
+        }))
+
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) {
+            assertTrue(port.closed)
+            result = it
+        }
+
+        assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), result?.c4Fap)
+        assertEquals(listOf("ATDPN", "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1",
+            "ATFCSH6A8", "ATFCSD300000", "ATFCSM1", "21FE", "21CB"),
+            port.sent.drop(7).map(String::trim))
+    }
+
+    @Test fun c4FapStopsAtUnknownSoftwareAndRejectsTruncatedRecords() = runTest {
+        val unknown = c4FapPort(softwareReference = 0xABCDEF, fap = "NO DATA>")
+        val incomplete = c4FapPort(fap = elmRecord(0xCB, IntArray(37)).replace("2:", "3:"))
+        val wrongProtocol = c4FapPort(fap = "NO DATA>", protocol = "A8>")
+        for (port in listOf(unknown, incomplete, wrongProtocol)) {
+            var result: ObdProbeResult? = null
+            ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { result = it }
+            assertTrue(port.closed)
+            assertEquals(true, result?.ecuConnected)
+            assertNull(result?.failureReason)
+            assertNull(result?.c4Fap)
+        }
+        assertEquals("21FE\r", unknown.sent.last())
+        assertEquals("21CB\r", incomplete.sent.last())
+        assertEquals("ATDPN\r", wrongProtocol.sent.last())
+    }
+
+    @Test fun c4FapTimeoutPreservesTheStandardResult() = runTest {
+        val port = c4FapPort(fap = null)
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { result = it }
+        assertTrue(port.closed)
+        assertEquals(true, result?.ecuConnected)
+        assertNull(result?.c4Fap)
+    }
+
+    @Test fun cancellationDuringFapClosesWithoutPublishingAnyResult() = runTest {
+        val port = c4FapPort(fap = null)
+        val job = launch {
+            ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { fail("Stale result") }
+        }
+        runCurrent()
+        assertEquals("21CB\r", port.sent.last())
+        job.cancel()
+        job.join()
+        assertTrue(port.closed)
+    }
+
+    private fun c4FapPort(fap: String?, softwareReference: Int = 0x672516, protocol: String = "A6>"): Port {
+        val identity = elmRecord(0xFE, IntArray(24).apply {
+            this[4] = 0x03
+            this[21] = softwareReference shr 16
+            this[22] = softwareReference shr 8 and 0xFF
+            this[23] = softwareReference and 0xFF
+        })
+        return Port(*listOfNotNull("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "12.5V>",
+            "41 00 00 00 00 00>", protocol, "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>",
+            identity, fap).toTypedArray())
+    }
+
+    private fun elmRecord(lid: Int, data: IntArray): String {
+        val bytes = listOf(0x61, lid) + data.toList()
+        val chunks = listOf(bytes.take(6)) + bytes.drop(6).chunked(7)
+        return buildString {
+            append("%03X".format(bytes.size)).append('\r')
+            for ((index, chunk) in chunks.withIndex()) {
+                append(index).append(": ").append(chunk.joinToString(" ") { "%02X".format(it) }).append('\r')
+            }
+            append('>')
+        }
+    }
+
     @Test fun identificationCompletesAndClosesWithoutConsumingUnsolicitedData() = runTest {
         val port = Port("ATZ\rELM327 v2.3\r>", "OK>", "OK>", "OK>", "OK>", "unsolicited")
         val trace = ObdTrace()
