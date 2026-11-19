@@ -462,6 +462,15 @@ class HomeActivity : AppCompatActivity() {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
+        if (requestCode == REQ_CAN_LOG_WRITE_STORAGE) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            DiagnosticRecordingTransitions.permissionResult(granted)
+            if (dashboardCoordinator.isAttached) {
+                dashboardCoordinator.performanceSafetyController.refresh()
+            }
+            return
+        }
         if (!dashboardCoordinator.isAttached) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (startupPermissionsController.onRequestPermissionsResult(requestCode, grantResults)) return
@@ -471,11 +480,6 @@ class HomeActivity : AppCompatActivity() {
                 if (granted && dashboardCoordinator.isStartupMotionAllowed()) {
                     mediaCoordinator.radioWaveController.gestionar(dashboardCoordinator.musicManager.state.value)
                 }
-            }
-            REQ_CAN_LOG_WRITE_STORAGE -> {
-                val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-                DiagnosticRecordingTransitions.permissionResult(granted)
-                dashboardCoordinator.performanceSafetyController.refresh()
             }
         }
     }
@@ -746,6 +750,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         BestEffortCleanupRunner.run(
+            { if (isFinishing) DiagnosticRecordingTransitions.cancelIfAwaitingPermission() },
             { if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace() },
             { prepareHomeDestroy() },
             { super.onDestroy() },

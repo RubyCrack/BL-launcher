@@ -533,6 +533,9 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         try {
+            if (isFinishing) {
+                com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.cancelIfAwaitingPermission()
+            }
             val failure = settingsTeardownCoordinator.run(
                 releaseTransientUi = {
                     binding.btnVolverSettings.setOnClickListener(null)
@@ -736,7 +739,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun solicitarPermisoEscritura(action: SettingsPermissionAction) {
-        if (!permissionCoordinator.begin(action)) return
+        if (!permissionCoordinator.begin(action)) {
+            if (action == SettingsPermissionAction.STOP_LOGS) {
+                com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.cancelIfAwaitingPermission()
+            }
+            return
+        }
         requestPermissions(
             arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
             REQ_CAN_LOG_WRITE_STORAGE

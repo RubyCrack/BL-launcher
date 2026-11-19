@@ -146,10 +146,7 @@ internal class HomeDockController(activity: HomeActivity) {
                 activity.dashboardCoordinator.performanceSafetyController.refresh()
             }
             DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestRecordingTransition(RecordingTransitionCoordinator.Target.PERFORMANCE)
-            DiagnosticRecordingPolicy.Action.STOP_PERF -> {
-                DiagnosticRecordingTransitions.stopPerformance(activity.applicationContext)
-                activity.dashboardCoordinator.performanceSafetyController.refresh()
-            }
+            DiagnosticRecordingPolicy.Action.STOP_PERF -> requestRecordingTransition(RecordingTransitionCoordinator.Target.STOP_ALL)
             DiagnosticRecordingPolicy.Action.STOP_COMBINED -> requestRecordingTransition(RecordingTransitionCoordinator.Target.STOP_COMBINED)
             DiagnosticRecordingPolicy.Action.IGNORE -> Unit
         }

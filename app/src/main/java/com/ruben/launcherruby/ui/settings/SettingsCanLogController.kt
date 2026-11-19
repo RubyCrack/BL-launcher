@@ -85,11 +85,12 @@ class SettingsCanLogController(
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
         tabBinding.btnCaptureOemLogcat.setOnClickListener {
-            lifecycleScope.launch {
+            if (oemLogcatJob?.isActive == true) return@setOnClickListener
+            oemLogcatJob = lifecycleScope.launch {
                 if (DiagnosticLogStorage.requiresLegacyWritePermission(context)) {
                     requestOemLogcatWithPermission()
                 } else {
-                    captureOemLogcat()
+                    runCaptureOemLogcat()
                 }
             }
         }
@@ -108,14 +109,15 @@ class SettingsCanLogController(
 
     fun bindDiagnostics(tabBinding: TabAdvancedDiagnosticsBinding) {
         tabBinding.btnExportDiagnostics.setOnClickListener {
-            lifecycleScope.launch {
+            if (exportJob?.isActive == true) return@setOnClickListener
+            exportJob = lifecycleScope.launch {
                 // FIX-EXPORT-PERMISSION: en API 28 sin carpeta SAF, exportLegacy exige
                 // WRITE_EXTERNAL_STORAGE. El botón de parar CAN ya pedía el permiso; este
                 // exportaba directo y fallaba siempre con "Falta permiso de escritura".
                 if (DiagnosticLogStorage.requiresLegacyWritePermission(context)) {
                     requestExportDiagnosticsWithPermission()
                 } else {
-                    exportDiagnostics()
+                    runExportDiagnostics()
                 }
             }
         }
@@ -211,65 +213,69 @@ class SettingsCanLogController(
     /** Público: SettingsActivity lo relanza tras conceder el permiso de escritura. */
     fun exportDiagnostics() {
         if (exportJob?.isActive == true) return
-        exportJob = lifecycleScope.launch {
-            AlertUtils.show(context, "Preparando diagnóstico…")
-            val status = runCatching {
-                val content = DiagnosticLogStorage.withProviderIo { buildDiagnosticSnapshot() }
-                DiagnosticLogStorage.withProviderIo {
-                    // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
-                    val report = content + LeakTraceStore.buildReportSection(context)
-                    CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
-                }
-            }.getOrElse { error ->
-                if (error is CancellationException) throw error
-                "Error al preparar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
+        exportJob = lifecycleScope.launch { runExportDiagnostics() }
+    }
+
+    private suspend fun runExportDiagnostics() {
+        AlertUtils.show(context, "Preparando diagnóstico…")
+        val status = runCatching {
+            val content = DiagnosticLogStorage.withProviderIo { buildDiagnosticSnapshot() }
+            DiagnosticLogStorage.withProviderIo {
+                // Los leaks de LeakCanary se adjuntan en IO (lectura de disco).
+                val report = content + LeakTraceStore.buildReportSection(context)
+                CanBusDiagnosticLogger.exportDiagnosticSnapshot(context, report)
             }
-            AlertUtils.show(context, status)
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            "Error al preparar diagnóstico: ${error.message ?: error.javaClass.simpleName}"
         }
+        AlertUtils.show(context, status)
     }
 
     /** Público: SettingsActivity lo relanza tras conceder permiso de escritura. */
     fun captureOemLogcat() {
         if (oemLogcatJob?.isActive == true) return
-        oemLogcatJob = lifecycleScope.launch {
-            var file: File? = null
-            var accepted = false
-            val status = try {
-                lateinit var exportStatus: String
-                when (JancarSystemClient.captureLogcat(
-                    OEM_LOGCAT_CAPTURE_MS,
-                    preparePath = {
-                        withContext(DispatcherProvider.storage) {
-                            createOemLogcatFile().also { file = it }.absolutePath
-                        }
-                    },
-                    onStarted = {
-                        accepted = true
-                        AlertUtils.show(context, "Capturando logcat OEM…")
-                    },
-                    afterStop = { stopped ->
-                        delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                        exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(checkNotNull(file), stopped) }
+        oemLogcatJob = lifecycleScope.launch { runCaptureOemLogcat() }
+    }
+
+    private suspend fun runCaptureOemLogcat() {
+        var file: File? = null
+        var accepted = false
+        val status = try {
+            lateinit var exportStatus: String
+            when (JancarSystemClient.captureLogcat(
+                OEM_LOGCAT_CAPTURE_MS,
+                preparePath = {
+                    withContext(DispatcherProvider.storage) {
+                        createOemLogcatFile().also { file = it }.absolutePath
                     }
-                )) {
-                    OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"
-                    OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
-                    OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED, OemCaptureResult.INTERRUPTED -> exportStatus
+                },
+                onStarted = {
+                    accepted = true
+                    AlertUtils.show(context, "Capturando logcat OEM…")
+                },
+                afterStop = { stopped ->
+                    delay(OEM_LOGCAT_FLUSH_WAIT_MS)
+                    exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(checkNotNull(file), stopped) }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                "Error logcat OEM: ${error.message ?: error.javaClass.simpleName}"
-            } finally {
-                val unacceptedFile = file
-                if (!accepted && unacceptedFile != null) {
-                    withContext(NonCancellable + DispatcherProvider.storage) {
-                        if (unacceptedFile.isFile && unacceptedFile.length() == 0L) unacceptedFile.delete()
-                    }
+            )) {
+                OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"
+                OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
+                OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED, OemCaptureResult.INTERRUPTED -> exportStatus
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            "Error logcat OEM: ${error.message ?: error.javaClass.simpleName}"
+        } finally {
+            val unacceptedFile = file
+            if (!accepted && unacceptedFile != null) {
+                withContext(NonCancellable + DispatcherProvider.storage) {
+                    if (unacceptedFile.isFile && unacceptedFile.length() == 0L) unacceptedFile.delete()
                 }
             }
-            AlertUtils.show(context, status)
         }
+        AlertUtils.show(context, status)
     }
 
     private fun buildDiagnosticSnapshot(): String {
