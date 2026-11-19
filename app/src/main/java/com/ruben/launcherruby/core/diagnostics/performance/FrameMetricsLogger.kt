@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.ruben.launcherruby.ui.common.AlertUtils
-import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticFileAllocator
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -38,9 +37,13 @@ object FrameMetricsLogger {
     const val SECTION_PHONE_CARD = FrameSectionPolicy.SECTION_PHONE_CARD
 
     private const val FRAME_DIR = "frame_logs"
-    private const val MAX_FILES = 10
     private val FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     private val HUMAN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+    private val sessionLock = Any()
+    private val exportExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "framemetrics-export").apply { isDaemon = true }
+    }
 
     @Volatile internal var activeFrames: PerformanceFrameDiagnostics? = null
         private set
@@ -68,15 +71,20 @@ object FrameMetricsLogger {
 
     /** Inicia una sesión FPS. No-op si ya hay una. La exclusión con CAN la garantiza quien llama. */
     fun start(context: Context) {
-        if (!ENABLED || active || isExporting) return
-        com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
-        activeFrames = PerformanceFrameDiagnostics(16_666_667L, SystemClock.elapsedRealtimeNanos())
-        sessionId = "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}"
-        lastSessionId = sessionId
-        lastExportStatus = null
-        currentSection = SECTION_DASHBOARD
-        sessionStartMs = SystemClock.elapsedRealtime()
-        active = true
+        val started = synchronized(sessionLock) {
+            if (!ENABLED || active || isExporting) return@synchronized false
+            activeFrames = PerformanceFrameDiagnostics(16_666_667L, SystemClock.elapsedRealtimeNanos())
+            sessionId = "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}"
+            lastSessionId = sessionId
+            lastExportStatus = null
+            currentSection = SECTION_DASHBOARD
+            sessionStartMs = SystemClock.elapsedRealtime()
+            active = true
+            true
+        }
+        if (started) {
+            com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
+        }
     }
 
     /**
@@ -84,32 +92,65 @@ object FrameMetricsLogger {
      * recibe el éxito en el main thread (para coordinar la confirmación con quien llame).
      */
     fun stop(context: Context, onResult: ((Boolean) -> Unit)? = null) {
-        if (!ENABLED || !active) {
-            onResult?.let { cb -> Handler(Looper.getMainLooper()).post { cb(true) } }
+        val snapshot = synchronized(sessionLock) {
+            if (!ENABLED || !active) return@synchronized null
+            val frames = activeFrames ?: return@synchronized null
+            exporting.value = true
+            active = false
+            activeFrames = null
+            Triple(sessionId, SystemClock.elapsedRealtime() - sessionStartMs, frames)
+        }
+        if (snapshot == null) {
+            onResult?.let { cb -> Handler(Looper.getMainLooper()).post { cb(false) } }
             return
         }
-        active = false
-        val id = sessionId
-        val durationMs = SystemClock.elapsedRealtime() - sessionStartMs
-        val sections = requireNotNull(activeFrames).finish().sections
-        activeFrames = null
+        val (id, durationMs, frames) = snapshot
         val app = context.applicationContext
-        exporting.value = true
-        Thread({
-            val report = runCatching { buildReport(id, durationMs, sections) }
-                .getOrElse { "FrameMetricsLogger build error: ${it.javaClass.simpleName}: ${it.message}" }
-            val result = runCatching { writeAndExport(app, id, report) }
-            val export = result.getOrNull()
-            val status = export?.message ?: "Error: ${result.exceptionOrNull()?.javaClass?.simpleName}"
-            val saved = export?.let { it.success && it.verified } == true
-            lastSessionId = id
-            lastExportStatus = status
-            exporting.value = false
-            Handler(Looper.getMainLooper()).post {
-                if (onResult != null) onResult(saved)
-                else AlertUtils.show(app, if (saved) "Registro FPS terminado" else "No se pudo guardar el registro FPS")
+        try {
+            exportExecutor.execute {
+                var saved = false
+                var status = "Error al guardar el registro FPS"
+                try {
+                    val reportResult = runCatching { buildReport(id, durationMs, frames.finish().sections) }
+                    val exportResult = reportResult.fold(
+                        onSuccess = { report -> runCatching { writeAndExport(app, id, report) }.getOrElse { error ->
+                            com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult(
+                                success = false, verified = false,
+                                destination = com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination.DOWNLOADS,
+                                usedFallback = false, preferredConfigured = false,
+                                message = "Error: ${error.javaClass.simpleName}"
+                            )
+                        } },
+                        onFailure = { error ->
+                            com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult(
+                                success = false, verified = false,
+                                destination = com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination.DOWNLOADS,
+                                usedFallback = false, preferredConfigured = false,
+                                message = "Error al crear informe: ${error.javaClass.simpleName}"
+                            )
+                        }
+                    )
+                    status = exportResult.message
+                    saved = exportResult.success && exportResult.verified
+                    lastSessionId = id
+                    lastExportStatus = status
+                } finally {
+                    exporting.value = false
+                }
+                Handler(Looper.getMainLooper()).post {
+                    if (onResult != null) onResult(saved)
+                    else AlertUtils.show(app, if (saved) "Registro FPS terminado" else "No se pudo guardar el registro FPS")
+                }
             }
-        }, "framemetrics-export").apply { isDaemon = true }.start()
+        } catch (error: Throwable) {
+            exporting.value = false
+            lastSessionId = id
+            lastExportStatus = "Error: ${error.javaClass.simpleName}"
+            Handler(Looper.getMainLooper()).post {
+                if (onResult != null) onResult(false)
+                else AlertUtils.show(app, "No se pudo guardar el registro FPS")
+            }
+        }
     }
 
     class Status(
@@ -124,17 +165,15 @@ object FrameMetricsLogger {
 
     private fun writeAndExport(context: Context, id: String?, content: String): com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult {
         val dir = File(context.filesDir, FRAME_DIR).apply { mkdirs() }
-        val file = DiagnosticFileAllocator.createNewFile(dir, "frames_${id ?: LocalDateTime.now().format(FILE_DATE)}")
-        file.writeText(content)
-        prune(dir)
-        return DiagnosticLogStorage.export(context.applicationContext, file)
-    }
-
-    private fun prune(dir: File) {
-        val logs = dir.listFiles { f ->
-            f.isFile && f.name.startsWith("frames_") && f.name.endsWith(".txt")
-        }?.sortedByDescending { it.lastModified() } ?: return
-        logs.drop(MAX_FILES).forEach { runCatching { it.delete() } }
+        val file = DiagnosticLogStorage.allocatePinned(dir, "frames_${id ?: LocalDateTime.now().format(FILE_DATE)}")
+        return try {
+            file.writeText(content)
+            val result = DiagnosticLogStorage.export(context.applicationContext, file)
+            DiagnosticLogStorage.pruneAuxiliaryLogs(dir, "frames_", file.name)
+            result
+        } finally {
+            DiagnosticLogStorage.unpin(file)
+        }
     }
 
     private fun buildReport(id: String?, durationMs: Long, sections: List<SectionStats>): String = buildString {

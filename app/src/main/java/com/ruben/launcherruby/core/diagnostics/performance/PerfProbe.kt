@@ -83,10 +83,15 @@ object PerfProbe {
 
     // ── shared frame thread (quit when no Activity is attached and idle) ──
     private val frameLock = Any()
+    private val attachedWindows = java.util.WeakHashMap<Window, Unit>()
     private var frameThread: HandlerThread? = null
     private var frameHandler: Handler? = null
     private var attachedActivities = 0
     private var startedActivities = 0
+    private val sessionLock = Any()
+    private val exportExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "perfprobe-export").apply { isDaemon = true }
+    }
 
     // ── always-on collection ──
     private val marks = ArrayList<Mark>(64)
@@ -309,9 +314,15 @@ object PerfProbe {
             return
         }
 
+        val window = activity.window
+        val owner = activity as? LifecycleOwner ?: return
         val handler = synchronized(frameLock) {
+            if (attachedWindows.containsKey(window)) return
             ensureFrameThreadLocked()
-            frameHandler?.also { attachedActivities++ }
+            frameHandler?.also {
+                attachedWindows[window] = Unit
+                attachedActivities++
+            }
         }
         if (handler == null) {
             if (label == HOME_ACTIVITY_LABEL) {
@@ -322,7 +333,6 @@ object PerfProbe {
             return
         }
 
-        val window = activity.window
         val firstHomeFrame = AtomicBoolean(false)
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, droppedReports ->
             if (label == HOME_ACTIVITY_LABEL && firstHomeFrame.compareAndSet(false, true)) {
@@ -334,13 +344,22 @@ object PerfProbe {
             window.addOnFrameMetricsAvailableListener(listener, handler)
         }.isSuccess
 
-        if (!listenerAttached && label == HOME_ACTIVITY_LABEL) {
-            decor.doOnPreDraw {
-                startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+        if (!listenerAttached) {
+            synchronized(frameLock) {
+                if (attachedWindows.remove(window) != null) {
+                    attachedActivities = (attachedActivities - 1).coerceAtLeast(0)
+                    maybeQuitFrameThreadLocked()
+                }
             }
+            if (label == HOME_ACTIVITY_LABEL) {
+                decor.doOnPreDraw {
+                    startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+                }
+            }
+            return
         }
 
-        observeLifecycle(activity, label, window, listener)
+        observeLifecycle(owner, label, window, listener)
     }
 
     private fun recordFrame(metrics: FrameMetrics, activityLabel: String, droppedReports: Int) {
@@ -400,10 +419,9 @@ object PerfProbe {
     }
 
     private fun observeLifecycle(
-        activity: Activity, label: String, window: Window,
+        owner: LifecycleOwner, label: String, window: Window,
         listener: Window.OnFrameMetricsAvailableListener
     ) {
-        val owner = activity as? LifecycleOwner ?: return
         // Lambda SAM (S6516) con auto-referencia vía var para poder auto-eliminarse en ON_DESTROY.
         var observer: LifecycleEventObserver? = null
         observer = LifecycleEventObserver { source, event ->
@@ -438,7 +456,9 @@ object PerfProbe {
                 runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
                 removeSelf()
                 synchronized(frameLock) {
-                    attachedActivities--
+                    if (attachedWindows.remove(window) != null) {
+                        attachedActivities = (attachedActivities - 1).coerceAtLeast(0)
+                    }
                     maybeQuitFrameThreadLocked()
                 }
             }
@@ -450,52 +470,55 @@ object PerfProbe {
 
     /** Begin a perf session. No-op if already active. */
     fun start(context: Context, recording: DiagnosticSessionContext? = null): Boolean {
-        val retiring = retiringSampler
-        if (retiring != null) {
-            if (!retiring.executor.isTerminated) return false
-            retiringSampler = null
-        }
-        if (!ENABLED || active || isExporting) return false
         val session = recording ?: DiagnosticSessionContext(
             "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}",
             SystemClock.elapsedRealtime(), DiagnosticSessionContext.Mode.PERFORMANCE
         )
-        if (session.mode != DiagnosticSessionContext.Mode.COMBINED) {
+        val started = synchronized(sessionLock) {
+            val retiring = retiringSampler
+            if (retiring != null) {
+                if (!retiring.executor.isTerminated) return@synchronized false
+                retiringSampler = null
+            }
+            if (!ENABLED || active || isExporting) return@synchronized false
+            sessionId = session.id
+            // Refleja la sesión en curso de inmediato y borra el resultado anterior, para que un
+            // diagnóstico durante la grabación no muestre el export de una sesión previa.
+            lastSessionId = sessionId
+            lastExportStatus = null
+            sessionStartNanos = session.startedAtElapsedMs * 1_000_000L
+            sessionRefreshRateHz = readDisplayRefreshRate(context)
+            sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
+            sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
+            gcCountBase = readGcCount()
+            cpuJiffiesBase = readProcCpuJiffies()
+            val sampling = SamplingSession(session, sessionStartNanos, gcCountBase, File(context.applicationContext.filesDir, PERF_DIR))
+            synchronized(samples) {
+                samplingSession = sampling
+                samples.clear()
+                droppedSamples = 0
+                active = true
+            }
+            mark("SESSION_START id=$sessionId")
+            val app = context.applicationContext
+            sampler = Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "perfprobe-sampler").apply { isDaemon = true }
+            }.also {
+                it.scheduleWithFixedDelay({
+                    try {
+                        runCatching { sample(app, sampling) }
+                            .onFailure { sampling.journalFailure = it.javaClass.simpleName }
+                    } finally {
+                        if (sampling.closeIncompleteWhenSampleReturns) sampling.journal?.closeIncomplete()
+                    }
+                }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
+            }
+            true
+        }
+        if (started && session.mode != DiagnosticSessionContext.Mode.COMBINED) {
             com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
         }
-        sessionId = session.id
-        // Refleja la sesión en curso de inmediato y borra el resultado anterior, para que un
-        // diagnóstico durante la grabación no muestre el export de una sesión previa.
-        lastSessionId = sessionId
-        lastExportStatus = null
-        sessionStartNanos = session.startedAtElapsedMs * 1_000_000L
-        sessionRefreshRateHz = readDisplayRefreshRate(context)
-        sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
-        sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
-        gcCountBase = readGcCount()
-        cpuJiffiesBase = readProcCpuJiffies()
-        val sampling = SamplingSession(session, sessionStartNanos, gcCountBase, File(context.applicationContext.filesDir, PERF_DIR))
-        synchronized(samples) {
-            samplingSession = sampling
-            samples.clear()
-            droppedSamples = 0
-            active = true
-        }
-        mark("SESSION_START id=$sessionId")
-        val app = context.applicationContext
-        sampler = Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "perfprobe-sampler").apply { isDaemon = true }
-        }.also {
-            it.scheduleWithFixedDelay({
-                try {
-                    runCatching { sample(app, sampling) }
-                        .onFailure { sampling.journalFailure = it.javaClass.simpleName }
-                } finally {
-                    if (sampling.closeIncompleteWhenSampleReturns) sampling.journal?.closeIncomplete()
-                }
-            }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
-        }
-        return true
+        return started
     }
 
     /**
@@ -504,117 +527,145 @@ object PerfProbe {
      * is shown — the caller owns the final confirmation (e.g. to coordinate with CAN).
      */
     fun stop(context: Context, onResult: ((Boolean) -> Unit)? = null) {
-        if (!ENABLED || !active) { onResult?.let { cb -> Handler(android.os.Looper.getMainLooper()).post { cb(true) } }; return }
-        mark("SESSION_STOP")
-        val sampling = samplingSession
-        val recording = sampling?.context
-        synchronized(samples) {
-            active = false
-            samplingSession = null
-        }
-        val frameDiagnostics = requireNotNull(sessionFrameDiagnostics).finish()
-        sessionFrameDiagnostics = null
-        completedFrameCounts += frameDiagnostics.counts
-        val samplerToStop = sampler
-        samplerToStop?.shutdown()
-        sampler = null
-        synchronized(frameLock) { maybeQuitFrameThreadLocked() }
-        val durationMs = ((SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000L)
-            .coerceAtLeast(0L)
-
-        // Snapshot synchronously so a concurrent start() can't mutate what we export.
-        val snap = Snapshot(
-            sessionId = sessionId,
-            recordingContext = recording,
-            canFile = CanBusDiagnosticLogger.state.value.fileName
-                .takeIf { CanBusDiagnosticLogger.isAcceptingEvents },
-            hwAccel = hwAccelerated,
-            startupTimeline = startupTimeline.snapshot(),
-            startupMapTrace = startupMapTrace.snapshot(),
-            marks = synchronized(marks) { marks.toList() },
-            samples = synchronized(samples) { samples.toList() },
-            dropped = synchronized(samples) { droppedSamples },
-            cpuBase = cpuJiffiesBase,
-            decodes = synchronized(decodes) { decodes.toList() },
-            lifeFrames = completedFrameCounts,
-            durationMs = durationMs,
-            refreshRateHz = sessionRefreshRateHz,
-            frameBudgetNanos = sessionFrameBudgetNanos,
-            frameDiagnostics = frameDiagnostics
+        data class StopPayload(
+            val snap: Snapshot,
+            val sampling: SamplingSession?,
+            val samplerToStop: ScheduledExecutorService?,
+            val durationMs: Long
         )
+        val payload = synchronized(sessionLock) {
+            if (!ENABLED || !active) return@synchronized null
+            val currentFrameDiagnostics = sessionFrameDiagnostics ?: return@synchronized null
+            exporting.value = true
+            mark("SESSION_STOP")
+            val sampling = samplingSession
+            val recording = sampling?.context
+            synchronized(samples) {
+                active = false
+                samplingSession = null
+            }
+            val frameDiagnostics = currentFrameDiagnostics.finish()
+            sessionFrameDiagnostics = null
+            completedFrameCounts += frameDiagnostics.counts
+            val samplerToStop = sampler
+            samplerToStop?.shutdown()
+            sampler = null
+            synchronized(frameLock) { maybeQuitFrameThreadLocked() }
+            val durationMs = ((SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000L)
+                .coerceAtLeast(0L)
 
-        val app = context.applicationContext
-        exporting.value = true
-        Thread({
-            // Never touch the journal while its sampler can still append to it.
-            val terminated = try {
-                samplerToStop == null || samplerToStop.awaitTermination(SAMPLER_GRACE_SECONDS, TimeUnit.SECONDS) ||
-                    samplerToStop.run {
-                        shutdownNow()
-                        awaitTermination(SAMPLER_FORCE_SECONDS, TimeUnit.SECONDS)
-                    }
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                false
-            }
-            if (!terminated) {
-                sampling?.closeIncompleteWhenSampleReturns = true
-                if (samplerToStop != null && sampling != null) {
-                    retiringSampler = RetiringSampler(samplerToStop, sampling, snap.sessionId)
-                    if (samplerToStop.isTerminated) sampling.journal?.closeIncomplete()
-                }
-                val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
-                    .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
-                finishExport(
-                    snap,
-                    false,
-                    listOfNotNull("Captura incompleta (sampler no terminó); diario local conservado", pruneWarning)
-                        .joinToString("; "),
-                    onResult,
-                    app
-                )
-                return@Thread
-            }
-            sampling?.journal?.finish()
-            val journalFailure = sampling?.journalFailure ?: sampling?.journal?.failure
-            val reportResult = runCatching {
-                PerformanceRuntimeReport.build(app, snap, sampling?.runtimeSummary?.reportLine(), journalFailure, SAMPLE_PERIOD_MS)
-            }
-            val exportResult = reportResult.fold(
-                onSuccess = { report -> runCatching { writeAndExport(app, snap.sessionId, report, sampling?.journal?.file) }
-                    .getOrElse { error ->
-                        DiagnosticExportResult(
-                            success = false, verified = false, destination = DiagnosticExportDestination.DOWNLOADS,
-                            usedFallback = false, preferredConfigured = false,
-                            message = "Error: ${error.javaClass.simpleName}"
-                        )
-                    }
-                },
-                onFailure = { error ->
-                    DiagnosticExportResult(
-                        success = false,
-                        verified = false,
-                        destination = DiagnosticExportDestination.DOWNLOADS,
-                        usedFallback = false,
-                        preferredConfigured = false,
-                        message = "Error al crear informe: ${error.javaClass.simpleName}"
-                    )
-                }
+            // Snapshot synchronously so a concurrent start() can't mutate what we export.
+            val snap = Snapshot(
+                sessionId = sessionId,
+                recordingContext = recording,
+                canFile = CanBusDiagnosticLogger.state.value.fileName
+                    .takeIf { CanBusDiagnosticLogger.isAcceptingEvents },
+                hwAccel = hwAccelerated,
+                startupTimeline = startupTimeline.snapshot(),
+                startupMapTrace = startupMapTrace.snapshot(),
+                marks = synchronized(marks) { marks.toList() },
+                samples = synchronized(samples) { samples.toList() },
+                dropped = synchronized(samples) { droppedSamples },
+                cpuBase = cpuJiffiesBase,
+                decodes = synchronized(decodes) { decodes.toList() },
+                lifeFrames = completedFrameCounts,
+                durationMs = durationMs,
+                refreshRateHz = sessionRefreshRateHz,
+                frameBudgetNanos = sessionFrameBudgetNanos,
+                frameDiagnostics = frameDiagnostics
             )
-            val saved = exportResult.success && exportResult.verified && journalFailure == null
-            val cleanupWarning = if (saved) runCatching {
-                finalizeVerifiedReport(sampling?.journal?.file)
-                null
-            }.getOrElse { "Limpieza local pendiente: ${it.javaClass.simpleName}" } else null
-            val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
-                .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
-            val status = listOfNotNull(
-                if (journalFailure == null) exportResult.message else "Captura incompleta ($journalFailure); ${exportResult.message}",
-                cleanupWarning,
-                pruneWarning
-            ).joinToString("; ")
-            finishExport(snap, saved, PerformanceReportPolicy.exportFeedback(saved, status, durationMs), onResult, app)
-        }, "perfprobe-export").apply { isDaemon = true }.start()
+            StopPayload(snap, sampling, samplerToStop, durationMs)
+        }
+        if (payload == null) {
+            onResult?.let { cb -> Handler(android.os.Looper.getMainLooper()).post { cb(false) } }
+            return
+        }
+
+        val (snap, sampling, samplerToStop, durationMs) = payload
+        val app = context.applicationContext
+        try {
+            exportExecutor.execute {
+                var finished = false
+                try {
+                    // Never touch the journal while its sampler can still append to it.
+                    val terminated = try {
+                        samplerToStop == null || samplerToStop.awaitTermination(SAMPLER_GRACE_SECONDS, TimeUnit.SECONDS) ||
+                            samplerToStop.run {
+                                shutdownNow()
+                                awaitTermination(SAMPLER_FORCE_SECONDS, TimeUnit.SECONDS)
+                            }
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        false
+                    }
+                    if (!terminated) {
+                        sampling?.closeIncompleteWhenSampleReturns = true
+                        if (samplerToStop != null && sampling != null) {
+                            retiringSampler = RetiringSampler(samplerToStop, sampling, snap.sessionId)
+                            if (samplerToStop.isTerminated) sampling.journal?.closeIncomplete()
+                        }
+                        val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
+                            .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
+                        finished = true
+                        finishExport(
+                            snap,
+                            false,
+                            listOfNotNull("Captura incompleta (sampler no terminó); diario local conservado", pruneWarning)
+                                .joinToString("; "),
+                            onResult,
+                            app
+                        )
+                        return@execute
+                    }
+                    sampling?.journal?.finish()
+                    val journalFailure = sampling?.journalFailure ?: sampling?.journal?.failure
+                    val reportResult = runCatching {
+                        PerformanceRuntimeReport.build(app, snap, sampling?.runtimeSummary?.reportLine(), journalFailure, SAMPLE_PERIOD_MS)
+                    }
+                    val exportResult = reportResult.fold(
+                        onSuccess = { report -> runCatching { writeAndExport(app, snap.sessionId, report, sampling?.journal?.file) }
+                            .getOrElse { error ->
+                                DiagnosticExportResult(
+                                    success = false, verified = false, destination = DiagnosticExportDestination.DOWNLOADS,
+                                    usedFallback = false, preferredConfigured = false,
+                                    message = "Error: ${error.javaClass.simpleName}"
+                                )
+                            }
+                        },
+                        onFailure = { error ->
+                            DiagnosticExportResult(
+                                success = false,
+                                verified = false,
+                                destination = DiagnosticExportDestination.DOWNLOADS,
+                                usedFallback = false,
+                                preferredConfigured = false,
+                                message = "Error al crear informe: ${error.javaClass.simpleName}"
+                            )
+                        }
+                    )
+                    val saved = exportResult.success && exportResult.verified && journalFailure == null
+                    val cleanupWarning = if (saved) runCatching {
+                        finalizeVerifiedReport(sampling?.journal?.file)
+                        null
+                    }.getOrElse { "Limpieza local pendiente: ${it.javaClass.simpleName}" } else null
+                    val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
+                        .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
+                    val status = listOfNotNull(
+                        if (journalFailure == null) exportResult.message else "Captura incompleta ($journalFailure); ${exportResult.message}",
+                        cleanupWarning,
+                        pruneWarning
+                    ).joinToString("; ")
+                    finished = true
+                    finishExport(snap, saved, PerformanceReportPolicy.exportFeedback(saved, status, durationMs), onResult, app)
+                } finally {
+                    if (!finished) {
+                        finishExport(snap, false, "Error inesperado al exportar rendimiento", onResult, app)
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            finishExport(snap, false, "Error al programar exportación: ${error.javaClass.simpleName}", onResult, app)
+        }
     }
 
     private fun finishExport(

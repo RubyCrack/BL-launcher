@@ -95,18 +95,16 @@ internal object DiagnosticRecordingTransitions {
             if (needsPermission) return RecordingTransitionCoordinator.Result.REQUEST_PERMISSION
             operation.permissionResult(true)
             return RecordingTransitionCoordinator.Result.STARTED
-        } catch (cancelled: CancellationException) {
+        } catch (error: Throwable) {
             if (coordinator === operation) cancel()
-            throw cancelled
+            if (error is CancellationException) throw error
+            return RecordingTransitionCoordinator.Result.IGNORED
         }
     }
 
     fun permissionResult(granted: Boolean) { coordinator?.permissionResult(granted) }
     fun cancel() { coordinator?.cancel() }
-
-    fun stopPerformance(context: Context) {
-        val application = context.applicationContext
-        PerfProbe.mark("STOP_REQUEST origin=home_log_badge")
-        PerfProbe.stop(application)
+    fun cancelIfAwaitingPermission() {
+        if (state.value.phase == RecordingTransitionCoordinator.Phase.AWAITING_PERMISSION) cancel()
     }
 }

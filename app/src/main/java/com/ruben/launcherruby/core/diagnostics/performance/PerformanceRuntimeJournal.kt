@@ -11,6 +11,7 @@ internal class PerformanceRuntimeJournal private constructor(
     var failure: String? = null
         private set
 
+    @Synchronized
     fun appendBatch(lines: Iterable<String>) {
         val current = writer ?: return
         runCatching {
@@ -23,6 +24,7 @@ internal class PerformanceRuntimeJournal private constructor(
         }
     }
 
+    @Synchronized
     fun finish() {
         appendBatch(listOf("SESSION_COMPLETE"))
         runCatching { writer?.close() }.onFailure { failure = it.javaClass.simpleName }
@@ -30,6 +32,7 @@ internal class PerformanceRuntimeJournal private constructor(
     }
 
     /** Closes an interrupted capture without turning its header into a complete session. */
+    @Synchronized
     fun closeIncomplete() {
         runCatching { writer?.close() }.onFailure { failure = it.javaClass.simpleName }
         writer = null
