@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.app.Application
 import android.view.LayoutInflater
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
@@ -60,13 +61,16 @@ class SettingsObdPowerTest {
             ObdProbe.run(transport, ObdTrace(), {}, {})
         }
         try {
+            assertEquals(View.GONE, view.obdProgress.visibility)
             power.value = McuState()
             start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(1, started)
+            assertEquals(View.VISIBLE, view.obdProgress.visibility)
             view.obdStatus.text = "Connecting"
             power.value = McuState(powerAwake = false)
             runCurrent()
+            assertEquals(View.GONE, view.obdProgress.visibility)
             assertTrue("ACC_OFF must close the active transport through probe finally", closed)
             assertEquals(RuntimeEnvironment.getApplication().getString(R.string.settings_obd_disconnected), view.obdStatus.text.toString())
             start.invoke(controller, view, probe)
@@ -116,6 +120,7 @@ class SettingsObdPowerTest {
                 assertTrue("The failed probe must already be closing", closeStarted.isCompleted)
                 power.value = McuState(powerAwake = false, powerRevision = 3L)
                 runCurrent()
+                assertEquals(View.GONE, view.obdProgress.visibility)
             } finally {
                 closeFinished.complete(Unit)
             }

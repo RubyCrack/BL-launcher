@@ -65,11 +65,51 @@
         android:paddingHorizontal="16dp"
         android:paddingVertical="12dp"
         android:layout_marginBottom="12dp">
-        <TextView android:id="@+id/obdStatus" style="@style/Text.BL.Settings.Help"
+        <ProgressBar
+            android:id="@+id/obdProgress"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="12dp"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+        <TextView android:id="@+id/obdStatus"
+            android:layout_width="0dp" android:layout_weight="1" style="@style/Text.BL.Settings.Help"
             android:fontFamily="@font/inter" android:accessibilityLiveRegion="polite"
             android:gravity="center_vertical|start"
             android:layout_marginBottom="0dp"
             android:text="@string/settings_obd_ready" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/bg_settings_card"
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="8dp"
+        android:layout_marginBottom="12dp">
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchObdC4Fap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:fontFamily="@font/inter"
+            android:text="@string/settings_obd_c4_fap"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:includeFontPadding="false"
+            android:switchPadding="12dp"
+            android:saveEnabled="false" />
+
+        <TextView
+            android:id="@+id/obdC4FapReading"
+            style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter"
+            android:accessibilityLiveRegion="polite"
+            android:layout_marginBottom="4dp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

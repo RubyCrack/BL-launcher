@@ -45,6 +45,104 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsObdLayoutContractTest {
+    @Test fun c4FapIsAnOptInThatResetsBetweenObdVisits() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, {})
+        val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        try {
+            controller.bind(view)
+            assertFalse(view.switchObdC4Fap.isChecked)
+            assertEquals(View.GONE, view.obdC4FapReading.visibility)
+
+            view.switchObdEnabled.isChecked = true
+            view.switchObdC4Fap.performClick()
+            assertTrue(view.switchObdC4Fap.isChecked)
+            assertEquals(View.VISIBLE, view.obdC4FapReading.visibility)
+
+            controller.pause()
+            controller.bind(view)
+            assertFalse(view.switchObdC4Fap.isChecked)
+            assertEquals(View.GONE, view.obdC4FapReading.visibility)
+        } finally {
+            controller.pause()
+            guard.close()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun scanFailureDoesNotAlterTheLastProbeTrace() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        var exported = ""
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, { exported = it })
+        val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        try {
+            org.robolectric.Shadows.shadowOf(activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            val adapter = android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+            org.robolectric.Shadows.shadowOf(adapter).setEnabled(true)
+            val scanner = org.robolectric.Shadows.shadowOf(adapter.bluetoothLeScanner)
+            org.robolectric.Shadows.shadowOf(activity.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager).setLocationEnabled(true)
+            controller.bind(view)
+            view.switchObdEnabled.isChecked = true
+            val previous = ObdTrace().apply { event("SESSION transport=CLASSIC"); event("TRANSPORT_CLOSED") }
+            controller.javaClass.getDeclaredField("trace").apply { isAccessible = true }.set(controller, previous)
+            val priorSnapshot = previous.snapshot()
+            com.ruben.launcherruby.core.safety.DrivingActionSignals.updateVehicle(0, android.os.SystemClock.elapsedRealtime())
+            view.btnObdSearch.performClick()
+            runCurrent()
+            assertEquals(View.VISIBLE, view.obdProgress.visibility)
+            scanner.scanCallbacks.single().onScanFailed(2)
+            runCurrent()
+            assertEquals(View.GONE, view.obdProgress.visibility)
+            assertEquals(activity.getString(R.string.settings_obd_scan_failed), view.obdStatus.text.toString())
+            assertTrue(scanner.scanCallbacks.isEmpty())
+            com.ruben.launcherruby.core.safety.DrivingActionSignals.updateVehicle(0, android.os.SystemClock.elapsedRealtime())
+            view.btnObdExport.performClick()
+            assertEquals(priorSnapshot, exported)
+            assertFalse(exported.contains("BLE scan error"))
+        } finally {
+            controller.pause(); guard.close(); owner.pause().stop().destroy()
+            runCurrent(); Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun failedProbeStillRecordsErrorAfterTransportCloses() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, {})
+        val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        val trace = ObdTrace()
+        var closed = false
+        try {
+            controller.bind(view)
+            controller.javaClass.getDeclaredField("trace").apply { isAccessible = true }.set(controller, trace)
+            val probe: suspend () -> Unit = {
+                com.ruben.launcherruby.hardware.obd.ObdProbe.run(object : com.ruben.launcherruby.hardware.obd.ObdTransport {
+                    override suspend fun connect() { throw java.io.IOException("probe failure") }
+                    override suspend fun write(bytes: ByteArray) = Unit
+                    override suspend fun read(): ByteArray = byteArrayOf()
+                    override fun close() { closed = true }
+                }, trace)
+            }
+            controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java, Function1::class.java)
+                .apply { isAccessible = true }.invoke(controller, view, probe)
+            runCurrent()
+            assertTrue(closed)
+            assertTrue(trace.snapshot().contains("TRANSPORT_CLOSED"))
+            assertTrue(trace.snapshot().contains("ERROR IOException: probe failure"))
+            assertEquals(activity.getString(R.string.settings_obd_failed), view.obdStatus.text.toString())
+        } finally {
+            controller.pause(); guard.close(); owner.pause().stop().destroy()
+            runCurrent(); Dispatchers.resetMain()
+        }
+    }
+
     @Test fun unnamedAdvertisementKeepsPreviouslyDiscoveredObdName() {
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()

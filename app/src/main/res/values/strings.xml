@@ -21,6 +21,7 @@
     <string name="settings_obd_bluetooth_off">Bluetooth está apagado. Actívalo en Bluetooth de Android.</string>
     <string name="settings_obd_location_off">Activa la ubicación de Android para descubrir dispositivos Bluetooth.</string>
     <string name="settings_obd_scanning">Buscando dispositivos…</string>
+    <string name="settings_obd_scan_failed">No se pudo completar la búsqueda. Revisa Bluetooth e inténtalo de nuevo.</string>
     <string name="settings_obd_scan_complete">Búsqueda terminada: %1$d dispositivos (máximo 40). Toca el adaptador para conectar.</string>
     <string name="settings_obd_unnamed">Dispositivo sin nombre</string>
     <string name="settings_obd_rssi">Señal %1$d dBm</string>
@@ -30,7 +31,8 @@
     <string name="settings_obd_device_candidate">%1$s · Posible OBD</string>
     <string name="settings_obd_device_identified">%1$s · OBD identificado</string>
     <string name="settings_obd_connecting">Conectando con %1$s…</string>
-    <string name="settings_obd_linked">%1$s conectado. Esperando identificación del ELM…</string>
+    <string name="settings_obd_linked">Enlace Bluetooth con %1$s. Identificando el adaptador…</string>
+    <string name="settings_obd_checking_ecu">Adaptador OBD identificado. Consultando la centralita…</string>
     <string name="settings_obd_ecu_ok">%1$s · %2$s · ECU respondió · lectura puntual%3$s</string>
     <string name="settings_obd_ecu_partial">%1$s · %2$s · ECU respondió · lectura puntual (consulta incompleta: %3$s)%4$s</string>
     <string name="settings_obd_ecu_offline">%1$s · %2$s · ECU sin respuesta (%3$s)</string>
@@ -59,6 +61,12 @@
     <string name="settings_obd_connect_action">conectar el adaptador OBD</string>
     <string name="settings_obd_bluetooth_action">abrir los ajustes Bluetooth</string>
     <string name="settings_obd_export_action">exportar el registro OBD</string>
+    <string name="settings_obd_c4_fap">Consultar FAP del Citroën C4 II (9HP)</string>
+    <string name="settings_obd_c4_fap_ready">Selecciona un adaptador para consultar el filtro de partículas.</string>
+    <string name="settings_obd_c4_fap_unavailable">Sin lectura del FAP. Comprueba la conexión y la compatibilidad de la centralita.</string>
+    <string name="settings_obd_c4_fap_active">Activa</string>
+    <string name="settings_obd_c4_fap_inactive">Inactiva</string>
+    <string name="settings_obd_c4_fap_reading">Regeneración: %1$s\nDesde la última regeneración: %2$d km\nMedia de las últimas 10: %3$d km\nHollín: %4$.3f g/L\nPresión diferencial: %5$d mbar\nNivel de cenizas: %6$d %%\nDistancia estimada hasta la sustitución: %7$d km</string>
     <string name="settings_display_schedule">Horario</string>
     <string name="settings_display_system_brightness">Sistema</string>
     <string name="settings_display_no">No</string>
