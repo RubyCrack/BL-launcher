@@ -26,6 +26,35 @@ internal class MapSurfaceController(
 ) : OnMapReadyCallback {
     companion object {
         private const val TAG = "MapSurfaceController"
+
+        internal fun resolveDynamicTheme(uiTheme: String): Int = when (uiTheme) {
+            "Sky Glass" -> R.raw.map_style_sky_glass
+            "Rose Dusk" -> R.raw.map_style_rose_dusk
+            "Emerald Night" -> R.raw.map_style_emerald_night
+            "Arctic Drive" -> R.raw.map_style_arctic_drive
+            "Midnight Drive" -> R.raw.map_style_midnight_drive
+            "Sport Red" -> R.raw.map_style_sport_red
+            "Cyber Purple" -> R.raw.map_style_cyber_purple
+            "Dark" -> R.raw.map_style_dark
+            "Light" -> R.raw.map_style_light
+            else -> R.raw.map_style_theme
+        }
+
+        internal fun resolveStyleResId(
+            stylePreference: String,
+            nightModeEnabled: Boolean,
+            uiTheme: String
+        ): Int = when (stylePreference) {
+            "theme" -> resolveDynamicTheme(uiTheme)
+            "light" -> R.raw.map_style_light
+            "dark" -> R.raw.map_style_dark
+            "racing" -> R.raw.map_style_racing
+            else -> when {
+                !nightModeEnabled -> R.raw.map_style_light
+                uiTheme == "Light" -> R.raw.map_style_dark
+                else -> resolveDynamicTheme(uiTheme)
+            }
+        }
     }
 
     private val context = context.applicationContext
@@ -217,30 +246,11 @@ internal class MapSurfaceController(
         }
     }
 
-    private fun resolveDynamicTheme(): Int {
-        return when (prefsManager.getString(Prefs.Key.UI_THEME, "Dark")) {
-            "Sky Glass" -> R.raw.map_style_sky_glass
-            "Rose Dusk" -> R.raw.map_style_rose_dusk
-            "Emerald Night" -> R.raw.map_style_emerald_night
-            "Arctic Drive" -> R.raw.map_style_arctic_drive
-            "Midnight Drive" -> R.raw.map_style_midnight_drive
-            "Sport Red" -> R.raw.map_style_sport_red
-            "Cyber Purple" -> R.raw.map_style_cyber_purple
-            "Dark" -> R.raw.map_style_dark
-            "Light" -> R.raw.map_style_light
-            else -> R.raw.map_style_theme
-        }
-    }
-
-    private fun resolveStyleResId(): Int {
-        if (stylePreference == "theme") return resolveDynamicTheme()
-        return when (stylePreference) {
-            "light" -> R.raw.map_style_light
-            "dark" -> R.raw.map_style_dark
-            "racing" -> R.raw.map_style_racing
-            else -> if (nightModeEnabled) resolveDynamicTheme() else R.raw.map_style_light
-        }
-    }
+    private fun resolveStyleResId(): Int = resolveStyleResId(
+        stylePreference = stylePreference,
+        nightModeEnabled = nightModeEnabled,
+        uiTheme = prefsManager.getString(Prefs.Key.UI_THEME, "Dark")
+    )
 
     private fun applyStyleOptions(map: GoogleMap, options: MapStyleOptions, resId: Int) {
         appliedStyleResId = null
