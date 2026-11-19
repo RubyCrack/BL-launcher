@@ -6,8 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +28,7 @@ object AppRegistryManager {
 
     @Volatile
     private var receiverRegistered = false
+    private val receiverLock = Any()
 
     // FIX-RESCAN-DEBOUNCE: en hardware lento (eMMC AC8257), un PACKAGE_REPLACED en
     // ráfaga (p.ej. el Play Store actualizando varias apps) disparaba un scanInstalledApps
@@ -36,14 +41,23 @@ object AppRegistryManager {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
             if (action !in PACKAGE_ACTIONS) return
+            if (action == Intent.ACTION_PACKAGE_REMOVED &&
+                intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            ) return
             val packageName = intent.data?.schemeSpecificPart ?: return
             AppIconCache.invalidate(packageName)
             registry.invalidate(packageName)
+            if (!JancarMcuEventMonitor.state.value.powerAwake) {
+                rescanJob?.cancel()
+                rescanJob = null
+                return
+            }
             val appContext = context?.applicationContext ?: return
             rescanJob?.cancel()
             rescanJob = scope.launch {
                 delay(RESCAN_DEBOUNCE_MS)
-                runCatching { loadApps(appContext) }
+                if (!JancarMcuEventMonitor.state.value.powerAwake) return@launch
+                loadAppsSafely(appContext)
             }
         }
     }
@@ -53,8 +67,19 @@ object AppRegistryManager {
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
         ensureReceiverRegistered(appContext)
+        if (!JancarMcuEventMonitor.state.value.powerAwake) return
         scope.launch {
-            runCatching { loadApps(appContext) }
+            loadAppsSafely(appContext)
+        }
+    }
+
+    private suspend fun loadAppsSafely(appContext: Context) {
+        try {
+            loadApps(appContext)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo escanear las aplicaciones", e)
         }
     }
 
@@ -68,8 +93,13 @@ object AppRegistryManager {
     }
 
     suspend fun loadPackageApps(context: Context): List<Pair<String, String>> {
-        val apps = loadApps(context)
-        return packageOptions(context.applicationContext, apps)
+        val appContext = context.applicationContext
+        val apps = loadApps(appContext)
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            withContext(DispatcherProvider.telemetry) { packageOptions(appContext, apps) }
+        } else {
+            packageOptions(appContext, apps)
+        }
     }
 
     internal fun packageOptions(context: Context, apps: List<AppInfo>): List<Pair<String, String>> =
@@ -87,20 +117,25 @@ object AppRegistryManager {
 
     private fun ensureReceiverRegistered(context: Context) {
         if (receiverRegistered) return
-        synchronized(this) {
+        synchronized(receiverLock) {
             if (receiverRegistered) return
             val filter = IntentFilter().apply {
                 PACKAGE_ACTIONS.forEach { addAction(it) }
                 addDataScheme("package")
             }
             // Package broadcasts originate from system UID, which can reach unexported receivers.
-            ContextCompat.registerReceiver(
-                context,
-                packageReceiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            receiverRegistered = true
+            runCatching {
+                ContextCompat.registerReceiver(
+                    context,
+                    packageReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+            }.onSuccess {
+                receiverRegistered = true
+            }.onFailure { error ->
+                Log.w(TAG, "No se pudo registrar packageReceiver", error)
+            }
         }
     }
 
@@ -143,6 +178,7 @@ object AppRegistryManager {
             .sortedBy { it.label.lowercase() }
     }
 
+    private const val TAG = "AppRegistryManager"
     private const val RESCAN_DEBOUNCE_MS = 1_500L
 
     private val PACKAGE_ACTIONS = setOf(

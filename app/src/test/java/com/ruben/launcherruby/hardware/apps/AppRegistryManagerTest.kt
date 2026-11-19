@@ -1,0 +1,270 @@
+package com.ruben.launcherruby.hardware.apps
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import com.ruben.launcherruby.models.AppInfo
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class AppRegistryManagerTest {
+
+    private lateinit var previousMcuState: McuState
+
+    @Before
+    fun setUp() {
+        previousMcuState = mcuStateFlow().value
+        resetManagerState()
+    }
+
+    @After
+    fun tearDown() {
+        resetManagerState()
+        mcuStateFlow().value = previousMcuState
+    }
+
+    @Test
+    fun extraReplacingOnPackageRemovedDoesNotInvalidateCachesOrScheduleRescan() = runTest {
+        val pkg = "com.example.updating"
+        val registry = registryCache()
+        registry.load { listOf(AppInfo("Updating", pkg, "$pkg.Main")) }
+        AppIconCache.loadCached(pkg) { ColorDrawable(Color.RED) }
+
+        val intent = Intent(Intent.ACTION_PACKAGE_REMOVED, Uri.parse("package:$pkg"))
+            .putExtra(Intent.EXTRA_REPLACING, true)
+        packageReceiver().onReceive(RuntimeEnvironment.getApplication(), intent)
+
+        assertNotNull(AppIconCache[pkg])
+        assertEquals(0L, registry.state.value!!.single().iconRevision)
+        assertNull(rescanJob())
+    }
+
+    @Test
+    fun accOffInvalidatesCachesLazilyCancelsPendingRescanAndSkipsPrewarm() = runTest {
+        val pkg = "com.example.asleep"
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val registry = registryCache()
+        registry.load { listOf(AppInfo("Asleep", pkg, "$pkg.Main")) }
+        AppIconCache.loadCached(pkg) { ColorDrawable(Color.BLUE) }
+
+        // While awake, a broadcast schedules a pending rescanJob.
+        mcuStateFlow().value = McuState(accActive = true, powerAwake = true)
+        packageReceiver().onReceive(context, Intent(Intent.ACTION_PACKAGE_CHANGED, Uri.parse("package:$pkg")))
+        val pending = rescanJob()
+        assertNotNull(pending)
+        assertTrue(pending!!.isActive)
+
+        // Transitioning to ACC_OFF cancels the pending rescanJob and clears it without rescanning.
+        mcuStateFlow().value = McuState(accActive = false, powerAwake = false)
+        packageReceiver().onReceive(context, Intent(Intent.ACTION_PACKAGE_CHANGED, Uri.parse("package:$pkg")))
+        assertTrue(pending.isCancelled)
+        assertNull(rescanJob())
+        assertNull(AppIconCache[pkg])
+
+        val updated = registry.load { listOf(AppInfo("Asleep", pkg, "$pkg.Main")) }
+        assertEquals(2L, updated.single().iconRevision)
+
+        // Prewarm while ACC_OFF registers receiver but launches zero jobs on AppRegistryManager.scope.
+        registry.invalidate(pkg)
+        AppRegistryManager.prewarm(context)
+        assertTrue(isReceiverRegistered())
+        assertEquals(0, managerScope().coroutineContext.job.children.count { it.isActive })
+    }
+
+    @Test
+    fun ensureReceiverRegisteredFailureLeavesFlagFalseAndRecoversOnNextCall() = runTest {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val failingContext = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun registerReceiver(
+                receiver: BroadcastReceiver?,
+                filter: IntentFilter?,
+                flags: Int
+            ): Intent? = throw SecurityException("denied")
+
+            override fun registerReceiver(
+                receiver: BroadcastReceiver?,
+                filter: IntentFilter?,
+                broadcastPermission: String?,
+                scheduler: Handler?,
+                flags: Int
+            ): Intent? = throw SecurityException("denied")
+
+            override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter?): Intent? =
+                throw SecurityException("denied")
+
+            override fun registerReceiver(
+                receiver: BroadcastReceiver?,
+                filter: IntentFilter?,
+                broadcastPermission: String?,
+                scheduler: Handler?
+            ): Intent? = throw SecurityException("denied")
+        }
+
+        AppRegistryManager.loadApps(failingContext)
+        assertFalse(isReceiverRegistered())
+
+        AppRegistryManager.loadApps(app)
+        assertTrue(isReceiverRegistered())
+    }
+
+    @Test
+    fun loadPackageAppsHopsOffMainLooperWhenCalledFromMainAndRunsInlineOffMain() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val pkg = "com.jancar.radio"
+        val activityName = "com.jancar.radio.activity.RadioMainActivity"
+        shadowOf(app.packageManager).installPackage(
+            PackageInfo().apply {
+                packageName = pkg
+                applicationInfo = ApplicationInfo().apply { packageName = pkg }
+                activities = arrayOf(
+                    ActivityInfo().apply {
+                        packageName = pkg
+                        name = activityName
+                        exported = true
+                        applicationInfo = ApplicationInfo().apply { packageName = pkg }
+                    }
+                )
+            }
+        )
+
+        val observedLoopers = mutableListOf<Looper?>()
+        val observedThreads = mutableListOf<Thread>()
+        val recordingPm = mockk<PackageManager>(relaxed = true) {
+            every { getActivityInfo(any<android.content.ComponentName>(), any<Int>()) } answers {
+                observedLoopers += Looper.myLooper()
+                observedThreads += Thread.currentThread()
+                app.packageManager.getActivityInfo(firstArg<android.content.ComponentName>(), secondArg<Int>())
+            }
+            every { getLaunchIntentForPackage(any()) } answers {
+                observedLoopers += Looper.myLooper()
+                observedThreads += Thread.currentThread()
+                app.packageManager.getLaunchIntentForPackage(firstArg())
+            }
+        }
+        val recordingContext = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageManager(): PackageManager = recordingPm
+        }
+
+        runBlocking {
+            registryCache().load { listOf(AppInfo("Radio", pkg, activityName)) }
+        }
+
+        // 1. Invoked on Main Looper -> must hop off Main to DispatcherProvider.telemetry.
+        val done = java.util.concurrent.CountDownLatch(1)
+        val mainScope = CoroutineScope(Dispatchers.Main.immediate)
+        try {
+            mainScope.launch {
+                AppRegistryManager.loadPackageApps(recordingContext)
+                done.countDown()
+            }
+            val deadlineNs = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (!done.await(10, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                check(System.nanoTime() < deadlineNs) { "Timed out waiting for loadPackageApps on Main" }
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        } finally {
+            mainScope.cancel()
+        }
+        assertTrue(observedLoopers.isNotEmpty())
+        assertTrue(observedLoopers.all { it != Looper.getMainLooper() })
+
+        // 2. Invoked off Main -> runs inline on caller thread without hopping.
+        observedLoopers.clear()
+        observedThreads.clear()
+        val callerThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val expectedThread = callerThread.submit<Thread> {
+                runBlocking { AppRegistryManager.loadPackageApps(recordingContext) }
+                Thread.currentThread()
+            }.get()
+            assertTrue(observedThreads.isNotEmpty())
+            assertTrue(observedThreads.all { it === expectedThread })
+        } finally {
+            callerThread.shutdownNow()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun resetManagerState() {
+        rescanJob()?.cancel()
+        setField(AppRegistryManager, "rescanJob", null)
+        setField(AppRegistryManager, "receiverRegistered", false)
+        val registry = registryCache()
+        (getField(registry, "mutableState") as MutableStateFlow<List<AppInfo>?>).value = null
+        setField(registry, "revision", 0L)
+        setField(registry, "loadedRevision", -1L)
+        (getField(registry, "packageRevisions") as MutableMap<String, Long>).clear()
+        AppIconCache.trim()
+    }
+
+    private fun registryCache(): AppRegistryCache =
+        getField(AppRegistryManager, "registry") as AppRegistryCache
+
+    private fun managerScope(): CoroutineScope =
+        getField(AppRegistryManager, "scope") as CoroutineScope
+
+    private fun packageReceiver(): BroadcastReceiver =
+        getField(AppRegistryManager, "packageReceiver") as BroadcastReceiver
+
+    private fun rescanJob(): Job? =
+        getField(AppRegistryManager, "rescanJob") as Job?
+
+    private fun isReceiverRegistered(): Boolean =
+        AppRegistryManager.javaClass.getDeclaredField("receiverRegistered").apply { isAccessible = true }
+            .getBoolean(AppRegistryManager)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mcuStateFlow(): MutableStateFlow<McuState> =
+        getField(JancarMcuEventMonitor, "_state") as MutableStateFlow<McuState>
+
+    private fun getField(owner: Any, name: String): Any? =
+        owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
+
+    private fun setField(owner: Any, name: String, value: Any?) {
+        owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(owner, value)
+    }
+}

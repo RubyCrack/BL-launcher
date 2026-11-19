@@ -171,8 +171,10 @@ object JancarAppCatalog {
         createLaunchIntent(context, packageName) != null
 
     fun createLaunchIntent(context: Context, packageName: String): Intent? {
-        val knownEntry = frequentApps.firstOrNull { it.packageName == packageName }
-        val component = knownEntry?.let { resolveComponent(context, it) }
+        val component = frequentApps.asSequence()
+            .filter { it.packageName == packageName }
+            .mapNotNull { resolveExplicitComponent(context, it) }
+            .firstOrNull()
         return if (component != null) {
             explicitLaunchIntent(component)
         } else {
@@ -207,19 +209,16 @@ object JancarAppCatalog {
             explicitLaunchIntent(component)
         }
 
-    fun launch(context: Context, packageName: String, extraFlags: Int = 0): Boolean {
-        val intent = createLaunchIntent(context, packageName) ?: return false
+    fun launch(context: Context, packageName: String, extraFlags: Int = 0): Boolean =
+        startResolvedIntent(context, createLaunchIntent(context, packageName), extraFlags)
+
+    fun launch(context: Context, entry: Entry): Boolean =
+        startResolvedIntent(context, createLaunchIntent(context, entry))
+
+    private fun startResolvedIntent(context: Context, intent: Intent?, extraFlags: Int = 0): Boolean {
+        if (intent == null) return false
         if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (extraFlags != 0) intent.addFlags(extraFlags)
-        return runCatching {
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
-    }
-
-    fun launch(context: Context, entry: Entry): Boolean {
-        val intent = createLaunchIntent(context, entry) ?: return false
-        if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             context.startActivity(intent)
             true
@@ -232,19 +231,21 @@ object JancarAppCatalog {
             this.component = component
         }
 
-    private fun resolveComponent(context: Context, entry: Entry): ComponentName? {
+    private fun resolveExplicitComponent(context: Context, entry: Entry): ComponentName? {
         val pm = context.packageManager
-        entry.activityNames.asSequence()
+        return entry.activityNames.asSequence()
             .map { ComponentName(entry.packageName, it) }
             .firstOrNull { component -> isExportedActivity(pm, component) }
-            ?.let { return it }
-        // Fallback: si ningún activity codificado resuelve (nombres que cambian entre builds
-        // OEM, p.ej. el Ecualizador com.jancar.audiosettings que no salía en el drawer), dejamos
-        // que Android resuelva el activity LAUNCHER real del paquete. Así el tile aparece aunque
-        // el nombre exacto haya cambiado. Los entries con dataUri (deep-link CAN) siempre
-        // resuelven por su activity explícito, así que no llegan aquí.
-        return pm.getLaunchIntentForPackage(entry.packageName)?.component
     }
+
+    private fun resolveComponent(context: Context, entry: Entry): ComponentName? =
+        resolveExplicitComponent(context, entry)
+            // Fallback: si ningún activity codificado resuelve (nombres que cambian entre builds
+            // OEM, p.ej. el Ecualizador com.jancar.audiosettings que no salía en el drawer), dejamos
+            // que Android resuelva el activity LAUNCHER real del paquete. Así el tile aparece aunque
+            // el nombre exacto haya cambiado. Los entries con dataUri (deep-link CAN) siempre
+            // resuelven por su activity explícito, así que no llegan aquí.
+            ?: context.packageManager.getLaunchIntentForPackage(entry.packageName)?.component
 
     private fun isExportedActivity(pm: PackageManager, component: ComponentName): Boolean =
         runCatching {
