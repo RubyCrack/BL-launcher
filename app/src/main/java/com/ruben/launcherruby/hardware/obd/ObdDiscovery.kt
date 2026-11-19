@@ -14,7 +14,9 @@ import android.content.IntentFilter
 import android.os.Build
 import androidx.core.content.ContextCompat
 import java.io.IOException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,11 +43,21 @@ internal class ObdDiscovery(context: Context) {
     suspend fun scan(kind: ObdConnectionKind, onDevice: (ObdDevice) -> Unit) {
         val bluetooth = adapter ?: throw IOException("Bluetooth unavailable")
         withTimeoutOrNull(12_000) {
+            val lock = Any()
+            val devices = linkedMapOf<String, ObdDevice>()
+            val pending = linkedMapOf<String, ObdDevice>()
             callbackFlow {
                 fun found(device: BluetoothDevice, rssi: Int?, advertisedName: String? = null) {
                     try {
                         val value = ObdDevice(device.address, advertisedName ?: device.name, rssi, device.bondState == BluetoothDevice.BOND_BONDED)
-                        if (!trySend(value).isSuccess) close(IOException("Discovery queue overflow"))
+                        synchronized(lock) {
+                            val previous = devices[value.address]
+                            if (previous == null && devices.size == MAX_DEVICES) return
+                            val latest = value.copy(name = value.name?.takeIf(String::isNotBlank) ?: previous?.name)
+                            devices[value.address] = latest
+                            pending[value.address] = latest
+                        }
+                        trySend(Unit)
                     } catch (failure: Exception) { close(failure) }
                 }
                 if (kind == ObdConnectionKind.BLE) {
@@ -89,11 +101,15 @@ internal class ObdDiscovery(context: Context) {
                         if (ownsDiscovery) runCatching { bluetooth.cancelDiscovery() }
                     }
                 }
-            }.collect(onDevice)
+            }.buffer(Channel.CONFLATED).collect {
+                val updates = synchronized(lock) { pending.values.toList().also { pending.clear() } }
+                updates.forEach(onDevice)
+            }
         }
     }
 
     companion object {
+        const val MAX_DEVICES = 40
         fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 31) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         } else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)

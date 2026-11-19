@@ -50,6 +50,50 @@ class ObdDiscoveryTest {
         assertEquals(1, found.size)
     }
 
+    @Test fun bleBurstRetainsDistinctDevicesAndLatestKnownNameAndSignal() = runTest {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setEnabled(true)
+        val scanner = adapter.bluetoothLeScanner
+        val found = mutableListOf<ObdDevice>()
+        val job = launch { ObdDiscovery(RuntimeEnvironment.getApplication()).scan(ObdConnectionKind.BLE, found::add) }
+        runCurrent()
+        val callback = shadowOf(scanner).scanCallbacks.single()
+        val first = adapter.getRemoteDevice("00:11:22:33:44:01")
+        val name = "IOS-Vlink".toByteArray()
+        val record = ReflectionHelpers.callStaticMethod<ScanRecord>(ScanRecord::class.java, "parseFromBytes",
+            ClassParameter.from(ByteArray::class.java, byteArrayOf((name.size + 1).toByte(), 9) + name + byteArrayOf(0)))
+        callback.onScanResult(0, ScanResult(first, record, -80, 0))
+        repeat(200) { callback.onScanResult(0, ScanResult(first, null, -50, it.toLong())) }
+        val later = adapter.getRemoteDevice("00:11:22:33:44:02")
+        callback.onScanResult(0, ScanResult(later, null, -60, 0))
+        runCurrent()
+        assertTrue(job.isActive)
+        assertEquals(setOf(first.address, later.address), found.map { it.address }.toSet())
+        assertEquals("IOS-Vlink", found.last { it.address == first.address }.name)
+        assertEquals(-50, found.last { it.address == first.address }.rssi)
+        job.cancel(); job.join()
+        assertTrue(shadowOf(scanner).scanCallbacks.isEmpty())
+    }
+
+    @Test fun bleScanLimitsUniqueAddressesButStillUpdatesAdmittedDevices() = runTest {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setEnabled(true)
+        val scanner = adapter.bluetoothLeScanner
+        val found = mutableListOf<ObdDevice>()
+        val job = launch { ObdDiscovery(RuntimeEnvironment.getApplication()).scan(ObdConnectionKind.BLE, found::add) }
+        runCurrent()
+        val callback = shadowOf(scanner).scanCallbacks.single()
+        val devices = (1..41).map { adapter.getRemoteDevice("00:11:22:33:44:%02X".format(it)) }
+        devices.forEach { callback.onScanResult(0, ScanResult(it, null, -80, 0)) }
+        callback.onScanResult(0, ScanResult(devices.first(), null, -40, 1))
+        runCurrent()
+        assertEquals(40, found.map { it.address }.distinct().size)
+        assertFalse(found.any { it.address == devices.last().address })
+        assertEquals(-40, found.last { it.address == devices.first().address }.rssi)
+        job.cancel(); job.join()
+        assertTrue(shadowOf(scanner).scanCallbacks.isEmpty())
+    }
+
     @Test fun classicIncludesPairedClassicButNotBleOnlyAndStopsDiscovery() = runTest {
         val adapter = BluetoothAdapter.getDefaultAdapter()
         shadowOf(adapter).setEnabled(true)
