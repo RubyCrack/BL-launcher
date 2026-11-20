@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.features.maps
 
 import kotlin.math.abs
-import kotlin.math.min
 
 internal class MapMarkerFrame {
     var latitude: Double = 0.0
@@ -42,12 +41,9 @@ internal class MapMarkerFrameResolver(
         val latitude = fromLatitude + (toLatitude - fromLatitude) * fraction
         val longitude = fromLongitude + (toLongitude - fromLongitude) * fraction
 
-        val normalizedFromBearing = normalizeBearing(fromBearing)
-        val normalizedToBearing = normalizeBearing(toBearing)
-        var bearingDelta = normalizedToBearing - normalizedFromBearing
-        if (bearingDelta > 180f) bearingDelta -= 360f
-        if (bearingDelta < -180f) bearingDelta += 360f
-        val bearing = normalizeBearing(normalizedFromBearing + bearingDelta * fraction)
+        val normalizedFromBearing = GeoMath.wrap360(fromBearing)
+        val bearingDelta = GeoMath.shortestAngleDelta(normalizedFromBearing, toBearing)
+        val bearing = GeoMath.wrap360(normalizedFromBearing + bearingDelta * fraction)
 
         output.latitude = latitude
         output.longitude = longitude
@@ -58,18 +54,6 @@ internal class MapMarkerFrameResolver(
             lastRenderedLatitude,
             lastRenderedLongitude
         )
-        output.updateBearing = angularDistance(bearing, lastRenderedBearing) >= rotationThresholdDegrees
-    }
-
-    private fun normalizeBearing(bearing: Float): Float =
-        ((bearing % FULL_ROTATION_DEGREES) + FULL_ROTATION_DEGREES) % FULL_ROTATION_DEGREES
-
-    private fun angularDistance(firstBearing: Float, secondBearing: Float): Float {
-        val difference = abs(normalizeBearing(firstBearing) - normalizeBearing(secondBearing))
-        return min(difference, FULL_ROTATION_DEGREES - difference)
-    }
-
-    private companion object {
-        private const val FULL_ROTATION_DEGREES = 360f
+        output.updateBearing = abs(GeoMath.shortestAngleDelta(lastRenderedBearing, bearing)) >= rotationThresholdDegrees
     }
 }

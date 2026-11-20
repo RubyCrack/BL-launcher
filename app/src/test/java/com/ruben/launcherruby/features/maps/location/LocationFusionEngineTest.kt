@@ -641,4 +641,41 @@ class LocationFusionEngineTest {
         assertEquals(10f, fix.headingDeg, 0f)
         assertEquals(10.4f, predicted.headingDeg, 0.01f)
     }
+
+    @Test
+    fun inaccurateFixDoesNotDiscardDeadReckoningTimeOrAdmissionTimestamp() {
+        val e = engineWithFirstFix(nowMs = 1_000L, bearing = 0f)
+
+        val rejected = e.onGpsFix(
+            baseLat + 0.01,
+            baseLng,
+            accuracyM = 80f,
+            bearingDeg = 180f,
+            hasBearing = true,
+            nowMs = 1_500L,
+            sampledAtMs = 1_500L
+        )!!
+        assertEquals(Source.HOLD, rejected.source)
+
+        val predicted = e.predict(
+            speedSample = SpeedSample(10f, SpeedSource.CAN, 2_000L),
+            steeringAngleDeg = null,
+            steeringSampleAgeMs = 0L,
+            reverse = false,
+            nowMs = 2_000L
+        )!!
+        assertEquals(Source.DEAD_RECKONED, predicted.source)
+        assertEquals(baseLat + 10.0 / 111_320.0, predicted.lat, 1e-9)
+
+        val fallback = e.onGpsFix(
+            predicted.lat,
+            predicted.lng,
+            accuracyM = 20f,
+            bearingDeg = 0f,
+            hasBearing = true,
+            nowMs = 2_100L,
+            sampledAtMs = 1_500L
+        )!!
+        assertEquals(Source.GPS_CORRECTED, fallback.source)
+    }
 }

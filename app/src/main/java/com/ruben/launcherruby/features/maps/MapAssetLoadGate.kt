@@ -1,10 +1,14 @@
 package com.ruben.launcherruby.features.maps
 
 internal class MapAssetLoadGate {
+    @Volatile
     var generation: Long = 0L
         private set
+    @Volatile
     private var styleGeneration = 0L
+    @Volatile
     private var closed = false
+    @Volatile
     private var loadedStyleResId = 0
 
     fun shouldLoadStyle(resId: Int): Boolean = !closed && loadedStyleResId != resId

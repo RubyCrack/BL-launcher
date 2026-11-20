@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.maps.location
 
 import android.location.Location
+import android.location.LocationManager
 import android.os.SystemClock
 
 /**
@@ -40,6 +41,8 @@ class LocationFusionAdapter(
     // cuando el CAN no la entrega.
     private var lastGpsSpeed: SpeedSample? = null
     private var gnssQuality: GnssFixQuality? = null
+    // Reused lazily across 10 Hz Main-only predict() ticks; kept null on construction/reset for pure-JVM tests.
+    private var predictedLocation: Location? = null
 
     var lastFix: LocationFusionEngine.Fix? = null
         private set
@@ -66,19 +69,32 @@ class LocationFusionAdapter(
             valid = speedSample != null
         )
 
+        // Only GPS_PROVIDER fixes reflect GNSS satellite quality; allow NETWORK_PROVIDER fallback through.
+        val effectiveQuality = if (location.provider == LocationManager.GPS_PROVIDER) gnssQuality else null
+        val accuracyM = if (location.hasAccuracy()) location.accuracy else NO_ACCURACY_M
         val fix = engine.onGpsFix(
             lat = location.latitude,
             lng = location.longitude,
-            accuracyM = if (location.hasAccuracy()) location.accuracy else NO_ACCURACY_M,
+            accuracyM = accuracyM,
             bearingDeg = if (location.hasBearing()) location.bearing else null,
             hasBearing = location.hasBearing(),
             nowMs = nowMs,
-            quality = gnssQuality,
+            quality = effectiveQuality,
             sampledAtMs = gpsSampledAtMs
         ) ?: return null
-        lastFix = fix
 
-        if (fix.source == LocationFusionEngine.Source.HOLD) return null
+        val degradedSignal = effectiveQuality == GnssFixQuality.SEARCHING ||
+            (accuracyM.isFinite() && accuracyM > engine.accuracyTrustCeilM)
+        if (fix.source == LocationFusionEngine.Source.HOLD) {
+            // Keep prior moving lastFix on degraded GPS/SEARCHING fixes so 10 Hz dead-reckoning
+            // continues until predict() itself reaches HOLD or the 12 s timeout.
+            if (!degradedSignal || lastFix == null || lastFix?.source == LocationFusionEngine.Source.HOLD) {
+                lastFix = fix
+            }
+            return null
+        }
+
+        lastFix = fix
         if (incomingSpeed != null) lastGpsSpeed = incomingSpeed
         val base = Location(location).apply { extras = null }
         lastRealLocation = base
@@ -118,12 +134,19 @@ class LocationFusionAdapter(
 
         if (fix.source == LocationFusionEngine.Source.HOLD) return null
 
-        return Location(base).apply {
-            latitude = fix.lat
-            longitude = fix.lng
-            if (base.hasBearing()) bearing = fix.headingDeg
-            speed = fix.speedMps
+        val out = predictedLocation ?: Location("fusion").also { predictedLocation = it }
+        out.reset()
+        out.provider = base.provider
+        out.latitude = fix.lat
+        out.longitude = fix.lng
+        if (base.hasAccuracy()) {
+            out.accuracy = base.accuracy
         }
+        out.time = base.time
+        out.elapsedRealtimeNanos = base.elapsedRealtimeNanos
+        out.bearing = fix.headingDeg
+        out.speed = fix.speedMps
+        return out
     }
 
     fun reset() {
@@ -131,6 +154,7 @@ class LocationFusionAdapter(
         lastRealLocation = null
         lastGpsSpeed = null
         lastFix = null
+        predictedLocation = null
     }
 
     fun updateGnssQuality(quality: GnssFixQuality?) {

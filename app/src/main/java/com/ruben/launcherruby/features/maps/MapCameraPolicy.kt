@@ -21,31 +21,47 @@ class MapCameraPolicy {
 
     fun fixedProfile(): MapCameraProfile = FIXED_PROFILE
 
-    fun resolve(speedKmh: Float): MapCameraProfile {
-        val resolvedSpeedKmh = speedKmh.takeIf { it.isFinite() && it >= 0f } ?: 0f
-        val speed = resolvedSpeedKmh.coerceAtMost(MAX_SPEED_KMH)
-        val lowerPointIndex = calibrationPoints.indexOfLast { speed >= it.speedKmh }
-            .coerceAtLeast(0)
-        val lower = calibrationPoints[lowerPointIndex]
-        val upper = calibrationPoints.getOrElse(lowerPointIndex + 1) { lower }
-        val interpolation = if (upper.speedKmh == lower.speedKmh) {
-            0f
-        } else {
-            (speed - lower.speedKmh) / (upper.speedKmh - lower.speedKmh)
-        }
-        val usesDirectionalFollow = speed >= MIN_LOOK_AHEAD_SPEED_KMH
+    fun resolve(speedKmh: Float): MapCameraProfile = resolve(speedKmh, zoomOverride = null, previous = null)
 
-        return MapCameraProfile(
-            zoom = quantizeZoom(lower.zoom + (upper.zoom - lower.zoom) * interpolation),
-            forwardDistanceM = if (usesDirectionalFollow) {
-                lower.forwardDistanceM + (upper.forwardDistanceM - lower.forwardDistanceM) * interpolation
-            } else {
-                0f
-            },
-            tiltDegrees = 0f,
-            usesDirectionalFollow = usesDirectionalFollow
-        )
+    fun resolveZoom(speedKmh: Float): Float =
+        withCalibration(speedKmh) { _, lower, upper, fraction -> interpolateZoom(lower, upper, fraction) }
+
+    internal fun resolve(
+        speedKmh: Float,
+        zoomOverride: Float?,
+        previous: MapCameraProfile?
+    ): MapCameraProfile = withCalibration(speedKmh) { speed, lower, upper, fraction ->
+        val zoom = zoomOverride ?: interpolateZoom(lower, upper, fraction)
+        val followsDirection = speed >= MIN_LOOK_AHEAD_SPEED_KMH
+        val distance = if (followsDirection) {
+            lower.forwardDistanceM + (upper.forwardDistanceM - lower.forwardDistanceM) * fraction
+        } else {
+            0f
+        }
+        if (previous != null && previous.zoom == zoom && previous.forwardDistanceM == distance &&
+            previous.usesDirectionalFollow == followsDirection
+        ) {
+            previous
+        } else {
+            MapCameraProfile(zoom, distance, tiltDegrees = 0f, usesDirectionalFollow = followsDirection)
+        }
     }
+
+    private inline fun <T> withCalibration(
+        speedKmh: Float,
+        resolve: (Float, CalibrationPoint, CalibrationPoint, Float) -> T
+    ): T {
+        val speed = (speedKmh.takeIf { it.isFinite() && it >= 0f } ?: 0f).coerceAtMost(MAX_SPEED_KMH)
+        val lowerIndex = calibrationPoints.indexOfLast { speed >= it.speedKmh }.coerceAtLeast(0)
+        val lower = calibrationPoints[lowerIndex]
+        val upper = calibrationPoints.getOrElse(lowerIndex + 1) { lower }
+        val fraction = if (upper.speedKmh == lower.speedKmh) 0f
+            else (speed - lower.speedKmh) / (upper.speedKmh - lower.speedKmh)
+        return resolve(speed, lower, upper, fraction)
+    }
+
+    private fun interpolateZoom(lower: CalibrationPoint, upper: CalibrationPoint, fraction: Float): Float =
+        quantizeZoom(lower.zoom + (upper.zoom - lower.zoom) * fraction)
 
     fun project(
         position: GeoCoordinate,

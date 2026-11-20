@@ -157,7 +157,10 @@ class MapManager(
         workDiagnostics.update(resumed = false)
         surfaceController.stop()
     }
-    fun bajaMemoria() = surfaceController.onLowMemory()
+    fun bajaMemoria() {
+        surfaceController.onLowMemory()
+        radarCoordinator.onLowMemory()
+    }
 
     /**
      * FIX-SAVESTATE: MapView requiere onSaveInstanceState para persistir su

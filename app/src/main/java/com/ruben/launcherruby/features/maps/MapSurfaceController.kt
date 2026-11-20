@@ -65,6 +65,7 @@ internal class MapSurfaceController(
     private var mapView: MapView? = mapView
     private var attachedMap: GoogleMap? = null
     private var appliedStyleResId: Int? = null
+    private var createFailed = false
     private var released = false
     private var started = false
     private var resumed = false
@@ -72,9 +73,16 @@ internal class MapSurfaceController(
     private var stylePreference = "auto"
 
     fun initialize(savedInstanceState: Bundle?) {
+        if (released) return
         runCatching {
             startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_START)
-            mapView?.onCreate(savedInstanceState)
+            try {
+                mapView?.onCreate(savedInstanceState)
+                createFailed = false
+            } catch (error: Throwable) {
+                createFailed = true
+                throw error
+            }
             startupPhaseEmitter.emit(StartupMapPhase.MAP_VIEW_CREATE_END)
             startupPhaseEmitter.emit(StartupMapPhase.GET_MAP_ASYNC_START)
             mapView?.getMapAsync(this)
@@ -87,35 +95,36 @@ internal class MapSurfaceController(
     }
 
     fun start() {
-        if (released || started) return
+        if (released || createFailed || started) return
         mapView?.onStart()
         started = true
     }
 
     fun resume() {
-        if (released || resumed) return
+        if (released || createFailed || resumed) return
         mapView?.onResume()
         resumed = true
     }
 
     fun pause() {
-        if (released || !resumed) return
+        if (released || createFailed || !resumed) return
         mapView?.onPause()
         resumed = false
     }
 
     fun stop() {
-        if (released || !started) return
+        if (released || createFailed || !started) return
         mapView?.onStop()
         started = false
     }
 
     fun onLowMemory() {
+        if (released || createFailed) return
         mapView?.onLowMemory()
     }
 
     fun saveState(outState: Bundle) {
-        if (!released) mapView?.onSaveInstanceState(outState)
+        if (!released && !createFailed) mapView?.onSaveInstanceState(outState)
     }
 
     fun setNightMode(enabled: Boolean) {
@@ -214,12 +223,22 @@ internal class MapSurfaceController(
             releaseStartup = { startupPhaseEmitter.release() },
             releaseAssets = { assetLoader.release() },
             destroyMapView = {
-                if (CanBusDiagnosticLogger.isAcceptingEvents) {
-                    CanBusDiagnosticLogger.log("MAP_RELEASE mapview_destroy_start")
+                if (resumed) {
+                    runCatching { mapView?.onPause() }
+                    resumed = false
                 }
-                mapView?.onDestroy()
-                if (CanBusDiagnosticLogger.isAcceptingEvents) {
-                    CanBusDiagnosticLogger.log("MAP_RELEASE mapview_destroy_done")
+                if (started) {
+                    runCatching { mapView?.onStop() }
+                    started = false
+                }
+                if (!createFailed) {
+                    if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                        CanBusDiagnosticLogger.log("MAP_RELEASE mapview_destroy_start")
+                    }
+                    mapView?.onDestroy()
+                    if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                        CanBusDiagnosticLogger.log("MAP_RELEASE mapview_destroy_done")
+                    }
                 }
             },
             clearMapView = { mapView = null }

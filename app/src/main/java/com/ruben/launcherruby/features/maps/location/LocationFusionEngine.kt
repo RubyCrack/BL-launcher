@@ -84,6 +84,9 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
     private var lastBearingDeg: Float? = null
     private var lastBearingAtMs = 0L
 
+    internal val accuracyTrustCeilM: Float
+        get() = cfg.accuracyTrustCeilM
+
     /** Notifica velocidad de vehículo más reciente (CAN/OBD resuelta), m/s. */
     fun onVehicleSpeed(speedMps: Float?, valid: Boolean) {
         vehicleSpeedMps = if (valid && speedMps != null && speedMps.isFinite() && speedMps >= 0f) speedMps else null
@@ -98,8 +101,10 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         hasBearing: Boolean, nowMs: Long, quality: GnssFixQuality? = null,
         sampledAtMs: Long = nowMs
     ): Fix? {
+        // AUDIT Codex mapas #2: no anclar el dead-reckoning a un primer fix de mala precisión ni
+        // descartar tiempo de dead-reckoning ni consumir el timestamp de admisión ante fixes rechazados.
         if (quality == GnssFixQuality.SEARCHING || lat !in -90.0..90.0 || lng !in -180.0..180.0 ||
-            !accuracyM.isFinite() || accuracyM < 0f ||
+            !accuracyM.isFinite() || accuracyM < 0f || accuracyM > cfg.accuracyTrustCeilM ||
             (hasBearing && bearingDeg?.isFinite() != true) ||
             !gpsAdmissionGate.accepts(sampledAtMs, nowMs)
         ) return hold(nowMs)
@@ -114,11 +119,6 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
         }
 
         if (!hasState) {
-            // AUDIT Codex mapas #2: no anclar el dead-reckoning a un primer fix de
-            // mala precisión. accuracyTrustCeilM es la peor accuracy que alguna vez
-            // mezclaríamos; por encima de eso no merece ser el origen del estado.
-            // Sin origen fiable, no se publica posición hasta un fix decente.
-            if (accuracyM > cfg.accuracyTrustCeilM) return null
             // Primer fix: se acepta tal cual (no hay predicción contra la que comparar).
             this.lat = lat
             this.lng = lng
@@ -141,7 +141,6 @@ class LocationFusionEngine(private val cfg: Config = Config()) {
             )
         }
 
-        if (accuracyM > cfg.accuracyTrustCeilM) return hold(nowMs)
         lastGpsSampleAtMs = sampledAtMs
 
         // ── Veto C: ¿salto físicamente imposible vs velocidad CAN? ──────────

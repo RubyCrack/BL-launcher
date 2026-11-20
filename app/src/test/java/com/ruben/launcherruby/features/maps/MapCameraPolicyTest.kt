@@ -85,6 +85,13 @@ class MapCameraPolicyTest {
         assertEquals(-179.992007, projected.longitude, 0.000001)
     }
 
+    @Test
+    fun resolveZoom_matchesResolveProfileZoomAcrossRangeAndInvalidInputs() {
+        for (speed in listOf(-5f, Float.NaN, Float.POSITIVE_INFINITY, 0f, 4.9f, 20f, 40f, 50f, 90f, 120f, 160f)) {
+            assertEquals(policy.resolve(speed).zoom, policy.resolveZoom(speed), 0f)
+        }
+    }
+
     private fun assertProfile(speedKmh: Float, zoom: Float, distanceM: Float, directional: Boolean) {
         val profile = policy.resolve(speedKmh)
 

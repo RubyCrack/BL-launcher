@@ -151,7 +151,22 @@ internal class MapCameraController(
         if (paused) {
             pendingInitialPosition = fallbackPosition
         } else {
-            miUbicacion?.let(::centrarCamaraInicial) ?: centrarCamaraInicial(fallbackPosition, 0f)
+            val position = miUbicacion
+            if (position != null) {
+                resumeAutoCenter()
+                val revisionBeforeSeed = cameraMoveRevision
+                markerMotionController.update(
+                    position,
+                    ultimoBearing,
+                    ultimaVelocidadMps,
+                    positionController.animationDurationMs
+                )
+                if (cameraMoveRevision == revisionBeforeSeed) {
+                    actualizarCamaraEnVivo(position, ultimoBearing)
+                }
+            } else {
+                centrarCamaraInicial(fallbackPosition, 0f)
+            }
         }
     }
 
@@ -170,6 +185,12 @@ internal class MapCameraController(
         headingReliabilityLatch.reset()
         ultimoBearingEsFiable = false
         ultimaVelocidadMps = 0f
+        autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
+        currentCameraProfile = if (dynamicZoomEnabled) {
+            cameraPolicy.resolve(0f)
+        } else {
+            cameraPolicy.fixedProfile()
+        }
         uiHandler.removeCallbacks(autoCenterResumeRunnable)
         markerMotionController.pause()
     }
@@ -391,7 +412,7 @@ internal class MapCameraController(
         val previousPosition = ultimaCamaraPosicion
         val shouldMove = previousPosition == null || positionController.shouldMoveStationaryCamera(
             distanceM = distanciaLatLng(posicion, previousPosition),
-            bearingDeltaDegrees = distanciaAngularAbs(bearing, ultimoCamaraBearing),
+            bearingDeltaDegrees = abs(GeoMath.shortestAngleDelta(ultimoCamaraBearing, bearing)),
             calm = camaraCalmadaPorTemperatura
         )
         if (!shouldMove) return
@@ -447,8 +468,6 @@ internal class MapCameraController(
         actualizarCamaraEnVivo(position, bearing)
     }
 
-    private fun centrarCamaraInicial(posicion: LatLng) = centerOnFallback(posicion, ultimoBearing)
-
     private fun centrarCamaraInicial(posicion: LatLng, bearing: Float) = centerOnFallback(posicion, bearing)
 
     private fun zoomManually(cameraUpdate: CameraUpdate) {
@@ -491,12 +510,4 @@ internal class MapCameraController(
         )
         return distBuffer[0]
     }
-
-    private fun distanciaAngularAbs(a: Float, b: Float): Float {
-        var diff = (a - b) % 360f
-        if (diff > 180f) diff -= 360f
-        if (diff < -180f) diff += 360f
-        return abs(diff)
-    }
-
 }

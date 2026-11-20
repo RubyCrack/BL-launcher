@@ -14,9 +14,10 @@ internal class MapAutoZoomStabilizer(
 
     private var smoothedSpeedKmh: Float? = null
     private var lastSampleMs: Long? = null
-    private var acceptedZoom = cameraPolicy.resolve(0f).zoom
+    private var acceptedZoom = cameraPolicy.resolveZoom(0f)
     private var pendingDirection = 0
     private var pendingSinceMs = 0L
+    private var lastProfile: MapCameraProfile? = null
 
     fun resolve(speedKmh: Float, nowMs: Long): MapCameraProfile {
         val speed = speedKmh.takeIf { it.isFinite() && it >= 0f } ?: 0f
@@ -32,11 +33,14 @@ internal class MapAutoZoomStabilizer(
         smoothedSpeedKmh = smoothedSpeed
         if (previousSampleMs == null || nowMs > previousSampleMs) lastSampleMs = nowMs
 
-        val candidate = cameraPolicy.resolve(smoothedSpeed)
-        val currentZoom = acceptedZoom
-        val rawZoom = cameraPolicy.resolve(speed).zoom
-        val candidateDelta = candidate.zoom - currentZoom
-        val rawDelta = rawZoom - currentZoom
+        stabilizeZoom(cameraPolicy.resolveZoom(smoothedSpeed), cameraPolicy.resolveZoom(speed), nowMs)
+        return cameraPolicy.resolve(smoothedSpeed, zoomOverride = acceptedZoom, previous = lastProfile)
+            .also { lastProfile = it }
+    }
+
+    private fun stabilizeZoom(candidateZoom: Float, rawZoom: Float, nowMs: Long) {
+        val candidateDelta = candidateZoom - acceptedZoom
+        val rawDelta = rawZoom - acceptedZoom
         val direction = when {
             abs(candidateDelta) < MIN_ZOOM_CHANGE || abs(rawDelta) < MIN_ZOOM_CHANGE -> 0
             candidateDelta > 0f && rawDelta > 0f -> 1
@@ -50,10 +54,8 @@ internal class MapAutoZoomStabilizer(
             pendingDirection = direction
             pendingSinceMs = nowMs
         } else if (nowMs - pendingSinceMs >= ZOOM_SETTLE_MS) {
-            acceptedZoom = candidate.zoom
+            acceptedZoom = candidateZoom
             pendingDirection = 0
         }
-
-        return candidate.copy(zoom = acceptedZoom)
     }
 }

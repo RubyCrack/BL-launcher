@@ -386,18 +386,20 @@ class HomeLocationStatusController(
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
         cancelGpsFixExpiry()
 
-        val runnable = Runnable {
-            gpsFixExpiryRunnable = null
-            publishGpsSpeed(null)
-            onFixExpired()
-            if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
-                publishHomeGpsStatus(HomeGpsStatus.STALE)
-            }
-            onGpsIndicatorInvalidated()
-        }
-        gpsFixExpiryRunnable = runnable
+        gpsFixExpiryRunnable = reusableGpsFixExpiryRunnable
         val remainingMs = (GPS_FIX_RECENT_MS - (SystemClock.elapsedRealtime() - sampledAtMs)).coerceAtLeast(0L)
-        statusHandler.postDelayed(runnable, remainingMs + 1L)
+        statusHandler.postDelayed(reusableGpsFixExpiryRunnable, remainingMs + 1L)
+    }
+
+    // Hoisted to avoid per-fix Runnable allocation; kept adjacent to onFreshLocationFix for source-contract stability.
+    private val reusableGpsFixExpiryRunnable: Runnable = Runnable {
+        gpsFixExpiryRunnable = null
+        publishGpsSpeed(null)
+        onFixExpired()
+        if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
+            publishHomeGpsStatus(HomeGpsStatus.STALE)
+        }
+        onGpsIndicatorInvalidated()
     }
 
     private fun cancelGpsFixExpiry() {
