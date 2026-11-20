@@ -158,4 +158,42 @@ class SpotifyLoopbackCallbackServerTest {
             assertTrue(withTimeout(2000) { result.await() } is SpotifyCallbackResult.Accepted)
         }
     }
+
+    @Test fun immediateRebindAfterCancellationReusesSamePort() = runBlocking {
+        val firstReady = CompletableDeferred<Int>()
+        val firstServer = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = 0)
+        val firstJob = launch { firstServer.awaitCallback { firstReady.complete(firstServer.boundPort) } }
+        val port = withTimeout(2000) { firstReady.await() }
+        firstJob.cancelAndJoin()
+
+        val session = SpotifyAuthSession(nowElapsedMs = { 1L })
+        val request = session.prepare("PAPA", 1)
+        val state = URI(request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+        val secondServer = SpotifyLoopbackCallbackServer(session, port = port)
+        val secondReady = CompletableDeferred<Int>()
+        val secondResult = async { secondServer.awaitCallback { secondReady.complete(secondServer.boundPort) } }
+        assertEquals(port, withTimeout(2000) { secondReady.await() })
+        withContext(Dispatchers.IO) {
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2000
+                socket.getOutputStream().write("GET /callback?$state&code=x HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                socket.getInputStream().readBytes()
+            }
+        }
+        assertTrue(withTimeout(2000) { secondResult.await() } is SpotifyCallbackResult.Accepted)
+    }
+
+    @Test fun externalCancellationPropagatesCancellationException() = runBlocking {
+        val ready = CompletableDeferred<Int>()
+        val server = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = 0)
+        val deferred = async { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2000) { ready.await() }
+        deferred.cancel()
+        try {
+            deferred.await()
+            fail("cancellation should propagate as CancellationException")
+        } catch (_: CancellationException) {
+        }
+        assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
+    }
 }

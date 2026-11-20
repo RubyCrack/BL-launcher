@@ -47,6 +47,7 @@ internal class SpotifyAccountRepository(
     suspend fun disconnect(profileId: String) {
         val owner = account(profileId)
         owner.generation.incrementAndGet()
+        owner.retryAt.set(Long.MIN_VALUE)
         invalidated(profileId)
         withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
     }
@@ -59,7 +60,7 @@ internal class SpotifyAccountRepository(
         if (scopes?.contains(SpotifyConfig.PROFILE_SCOPE) != true) return null
         return withAccessToken(profileId, setOf(SpotifyConfig.PROFILE_SCOPE), gateway::profile)
     }
-    suspend fun probe(profileId: String): SpotifyPlaybackProbe = withAccessToken(profileId, SpotifyConfig.READ_SCOPES.split(' ').toSet(), gateway::probe)
+    suspend fun probe(profileId: String): SpotifyPlaybackProbe = withAccessToken(profileId, SpotifyConfig.READ_SCOPE_SET, gateway::probe)
 
     suspend fun <T> withAccessToken(profileId: String, requiredScopes: Set<String>, operation: suspend (String) -> T): T {
         val owner = account(profileId)
@@ -68,8 +69,10 @@ internal class SpotifyAccountRepository(
             if (!token.grantedScopes.containsAll(requiredScopes)) throw SpotifyRequestException(SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED)
         }
         checkCooldown(owner)
+        var hadCredentials = false
         try {
             var token = owner.writes.withLock { store.read(profileId) } ?: throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+            hadCredentials = true
             checkGeneration(owner, generation)
             requireScopes(token)
             if (token.expiresAtEpochMs - nowEpochMs() <= 30_000) token = renewed(profileId, owner, generation, token, false)
@@ -86,7 +89,7 @@ internal class SpotifyAccountRepository(
         } catch (failure: SpotifyRequestException) {
             checkGeneration(owner, generation)
             rememberCooldown(owner, failure)
-            if (failure.failure == SpotifyFailure.RECONNECT_REQUIRED) disconnect(profileId)
+            if (hadCredentials && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) disconnect(profileId)
             throw failure
         }
     }
@@ -117,7 +120,7 @@ internal class SpotifyAccountRepository(
                     if (previous == null) store.clear(profile) else store.write(profile, previous)
                     throw CancellationException()
                 }
-                if (replacing) { owner.generation.incrementAndGet(); invalidated(profile) }
+                if (replacing) { owner.generation.incrementAndGet(); owner.retryAt.set(Long.MIN_VALUE); invalidated(profile) }
             }
         }
     }

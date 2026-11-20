@@ -9,6 +9,7 @@ internal object SpotifyConfig {
     const val PLAYBACK_SCOPE = "user-modify-playback-state"
     const val PROFILE_SCOPE = "user-read-private"
     const val SCOPES = "$READ_SCOPES $PLAYBACK_SCOPE $PROFILE_SCOPE"
+    val READ_SCOPE_SET: Set<String> = READ_SCOPES.split(' ').toSet()
     fun requireProfile(profileId: String) {
         require(com.ruben.launcherruby.core.prefs.ProfilePrefsManager.PROFILES.contains(profileId))
     }
@@ -55,5 +56,5 @@ internal sealed interface SpotifyConnectionState {
     data class Connected(val user: SpotifyUserProfile? = null) : SpotifyConnectionState
     data object Checking : SpotifyConnectionState
     data class Checked(val probe: SpotifyPlaybackProbe, val user: SpotifyUserProfile? = null) : SpotifyConnectionState
-    data class Failed(val reason: SpotifyFailure, val retryAtEpochMs: Long? = null) : SpotifyConnectionState
+    data class Failed(val reason: SpotifyFailure) : SpotifyConnectionState
 }

@@ -1,13 +1,13 @@
 package com.ruben.launcherruby.features.spotify.auth
 
 import kotlinx.coroutines.*
+import java.io.BufferedInputStream
+import java.io.IOException
 import java.net.BindException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** Exists only while an explicit consent transaction is pending. */
 internal class SpotifyLoopbackCallbackServer(
@@ -25,51 +25,70 @@ internal class SpotifyLoopbackCallbackServer(
 
     suspend fun awaitCallback(onListening: () -> Unit): SpotifyCallbackResult =
         withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation { close() }
-                CoroutineScope(continuation.context).launch(callbackDispatcher) {
+            coroutineScope {
+                val closer = launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
-                        if (!continuation.isActive) return@launch
-                        val server = ServerSocket(port, 2, InetAddress.getByName("127.0.0.1"))
-                        listener = server
-                        if (closed || !continuation.isActive) { server.close(); return@launch }
-                        boundPort = server.localPort
-                        onListening()
-                        while (continuation.isActive && !closed) {
-                            val socket = server.accept()
-                            client = socket
-                            if (closed) { socket.close(); break }
-                            val result = try { socket.use {
-                                it.soTimeout = clientTimeoutMs
-                                val headers = readHeaders(it)
-                                val line = headers.firstOrNull()?.split(' ') ?: emptyList()
-                                val hosts = headers.drop(1).filter { h -> h.substringBefore(':').equals("Host", true) }
-                                val validHttp = line.size == 3 && line[0] == "GET" && line[2] in setOf("HTTP/1.1", "HTTP/1.0") && hosts.size == 1
-                                val candidate = if (validHttp)
-                                    session.consume(hosts.single().substringAfter(':').trim(), line[1]) else SpotifyCallbackResult.Invalid
-                                // Losing the browser response must not lose an already validated code.
-                                runCatching { respond(it, candidate,
-                                    if (validHttp) session.lastRejection else null) }
-                                candidate
-                            } } catch (_: IOException) { SpotifyCallbackResult.Invalid }
-                            client = null
-                            if (result != SpotifyCallbackResult.Invalid) {
-                                close()
-                                if (continuation.isActive) continuation.resume(result)
-                                break
+                        awaitCancellation()
+                    } finally {
+                        close()
+                    }
+                }
+                try {
+                    withContext(callbackDispatcher) {
+                        try {
+                            currentCoroutineContext().ensureActive()
+                            val server = ServerSocket().apply {
+                                reuseAddress = true
+                                bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2)
                             }
+                            listener = server
+                            if (closed || !coroutineContext.isActive) {
+                                server.close()
+                                return@withContext SpotifyCallbackResult.Expired
+                            }
+                            boundPort = server.localPort
+                            onListening()
+                            while (coroutineContext.isActive && !closed) {
+                                val socket = server.accept()
+                                client = socket
+                                if (closed) { socket.close(); break }
+                                val result = try { socket.use {
+                                    it.soTimeout = clientTimeoutMs
+                                    val headers = readHeaders(it)
+                                    val line = headers.firstOrNull()?.split(' ') ?: emptyList()
+                                    val hosts = headers.drop(1).filter { h -> h.substringBefore(':').equals("Host", true) }
+                                    val validHttp = line.size == 3 && line[0] == "GET" && line[2] in setOf("HTTP/1.1", "HTTP/1.0") && hosts.size == 1
+                                    val candidate = if (validHttp)
+                                        session.consume(hosts.single().substringAfter(':').trim(), line[1]) else SpotifyCallbackResult.Invalid
+                                    // Losing the browser response must not lose an already validated code.
+                                    runCatching { respond(it, candidate,
+                                        if (validHttp) session.lastRejection else null) }
+                                    candidate
+                                } } catch (_: IOException) { SpotifyCallbackResult.Invalid }
+                                client = null
+                                if (result != SpotifyCallbackResult.Invalid) {
+                                    close()
+                                    return@withContext result
+                                }
+                            }
+                            SpotifyCallbackResult.Expired
+                        } catch (_: BindException) {
+                            throw SpotifyRequestException(SpotifyFailure.PORT_IN_USE)
+                        } catch (_: Exception) {
+                            currentCoroutineContext().ensureActive()
+                            if (closed) SpotifyCallbackResult.Expired else throw SpotifyRequestException(SpotifyFailure.NETWORK)
+                        } finally {
+                            close()
                         }
-                    } catch (_: BindException) {
-                        if (continuation.isActive) continuation.resumeWithException(SpotifyRequestException(SpotifyFailure.PORT_IN_USE))
-                    } catch (_: Exception) {
-                        if (continuation.isActive) continuation.resumeWithException(SpotifyRequestException(SpotifyFailure.NETWORK))
-                    } finally { close() }
+                    }
+                } finally {
+                    closer.cancel()
                 }
             }
         } ?: SpotifyCallbackResult.Expired
 
     private fun readHeaders(socket: Socket): List<String> {
-        val input = socket.getInputStream()
+        val input = BufferedInputStream(socket.getInputStream(), 2048)
         val bytes = java.io.ByteArrayOutputStream(8192)
         var tail = 0
         while (bytes.size() < 8192) {

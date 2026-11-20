@@ -64,7 +64,7 @@ internal class SpotifyTokenGateway(
             val expiry = rawExpiry.toLong().also { require(it in 1..86400 && rawExpiry.toDouble() == it.toDouble()) }
             val scopes = if (json.has("scope")) (json.opt("scope") as? String ?: error("invalid scopes")).split(' ').filter(String::isNotBlank).toSet()
                 else previous?.grantedScopes ?: emptySet()
-            require(scopes.containsAll((if (previous == null) SpotifyConfig.SCOPES else SpotifyConfig.READ_SCOPES).split(' ')))
+            require(scopes.containsAll(if (previous == null) SpotifyConfig.SCOPES.split(' ') else SpotifyConfig.READ_SCOPE_SET))
             SpotifyCredentials(access, refresh, scopes, Math.addExact(nowMs, expiry * 1000))
         }
         fun parseProfile(body: String): SpotifyUserProfile = parseSafely {

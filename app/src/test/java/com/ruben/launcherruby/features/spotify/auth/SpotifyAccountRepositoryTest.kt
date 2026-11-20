@@ -207,6 +207,39 @@ class SpotifyAccountRepositoryTest {
         }
     }
 
+    @Test fun disconnectAndReplacementClearRateLimitCooldown() = runTest {
+        var elapsed = 0L
+        val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000) }
+        val gateway = Gateway().apply { error = SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 60) }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 }, nowElapsedMs = { elapsed })
+        assertEquals(SpotifyFailure.RATE_LIMITED, requestFailure { repo.probe("PAPA") }.failure)
+
+        repo.disconnect("PAPA")
+        gateway.error = null
+        repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
+        assertEquals("phone", repo.probe("PAPA").deviceName)
+
+        gateway.error = SpotifyRequestException(SpotifyFailure.RATE_LIMITED, 60)
+        assertEquals(SpotifyFailure.RATE_LIMITED, requestFailure { repo.probe("PAPA") }.failure)
+        elapsed = 60_000L
+        gateway.error = null
+        repo.accept(SpotifyCallbackResult.Accepted("fake", "verifier", "PAPA", repo.generation("PAPA")))
+        elapsed = 1_000L
+        assertEquals("phone", repo.probe("PAPA").deviceName)
+    }
+
+    @Test fun withAccessTokenOnDisconnectedProfileDoesNotClearOrInvalidate() = runTest {
+        val store = Store()
+        var invalidated = 0
+        val repo = SpotifyAccountRepository(store, Gateway(), onInvalidated = { invalidated++ })
+        assertEquals(SpotifyFailure.RECONNECT_REQUIRED, requestFailure {
+            repo.withAccessToken("PAPA", emptySet()) { "never" }
+        }.failure)
+        assertEquals(0, store.clears)
+        assertEquals(0, invalidated)
+        assertEquals(0L, repo.generation("PAPA"))
+    }
+
     private suspend fun requestFailure(operation: suspend () -> Any?): SpotifyRequestException {
         try { operation(); fail("request should fail") }
         catch (failure: SpotifyRequestException) { return failure }
