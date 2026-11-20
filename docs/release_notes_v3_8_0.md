@@ -3,9 +3,9 @@ versionCode: 60
 # BlackBird Launcher v3.8.0 — Pre-release (Beta)
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, la robustez del subsistema de aplicaciones, el blindaje y estabilidad de sesión en el subsistema Spotify, y la durabilidad verificada en logs de CAN Bus y rendimiento.
+> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, la robustez del subsistema de aplicaciones, el blindaje y estabilidad de sesión en Spotify y mejoras de ciclo de vida, navegación, cámara y radares en el mapa.
 >
-> Validada con **3.109 pruebas unitarias en 543 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero, pantallas secundarias, OBD2 y Spotify (pendientes de reejecución; compilación `androidTest` verificada).
+> Validada con **3.142 pruebas unitarias en 549 informes (0 fallos)**. Las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** pertenecen a una ejecución anterior; las pruebas instrumentadas de esta revisión compilan, pero están pendientes de ejecución.
 
 ---
 
@@ -53,6 +53,9 @@ versionCode: 60
 
 ### 🗺️ Sensores, Navegación, GPS y Clima
 - **Perf / HMI:** Ticker del marcador de navegación y radares ajustado a cadencia constante de 20 FPS (5 FPS en modo calmado) sin tirones en el mapa.
+- **Ciclo de vida:** La navegación externa se pausa durante ACC OFF y, al reanudarse o reconstruirse el listener, conserva la notificación de ruta activa mientras siga publicada.
+- **Cámara y superficie:** El perfil de cámara comparte un único cálculo de calibración, conserva la estabilización del zoom y vuelve a centrar sobre la posición conocida al reanudar el mapa. Los fallos de creación de `MapView` impiden llamadas posteriores a su ciclo de vida.
+- **Radar y memoria:** La caché LRU comparte su recencia entre instancias del almacén. Bajo presión de memoria se detienen los efectos de onda mientras el mapa visible conserva los marcadores, y se eliminan publicaciones y marcadores al ocultar el mapa.
 - **Fix:** Posicionamiento fiable en túneles sin satélites: conservación del último rumbo fiable y límite de predicción de 12 segundos sin derivas anómalas.
 - **Fix:** Respaldo meteorológico monótono ante pérdida de red móvil (15/30/60 min) sin bucles de reintento en segundo plano ni consumo de batería en reposo.
 - **Fix:** Estilo automático del mapa según horario (`auto`) corregido bajo tema Claro: al llegar la noche fuerza mapa oscuro en lugar de mantenerse en claro, y sincroniza la preferencia de estilo del mapa al cambiar de perfil sin recrear Inicio.
@@ -103,7 +106,10 @@ versionCode: 60
 - **Sonda FAP Citroën C4 II y descubrimiento BLE conflacionado:** `C4FapProbe` valida protocolo CAN (`6`/`A6`) y referencia de software `EDC17C10_BR2` (`21FE`) antes de leer el bloque multiframe `21CB` tras cerrar la lectura estándar; `ObdDiscovery` sustituye el canal sin acotar por un mapa `pending` sincronizado + `Channel.CONFLATED` (`MAX_DEVICES = 40`), y `SettingsObdController` aísla los fallos de búsqueda respecto a `ObdTrace` unificando `obdProgress` y el opt-in efímero `switchObdC4Fap` en `setOperationActive`.
 
 ### 🗺️ Sensores, Navegación y Clima Monótono
-- **Fusión de localización sin asignaciones:** Supresión de clonado de `Bundle` OEM GNSS en `LocationFusionAdapter` a 10 Hz y sustitución de objetos `Location` por primitivas en `MapRadarOverlayCoordinator`.
+- **Fusión y rumbo:** Validación y publicación de muestras GNSS mediante `LocationFusionAdapter` y `LocationFusionEngine`, con cálculos geográficos compartidos en `GeoMath` para cámara y radares.
+- **Navegación externa:** `NotificationReceiver` sincroniza cambios de alimentación y recuperación del listener, mientras `NavigationNotificationCoordinator` conserva el candidato de ruta vigente durante una resincronización.
+- **Cámara y superficie del mapa:** `MapCameraPolicy` centraliza el perfil calibrado, `MapAutoZoomStabilizer` aplica el suavizado, y `MapSurfaceController` evita avanzar el ciclo de vida después de un fallo de creación.
+- **Radar:** `RadarCacheStore` comparte el LRU entre instancias; `RadarRuntimeController` invalida resultados al pausar o cambiar alimentación, y `RadarOverlayManager` protege las operaciones de Google Maps y reduce efectos de animación bajo presión de memoria.
 - **Streaming de radares Overpass:** Lectura plana sin recursión mediante `JsonReader` acotada a 4 MB de memoria para evitar picos en el heap de Dalvik/ART.
 - **Reloj monotónico y estilo de mapa:** `WeatherManager` y caducidad de velocidad utilizan `SystemClock.elapsedRealtime()` para ser inmunes a saltos de hora civil por red celular o sincronización GPS, `WeatherManager` revalida `GPS_ACTIVADO` antes de lanzar o completar peticiones dirigidas por GPS, y `MapSurfaceController.resolveStyleResId` junto con `HomeDashboardCoordinator.applyStaticProfileState` garantizan mapa oscuro nocturno en modo `auto` bajo tema `Light` y sincronización de `MAP_STYLE_MODE` entre perfiles.
 
