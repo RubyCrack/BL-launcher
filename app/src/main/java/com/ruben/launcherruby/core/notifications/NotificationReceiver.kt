@@ -21,6 +21,7 @@ import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationRou
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationUpdate
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import java.lang.ref.WeakReference
 
 internal const val NAVIGATION_PAYLOAD_FIELD_MAX_CHARS = 512
 
@@ -33,47 +34,83 @@ class NotificationReceiver : NotificationListenerService() {
     private val navigationParseDiagnosticGate = NavigationParseDiagnosticGate()
     private val navigationExpiryHandler = Handler(Looper.getMainLooper())
     private val navigationExpiryCallback = Runnable {
-        val lease = listenerLease ?: return@Runnable
-        if (!listenerState.isCurrent(lease)) return@Runnable
-        applyNavigationDecision(
-            lease,
-            navigationCoordinator.onGraceExpired(SystemClock.elapsedRealtime())
-        )
+        synchronized(navigationStateLock) {
+            val lease = listenerLease ?: return@Runnable
+            if (!listenerState.isCurrent(lease)) return@Runnable
+            applyNavigationDecision(
+                lease,
+                navigationCoordinator.onGraceExpired(SystemClock.elapsedRealtime())
+            )
+        }
     }
+    internal var activeNotificationsProvider: (() -> Array<StatusBarNotification>?)? = null
     private var listenerLease: NotificationListenerLease? = null
+
+    @Volatile
     private var destroying = false
     private var pendingNavigationExpiryAtMs: Long? = null
     private var screenOnReceiverRegistered = false
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SCREEN_ON) return
-            reconcileNavigationExpiryOnScreenOn()
+            if (!reconcileNavigationExpiryOnScreenOn()) {
+                resyncActiveNavigationNotifications()
+            }
         }
     }
 
     companion object {
         private val listenerState = NotificationListenerState()
+        private val navigationStateLock = Any()
+        private var powerAwake = true
+
+        @Volatile
+        private var activeReceiver: WeakReference<NotificationReceiver>? = null
 
         fun notificationSnapshot(): NotificationListenerSnapshot = listenerState.snapshot()
+
+        fun onPowerChanged(awake: Boolean) {
+            synchronized(navigationStateLock) {
+                powerAwake = awake
+                if (!awake) {
+                    activeReceiver?.get()?.resetNavigationForPowerOff()
+                    NavigationState.clear()
+                    return
+                }
+            }
+            activeReceiver?.get()?.let { receiver ->
+                if (!receiver.reconcileNavigationExpiryOnScreenOn()) {
+                    receiver.resyncActiveNavigationNotifications()
+                }
+            }
+        }
     }
 
     override fun onListenerConnected() {
         if (destroying) return
         super.onListenerConnected()
-        val active = activeNotifications.orEmpty()
-        val lease = listenerState.connect(active.associate { notification ->
-            notification.key to notification.packageName
-        })
-        listenerLease = lease
-        applyNavigationDecision(
-            lease,
-            navigationCoordinator.onNotificationsInitialized(
-                active.filter { notification ->
-                    NavigationNotificationRouter.isSupportedPackage(notification.packageName)
-                }.map(::toNavigationPayload)
-            )
-        )
-        registerScreenOnReceiver()
+        val active = runCatching {
+            activeNotificationsProvider?.invoke() ?: activeNotifications.orEmpty()
+        }.getOrElse { emptyArray() }
+        synchronized(navigationStateLock) {
+            if (destroying) return
+            activeReceiver = WeakReference(this)
+            val lease = listenerState.connect(active.associate { notification ->
+                notification.key to notification.packageName
+            })
+            listenerLease = lease
+            if (powerAwake) {
+                applyNavigationDecision(
+                    lease,
+                    navigationCoordinator.onNotificationsInitialized(
+                        active.filter { notification ->
+                            NavigationNotificationRouter.isSupportedPackage(notification.packageName)
+                        }.map(::toNavigationPayload)
+                    )
+                )
+            }
+            registerScreenOnReceiver()
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -84,17 +121,22 @@ class NotificationReceiver : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
-        val lease = listenerLease ?: return
-        if (!listenerState.onNotificationPosted(lease, sbn.key, sbn.packageName)) return
-        if (!NavigationNotificationRouter.isSupportedPackage(sbn.packageName)) return
-        processNavigationNotification(sbn, lease)
+        synchronized(navigationStateLock) {
+            val lease = listenerLease ?: return
+            if (!listenerState.onNotificationPosted(lease, sbn.key, sbn.packageName)) return
+            if (!powerAwake || !NavigationNotificationRouter.isSupportedPackage(sbn.packageName)) return
+            processNavigationNotification(sbn, lease)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
-        val lease = listenerLease ?: return
-        if (!listenerState.onNotificationRemoved(lease, sbn.key)) return
-        applyNavigationDecision(lease, navigationCoordinator.onNotificationRemoved(sbn.key))
+        synchronized(navigationStateLock) {
+            val lease = listenerLease ?: return
+            if (!listenerState.onNotificationRemoved(lease, sbn.key)) return
+            if (!powerAwake) return
+            applyNavigationDecision(lease, navigationCoordinator.onNotificationRemoved(sbn.key))
+        }
     }
 
     override fun onDestroy() {
@@ -104,17 +146,22 @@ class NotificationReceiver : NotificationListenerService() {
     }
 
     private fun limpiarEstadoServicio() {
-        val lease = listenerLease
-        cancelNavigationExpiry()
-        unregisterScreenOnReceiver()
-        navigationParseDiagnosticGate.reset()
-        navigationCoordinator.clear()
-        if (lease != null) {
-            if (listenerState.disconnect(lease)) {
-                NavigationState.clear()
+        synchronized(navigationStateLock) {
+            val lease = listenerLease
+            cancelNavigationExpiry()
+            unregisterScreenOnReceiver()
+            navigationParseDiagnosticGate.reset()
+            navigationCoordinator.clear()
+            if (activeReceiver?.get() === this) {
+                activeReceiver = null
             }
+            if (lease != null) {
+                if (listenerState.disconnect(lease)) {
+                    NavigationState.clear()
+                }
+            }
+            listenerLease = null
         }
-        listenerLease = null
     }
 
     private fun processNavigationNotification(
@@ -196,12 +243,14 @@ class NotificationReceiver : NotificationListenerService() {
         pendingNavigationExpiryAtMs = null
     }
 
-    private fun reconcileNavigationExpiryOnScreenOn() {
-        val lease = listenerLease ?: return
-        if (!listenerState.isCurrent(lease)) return
-        if (pendingNavigationExpiryAtMs == null) return
+    private fun reconcileNavigationExpiryOnScreenOn(): Boolean = synchronized(navigationStateLock) {
+        if (!powerAwake || destroying) return false
+        val lease = listenerLease ?: return false
+        if (!listenerState.isCurrent(lease)) return false
+        if (pendingNavigationExpiryAtMs == null) return false
         navigationExpiryHandler.removeCallbacks(navigationExpiryCallback)
         navigationExpiryHandler.post(navigationExpiryCallback)
+        true
     }
 
     private fun registerScreenOnReceiver() {
@@ -229,6 +278,35 @@ class NotificationReceiver : NotificationListenerService() {
                     ComponentName(this, NotificationReceiver::class.java)
                 )
             }
+        }
+    }
+
+    private fun resetNavigationForPowerOff() {
+        cancelNavigationExpiry()
+        navigationParseDiagnosticGate.reset()
+        navigationCoordinator.clear()
+    }
+
+    private fun resyncActiveNavigationNotifications() {
+        val lease = synchronized(navigationStateLock) {
+            if (!powerAwake || destroying) return
+            val currentLease = listenerLease ?: return
+            if (!listenerState.isCurrent(currentLease)) return
+            currentLease
+        }
+        val active = runCatching {
+            activeNotificationsProvider?.invoke() ?: activeNotifications
+        }.getOrNull() ?: return
+        synchronized(navigationStateLock) {
+            if (!powerAwake || destroying || listenerLease !== lease || !listenerState.isCurrent(lease)) return
+            applyNavigationDecision(
+                lease,
+                navigationCoordinator.onNotificationsResynced(
+                    active.filter { notification ->
+                        NavigationNotificationRouter.isSupportedPackage(notification.packageName)
+                    }.map(::toNavigationPayload)
+                )
+            )
         }
     }
 }

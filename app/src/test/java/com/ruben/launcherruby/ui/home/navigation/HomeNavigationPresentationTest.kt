@@ -2,7 +2,6 @@ package com.ruben.launcherruby.ui.home.navigation
 
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,10 +27,9 @@ class HomeNavigationPresentationTest {
         assertEquals(
             HomeNavigationPresentation.Model(
                 cardVisible = true,
-                progressVisible = false,
                 distance = "—",
                 instruction = "Calle Mayor",
-                maneuver = HomeNavigationPresentation.ManeuverIcon.TURN_LEFT,
+                maneuver = NavigationState.Maneuver.TURN_LEFT,
                 eta = "14:32",
                 etaVisible = true
             ),
@@ -40,7 +38,7 @@ class HomeNavigationPresentationTest {
     }
 
     @Test
-    fun inactiveNavigationHidesBannerAndProgress() {
+    fun inactiveNavigationHidesBanner() {
         val renderer = RecordingRenderer()
         val presentation = HomeNavigationPresentation()
         presentation.bind(renderer)
@@ -48,7 +46,7 @@ class HomeNavigationPresentationTest {
         presentation.render(NavigationState.State(active = false))
 
         assertEquals(
-            HomeNavigationPresentation.Model(cardVisible = false, progressVisible = false),
+            HomeNavigationPresentation.Model(cardVisible = false),
             renderer.models.single()
         )
     }
@@ -73,18 +71,18 @@ class HomeNavigationPresentationTest {
         presentation.bind(renderer)
 
         val expected = listOf(
-            NavigationState.Maneuver.STRAIGHT to HomeNavigationPresentation.ManeuverIcon.STRAIGHT,
-            NavigationState.Maneuver.TURN_LEFT to HomeNavigationPresentation.ManeuverIcon.TURN_LEFT,
-            NavigationState.Maneuver.TURN_RIGHT to HomeNavigationPresentation.ManeuverIcon.TURN_RIGHT,
-            NavigationState.Maneuver.UTURN to HomeNavigationPresentation.ManeuverIcon.UTURN,
-            NavigationState.Maneuver.ROUNDABOUT to HomeNavigationPresentation.ManeuverIcon.ROUNDABOUT,
-            NavigationState.Maneuver.DESTINATION to HomeNavigationPresentation.ManeuverIcon.DESTINATION,
-            NavigationState.Maneuver.UNKNOWN to HomeNavigationPresentation.ManeuverIcon.STRAIGHT
+            NavigationState.Maneuver.STRAIGHT to NavigationState.Maneuver.STRAIGHT,
+            NavigationState.Maneuver.TURN_LEFT to NavigationState.Maneuver.TURN_LEFT,
+            NavigationState.Maneuver.TURN_RIGHT to NavigationState.Maneuver.TURN_RIGHT,
+            NavigationState.Maneuver.UTURN to NavigationState.Maneuver.UTURN,
+            NavigationState.Maneuver.ROUNDABOUT to NavigationState.Maneuver.ROUNDABOUT,
+            NavigationState.Maneuver.DESTINATION to NavigationState.Maneuver.DESTINATION,
+            NavigationState.Maneuver.UNKNOWN to NavigationState.Maneuver.STRAIGHT
         )
 
-        expected.forEach { (maneuver, icon) ->
+        expected.forEach { (maneuver, expectedManeuver) ->
             presentation.render(NavigationState.State(active = true, maneuver = maneuver))
-            assertEquals(icon, renderer.models.last().maneuver)
+            assertEquals(expectedManeuver, renderer.models.last().maneuver)
         }
     }
 
@@ -106,7 +104,6 @@ class HomeNavigationPresentationTest {
 
         assertEquals(1, renderer.models.size)
         assertTrue(renderer.models.single().cardVisible)
-        assertFalse(renderer.models.single().progressVisible)
     }
 
     private class RecordingRenderer : HomeNavigationPresentation.Renderer {

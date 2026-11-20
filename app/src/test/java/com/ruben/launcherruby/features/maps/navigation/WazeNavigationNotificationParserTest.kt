@@ -6,9 +6,22 @@ import org.junit.Test
 
 class WazeNavigationNotificationParserTest {
 
+    private fun parseWaze(
+        title: String?,
+        text: String?,
+        sub: String?,
+        big: String?
+    ): NavigationParseResult = NavigationNotificationTextParser.parseResult(
+        provider = NavigationNotificationProvider.WAZE,
+        title = title,
+        text = text,
+        sub = sub,
+        big = big
+    )
+
     @Test
     fun parsesWazeInstructionDistanceAndEta() {
-        val result = WazeNavigationNotificationParser.parseResult(
+        val result = parseWaze(
             title = "Waze",
             text = "Gira a la derecha en Calle Mayor dentro de 300 m",
             sub = "Llegada a las 14:35",
@@ -27,7 +40,7 @@ class WazeNavigationNotificationParserTest {
     fun classifiesManeuverOnlyWazeContentAsMissingDistance() {
         assertEquals(
             NavigationParseResult.Malformed.Reason.MISSING_DISTANCE,
-            (WazeNavigationNotificationParser.parseResult(
+            (parseWaze(
                 title = "Waze",
                 text = "Gira a la derecha",
                 sub = null,
@@ -40,7 +53,7 @@ class WazeNavigationNotificationParserTest {
     fun classifiesDistanceOnlyWazeContentAsMissingInstruction() {
         assertEquals(
             NavigationParseResult.Malformed.Reason.MISSING_INSTRUCTION,
-            (WazeNavigationNotificationParser.parseResult(
+            (parseWaze(
                 title = "Waze",
                 text = "1,2 km",
                 sub = null,
@@ -53,7 +66,7 @@ class WazeNavigationNotificationParserTest {
     fun classifiesUnrelatedWazeContentAsNotNavigation() {
         assertEquals(
             NavigationParseResult.NotNavigation,
-            WazeNavigationNotificationParser.parseResult(
+            parseWaze(
                 title = "Waze",
                 text = "Tienes una nueva alerta",
                 sub = null,
@@ -66,7 +79,7 @@ class WazeNavigationNotificationParserTest {
     fun classifiesDirectionOnlyVehicleAlertAsNotNavigation() {
         assertEquals(
             NavigationParseResult.NotNavigation,
-            WazeNavigationNotificationParser.parseResult(
+            parseWaze(
                 title = "Waze",
                 text = "Vehículo detenido a la derecha",
                 sub = null,
@@ -92,7 +105,7 @@ class WazeNavigationNotificationParserTest {
             assertEquals(
                 alert,
                 NavigationParseResult.NotNavigation,
-                WazeNavigationNotificationParser.parseResult(
+                parseWaze(
                     title = "Waze",
                     text = alert,
                     sub = null,
@@ -106,7 +119,7 @@ class WazeNavigationNotificationParserTest {
     fun rejectsDistanceBearingNonRouteProseAndDoesNotMatchHeadInsideAhead() {
         assertEquals(
             NavigationParseResult.NotNavigation,
-            WazeNavigationNotificationParser.parseResult(
+            parseWaze(
                 title = "Waze",
                 text = "Picnic area ahead in 500 m",
                 sub = null,
@@ -115,7 +128,7 @@ class WazeNavigationNotificationParserTest {
         )
         assertEquals(
             NavigationParseResult.NotNavigation,
-            WazeNavigationNotificationParser.parseResult(
+            parseWaze(
                 title = "Waze",
                 text = "Scenic viewpoint on the right",
                 sub = null,
@@ -128,7 +141,7 @@ class WazeNavigationNotificationParserTest {
     fun classifiesGenericDestinationMentionsAsNotNavigation() {
         assertEquals(
             NavigationParseResult.NotNavigation,
-            WazeNavigationNotificationParser.parseResult(
+            parseWaze(
                 title = "Waze",
                 text = "Revisa tu destino antes de comenzar",
                 sub = null,
@@ -153,7 +166,7 @@ class WazeNavigationNotificationParserTest {
         )
 
         fixtures.forEach { (instruction, maneuver) ->
-            val result = WazeNavigationNotificationParser.parseResult(
+            val result = parseWaze(
                 title = "Waze",
                 text = instruction,
                 sub = null,
@@ -164,7 +177,7 @@ class WazeNavigationNotificationParserTest {
             assertEquals(instruction, maneuver, result.state.maneuver)
         }
 
-        val streetName = WazeNavigationNotificationParser.parseResult(
+        val streetName = parseWaze(
             title = "Waze",
             text = "Turn right onto Police Street in 950 m",
             sub = null,
@@ -175,14 +188,8 @@ class WazeNavigationNotificationParserTest {
     }
 
     @Test
-    fun retainsNullableCompatibilityForExplicitArrival() {
-        val result = WazeNavigationNotificationParser.parseResult(
-            title = "Waze",
-            text = "Has llegado a tu destino",
-            sub = null,
-            big = null
-        )
-        val arrival = WazeNavigationNotificationParser.parse(
+    fun retainsSuccessResultForExplicitArrival() {
+        val result = parseWaze(
             title = "Waze",
             text = "Has llegado a tu destino",
             sub = null,
@@ -191,9 +198,7 @@ class WazeNavigationNotificationParserTest {
 
         require(result is NavigationParseResult.Success)
         assertEquals(NavigationState.Maneuver.DESTINATION, result.state.maneuver)
-        requireNotNull(arrival)
-        assertEquals(NavigationState.Maneuver.DESTINATION, arrival.maneuver)
-        assertEquals("", arrival.distance)
-        assertEquals("Has llegado a tu destino", arrival.instruction)
+        assertEquals("", result.state.distance)
+        assertEquals("Has llegado a tu destino", result.state.instruction)
     }
 }

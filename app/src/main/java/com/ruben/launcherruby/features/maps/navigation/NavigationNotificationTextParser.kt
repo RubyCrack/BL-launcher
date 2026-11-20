@@ -62,9 +62,20 @@ internal object NavigationNotificationTextParser {
         val eta = fields.firstNotNullOfOrNull { CLOCK.find(it)?.value }
             ?: fields.firstNotNullOfOrNull { MINUTES.find(it)?.value }
             ?: ""
-        val routeField = fields.firstOrNull(::isExplicitArrival)
-            ?: fields.firstOrNull { inferManeuver(it, provider) != NavigationState.Maneuver.UNKNOWN }
-        val maneuver = routeField?.let { inferManeuver(it, provider) } ?: NavigationState.Maneuver.UNKNOWN
+        var routeField: String? = null
+        var maneuver = NavigationState.Maneuver.UNKNOWN
+        for (field in fields) {
+            val inferred = inferManeuver(field, provider)
+            if (inferred == NavigationState.Maneuver.DESTINATION) {
+                routeField = field
+                maneuver = inferred
+                break
+            }
+            if (maneuver == NavigationState.Maneuver.UNKNOWN && inferred != NavigationState.Maneuver.UNKNOWN) {
+                routeField = field
+                maneuver = inferred
+            }
+        }
         val usableInstructions = fields
             .map(::cleanInstruction)
             .filter(::isUsableInstruction)

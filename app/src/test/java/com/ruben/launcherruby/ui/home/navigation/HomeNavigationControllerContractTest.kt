@@ -97,4 +97,84 @@ class HomeNavigationControllerContractTest {
         assertEquals(View.GONE, card.visibility)
         assertEquals("Inicial", street.text.toString())
     }
+
+    @Test
+    fun renderSkipsRedundantIconAndUnchangedTextUpdatesWhenOnlyDistanceChanges() {
+        val context = RuntimeEnvironment.getApplication().apply {
+            setTheme(R.style.Theme_LauncherRuby)
+        }
+        val imageResources = mutableListOf<Int>()
+        val streetTexts = mutableListOf<String>()
+        val etaTexts = mutableListOf<String>()
+        val distanceTexts = mutableListOf<String>()
+
+        val turn = object : ImageView(context) {
+            private var ready = false
+            init { ready = true }
+            override fun setImageResource(resId: Int) {
+                super.setImageResource(resId)
+                if (ready) imageResources += resId
+            }
+        }
+        val street = object : TextView(context) {
+            private var ready = false
+            init { ready = true }
+            override fun setText(text: CharSequence?, type: BufferType?) {
+                super.setText(text, type)
+                if (ready) streetTexts += text?.toString().orEmpty()
+            }
+        }
+        val eta = object : TextView(context) {
+            private var ready = false
+            init { ready = true }
+            override fun setText(text: CharSequence?, type: BufferType?) {
+                super.setText(text, type)
+                if (ready) etaTexts += text?.toString().orEmpty()
+            }
+        }
+        val distance = object : TextView(context) {
+            private var ready = false
+            init { ready = true }
+            override fun setText(text: CharSequence?, type: BufferType?) {
+                super.setText(text, type)
+                if (ready) distanceTexts += text?.toString().orEmpty()
+            }
+        }
+
+        val controller = HomeNavigationController()
+        controller.bind(
+            HomeNavigationController.NavigationViews(
+                card = View(context).apply { visibility = View.GONE },
+                progress = null,
+                distance = distance,
+                street = street,
+                turn = turn,
+                eta = eta
+            )
+        )
+
+        controller.render(
+            NavigationState.State(
+                active = true,
+                maneuver = NavigationState.Maneuver.TURN_LEFT,
+                distance = "300 m",
+                instruction = "Calle Mayor",
+                eta = "12 min"
+            )
+        )
+        controller.render(
+            NavigationState.State(
+                active = true,
+                maneuver = NavigationState.Maneuver.TURN_LEFT,
+                distance = "250 m",
+                instruction = "Calle Mayor",
+                eta = "12 min"
+            )
+        )
+
+        assertEquals(listOf(R.drawable.ic_nav_turn_left), imageResources)
+        assertEquals(listOf("Calle Mayor"), streetTexts)
+        assertEquals(listOf("12 min"), etaTexts)
+        assertEquals(listOf("300 m", "250 m"), distanceTexts)
+    }
 }

@@ -20,10 +20,13 @@ class HomeNavigationController {
     )
 
     private var views: NavigationViews? = null
+    private var lastModel: HomeNavigationPresentation.Model? = null
     private val presentation = HomeNavigationPresentation()
 
     fun bind(views: NavigationViews) {
         this.views = views
+        lastModel = null
+        views.progress?.visibility = View.GONE
         presentation.bind(::render)
     }
 
@@ -34,33 +37,52 @@ class HomeNavigationController {
     fun clear() {
         presentation.clear()
         views = null
+        lastModel = null
     }
 
     private fun render(model: HomeNavigationPresentation.Model) {
         val views = views ?: return
-        views.card?.visibility = if (model.cardVisible) View.VISIBLE else View.GONE
-        views.progress?.visibility = if (model.progressVisible) View.VISIBLE else View.GONE
-        model.distance?.let { views.distance?.text = it }
-        model.instruction?.let { views.street?.text = it }
-        model.maneuver?.let { views.turn?.setImageResource(iconResource(it)) }
+        val previous = lastModel
+        if (previous == model) return
+        lastModel = model
+
+        if (previous?.cardVisible != model.cardVisible) {
+            views.card?.visibility = if (model.cardVisible) View.VISIBLE else View.GONE
+        }
+        model.distance?.let { distance ->
+            if (previous?.distance != distance) {
+                views.distance?.text = distance
+            }
+        }
+        model.instruction?.let { instruction ->
+            if (previous?.instruction != instruction) {
+                views.street?.text = instruction
+            }
+        }
+        model.maneuver?.let { maneuver ->
+            if (previous?.maneuver != maneuver) {
+                views.turn?.setImageResource(iconResource(maneuver))
+            }
+        }
         model.etaVisible?.let { visible ->
             views.eta?.let { eta ->
-                if (visible) {
+                if (visible && previous?.eta != model.eta) {
                     eta.text = model.eta
-                    eta.visibility = View.VISIBLE
-                } else {
-                    eta.visibility = View.GONE
+                }
+                if (previous?.etaVisible != visible) {
+                    eta.visibility = if (visible) View.VISIBLE else View.GONE
                 }
             }
         }
     }
 
-    private fun iconResource(icon: HomeNavigationPresentation.ManeuverIcon): Int = when (icon) {
-        HomeNavigationPresentation.ManeuverIcon.STRAIGHT -> R.drawable.ic_nav_straight
-        HomeNavigationPresentation.ManeuverIcon.TURN_LEFT -> R.drawable.ic_nav_turn_left
-        HomeNavigationPresentation.ManeuverIcon.TURN_RIGHT -> R.drawable.ic_nav_turn_right
-        HomeNavigationPresentation.ManeuverIcon.UTURN -> R.drawable.ic_nav_uturn
-        HomeNavigationPresentation.ManeuverIcon.ROUNDABOUT -> R.drawable.ic_nav_roundabout
-        HomeNavigationPresentation.ManeuverIcon.DESTINATION -> R.drawable.ic_nav_destination
+    private fun iconResource(maneuver: NavigationState.Maneuver): Int = when (maneuver) {
+        NavigationState.Maneuver.STRAIGHT,
+        NavigationState.Maneuver.UNKNOWN -> R.drawable.ic_nav_straight
+        NavigationState.Maneuver.TURN_LEFT -> R.drawable.ic_nav_turn_left
+        NavigationState.Maneuver.TURN_RIGHT -> R.drawable.ic_nav_turn_right
+        NavigationState.Maneuver.UTURN -> R.drawable.ic_nav_uturn
+        NavigationState.Maneuver.ROUNDABOUT -> R.drawable.ic_nav_roundabout
+        NavigationState.Maneuver.DESTINATION -> R.drawable.ic_nav_destination
     }
 }

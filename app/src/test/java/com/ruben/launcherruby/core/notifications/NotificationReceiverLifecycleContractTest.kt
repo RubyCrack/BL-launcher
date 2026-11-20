@@ -277,4 +277,23 @@ class NotificationReceiverLifecycleContractTest {
         assertTrue(cancel.contains("removeCallbacks(navigationExpiryCallback)"))
         assertTrue(cancel.contains("pendingNavigationExpiryAtMs = null"))
     }
+
+    @Test
+    fun powerChangeHookIsWiredFromApplicationAndSerializedWithNavigationStateLock() {
+        val appSource = File(
+            "src/main/java/com/ruben/launcherruby/BlackBirdApplication.kt"
+        ).readText()
+        assertTrue(appSource.contains("NotificationReceiver.onPowerChanged(awake)"))
+
+        val onPowerChanged = source.substringAfter("fun onPowerChanged(awake: Boolean)")
+            .substringBefore("override fun onListenerConnected()")
+        assertTrue(onPowerChanged.contains("synchronized(navigationStateLock)"))
+        assertTrue(onPowerChanged.contains("resetNavigationForPowerOff()"))
+        assertTrue(onPowerChanged.contains("NavigationState.clear()"))
+        assertTrue(onPowerChanged.contains("resyncActiveNavigationNotifications()"))
+
+        val resync = source.substringAfter("private fun resyncActiveNavigationNotifications()")
+        assertTrue(resync.contains("runCatching"))
+        assertTrue(resync.contains("synchronized(navigationStateLock)"))
+    }
 }

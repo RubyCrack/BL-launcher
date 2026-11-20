@@ -17,25 +17,24 @@ object NavigationNotificationRouter {
     const val WAZE_PACKAGE = "com.waze"
 
     internal fun isSupportedPackage(packageName: String): Boolean =
-        packageName == MAPS_PACKAGE || packageName == WAZE_PACKAGE
+        providerFor(packageName) != null
 
     fun parseResult(payload: NavigationNotificationPayload): NavigationParseResult {
         if (!payload.isOngoing) return NavigationParseResult.NotNavigation
-        return when (payload.packageName) {
-            MAPS_PACKAGE -> NavigationNotificationParser.parseResult(
-                payload.title,
-                payload.text,
-                payload.sub,
-                payload.big
-            )
-            WAZE_PACKAGE -> WazeNavigationNotificationParser.parseResult(
-                payload.title,
-                payload.text,
-                payload.sub,
-                payload.big
-            )
-            else -> NavigationParseResult.NotNavigation
-        }
+        val provider = providerFor(payload.packageName) ?: return NavigationParseResult.NotNavigation
+        return NavigationNotificationTextParser.parseResult(
+            provider = provider,
+            title = payload.title,
+            text = payload.text,
+            sub = payload.sub,
+            big = payload.big
+        )
+    }
+
+    internal fun providerFor(packageName: String): NavigationNotificationProvider? = when (packageName) {
+        MAPS_PACKAGE -> NavigationNotificationProvider.MAPS
+        WAZE_PACKAGE -> NavigationNotificationProvider.WAZE
+        else -> null
     }
 
     internal fun coldStartPriority(packageName: String): Int = when (packageName) {

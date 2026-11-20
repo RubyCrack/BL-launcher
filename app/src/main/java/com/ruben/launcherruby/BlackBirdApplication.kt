@@ -19,6 +19,7 @@ import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.core.diagnostics.crash.OfflineCrashReporter
+import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
@@ -108,6 +109,7 @@ class BlackBirdApplication : Application() {
             JancarCarServiceClient.setPowerAwake(this, awake)
             JancarSystemClient.setPowerAwake(this, awake)
             JancarExternCanClient.setPowerAwake(awake)
+            NotificationReceiver.onPowerChanged(awake)
             if (awake) retryDeferredClientsAfterOutage()
         }
         PerfProbe.mark("App.criticalClients.ready")

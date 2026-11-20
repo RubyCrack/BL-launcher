@@ -34,8 +34,14 @@ class NavigationNotificationCoordinator {
         payloads: List<NavigationNotificationPayload>
     ): NavigationCoordinatorDecision {
         clear()
+        return onNotificationsResynced(payloads)
+    }
 
-        payloads.mapNotNull { payload ->
+    @Synchronized
+    internal fun onNotificationsResynced(
+        payloads: List<NavigationNotificationPayload>
+    ): NavigationCoordinatorDecision {
+        val snapshot = payloads.mapNotNull { payload ->
             val result = NavigationNotificationRouter.parseResult(payload)
             (result as? NavigationParseResult.Success)?.let { payload to it.state }
         }.sortedWith(
@@ -44,9 +50,14 @@ class NavigationNotificationCoordinator {
                 { it.first.postedAtMillis },
                 { it.first.key }
             )
-        ).forEach { (payload, state) ->
-            remember(payload.key, state)
+        ).associateTo(linkedMapOf()) { (payload, state) -> payload.key to state }
+
+        // Keep live ordering ahead of candidates only discovered in the snapshot.
+        for (key in candidatesByKey.keys) {
+            snapshot.remove(key)?.let { snapshot[key] = it }
         }
+        candidatesByKey.clear()
+        candidatesByKey.putAll(snapshot)
 
         return publishMostRecentCandidateOrClear()
     }
@@ -155,11 +166,13 @@ class NavigationNotificationCoordinator {
     }
 
     private fun publishMostRecentCandidateOrClear(): NavigationCoordinatorDecision {
-        val selected = candidatesByKey.entries.lastOrNull()
-            ?: return NavigationCoordinatorDecision(
+        val selected = candidatesByKey.entries.lastOrNull() ?: run {
+            clearOwner()
+            return NavigationCoordinatorDecision(
                 update = NavigationNotificationUpdate.Clear,
                 cancelExpiry = true
             )
+        }
         claim(selected.key)
         return NavigationCoordinatorDecision(
             update = NavigationNotificationUpdate.Publish(selected.value),
@@ -185,11 +198,8 @@ class NavigationNotificationCoordinator {
     )
 
     private fun providerFor(packageName: String): NavigationNotificationProvider =
-        when (packageName) {
-            NavigationNotificationRouter.MAPS_PACKAGE -> NavigationNotificationProvider.MAPS
-            NavigationNotificationRouter.WAZE_PACKAGE -> NavigationNotificationProvider.WAZE
-            else -> error("Malformed result from unsupported navigation provider")
-        }
+        NavigationNotificationRouter.providerFor(packageName)
+            ?: error("Malformed result from unsupported navigation provider")
 
     private companion object {
         const val MALFORMED_GRACE_MS = 15_000L

@@ -166,7 +166,7 @@ class NavigationNotificationParserTest {
     fun ignoresGenericMapsAndEtaOnlyNotifications() {
         assertEquals(
             NavigationParseResult.NotNavigation,
-            NavigationNotificationParser.parseResult(
+            parseMaps(
                 title = "Google Maps",
                 text = "Explora lugares cercanos",
                 sub = null,
@@ -175,7 +175,7 @@ class NavigationNotificationParserTest {
         )
         assertEquals(
             NavigationParseResult.NotNavigation,
-            NavigationNotificationParser.parseResult(
+            parseMaps(
                 title = "Google Maps",
                 text = "Llegada a las 14:35",
                 sub = "12 min",
@@ -201,7 +201,7 @@ class NavigationNotificationParserTest {
             assertEquals(
                 alert,
                 NavigationParseResult.NotNavigation,
-                NavigationNotificationParser.parseResult(
+                parseMaps(
                     title = "Google Maps",
                     text = alert,
                     sub = null,
@@ -215,7 +215,7 @@ class NavigationNotificationParserTest {
     fun rejectsDistanceBearingNonRouteProseAndDoesNotMatchHeadInsideAhead() {
         assertEquals(
             NavigationParseResult.NotNavigation,
-            NavigationNotificationParser.parseResult(
+            parseMaps(
                 title = "Google Maps",
                 text = "Picnic area ahead in 500 m",
                 sub = null,
@@ -224,7 +224,7 @@ class NavigationNotificationParserTest {
         )
         assertEquals(
             NavigationParseResult.NotNavigation,
-            NavigationNotificationParser.parseResult(
+            parseMaps(
                 title = "Google Maps",
                 text = "Scenic viewpoint on the left",
                 sub = null,
@@ -313,6 +313,39 @@ class NavigationNotificationParserTest {
         assertFalse(shape.safeSummary().contains("Destino confidencial"))
     }
 
+    @Test
+    fun singlePassResolutionPreservesExplicitArrivalPriorityOverEarlierTurnField() {
+        assertSuccess(
+            title = "Turn right onto Main Street",
+            text = "You have arrived at your destination",
+            sub = "0 m",
+            big = null,
+            maneuver = NavigationState.Maneuver.DESTINATION,
+            distance = "0 m"
+        )
+        assertSuccess(
+            title = "300 m",
+            text = "Turn left onto Oak Street",
+            sub = "Turn right onto Elm Street",
+            big = null,
+            maneuver = NavigationState.Maneuver.TURN_LEFT,
+            distance = "300 m"
+        )
+    }
+
+    private fun parseMaps(
+        title: String?,
+        text: String?,
+        sub: String?,
+        big: String?
+    ): NavigationParseResult = NavigationNotificationTextParser.parseResult(
+        provider = NavigationNotificationProvider.MAPS,
+        title = title,
+        text = text,
+        sub = sub,
+        big = big
+    )
+
     private fun assertSuccess(
         title: String?,
         text: String?,
@@ -322,7 +355,7 @@ class NavigationNotificationParserTest {
         distance: String,
         eta: String = ""
     ) {
-        val result = NavigationNotificationParser.parseResult(title, text, sub, big)
+        val result = parseMaps(title, text, sub, big)
 
         require(result is NavigationParseResult.Success)
         assertTrue(result.state.active)
@@ -339,7 +372,7 @@ class NavigationNotificationParserTest {
         big: String?,
         reason: NavigationParseResult.Malformed.Reason
     ) {
-        val result = NavigationNotificationParser.parseResult(title, text, sub, big)
+        val result = parseMaps(title, text, sub, big)
 
         require(result is NavigationParseResult.Malformed)
         assertEquals(reason, result.reason)
