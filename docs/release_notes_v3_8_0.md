@@ -5,7 +5,7 @@ versionCode: 60
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, la robustez del subsistema de aplicaciones, el blindaje y estabilidad de sesión en el subsistema Spotify, y la durabilidad verificada en logs de CAN Bus y rendimiento.
 >
-> Validada con **3.113 pruebas unitarias en 549 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero, pantallas secundarias y Spotify (pendientes de reejecución; compilación `androidTest` verificada).
+> Validada con **3.109 pruebas unitarias en 543 ficheros (0 fallos)**; las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** corresponden a la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero, pantallas secundarias, OBD2 y Spotify (pendientes de reejecución; compilación `androidTest` verificada).
 
 ---
 
@@ -15,10 +15,12 @@ versionCode: 60
 - **HMI / Feat:** Tacómetro rediseñado con suavizado continuo de aguja ante frecuencias OBD (3–10 Hz) y memoria de pico (*Peak Hold* 1.1 s) con caída progresiva.
 - **HMI:** Marcas cada 250 RPM orientadas por la normal de la curva, gradiente dinámico precomputado y tipografía tabular numérica (`tnum`) de ancho fijo para lectura clara de un vistazo.
 - **Perf:** Escalonamiento térmico en instrumentación (30 FPS en uso normal, 20 FPS en modo térmico cálido y 0 FPS en reposo o pantalla apagada).
-- **Feat / HMI:** Soporte dinámico para unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los acumulados en kilómetros, botón de reinicio de viaje con diálogo de confirmación táctil de 48 dp y nueva tarjeta **OBD + FAP** en Performance (estado de enlace OBD, regeneración activa/inactiva y km/mi desde la última regeneración) reemplazando la fila redundante de consumo.
+- **Feat / HMI:** Soporte dinámico para unidades imperiales (`DIST · mi`, `MEDIA · mph`) sin alterar los acumulados en kilómetros, botón de reinicio de viaje con diálogo de confirmación táctil de 48 dp y nueva tarjeta **FAP** en Performance (estado y distancia desde la última regeneración según la consulta directa en Ajustes → OBDII, durante el mismo ciclo de encendido) reemplazando la fila redundante de consumo.
 - **HMI / Fix:** Tarjeta de música en Performance sin recuadro rectangular interior (fondo recortado de borde a borde al radio de 20 dp) y márgenes corregidos en el botón de reinicio de viaje.
 - **Safety:** Barrido de agujas de bienvenida condicionado estrictamente a velocidad confirmada de 0 km/h; lecturas dudosas o en movimiento lo bloquean por seguridad.
 - **Fix:** Caducidad estricta de velocidad a 1.501 ms sin muestras CAN/OBD con respaldo GPS automático, e invalidación inmediata de muestras previas tras un reposo rápido.
+
+- **Telemetría:** Retirada la integración externa de Torque. Los perfiles que la seleccionaban pasan a Automático (CAN/ICar). El adaptador ELM327 se verifica en Ajustes → OBDII y, cuando está activado, Performance lo sondea en vivo mediante `ObdDashboardTelemetry` para alimentar sus 9 indicadores (con prioridad sobre CAN/ICar y respaldo campo a campo, mostrando `CAN + OBD` u `OBD OK` en el indicador de estado) además de mostrar la última lectura válida del FAP del mismo ciclo de encendido; las trazas OBD se añaden al registro CAN si está grabando.
 
 ### 🎵 Multimedia, Spotify y Radio OEM
 - **HMI:** Tarjeta musical optimizada para alta luminosidad con tipografía ampliada (título a 22 sp, artista a 16 sp) y viñeta perimetral antirreflejos para fundir suavemente la carátula.
@@ -47,6 +49,7 @@ versionCode: 60
 - **Fix:** Cierre asíncrono ordenado y rastreo atómico de operaciones en sockets Bluetooth, evitando bloqueos o sockets huérfanos tras fallos de conexión.
 - **Perf:** Detección de PIDs soportados por la ECU optimizada en una sola pasada de bits y decodificación hexadecimal sin asignación de objetos temporales.
 - **HMI:** Diagnóstico en Ajustes con indicador de progreso activo, lectura de voltaje de batería del adaptador y capacidades admitidas por el vehículo con cierre seguro de sesión.
+- **Fix / Resiliencia:** Aislamiento total de la telemetría OBD2 en vivo respecto al resto de observadores de `HomeActivity` (`obdObserverJob` independiente y acotado a `obdActiveState` tras `RESUMED`); si falta el prompt ELM327, se reinicia la sesión para resincronizar el protocolo, y una muestra vacía no se informa como `OBD OK`. Se mantienen reintentos con retroceso acotado (`10/20/30 s`) ante cortes transitorios o Bluetooth desactivado y liberación rápida de sesiones Bluetooth al cancelar o salir de Ajustes.
 
 ### 🗺️ Sensores, Navegación, GPS y Clima
 - **Perf / HMI:** Ticker del marcador de navegación y radares ajustado a cadencia constante de 20 FPS (5 FPS en modo calmado) sin tirones en el mapa.
@@ -90,7 +93,7 @@ versionCode: 60
 - **Módulo `TachoDynamics` sin asignaciones:** Suavizado continuo de aguja y retención de pico encapsulados con estado reutilizable sin asignar memoria en `onDraw`, ruta `renderSweep` aislada para no registrar picos ficticios en el barrido de bienvenida (conservando `realRpm` al reiniciar estado), limpieza conjunta de barra y pico al desactivar animaciones y desacoplamiento de `GaugeThresholds` en `HomeTelemetryUiMapper`.
 - **Renderizado por Hardware:** Reemplazo de marcas individuales por búfer único de segmentos (`canvas.drawLines`) en `AngularTachoView`, shader de gradiente por zonas precalculado en `onSizeChanged` y eliminación de llamadas al despachador dentro de `onDraw()`.
 - **Deduplicación en `ViewFrameScheduler`:** Deduplica `pendingDeadline` para evitar reprogramar callbacks ya encolados en el mismo frame de pantalla.
-- **Optimización en salpicaderos:** Supresión del throttle redundante de 25 ms, unificación de efectos visuales en `HomePerformanceDashboardController.applyVisualEffects(neon, metal)`, estado reactivo `C4FapProbe.latestReading` observado en `HomeActivity` hacia la tarjeta OBD+FAP de Performance, y limpieza de cachés en `HomeCruisePanelController.unbind()`.
+- **Optimización en salpicaderos:** Supresión del throttle redundante de 25 ms, unificación de efectos visuales en `HomePerformanceDashboardController.applyVisualEffects(neon, metal)`, fusión pura y uniforme de telemetría CAN/OBD en `HomePerformanceDashboardController.mergePerformanceTelemetry` (formateando `0` RPM como `--` y conservando `rpmBorderColor`), estado reactivo `C4FapProbe.latestReading` observado únicamente con Performance activo hacia su tarjeta FAP, aislamiento de `ObdDashboardTelemetry.observe` en `obdObserverJob` controlado por `obdActiveState`, y limpieza de cachés en `HomeCruisePanelController.unbind()`.
 
 ### 🔌 Arquitectura OBD2, GATT BLE y Sockets SPP
 - **Transacciones seguras BLE:** Sincronización con `Mutex`, verificación obligatoria de descriptor CCCD (`0x2902`) en características RX/TX y descarte de notificaciones no suscritas o callbacks tardíos en `BleObdTransport`.
@@ -106,7 +109,7 @@ versionCode: 60
 
 ### ⚙️ Ciclo de Vida en Ajustes, SAF y Gestión de Memoria
 - **Fijación de ficheros diagnósticos (*pinned files*):** `DiagnosticLogStorage` (`allocatePinned`/`withPinnedSource`/`deleteUnlessPinned` y `preserveFileName` en `pruneOldLogs`) ancla y preserva los archivos activos durante exportaciones SAF/USB para impedir que podas automáticas los borren en mitad de o tras una transferencia.
-- **Durabilidad física con `fsync` y fallback `ATOMIC_MOVE` en API 28:** `DiagnosticLogStorage.exportLegacy` y `writeDiagnosticCopy` sincronizan descriptores a disco (`fd.sync()`) antes de validar bytes para evitar archivos truncados tras cortes `ACC_OFF` o extracción de USB; degradación elegante a `REPLACE_EXISTING` si el sistema de archivos FUSE/sdcardfs rechaza `AtomicMoveNotSupportedException`.
+- **Durabilidad física con `fsync` y fallback `ATOMIC_MOVE` en API 28:** `DiagnosticLogStorage.exportLegacy` sincroniza el archivo temporal de Descargas con `fd.sync()` antes de validar bytes. En SAF y MediaStore el proveedor controla la persistencia. La sincronización del descriptor se intenta cuando el proveedor lo expone como archivo; degradación elegante a `REPLACE_EXISTING` si el sistema de archivos FUSE/sdcardfs rechaza `AtomicMoveNotSupportedException`.
 - **Retención balanceada de rendimiento en API 28:** Poda automática de informes `performance_*.txt` en la carpeta pública de descargas (límite de 10 archivos preservando el actual) evitando el crecimiento descontrolado en eMMC.
 - **Sincronización y persistencia atómica en diarios de rendimiento:** `PerformanceRuntimeJournal` previene carreras entre muestreadores y exportadores con `@Synchronized`; `FrameMetricsLogger` fija archivos temporales con pines de retención antes de exportar, haciéndolo inmune a reinicios o saltos hacia atrás del reloj RTC.
 - **Protección de permisos y transiciones atómicas:** `HomeDockController` canaliza la detención de rendimiento a través del flujo de permisos unificado; `DiagnosticRecordingTransitions` cancela limpiamente su estado ocupado ante excepciones o destrucción de actividades (`cancelIfAwaitingPermission`), previniendo bloqueos permanentes de interfaz.
@@ -138,6 +141,6 @@ versionCode: 60
 
 ## 🧪 Validación y Pruebas
 
-- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.113 pruebas en 549 ficheros (0 fallos, 0 errores, 0 omitidas).**
+- **Pruebas unitarias (`testDebugUnitTest`):** **BUILD SUCCESSFUL — 3.109 pruebas en 543 ficheros (0 fallos, 0 errores, 0 omitidas).**
 - **Pruebas instrumentadas en emulador (`connectedDebugAndroidTest`, AVD `RADIO_C4` Android 9 / API 28):** **695 pruebas ejecutadas (0 fallos, 0 errores, 0 omitidas)** en la ejecución previa a la auditoría visual de Ajustes y a las mejoras finales de tacómetro, salpicadero, pantallas secundarias y Spotify (compilación `compileDebugAndroidTestKotlin` verificada; reejecución en emulador pendiente).
 - **Validación en hardware:** Las pruebas automatizadas no sustituyen la comprobación en el autorradio físico; el comportamiento de ciclos STR de la MCU, audio OEM y adaptadores OBD reales requieren validación final en vehículo.

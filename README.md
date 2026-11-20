@@ -165,7 +165,7 @@ El diseño de la interfaz adopta los principios de claridad y baja distracción 
 | **Bus CAN Nativo** | **Soportado** | Decodificador CAN compatible con emisión estructurada. |
 | **Servicios de Cartografía** | **Soportado** | Google Maps SDK con soporte de estilos vectoriales personalizados diurnos/nocturnos. |
 | **Posicionamiento GNSS** | **Nativo** | Fusión sensorial satelital con auto-recuperación de proveedores y filtro EMA. |
-| **Telemetría Torque / OBD-II**| **Opcional** | Conexión con adaptadores ELM327 (Bluetooth/USB) para parámetros de motor. |
+| **Telemetría OBD-II directa** | **Opcional** | Conexión directa con adaptadores ELM327 (Bluetooth Classic / BLE) para parámetros de motor en vivo. |
 
 ---
 
