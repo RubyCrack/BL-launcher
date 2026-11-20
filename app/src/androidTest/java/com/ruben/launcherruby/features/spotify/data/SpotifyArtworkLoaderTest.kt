@@ -108,6 +108,16 @@ class SpotifyArtworkLoaderTest {
         } finally { owned.forEach { if (!it.isRecycled) it.recycle() } }
     }
 
+    @Test fun invalidProfileOrNonPositiveSizeReturnsNullWithoutNetworkRequest() = runBlocking {
+        val transport = Transport(image(16, 16))
+        val loader = SpotifyArtworkLoader(context, transport)
+        assertNull(loader.load("UNKNOWN", 1L, URL, 128))
+        assertNull(loader.load("", 1L, URL, 128))
+        assertNull(loader.load("PAPA", 1L, URL, 0))
+        assertNull(loader.load("PAPA", 1L, URL, -64))
+        assertTrue(transport.requests.isEmpty())
+    }
+
     private fun image(width: Int, height: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
         return try { ByteArrayOutputStream().use { stream ->

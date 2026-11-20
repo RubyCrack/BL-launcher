@@ -37,13 +37,18 @@ internal class SpotifyLoopbackCallbackServer(
                     withContext(callbackDispatcher) {
                         try {
                             currentCoroutineContext().ensureActive()
-                            val server = ServerSocket().apply {
-                                reuseAddress = true
-                                bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2)
-                            }
+                            val server = ServerSocket()
+                            server.reuseAddress = true
                             listener = server
                             if (closed || !coroutineContext.isActive) {
                                 server.close()
+                                currentCoroutineContext().ensureActive()
+                                return@withContext SpotifyCallbackResult.Expired
+                            }
+                            server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2)
+                            if (closed || !coroutineContext.isActive) {
+                                server.close()
+                                currentCoroutineContext().ensureActive()
                                 return@withContext SpotifyCallbackResult.Expired
                             }
                             boundPort = server.localPort
@@ -73,6 +78,8 @@ internal class SpotifyLoopbackCallbackServer(
                             }
                             SpotifyCallbackResult.Expired
                         } catch (_: BindException) {
+                            currentCoroutineContext().ensureActive()
+                            if (closed) return@withContext SpotifyCallbackResult.Expired
                             throw SpotifyRequestException(SpotifyFailure.PORT_IN_USE)
                         } catch (_: Exception) {
                             currentCoroutineContext().ensureActive()

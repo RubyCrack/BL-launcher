@@ -51,6 +51,13 @@ internal class SpotifyAccountRepository(
         invalidated(profileId)
         withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
     }
+    private suspend fun disconnectIfGeneration(profileId: String, expectedGeneration: Long) {
+        val owner = account(profileId)
+        if (!owner.generation.compareAndSet(expectedGeneration, expectedGeneration + 1)) return
+        owner.retryAt.set(Long.MIN_VALUE)
+        invalidated(profileId)
+        withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
+    }
     suspend fun canControlPlayback(profileId: String): Boolean = account(profileId).writes.withLock {
         store.read(profileId)?.grantedScopes?.contains(SpotifyConfig.PLAYBACK_SCOPE) == true
     }
@@ -89,7 +96,7 @@ internal class SpotifyAccountRepository(
         } catch (failure: SpotifyRequestException) {
             checkGeneration(owner, generation)
             rememberCooldown(owner, failure)
-            if (hadCredentials && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) disconnect(profileId)
+            if (hadCredentials && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) disconnectIfGeneration(profileId, generation)
             throw failure
         }
     }

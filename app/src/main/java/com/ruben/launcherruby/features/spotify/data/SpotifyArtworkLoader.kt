@@ -60,7 +60,7 @@ internal class SpotifyArtworkLoader(
         }
         synchronized(lock) { memory.get(key)?.let { return@withContext it } }
         try {
-            if (callFactory == null && synchronized(lock) { purgeDisk }) {
+            if (callFactory == null) {
                 diskPurge.withLock {
                     if (synchronized(lock) { purgeDisk.also { purgeDisk = false } }) {
                         try {

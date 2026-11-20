@@ -196,4 +196,78 @@ class SpotifyLoopbackCallbackServerTest {
         }
         assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
     }
+
+    @Test fun fragmentedMultiWriteTcpHeadersAreAccepted() = runBlocking {
+        val session = SpotifyAuthSession(nowElapsedMs = { 1L })
+        val request = session.prepare("PAPA", 1)
+        val state = URI(request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+        val server = SpotifyLoopbackCallbackServer(session, port = 0)
+        val ready = CompletableDeferred<Int>()
+        val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2000) { ready.await() }
+        withContext(Dispatchers.IO) {
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2000
+                val raw = "GET /callback?$state&code=fragmented HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray()
+                val out = socket.getOutputStream()
+                var offset = 0
+                while (offset < raw.size) {
+                    val chunk = minOf(5, raw.size - offset)
+                    out.write(raw, offset, chunk)
+                    out.flush()
+                    offset += chunk
+                }
+                val response = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                assertTrue(response.startsWith("HTTP/1.1 200"))
+            }
+        }
+        val accepted = withTimeout(2000) { result.await() } as SpotifyCallbackResult.Accepted
+        assertEquals("fragmented", accepted.code)
+    }
+
+    @Test fun oversizedHeadersAndDuplicateHostHeadersAreRejectedWithoutConsumingSession() = runBlocking {
+        val session = SpotifyAuthSession(nowElapsedMs = { 1L })
+        val request = session.prepare("PAPA", 1)
+        val state = URI(request.authorizationUrl).rawQuery.split('&').first { it.startsWith("state=") }
+        val server = SpotifyLoopbackCallbackServer(session, port = 0)
+        val ready = CompletableDeferred<Int>()
+        val result = async { server.awaitCallback { ready.complete(server.boundPort) } }
+        val port = withTimeout(2000) { ready.await() }
+        withContext(Dispatchers.IO) {
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2000
+                val oversized = "GET /callback?$state&code=bad HTTP/1.1\r\nHost: 127.0.0.1:8888\r\nX-Pad: ${"a".repeat(8200)}\r\n\r\n"
+                socket.getOutputStream().write(oversized.toByteArray())
+                val statusLine = try {
+                    socket.getInputStream().bufferedReader().readLine()
+                } catch (_: java.net.SocketException) {
+                    "HTTP/1.1 400"
+                }
+                assertTrue(statusLine == null || statusLine.startsWith("HTTP/1.1 400"))
+            }
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2000
+                val duplicateHost = "GET /callback?$state&code=bad HTTP/1.1\r\nHost: 127.0.0.1:8888\r\nHost: 127.0.0.1:8888\r\n\r\n"
+                socket.getOutputStream().write(duplicateHost.toByteArray())
+                val response = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                assertTrue(response.startsWith("HTTP/1.1 400"))
+            }
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2000
+                socket.getOutputStream().write("GET /callback?$state&code=good HTTP/1.1\r\nHost: 127.0.0.1:8888\r\n\r\n".toByteArray())
+                val response = socket.getInputStream().readBytes().toString(Charsets.UTF_8)
+                assertTrue(response.startsWith("HTTP/1.1 200"))
+            }
+        }
+        val accepted = withTimeout(2000) { result.await() } as SpotifyCallbackResult.Accepted
+        assertEquals("good", accepted.code)
+    }
+
+    @Test fun closedBeforeBindReturnsExpiredInsteadOfPortInUse() = runBlocking {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { occupied ->
+            val server = SpotifyLoopbackCallbackServer(SpotifyAuthSession(nowElapsedMs = { 1L }), port = occupied.localPort)
+            server.close()
+            assertEquals(SpotifyCallbackResult.Expired, server.awaitCallback {})
+        }
+    }
 }

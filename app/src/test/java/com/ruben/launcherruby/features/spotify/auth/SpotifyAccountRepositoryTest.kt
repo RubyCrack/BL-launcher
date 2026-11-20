@@ -240,6 +240,36 @@ class SpotifyAccountRepositoryTest {
         assertEquals(0L, repo.generation("PAPA"))
     }
 
+    @Test fun concurrentUnauthorizedCallsIncrementGenerationOnce() = runTest {
+        val store = Store().apply { values["PAPA"] = credentials(expires = 1_000_000) }
+        val probeGate = CompletableDeferred<Unit>()
+        var invalidated = 0
+        val gateway = object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted) = error("unexpected")
+            override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials =
+                throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+            override suspend fun profile(accessToken: String) = error("unexpected")
+            override suspend fun probe(accessToken: String): SpotifyPlaybackProbe {
+                probeGate.await()
+                throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+            }
+        }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 }, onInvalidated = { invalidated++ })
+        assertEquals(0L, repo.generation("PAPA"))
+        val first = async { runCatching { repo.probe("PAPA") } }
+        val second = async { runCatching { repo.probe("PAPA") } }
+        yield()
+        probeGate.complete(Unit)
+        val firstFailure = first.await().exceptionOrNull()
+        val secondFailure = second.await().exceptionOrNull()
+        assertEquals(SpotifyFailure.RECONNECT_REQUIRED, (firstFailure as SpotifyRequestException).failure)
+        assertTrue(secondFailure is CancellationException || (secondFailure as? SpotifyRequestException)?.failure == SpotifyFailure.RECONNECT_REQUIRED)
+        assertEquals(1L, repo.generation("PAPA"))
+        assertEquals(1, invalidated)
+        assertEquals(1, store.clears)
+        assertNull(store.values["PAPA"])
+    }
+
     private suspend fun requestFailure(operation: suspend () -> Any?): SpotifyRequestException {
         try { operation(); fail("request should fail") }
         catch (failure: SpotifyRequestException) { return failure }
