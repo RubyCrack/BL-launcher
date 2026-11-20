@@ -1,12 +1,15 @@
 package com.ruben.launcherruby.features.maps.radar
 
 import com.ruben.launcherruby.core.time.ClockSanity
+import com.ruben.launcherruby.features.maps.GeoMath
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -46,13 +49,17 @@ internal class RadarCacheStore(
     private val temporaryFile = File(directory, TEMPORARY_FILE_NAME)
     private val recoveryFile = File(directory, RECOVERY_FILE_NAME)
     private val recoveryStagingFile = File(directory, "$RECOVERY_FILE_NAME.tmp")
+    private val recentAnchors = synchronized(storageLock) {
+        val path = directory.toPath().toAbsolutePath().normalize()
+        recentAnchorsByDirectory.getOrPut(path) { ArrayDeque(MAX_ZONES) }
+    }
 
     override fun findNearest(
         latitude: Double,
         longitude: Double,
         nowWallMs: Long
     ): RadarCacheHit? = synchronized(storageLock) {
-        if (!isValidCoordinate(latitude, longitude)) return@synchronized null
+        if (!GeoMath.isValidCoordinate(latitude, longitude)) return@synchronized null
         val zones = loadRecoverable()
 
         var nearestIndex = -1
@@ -73,11 +80,7 @@ internal class RadarCacheStore(
         if (nearestIndex < 0 || nearestDistanceM > ELIGIBILITY_DISTANCE_M) return@synchronized null
 
         val zone = zones[nearestIndex]
-        if (nearestIndex > 0) {
-            val promoted = zones.toMutableList()
-            promoted.add(0, promoted.removeAt(nearestIndex))
-            persist(promoted)
-        }
+        recordHitInMemory(zone.anchorLatitude, zone.anchorLongitude)
         RadarCacheHit(
             zone = zone,
             distanceMeters = nearestDistanceM,
@@ -86,21 +89,56 @@ internal class RadarCacheStore(
     }
 
     override fun put(zone: RadarCacheZone): Boolean = synchronized(storageLock) {
-        if (!isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude)) return@synchronized false
+        if (!GeoMath.isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude)) return@synchronized false
         val boundedZone = zone.copy(records = zone.records.take(MAX_RECORDS_PER_ZONE))
         if (boundedZone.records.any { !isValidRecord(it) }) return@synchronized false
 
         val zones = loadRecoverable()
-        val retained = zones.filterNot { existing ->
-            radarDistanceMeters(
-                zone.anchorLatitude,
-                zone.anchorLongitude,
-                existing.anchorLatitude,
-                existing.anchorLongitude
-            ) <= ANCHOR_IDENTITY_DISTANCE_M
+        val retained = orderRetainedByRecency(
+            zones.filterNot { existing ->
+                radarDistanceMeters(
+                    zone.anchorLatitude,
+                    zone.anchorLongitude,
+                    existing.anchorLatitude,
+                    existing.anchorLongitude
+                ) <= ANCHOR_IDENTITY_DISTANCE_M
+            }
+        )
+        var candidate = (listOf(boundedZone) + retained).take(MAX_ZONES)
+        var bytes = RadarCacheJson.encode(candidate).toByteArray(StandardCharsets.UTF_8)
+        while (bytes.size > MAX_CACHE_FILE_BYTES && candidate.size > 1) {
+            candidate = candidate.dropLast(1)
+            bytes = RadarCacheJson.encode(candidate).toByteArray(StandardCharsets.UTF_8)
         }
-        val updated = (listOf(boundedZone) + retained).take(MAX_ZONES)
-        persist(updated)
+        if (bytes.size > MAX_CACHE_FILE_BYTES) return@synchronized false
+        persist(bytes).also { persisted ->
+            if (persisted) recordHitInMemory(boundedZone.anchorLatitude, boundedZone.anchorLongitude)
+        }
+    }
+
+    private fun recordHitInMemory(latitude: Double, longitude: Double) {
+        val key = latitude to longitude
+        recentAnchors.remove(key)
+        recentAnchors.addFirst(key)
+        while (recentAnchors.size > MAX_ZONES) recentAnchors.removeLast()
+    }
+
+    private fun orderRetainedByRecency(retained: List<RadarCacheZone>): List<RadarCacheZone> {
+        if (recentAnchors.isEmpty() || retained.size <= 1) return retained
+        val ordered = ArrayList<RadarCacheZone>(retained.size)
+        val remaining = retained.toMutableList()
+        for ((anchorLat, anchorLng) in recentAnchors) {
+            val iterator = remaining.iterator()
+            while (iterator.hasNext()) {
+                val zone = iterator.next()
+                if (zone.anchorLatitude == anchorLat && zone.anchorLongitude == anchorLng) {
+                    ordered += zone
+                    iterator.remove()
+                }
+            }
+        }
+        ordered.addAll(remaining)
+        return ordered
     }
 
     private fun loadRecoverable(): List<RadarCacheZone> {
@@ -113,6 +151,7 @@ internal class RadarCacheStore(
 
         decode(temporaryFile)?.let { decoded ->
             if (moveReplace(temporaryFile, primaryFile)) {
+                syncDirectory()
                 deleteQuietly(recoveryFile)
             }
             deleteQuietly(recoveryStagingFile)
@@ -128,8 +167,7 @@ internal class RadarCacheStore(
         return emptyList()
     }
 
-    private fun persist(candidate: List<RadarCacheZone>): Boolean {
-        val bytes = RadarCacheJson.encode(candidate).toByteArray(StandardCharsets.UTF_8)
+    private fun persist(bytes: ByteArray): Boolean {
         if (bytes.size > MAX_CACHE_FILE_BYTES) return false
         if (!directory.exists() && !directory.mkdirs()) return false
 
@@ -139,16 +177,12 @@ internal class RadarCacheStore(
                 output.write(bytes)
                 output.fd.sync()
             }
-            if (decode(temporaryFile) != candidate) return@runCatching false
             if (!prepareRecovery()) return@runCatching false
             if (!moveReplace(temporaryFile, primaryFile)) {
                 restoreRecovery()
                 return@runCatching false
             }
-            if (decode(primaryFile) != candidate) {
-                restoreRecovery()
-                return@runCatching false
-            }
+            syncDirectory()
             deleteQuietly(recoveryFile)
             deleteQuietly(recoveryStagingFile)
             true
@@ -177,15 +211,23 @@ internal class RadarCacheStore(
 
     private fun restoreRecovery() {
         if (!recoveryFile.isFile) return
-        runCatching {
+        val moved = runCatching {
             Files.copy(
                 recoveryFile.toPath(),
                 temporaryFile.toPath(),
                 StandardCopyOption.REPLACE_EXISTING
             )
+            FileOutputStream(temporaryFile, true).use { it.fd.sync() }
             moveReplace(temporaryFile, primaryFile)
-        }
+        }.getOrDefault(false)
+        if (moved) syncDirectory()
         if (decode(primaryFile) != null) deleteQuietly(recoveryFile)
+    }
+
+    private fun syncDirectory() {
+        runCatching {
+            FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        }
     }
 
     private fun decode(file: File): List<RadarCacheZone>? {
@@ -240,6 +282,8 @@ internal class RadarCacheStore(
     companion object {
         // Home instances share the primary, staging and recovery files.
         private val storageLock = Any()
+        // Home recreation shares recency without writing to eMMC on cache hits.
+        private val recentAnchorsByDirectory = mutableMapOf<java.nio.file.Path, ArrayDeque<Pair<Double, Double>>>()
         const val CACHE_FILE_NAME = "radar_cache.json"
         const val TEMPORARY_FILE_NAME = "$CACHE_FILE_NAME.tmp"
         const val RECOVERY_FILE_NAME = "$CACHE_FILE_NAME.recovery"
@@ -252,12 +296,8 @@ internal class RadarCacheStore(
         private const val MAX_ZONES = 4
         private const val MAX_RECORDS_PER_ZONE = 2_000
         private const val MAX_TITLE_CHARS = 256
-        private fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
-            latitude.isFinite() && longitude.isFinite() &&
-                latitude in -90.0..90.0 && longitude in -180.0..180.0
-
         private fun isValidRecord(record: RadarRecord): Boolean =
-            isValidCoordinate(record.latitude, record.longitude) &&
+            GeoMath.isValidCoordinate(record.latitude, record.longitude) &&
                 record.title.length <= MAX_TITLE_CHARS
 
     }
@@ -402,7 +442,7 @@ internal class RadarCacheStore(
                     fetchedAtWallMs = fetchedAtWallMs,
                     records = requireNotNull(records)
                 )
-                check(hasFetchedAt && isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude))
+                check(hasFetchedAt && GeoMath.isValidCoordinate(zone.anchorLatitude, zone.anchorLongitude))
                 return zone
             }
 

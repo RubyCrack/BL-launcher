@@ -89,6 +89,27 @@ class MapRadarOverlayPauseTest {
         } finally { instrumentation.runOnMainSync { fixture?.close() } }
     }
 
+    @Test fun lowMemoryKeepsPendingBatchesWhileTheMapIsVisible() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val fixture = PublicationFixture()
+            try {
+                val records = (1L..15L).map(fixture::record)
+                fixture.coordinator.updateLocation(fixture.location)
+                fixture.coordinator.updateRecords(records)
+                fixture.coordinator.attachMap(fixture.map)
+                fixture.coordinator.resume()
+                fixture.runBatch(fixture.pending.first())
+                assertEquals(5, fixture.addedTitles.size)
+
+                fixture.coordinator.onLowMemory()
+                fixture.coordinator.updateRecords(records)
+                fixture.drainBatches()
+
+                assertEquals(records.map { it.title }, fixture.addedTitles)
+            } finally { fixture.close() }
+        }
+    }
+
     /** Only SDK delegates and dispatch timing are replaced; diff, queues and pause are real. */
     private class PublicationFixture {
         val overlay = RadarOverlayManager(InstrumentationRegistry.getInstrumentation().targetContext)

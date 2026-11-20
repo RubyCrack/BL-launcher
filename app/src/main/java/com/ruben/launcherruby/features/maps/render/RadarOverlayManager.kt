@@ -19,6 +19,7 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
+import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.ui.common.FrameIntervalGate
 import kotlinx.coroutines.*
 import java.lang.ref.WeakReference
@@ -224,21 +225,33 @@ class RadarOverlayManager(private val context: Context) {
         for (update in updates) {
             val record = update.record
             val markerInfo = marcadores[record.id] ?: continue
+            var updated = true
             if (update.positionChanged) {
                 val position = LatLng(record.latitude, record.longitude)
-                markerInfo.marker.position = position
-                markerInfo.pos = position
-                if (currentRippleRadarId == record.id) rippleCircle?.center = position
+                if (runGms("marker.position") { markerInfo.marker.position = position } != null) {
+                    markerInfo.pos = position
+                    if (currentRippleRadarId == record.id) {
+                        rippleCircle?.let { circle -> runGms("circle.center") { circle.center = position } }
+                    }
+                } else {
+                    updated = false
+                }
             }
-            if (update.titleChanged) markerInfo.marker.title = record.title
-            markerInfo.record = record
+            if (update.titleChanged) {
+                if (runGms("marker.title") { markerInfo.marker.title = record.title } == null) {
+                    updated = false
+                }
+            }
+            if (updated) markerInfo.record = record
         }
     }
 
     private fun eliminarObsoletos(idsToRemove: List<Long>) {
         clearRadarRippleIfRemoved(currentRippleRadarId, idsToRemove, ::clearRadarRipple)
         for (id in idsToRemove) {
-            marcadores.remove(id)?.marker?.remove()
+            marcadores.remove(id)?.let { info ->
+                runGms("marker.remove") { info.marker.remove() }
+            }
         }
     }
 
@@ -253,6 +266,24 @@ class RadarOverlayManager(private val context: Context) {
         cancelarPendientes()
         attachedMap = null
         latestRecords = emptyList()
+    }
+
+    @JvmOverloads
+    fun onLowMemory(clearMarkers: Boolean = false) {
+        if (liberado.get()) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { onLowMemory(clearMarkers) }
+            return
+        }
+        runCatching { clearRadarRipple() }.onFailure { recordGmsError("clearRipple", it) }
+        if (clearMarkers) {
+            pausePublications()
+            val markersToRemove = marcadores.values.toList()
+            marcadores.clear()
+            markersToRemove.forEach { info ->
+                runGms("marker.remove") { info.marker.remove() }
+            }
+        }
     }
 
     /** Elimina marcadores, callbacks y animaciones sin destruir el manager. */
@@ -289,15 +320,17 @@ class RadarOverlayManager(private val context: Context) {
             for (info in infos) {
                 if (info.id in marcadores) continue
                 val position = LatLng(info.latitude, info.longitude)
-                map.addMarker(
-                    MarkerOptions()
-                        .position(position)
-                        .icon(iconoLocal)
-                        .title(info.title)
-                        .anchor(0.5f, 0.5f)
-                        .zIndex(10f)
-                        .flat(false)
-                )?.let { marker ->
+                runGms("addMarker") {
+                    map.addMarker(
+                        MarkerOptions()
+                            .position(position)
+                            .icon(iconoLocal)
+                            .title(info.title)
+                            .anchor(0.5f, 0.5f)
+                            .zIndex(10f)
+                            .flat(false)
+                    )
+                }?.let { marker ->
                     marcadores[info.id] = InfoMarcador(marker, info, position)
                 }
             }
@@ -369,8 +402,9 @@ class RadarOverlayManager(private val context: Context) {
         if (currentRippleRadarId == nearestId && rippleCircle != null) return
 
         clearRadarRipple()
+        val circle = createRippleCircle(map, position) ?: return
         currentRippleRadarId = nearestId
-        rippleCircle = createRippleCircle(map, position)
+        rippleCircle = circle
         startRippleAnimator()
     }
 
@@ -392,15 +426,17 @@ class RadarOverlayManager(private val context: Context) {
         )?.let { throw it }
     }
 
-    private fun createRippleCircle(map: GoogleMap, position: LatLng): Circle =
-        map.addCircle(
-            CircleOptions()
-                .center(position)
-                .radius(0.0)
-                .strokeWidth(0f)
-                .fillColor(0x66EE3B30) // Rojo transparente
-                .zIndex(9f)
-        )
+    private fun createRippleCircle(map: GoogleMap, position: LatLng): Circle? =
+        runGms("addCircle") {
+            map.addCircle(
+                CircleOptions()
+                    .center(position)
+                    .radius(0.0)
+                    .strokeWidth(0f)
+                    .fillColor(0x66EE3B30) // Rojo transparente
+                    .zIndex(9f)
+            )
+        }
 
     private fun startRippleAnimator() {
         workDiagnostics?.update(rippleActive = true)
@@ -416,9 +452,15 @@ class RadarOverlayManager(private val context: Context) {
                 if (!rippleFrameGate.shouldRun(SystemClock.uptimeMillis())) return@addUpdateListener
                 val fraction = anim.animatedFraction
                 rippleCircle?.let { circle ->
-                    circle.radius = (fraction * 150.0) // Crece hasta 150 metros
-                    circle.fillColor = Color.argb(((1f - fraction) * 100).toInt(), 238, 59, 48)
-                    workDiagnostics?.record(MapWorkEvent.RIPPLE_FRAME)
+                    val updated = runGms("circle.update") {
+                        circle.radius = (fraction * 150.0) // Crece hasta 150 metros
+                        circle.fillColor = Color.argb(((1f - fraction) * 100).toInt(), 238, 59, 48)
+                    } != null
+                    if (updated) {
+                        workDiagnostics?.record(MapWorkEvent.RIPPLE_FRAME)
+                    } else {
+                        runCatching { clearRadarRipple() }.onFailure { recordGmsError("clearRipple", it) }
+                    }
                 }
             }
             start()
@@ -438,7 +480,9 @@ class RadarOverlayManager(private val context: Context) {
                         return@withContext
                     }
                     val descriptor = decoded?.let {
-                        runCatching { BitmapDescriptorFactory.fromBitmap(it) }.getOrNull()
+                        runCatching { BitmapDescriptorFactory.fromBitmap(it) }
+                            .onFailure { error -> recordGmsError("fromBitmap", error) }
+                            .getOrNull()
                     }
                     if (descriptor != null) {
                         bitmapIcono = requireNotNull(decoded)
@@ -446,12 +490,28 @@ class RadarOverlayManager(private val context: Context) {
                     } else {
                         decoded?.recycle()
                         // Keep radar markers available if the custom resource cannot be decoded.
-                        icono = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
+                        icono = runCatching {
+                            BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
+                        }.onFailure { recordGmsError("defaultMarker", it) }.getOrNull()
                     }
                     attachedMap?.get()?.let { map -> aplicarDiffEnMain(map, latestRecords) }
                 }
             }
         }
+    }
+
+    private inline fun <T> runGms(operation: String, block: () -> T): T? =
+        try {
+            block()
+        } catch (error: RuntimeException) {
+            recordGmsError(operation, error)
+            null
+        }
+
+    private fun recordGmsError(operation: String, error: Throwable) {
+        val detail = "RadarOverlayManager $operation: ${error.javaClass.simpleName}"
+        runCatching { MapDiagnostics.markError(detail) }
+        runCatching { Log.w(TAG, detail, error) }
     }
 
     private fun decodeRadarIcon(): Bitmap? = runCatching {

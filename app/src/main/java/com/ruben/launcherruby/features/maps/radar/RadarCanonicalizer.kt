@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps.radar
 
+import com.ruben.launcherruby.features.maps.GeoMath
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
@@ -129,10 +130,7 @@ internal class RadarCanonicalizer {
         title.trim().ifEmpty { GENERIC_TITLE }
 
     private fun hasValidCoordinates(record: RadarRecord): Boolean =
-        record.latitude.isFinite() &&
-            record.longitude.isFinite() &&
-            record.latitude in MIN_LATITUDE..MAX_LATITUDE &&
-            record.longitude in MIN_LONGITUDE..MAX_LONGITUDE
+        GeoMath.isValidCoordinate(record.latitude, record.longitude)
 
     private data class SpatialCell(val x: Int, val y: Int, val z: Int)
 
@@ -168,10 +166,6 @@ internal class RadarCanonicalizer {
         const val MAX_RECORDS = 2_000
         const val COLLAPSE_DISTANCE_M = 25.0
         const val EARTH_RADIUS_M = 6_371_000.0
-        const val MIN_LATITUDE = -90.0
-        const val MAX_LATITUDE = 90.0
-        const val MIN_LONGITUDE = -180.0
-        const val MAX_LONGITUDE = 180.0
         const val GENERIC_TITLE = "Radar"
         val SPEED_LIMIT_PATTERN = Regex("""(?:^|\s)(\d+(?:\.\d+)?)\s*km/h\b""", RegexOption.IGNORE_CASE)
         val MAX_CHORD_DISTANCE_SQUARED =

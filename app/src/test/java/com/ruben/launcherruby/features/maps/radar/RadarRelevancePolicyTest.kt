@@ -149,6 +149,31 @@ class RadarRelevancePolicyTest {
         )
     }
 
+    @Test
+    fun `bounding box pre-filter skips far-away radars while preserving in-range and high-latitude selections`() {
+        val farRecords = listOf(
+            RadarRecord(1L, 1.0, 0.0, "Far north"),
+            RadarRecord(2L, 0.0, 1.0, "Far east"),
+            RadarRecord(3L, -0.06, 0.0, "Outside lat box"),
+            RadarRecord(4L, 0.0, 0.09, "Outside lng box")
+        )
+        assertNull(policy.select(origin, null, 0f, farRecords))
+
+        val inRange = radarNorth(5L, 4_999.0)
+        assertEquals(5L, policy.select(origin, null, 0f, farRecords + inRange)?.record?.id)
+
+        // At 60 deg north, 4,900 m east is ~0.088 deg longitude (> 0.08 deg) and must still be selected.
+        val highLatOrigin = GeoCoordinate(60.0, 0.0)
+        val highLatEastDelta = Math.toDegrees(4_900.0 / (EARTH_RADIUS_M * kotlin.math.cos(Math.toRadians(60.0))))
+        val highLatEastRadar = RadarRecord(6L, 60.0, highLatEastDelta, "Oslo East")
+        assertEquals(6L, policy.select(highLatOrigin, null, 0f, listOf(highLatEastRadar))?.record?.id)
+
+        // Antimeridian crossing: ~1.7 km apart across +-180 deg.
+        val antimeridianOrigin = GeoCoordinate(40.0, 179.99)
+        val acrossDateLine = RadarRecord(7L, 40.0, -179.99, "Date line")
+        assertEquals(7L, policy.select(antimeridianOrigin, null, 0f, listOf(acrossDateLine))?.record?.id)
+    }
+
     private fun radarNorth(id: Long, distanceM: Double): RadarRecord =
         radarAtLatitude(id, distanceM)
 

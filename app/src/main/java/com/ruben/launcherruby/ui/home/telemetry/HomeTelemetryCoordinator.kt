@@ -69,7 +69,7 @@ internal class HomeTelemetryCoordinator {
     private var budgetController: HomeThermalBudgetController? = null
     private var safetyController: HomeHmiSafetyController? = null
     private var radarPositionExpiryHandler: Handler? = null
-    private var radarPositionExpiryRunnable: Runnable? = null
+    private val radarPositionExpiryRunnable: Runnable = Runnable { expireRadarPosition() }
     var reverseActive: Boolean? = null
         private set
 
@@ -270,18 +270,15 @@ internal class HomeTelemetryCoordinator {
         val handler = radarPositionExpiryHandler ?: Handler(Looper.getMainLooper()).also {
             radarPositionExpiryHandler = it
         }
-        radarPositionExpiryRunnable?.let(handler::removeCallbacks)
-        val expiry = Runnable { expireRadarPosition() }
-        radarPositionExpiryRunnable = expiry
+        handler.removeCallbacks(radarPositionExpiryRunnable)
         // Only an accepted real position renews this deadline, never raw rejected fixes or predictions.
         val ageMs = SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000L
         val remainingMs = (GpsFixAdmissionGate.MAX_FIX_AGE_MS - ageMs).coerceAtLeast(0L)
-        handler.postDelayed(expiry, remainingMs + 1L)
+        handler.postDelayed(radarPositionExpiryRunnable, remainingMs + 1L)
     }
 
     private fun expireRadarPosition() {
-        radarPositionExpiryRunnable?.let { radarPositionExpiryHandler?.removeCallbacks(it) }
-        radarPositionExpiryRunnable = null
+        radarPositionExpiryHandler?.removeCallbacks(radarPositionExpiryRunnable)
         MapSafetyState.setRadarPositionFresh(false)
     }
 
@@ -297,8 +294,12 @@ internal class HomeTelemetryCoordinator {
         val revisionChanged = observedPowerRevision != state.powerRevision
         observedPowerRevision = state.powerRevision
         if (revisionChanged && powerAwake && state.powerAwake) {
-            BestEffortCleanupRunner.run({ output?.onPowerChanged?.invoke(false) },
-                { owner.mapPresentationController.manager?.pausar() }, ::pauseSensors)?.let {
+            BestEffortCleanupRunner.run(
+                { output?.onPowerChanged?.invoke(false) },
+                { radarRuntimeController?.onPowerChanged(false) },
+                { owner.mapPresentationController.manager?.pausar() },
+                ::pauseSensors
+            )?.let {
                 android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
             }
             powerAwake = false
@@ -307,12 +308,18 @@ internal class HomeTelemetryCoordinator {
             powerAwake = state.powerAwake
             val map = owner.mapPresentationController.manager
             if (!powerAwake) {
-                BestEffortCleanupRunner.run({ output?.onPowerChanged?.invoke(false) }, { map?.pausar() }, ::pauseSensors)?.let {
+                BestEffortCleanupRunner.run(
+                    { output?.onPowerChanged?.invoke(false) },
+                    { radarRuntimeController?.onPowerChanged(state.powerAwake) },
+                    { map?.pausar() },
+                    ::pauseSensors
+                )?.let {
                     android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
                 }
             } else {
                 BestEffortCleanupRunner.run(
                     { output?.onPowerChanged?.invoke(true) },
+                    { radarRuntimeController?.onPowerChanged(state.powerAwake) },
                     { owner.mapPresentationController.initializeIfSafe() },
                     {
                         if (map != null && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&

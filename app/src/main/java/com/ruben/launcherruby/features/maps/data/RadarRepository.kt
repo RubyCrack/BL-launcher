@@ -10,6 +10,7 @@ import okio.buffer
 import com.ruben.launcherruby.core.net.AndroidCertificateChainValidator
 import com.ruben.launcherruby.core.net.ClockTolerantTrustManager
 import com.ruben.launcherruby.core.time.ClockSanity
+import com.ruben.launcherruby.features.maps.GeoMath
 import com.ruben.launcherruby.features.maps.radar.RadarQuerySource
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -34,17 +35,12 @@ private val RADAR_QUERY_TEMPLATE = """
     out body;
 """.trimIndent()
 
-internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String {
-    val latitudeText = latitude.toString()
-    val longitudeText = longitude.toString()
-    return String.format(
+internal fun buildRadarOverpassQuery(latitude: Double, longitude: Double): String =
+    String.format(
         RADAR_QUERY_TEMPLATE,
-        latitudeText,
-        longitudeText,
-        latitudeText,
-        longitudeText
+        latitude.toString(),
+        longitude.toString()
     )
-}
 
 internal fun radarCoordinatesOrNull(
     latitude: Double,
@@ -52,11 +48,7 @@ internal fun radarCoordinatesOrNull(
     hasLatitude: Boolean,
     hasLongitude: Boolean
 ): Pair<Double, Double>? =
-    if (
-        hasLatitude && hasLongitude &&
-        latitude.isFinite() && longitude.isFinite() &&
-        latitude in -90.0..90.0 && longitude in -180.0..180.0
-    ) {
+    if (hasLatitude && hasLongitude && GeoMath.isValidCoordinate(latitude, longitude)) {
         latitude to longitude
     } else {
         null
@@ -330,9 +322,14 @@ class RadarRepository internal constructor(
         else -> id
     }
 
-    override fun cancelar() {
+    fun cancelar() = cancelar(preserveBackoff = false)
+
+    override fun cancelar(preserveBackoff: Boolean) {
+        val now = elapsedRealtimeMs()
         val request = synchronized(requestLock) {
-            siguienteIntentoPermitidoMs = 0L
+            if (!preserveBackoff || siguienteIntentoPermitidoMs <= now) {
+                siguienteIntentoPermitidoMs = 0L
+            }
             solicitudActiva.also { solicitudActiva = null }
         }
         request?.call?.cancel()

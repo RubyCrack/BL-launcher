@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.features.maps.radar
 
 import com.ruben.launcherruby.features.maps.GeoCoordinate
+import com.ruben.launcherruby.features.maps.GeoMath
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -20,12 +21,12 @@ internal class RadarRelevancePolicy {
         speedKmh: Float,
         records: Iterable<RadarRecord>
     ): RadarSelection? {
-        if (!origin.hasValidCoordinates()) return null
+        if (!GeoMath.isValidCoordinate(origin.latitude, origin.longitude)) return null
 
         val headingReliable = bearingDegrees?.isFinite() == true &&
             speedKmh.isFinite() &&
             speedKmh >= MIN_DIRECTIONAL_SPEED_KMH
-        val normalizedBearing = if (headingReliable) normalizeDegrees(requireNotNull(bearingDegrees)) else 0.0
+        val normalizedBearing = if (headingReliable) GeoMath.wrap360(requireNotNull(bearingDegrees)) else 0f
         val coneDegrees = if (speedKmh <= URBAN_SPEED_LIMIT_KMH) {
             URBAN_FORWARD_CONE_DEGREES
         } else {
@@ -34,6 +35,15 @@ internal class RadarRelevancePolicy {
         val originLatitudeRadians = Math.toRadians(origin.latitude)
         val originLatitudeSin = sin(originLatitudeRadians)
         val originLatitudeCos = cos(originLatitudeRadians)
+        val worstLatitudeRadians = Math.toRadians(
+            (kotlin.math.abs(origin.latitude) + MAX_BOUNDING_LAT_DELTA_DEG).coerceAtMost(90.0)
+        )
+        val minLatitudeCos = cos(worstLatitudeRadians)
+        val maxLngDeltaDeg = if (minLatitudeCos > 1e-4) {
+            (MAX_BOUNDING_LAT_DELTA_DEG / minLatitudeCos).coerceAtMost(180.0)
+        } else {
+            180.0
+        }
 
         var nearestRecord: RadarRecord? = null
         var nearestDistanceM = Double.POSITIVE_INFINITY
@@ -44,7 +54,12 @@ internal class RadarRelevancePolicy {
         var forwardScore = Double.POSITIVE_INFINITY
 
         for (record in records) {
-            if (!record.hasValidCoordinates()) continue
+            if (!GeoMath.isValidCoordinate(record.latitude, record.longitude)) continue
+            if (kotlin.math.abs(record.latitude - origin.latitude) > MAX_BOUNDING_LAT_DELTA_DEG) continue
+            var longitudeDeltaDeg = kotlin.math.abs(record.longitude - origin.longitude)
+            if (longitudeDeltaDeg > 180.0) longitudeDeltaDeg = FULL_CIRCLE_DEGREES - longitudeDeltaDeg
+            if (longitudeDeltaDeg > maxLngDeltaDeg) continue
+
             val targetLatitudeRadians = Math.toRadians(record.latitude)
             val longitudeDeltaRadians = Math.toRadians(record.longitude - origin.longitude)
             val latitudeDeltaRadians = targetLatitudeRadians - originLatitudeRadians
@@ -76,8 +91,10 @@ internal class RadarRelevancePolicy {
             val y = sin(longitudeDeltaRadians) * targetLatitudeCos
             val x = originLatitudeCos * targetLatitudeSin -
                 originLatitudeSin * targetLatitudeCos * cos(longitudeDeltaRadians)
-            val initialBearingDegrees = normalizeDegrees(Math.toDegrees(atan2(y, x)))
-            val angularDelta = angularDistanceDegrees(initialBearingDegrees, normalizedBearing)
+            val initialBearingDegrees = Math.toDegrees(atan2(y, x)).toFloat()
+            val angularDelta = kotlin.math.abs(
+                GeoMath.shortestAngleDelta(initialBearingDegrees, normalizedBearing)
+            ).toDouble()
             if (angularDelta <= coneDegrees) {
                 val angularPenalty = angularDelta / coneDegrees * MAX_ANGULAR_PENALTY_M
                 val score = distanceM + angularPenalty
@@ -119,34 +136,14 @@ internal class RadarRelevancePolicy {
         )
     }
 
-    private fun angularDistanceDegrees(first: Double, second: Double): Double {
-        val difference = kotlin.math.abs(normalizeDegrees(first) - normalizeDegrees(second))
-        return difference.coerceAtMost(FULL_CIRCLE_DEGREES - difference)
-    }
-
-    private fun normalizeDegrees(value: Float): Double = normalizeDegrees(value.toDouble())
-
-    private fun normalizeDegrees(value: Double): Double =
-        ((value % FULL_CIRCLE_DEGREES) + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
-
     private fun isWithinDistanceLimit(distanceMeters: Double, limitMeters: Double): Boolean =
         distanceMeters <= Math.nextUp(limitMeters)
-
-    private fun GeoCoordinate.hasValidCoordinates(): Boolean =
-        latitude.isFinite() &&
-            longitude.isFinite() &&
-            latitude in MIN_LATITUDE..MAX_LATITUDE &&
-            longitude in MIN_LONGITUDE..MAX_LONGITUDE
-
-    private fun RadarRecord.hasValidCoordinates(): Boolean =
-        latitude.isFinite() &&
-            longitude.isFinite() &&
-            latitude in MIN_LATITUDE..MAX_LATITUDE &&
-            longitude in MIN_LONGITUDE..MAX_LONGITUDE
 
     private companion object {
         const val EARTH_RADIUS_M = 6_371_000.0
         const val MAX_CANDIDATE_DISTANCE_M = 5_000.0
+        // 0.05 deg latitude (~5.56 km) comfortably exceeds MAX_CANDIDATE_DISTANCE_M.
+        const val MAX_BOUNDING_LAT_DELTA_DEG = 0.05
         const val FALLBACK_DISTANCE_M = 500.0
         const val MIN_DIRECTIONAL_SPEED_KMH = 10f
         const val URBAN_SPEED_LIMIT_KMH = 50f
@@ -154,9 +151,5 @@ internal class RadarRelevancePolicy {
         const val HIGHWAY_FORWARD_CONE_DEGREES = 35.0
         const val MAX_ANGULAR_PENALTY_M = 500.0
         const val FULL_CIRCLE_DEGREES = 360.0
-        const val MIN_LATITUDE = -90.0
-        const val MAX_LATITUDE = 90.0
-        const val MIN_LONGITUDE = -180.0
-        const val MAX_LONGITUDE = 180.0
     }
 }

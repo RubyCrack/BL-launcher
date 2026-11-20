@@ -16,7 +16,7 @@ internal interface RadarQuerySource {
         onError: (String) -> Unit,
     )
 
-    fun cancelar()
+    fun cancelar(preserveBackoff: Boolean)
 }
 
 /** Blocking cache boundary; callers must use it from their IO dispatcher. */

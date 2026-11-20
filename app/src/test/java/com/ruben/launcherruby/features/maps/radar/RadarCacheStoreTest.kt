@@ -57,6 +57,20 @@ class RadarCacheStoreTest {
     }
 
     @Test
+    fun hitFromAnotherStoreKeepsZoneDuringNextEvictionWithoutWritingOnRead() {
+        repeat(4) { index -> assertTrue(store.put(zone(latitude = index * 0.2, id = index + 1L))) }
+        val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
+        val before = primary.readText()
+        val other = RadarCacheStore(File(directory, "."))
+        assertNotNull(other.findNearest(0.0, 0.0, NOW_MS))
+        assertEquals(before, primary.readText())
+
+        assertTrue(store.put(zone(latitude = 0.8, id = 5L)))
+        assertNotNull(other.findNearest(0.0, 0.0, NOW_MS))
+        assertNull(other.findNearest(0.2, 0.0, NOW_MS))
+    }
+
+    @Test
     fun parallelStoresSerializeStagingAndKeepAllFourZones() {
         val executor = Executors.newFixedThreadPool(4)
         try {
@@ -290,6 +304,67 @@ class RadarCacheStoreTest {
         assertEquals(8L, requireNotNull(hit).zone.records.single().id)
         assertTrue(primary.isFile)
         assertFalse(recovery.exists())
+    }
+
+    @Test
+    fun findNearestDoesNotRewritePrimaryFileOnCacheHit() {
+        assertTrue(store.put(zone(latitude = 0.0, id = 1L)))
+        assertTrue(store.put(zone(latitude = 0.2, id = 2L)))
+        val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
+        assertTrue(primary.setLastModified(1_000L))
+
+        val hit = requireNotNull(store.findNearest(0.0, 0.0, NOW_MS))
+
+        assertEquals(1L, hit.zone.records.single().id)
+        assertEquals(1_000L, primary.lastModified())
+    }
+
+    @Test
+    fun putEvictsOldestZonesWhenCombinedPayloadExceedsFourMegabytes() {
+        val denseTitle = "\u0001".repeat(256)
+        fun denseZone(latitude: Double, idOffset: Long): RadarCacheZone =
+            RadarCacheZone(
+                anchorLatitude = latitude,
+                anchorLongitude = 0.0,
+                fetchedAtWallMs = NOW_MS,
+                records = (1L..1_000L).map { idx ->
+                    RadarRecord(
+                        id = idOffset + idx,
+                        latitude = latitude,
+                        longitude = 0.0,
+                        title = denseTitle
+                    )
+                }
+            )
+
+        assertTrue(store.put(denseZone(latitude = 0.0, idOffset = 0L)))
+        assertTrue(store.put(denseZone(latitude = 0.2, idOffset = 10_000L)))
+        assertNotNull(store.findNearest(0.0, 0.0, NOW_MS))
+        assertNotNull(store.findNearest(0.2, 0.0, NOW_MS))
+
+        assertTrue(store.put(denseZone(latitude = 0.4, idOffset = 20_000L)))
+
+        assertNull(store.findNearest(0.0, 0.0, NOW_MS))
+        assertNotNull(store.findNearest(0.2, 0.0, NOW_MS))
+        assertNotNull(store.findNearest(0.4, 0.0, NOW_MS))
+        assertTrue(File(directory, RadarCacheStore.CACHE_FILE_NAME).length() <= RadarCacheStore.MAX_CACHE_FILE_BYTES)
+    }
+
+    @Test
+    fun missingPrimaryWithValidRecoveryRestoresPrimaryAndDeletesRecovery() {
+        assertTrue(store.put(zone(latitude = 1.0, id = 9L)))
+        val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
+        val recovery = File(directory, RadarCacheStore.RECOVERY_FILE_NAME)
+        val temporary = File(directory, RadarCacheStore.TEMPORARY_FILE_NAME)
+        assertTrue(primary.copyTo(recovery).isFile)
+        assertTrue(primary.delete())
+
+        val hit = RadarCacheStore(directory).findNearest(1.0, 0.0, NOW_MS)
+
+        assertEquals(9L, requireNotNull(hit).zone.records.single().id)
+        assertTrue(primary.isFile)
+        assertFalse(recovery.exists())
+        assertFalse(temporary.exists())
     }
 
     private fun zone(

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.maps.radar
 
 import android.location.Location
 import com.google.android.gms.maps.GoogleMap
+import com.ruben.launcherruby.features.maps.GeoMath
 import com.ruben.launcherruby.features.maps.render.RadarOverlayManager
 import java.lang.ref.WeakReference
 import kotlin.math.cos
@@ -13,14 +14,12 @@ internal object NearbyRadarDisplayPolicy {
     private const val METERS_PER_DEGREE = 111_320.0
 
     fun select(records: List<RadarRecord>, latitude: Double, longitude: Double): List<RadarRecord> {
-        if (!latitude.isFinite() || !longitude.isFinite() ||
-            latitude !in -90.0..90.0 || longitude !in -180.0..180.0
-        ) return emptyList()
+        if (!GeoMath.isValidCoordinate(latitude, longitude)) return emptyList()
         val longitudeScale = cos(Math.toRadians(latitude))
         val maxDistanceSquared = SEARCH_RADIUS_METERS * SEARCH_RADIUS_METERS
         return records.asSequence()
             .mapNotNull { record ->
-                if (!record.latitude.isFinite() || !record.longitude.isFinite()) return@mapNotNull null
+                if (!GeoMath.isValidCoordinate(record.latitude, record.longitude)) return@mapNotNull null
                 val northMeters = (record.latitude - latitude) * METERS_PER_DEGREE
                 val rawLongitudeDelta = record.longitude - longitude
                 val wrappedLongitudeDelta = (rawLongitudeDelta + 540.0) % 360.0 - 180.0
@@ -130,9 +129,7 @@ internal class MapRadarOverlayCoordinator(
         if (!state.acceptsUpdates) return
         val lat = location.latitude
         val lng = location.longitude
-        if (!lat.isFinite() || !lng.isFinite() ||
-            lat !in -90.0..90.0 || lng !in -180.0..180.0
-        ) return
+        if (!GeoMath.isValidCoordinate(lat, lng)) return
         if (latestLatitude == lat && latestLongitude == lng) return
         latestLatitude = lat
         latestLongitude = lng
@@ -166,6 +163,13 @@ internal class MapRadarOverlayCoordinator(
         state.setResumed(true)
         applyDecorativeMotion()
         refreshVisibleRecords(state.latestRecords, force = true)
+    }
+
+    fun onLowMemory() {
+        if (!state.acceptsUpdates) return
+        val clearMarkers = !state.canPublish
+        overlayManager.onLowMemory(clearMarkers = clearMarkers)
+        if (clearMarkers) visibleRecords = emptyList()
     }
 
     private fun applyDecorativeMotion() {

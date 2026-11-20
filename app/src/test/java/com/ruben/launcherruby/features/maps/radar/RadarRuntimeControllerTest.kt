@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -588,6 +589,96 @@ class RadarRuntimeControllerTest {
         assertEquals(2, harness.cache.lookups.size)
     }
 
+    @Test
+    fun onPowerChangedFalseCancelsInflightLookupAndNetworkRequestAndClearsAnchor() {
+        val storageQueue = ArrayDeque<Runnable>()
+        val storageDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { storageQueue.addLast(block) }
+        }
+        val harness = Harness(storageDispatcher = storageDispatcher)
+        try {
+            harness.controller.setEnabled(true)
+            val origin = location(record.latitude, record.longitude)
+
+            // 1. Sleep cancels queued cache lookup before it runs.
+            harness.controller.onLocation(origin, null, 0f)
+            assertEquals(1, storageQueue.size)
+            harness.controller.onPowerChanged(false)
+            assertEquals(1, harness.repository.cancelCount)
+            while (storageQueue.isNotEmpty()) storageQueue.removeFirst().run()
+            harness.drainMain()
+            assertTrue(harness.cache.lookups.isEmpty())
+            assertTrue(harness.repository.queries.isEmpty())
+
+            // 2. Wake, start network request, then sleep: cancels repository and clears queryAnchor.
+            harness.controller.onPowerChanged(true)
+            harness.controller.onLocation(origin, null, 0f)
+            while (storageQueue.isNotEmpty()) storageQueue.removeFirst().run()
+            harness.drainMain()
+            assertEquals(1, harness.repository.queries.size)
+
+            harness.controller.onPowerChanged(false)
+            assertEquals(2, harness.repository.cancelCount)
+            assertEquals(listOf(true, true), harness.repository.cancelPreservesBackoff)
+
+            // Late delivery while asleep (and even after wake) must be rejected and not written to cache.
+            harness.repository.deliverResult(listOf(record), queryIndex = 0)
+            while (storageQueue.isNotEmpty()) storageQueue.removeFirst().run()
+            harness.drainMain()
+            assertTrue(harness.controller.state.value.records.isEmpty())
+            assertTrue(harness.cache.writes.isEmpty())
+
+            // 3. Wake at the exact same location: queryAnchor was cleared so a fresh request starts.
+            harness.controller.onPowerChanged(true)
+            harness.controller.onLocation(origin, null, 0f)
+            while (storageQueue.isNotEmpty()) storageQueue.removeFirst().run()
+            harness.drainMain()
+            assertEquals(2, harness.repository.queries.size)
+        } finally {
+            harness.controller.release()
+        }
+    }
+
+    @Test
+    fun cacheReadsAndWritesDispatchOnStorageDispatcherInsteadOfNetworkDispatcher() {
+        val networkQueue = ArrayDeque<Runnable>()
+        val storageQueue = ArrayDeque<Runnable>()
+        val networkDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { networkQueue.addLast(block) }
+        }
+        val storageDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { storageQueue.addLast(block) }
+        }
+        val harness = Harness(ioDispatcher = networkDispatcher, storageDispatcher = storageDispatcher)
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+
+            assertEquals(1, storageQueue.size)
+            assertTrue(networkQueue.isEmpty())
+            assertTrue(harness.cache.lookups.isEmpty())
+
+            storageQueue.removeFirst().run()
+            harness.drainMain()
+            assertEquals(1, harness.cache.lookups.size)
+            assertEquals(1, harness.repository.queries.size)
+
+            harness.repository.deliverResult(listOf(record))
+            assertEquals(1, networkQueue.size)
+            assertTrue(storageQueue.isEmpty())
+
+            networkQueue.removeFirst().run()
+            harness.drainMain()
+            assertEquals(1, storageQueue.size)
+            assertTrue(harness.cache.writes.isEmpty())
+
+            storageQueue.removeFirst().run()
+            assertEquals(1, harness.cache.writes.size)
+        } finally {
+            harness.controller.release()
+        }
+    }
+
     private fun cacheHit(
         records: List<RadarRecord>,
         ageStatus: RadarCacheAgeStatus = RadarCacheAgeStatus.FRESH,
@@ -639,6 +730,7 @@ class RadarRuntimeControllerTest {
 
     private class Harness(
         ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        storageDispatcher: CoroutineDispatcher = ioDispatcher,
         immediateMain: Boolean = false
     ) {
         val repository = FakeRepository()
@@ -651,6 +743,7 @@ class RadarRuntimeControllerTest {
             canonicalizer = RadarCanonicalizer(),
             relevancePolicy = RadarRelevancePolicy(),
             ioDispatcher = ioDispatcher,
+            storageDispatcher = storageDispatcher,
             postToMain = { if (immediateMain) it() else mainQueue.addLast(it) },
             wallClockMs = { 2_000L },
             elapsedClockMs = { elapsedMs }
@@ -687,6 +780,7 @@ class RadarRuntimeControllerTest {
 
         val queries = mutableListOf<Query>()
         var cancelCount = 0
+        val cancelPreservesBackoff = mutableListOf<Boolean>()
         var releaseCalls = 0
         var releaseNextRequest = false
         var canQuery = true
@@ -709,8 +803,9 @@ class RadarRuntimeControllerTest {
             queries += Query(latitude, longitude, onResult, onError)
         }
 
-        override fun cancelar() {
+        override fun cancelar(preserveBackoff: Boolean) {
             cancelCount++
+            cancelPreservesBackoff += preserveBackoff
         }
 
         fun deliverResult(records: List<RadarRecord>, queryIndex: Int = queries.lastIndex) {

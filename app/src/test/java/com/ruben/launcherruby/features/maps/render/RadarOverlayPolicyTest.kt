@@ -187,6 +187,21 @@ class RadarOverlayPolicyTest {
         assertEquals(listOf(acrossDateLine, sameSideButFarther), visible)
     }
 
+    @Test
+    fun `nearby map selection rejects invalid origin and record coordinates`() {
+        val valid = radar(1, 40.0, -3.0, "Valid")
+        val invalidLat = radar(2, 91.0, -3.0, "Invalid lat")
+        val invalidLng = radar(3, 40.0, -181.0, "Invalid lng")
+        val nanCoord = radar(4, Double.NaN, -3.0, "NaN")
+
+        assertTrue(NearbyRadarDisplayPolicy.select(listOf(valid), Double.NaN, -3.0).isEmpty())
+        assertTrue(NearbyRadarDisplayPolicy.select(listOf(valid), 91.0, -3.0).isEmpty())
+        assertEquals(
+            listOf(valid),
+            NearbyRadarDisplayPolicy.select(listOf(invalidLat, invalidLng, nanCoord, valid), 40.0, -3.0)
+        )
+    }
+
     private fun diff(current: List<RadarRecord>, incoming: List<RadarRecord>) =
         RadarOverlayDiffPolicy.resolve(current.associateBy(RadarRecord::id), incoming) { it }
 

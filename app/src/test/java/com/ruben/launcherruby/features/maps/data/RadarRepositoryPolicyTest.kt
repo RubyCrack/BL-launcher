@@ -7,6 +7,13 @@ import org.robolectric.annotation.Config
 import com.ruben.launcherruby.features.maps.GeoCoordinate
 import com.ruben.launcherruby.features.maps.radar.RadarCanonicalizer
 import com.ruben.launcherruby.features.maps.radar.RadarRelevancePolicy
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Timeout
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -137,5 +144,69 @@ class RadarRepositoryPolicyTest {
         assertNull(radarCoordinatesOrNull(Double.NaN, -3.0, true, true))
         assertNull(radarCoordinatesOrNull(91.0, -3.0, true, true))
         assertNull(radarCoordinatesOrNull(40.0, -181.0, true, true))
+    }
+
+    @Test
+    fun `cancelar preserves active rate limit cooldown and allows query after expiry`() {
+        var nowMs = 1_000L
+        lateinit var lastCallback: Callback
+        lateinit var lastCall: Call
+        val repository = RadarRepository(
+            callFactory = Call.Factory { request ->
+                object : Call {
+                    private var canceled = false
+                    private var executed = false
+                    override fun request(): Request = request
+                    override fun execute(): Response = error("Not used")
+                    override fun enqueue(responseCallback: Callback) {
+                        executed = true
+                        lastCallback = responseCallback
+                        lastCall = this
+                    }
+                    override fun cancel() { canceled = true }
+                    override fun isCanceled(): Boolean = canceled
+                    override fun isExecuted(): Boolean = executed
+                    override fun timeout(): Timeout = Timeout.NONE
+                    override fun clone(): Call = this
+                }
+            },
+            elapsedRealtimeMs = { nowMs }
+        )
+
+        val errors = mutableListOf<String>()
+        repository.consultar(40.0, -3.0, {}, { errors += it })
+        lastCallback.onResponse(
+            lastCall,
+            Response.Builder()
+                .request(lastCall.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(429)
+                .message("Too Many Requests")
+                .body("rate limited".toResponseBody())
+                .build()
+        )
+        assertEquals(listOf("http_429"), errors)
+
+        repository.cancelar(preserveBackoff = true)
+        assertFalse(repository.puedeConsultar())
+        nowMs += 59_999L
+        assertFalse(repository.puedeConsultar())
+        nowMs += 1L
+        assertTrue(repository.puedeConsultar())
+
+        repository.consultar(40.0, -3.0, {}, { errors += it })
+        lastCallback.onResponse(
+            lastCall,
+            Response.Builder()
+                .request(lastCall.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(429)
+                .message("Too Many Requests")
+                .body("rate limited".toResponseBody())
+                .build()
+        )
+        assertFalse(repository.puedeConsultar())
+        repository.cancelar()
+        assertTrue(repository.puedeConsultar())
     }
 }
