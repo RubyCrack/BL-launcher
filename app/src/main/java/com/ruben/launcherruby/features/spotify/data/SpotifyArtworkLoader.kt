@@ -13,10 +13,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -25,45 +28,60 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
 
 /** Caller-owned work; cached images may remain displayed after their cache entry is evicted. */
-internal class SpotifyArtworkLoader(context: Context, private val callFactory: Call.Factory? = null) {
+internal class SpotifyArtworkLoader(
+    context: Context,
+    private val callFactory: Call.Factory? = null,
+    initialPurgeDisk: Boolean = false
+) {
     private data class Key(val profile: String, val generation: Long, val epoch: Long, val url: String, val size: Int)
     private val application = context.applicationContext
     private val lock = Any()
     private val epochs = mutableMapOf<String, Long>()
     private val calls = mutableMapOf<String, MutableSet<Call>>()
-    private var purgeDisk = false
+    private var purgeDisk = initialPurgeDisk
+    private val diskPurge = Mutex()
     private val permits = Semaphore(2)
     private val memory = object : LruCache<Key, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
     }
     private val disk by lazy { Cache(File(application.cacheDir, "spotify-artwork"), 16L * 1024 * 1024) }
-    private val client by lazy {
-        OkHttpClient.Builder().cache(disk).followRedirects(false).followSslRedirects(false)
-            .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
-    }
+    private val client by lazy { SpotifyHttpClient.CLIENT.newBuilder().cache(disk).build() }
 
     suspend fun load(profileId: String, generation: Long, url: String, sizePx: Int): Bitmap? = withContext(DispatcherProvider.network) {
-        if ((profileId != "PAPA" && profileId != "RUBEN") || sizePx <= 0) return@withContext null
+        if (!ProfilePrefsManager.PROFILES.contains(profileId) || sizePx <= 0) return@withContext null
         val address = allowedUrl(url) ?: return@withContext null
         val key = synchronized(lock) {
             Key(profileId, generation, epochs[profileId] ?: 0L, address.toString(), sizePx.coerceAtMost(512))
         }
         synchronized(lock) { memory.get(key)?.let { return@withContext it } }
         try {
+            if (callFactory == null && synchronized(lock) { purgeDisk }) {
+                diskPurge.withLock {
+                    if (synchronized(lock) { purgeDisk.also { purgeDisk = false } }) {
+                        try {
+                            permits.withPermit {
+                                permits.withPermit {
+                                    withContext(DispatcherProvider.storage) { disk.evictAll() }
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            synchronized(lock) { purgeDisk = true }
+                            throw t
+                        }
+                    }
+                }
+            }
             permits.withPermit {
                 currentCoroutineContext().ensureActive()
                 synchronized(lock) {
                     if (!current(key)) return@withPermit null
                     memory.get(key)?.let { return@withPermit it }
                 }
-                val shouldPurge = synchronized(lock) { purgeDisk.also { purgeDisk = false } }
-                if (shouldPurge && callFactory == null) withContext(DispatcherProvider.storage) { disk.evictAll() }
                 val bytes = download(key, address) ?: return@withPermit null
                 var decoded: Bitmap? = null
                 try {

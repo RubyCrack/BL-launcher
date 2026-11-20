@@ -51,7 +51,7 @@ internal class SpotifyHttpClient(private val callFactory: Call.Factory = CLIENT)
     }
     companion object {
         private const val MAX_BODY_BYTES = 2_000_000L
-        private val CLIENT = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        internal val CLIENT = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
     }
 }

@@ -22,7 +22,7 @@ internal class SpotifyLibraryRepository(
     private val lock = Any()
     private val caches = mutableMapOf<String, Cache>()
     private val reads = Semaphore(2)
-    private val readScopes = SpotifyConfig.READ_SCOPES.split(' ').toSet()
+    private val readScopes = SpotifyConfig.READ_SCOPE_SET
     private fun cache(profile: String): Cache {
         val generation = accounts.generation(profile)
         return caches[profile]?.takeIf { it.generation == generation } ?: Cache(generation).also { caches[profile] = it }

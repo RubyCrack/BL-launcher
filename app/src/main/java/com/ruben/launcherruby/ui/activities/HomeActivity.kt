@@ -651,7 +651,7 @@ class HomeActivity : AppCompatActivity() {
         mapManager?.bajaMemoria()
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             AppIconCache.trim()
-            SpotifyServices.get(applicationContext).trimArtworkMemory()
+            SpotifyServices.trimArtworkMemoryIfInitialized()
             if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
                 mediaCoordinator.albumArtController.onLowMemory()
             } else {
@@ -665,7 +665,7 @@ class HomeActivity : AppCompatActivity() {
         if (!dashboardCoordinator.isAttached) return
         mapManager?.bajaMemoria()
         AppIconCache.trim()
-        SpotifyServices.get(applicationContext).trimArtworkMemory()
+        SpotifyServices.trimArtworkMemoryIfInitialized()
         mediaCoordinator.albumArtController.onLowMemory()
     }
 

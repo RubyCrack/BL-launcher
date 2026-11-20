@@ -38,11 +38,11 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
             val json = JSONObject(body(response)); val device = json.optJSONObject("device")
             val context = json.optJSONObject("context")
             val playlistId = if (context?.optString("type") == "playlist") {
-                val uri = context.getString("uri"); require(uri.startsWith("spotify:playlist:")); id(uri.removePrefix("spotify:playlist:"))
+                (context.opt("uri") as? String)?.substringAfterLast(":playlist:", "")?.takeIf { ID_REGEX.matches(it) }
             } else null
             val track=json.optJSONObject("item")?.takeIf { it.optString("type")=="track" }?.opt("id") as? String
             SpotifyPlaybackContext(true, device?.optBoolean("is_active") == true && !device.optBoolean("is_restricted", true), playlistId,
-                track?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) },
+                track?.takeIf { it.matches(ID_REGEX) },
                 (device?.opt("name") as? String)?.let(::cleanText)?.trim()?.take(200)?.takeIf(String::isNotBlank))
         }
     }
@@ -131,8 +131,8 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
         429 -> SpotifyFailure.RATE_LIMITED
         else -> SpotifyFailure.NETWORK
     }, response.retryAfterSeconds)
-    private fun id(value: String): String = value.also { require(it.matches(Regex("[A-Za-z0-9]{22}"))) }
-    private fun cleanText(value: String) = value.take(300).replace(Regex("[\\p{Cntrl}]"), " ")
+    private fun id(value: String): String = value.also { require(it.matches(ID_REGEX)) }
+    private fun cleanText(value: String) = value.take(300).replace(CONTROL_CHARS_REGEX, " ")
     private fun name(value: String) = cleanText(value).ifBlank { "Playlist" }
     private fun integer(json: JSONObject, key: String): Int {
         val raw = json.get(key) as? Number ?: error("integer expected")
@@ -142,4 +142,8 @@ internal class SpotifyApiClient(private val http: SpotifyHttpClient = SpotifyHtt
         catch (e: CancellationException) { throw e }
         catch (e: SpotifyRequestException) { throw e }
         catch (_: Exception) { throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE) }
+    private companion object {
+        val ID_REGEX = Regex("[A-Za-z0-9]{22}")
+        val CONTROL_CHARS_REGEX = Regex("[\\p{Cntrl}]")
+    }
 }
