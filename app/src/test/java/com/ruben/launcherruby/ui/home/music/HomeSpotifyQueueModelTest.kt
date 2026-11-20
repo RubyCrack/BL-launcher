@@ -99,4 +99,30 @@ class HomeSpotifyQueueModelTest {
         model.open("RUBEN",SpotifyLibraryTab.QUEUE); settle(); assertEquals(2,gateway.queueCalls)
         accounts.invalidatePending("RUBEN"); settle(); assertFalse(model.state.value.visible); model.close()
     }
+
+    @Test fun reconnectRequiredDuringReadQueueKeepsPopupOpenWithAccountAction() = runTest {
+        val tokens = mutableMapOf("PAPA" to SpotifyCredentials("fake", "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE))
+        val accounts = SpotifyAccountRepository(object : SpotifyCredentialStore {
+            override suspend fun read(profileId: String) = tokens[profileId]
+            override suspend fun write(profileId: String, credentials: SpotifyCredentials) { tokens[profileId] = credentials }
+            override suspend fun clear(profileId: String) { tokens.remove(profileId) }
+        }, object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials = error("unexpected exchange")
+            override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+            override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
+            override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = error("unexpected probe")
+        })
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
+            queueGate = CompletableDeferred()
+            playbackFailure = SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+        }
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA", SpotifyLibraryTab.QUEUE); settle()
+        assertTrue(model.state.value.visible)
+        assertEquals(SpotifyFailure.RECONNECT_REQUIRED, model.state.value.failure)
+        assertTrue(model.state.value.showAccountAction)
+        assertFalse(model.state.value.loading)
+        assertFalse(model.state.value.canPlay)
+        model.close()
+    }
 }

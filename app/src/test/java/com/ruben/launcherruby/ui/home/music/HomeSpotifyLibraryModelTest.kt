@@ -293,4 +293,79 @@ class HomeSpotifyLibraryModelTest {
         assertFalse(model.state.value.loading); assertNull(model.state.value.selectedPlaylist)
         model.loadMore(); settle(); assertEquals(40, model.state.value.rows.size); model.close()
     }
+
+    private fun reconnectingAccounts(): SpotifyAccountRepository {
+        val tokens = mutableMapOf("PAPA" to SpotifyCredentials("fake", "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), Long.MAX_VALUE))
+        return SpotifyAccountRepository(object : SpotifyCredentialStore {
+            override suspend fun read(profileId: String) = tokens[profileId]
+            override suspend fun write(profileId: String, credentials: SpotifyCredentials) { tokens[profileId] = credentials }
+            override suspend fun clear(profileId: String) { tokens.remove(profileId) }
+        }, object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted): SpotifyCredentials = error("unexpected exchange")
+            override suspend fun refresh(previous: SpotifyCredentials): SpotifyCredentials = throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+            override suspend fun profile(accessToken: String): SpotifyUserProfile = SpotifyUserProfile("test-user", "Conductor", null, null)
+            override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = error("unexpected probe")
+        })
+    }
+
+    @Test fun reconnectRequiredDuringLoadKeepsPopupOpenWithAccountAction() = runTest {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply {
+            playbackFailure = SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+        }
+        val accounts = reconnectingAccounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle()
+        assertTrue(model.state.value.visible)
+        assertEquals(SpotifyFailure.RECONNECT_REQUIRED, model.state.value.failure)
+        assertTrue(model.state.value.showAccountAction)
+        assertFalse(model.state.value.loading)
+        assertFalse(model.state.value.canPlay)
+        model.close()
+    }
+
+    @Test fun reconnectRequiredDuringLoadTracksAndRefreshPlaybackKeepsPopupOpen() = runTest {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway()
+        val accounts = reconnectingAccounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle()
+        model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+        gateway.trackFailure = SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+        model.loadMore(); settle()
+        assertTrue(model.state.value.visible)
+        assertEquals(SpotifyFailure.RECONNECT_REQUIRED, model.state.value.failure)
+        assertTrue(model.state.value.showAccountAction)
+        assertFalse(model.state.value.loadingTracks)
+        model.close()
+
+        val refreshAccounts = reconnectingAccounts()
+        val refreshGateway = SpotifyLibraryRepositoryTest.Gateway()
+        val refreshModel = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(refreshAccounts, refreshGateway), refreshAccounts)
+        refreshModel.open("PAPA"); settle()
+        refreshModel.openPlaylist(refreshModel.state.value.rows[0]!!.id); settle()
+        refreshGateway.playbackFailure = SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+        refreshModel.refresh(); settle()
+        assertTrue(refreshModel.state.value.visible)
+        assertEquals(SpotifyFailure.RECONNECT_REQUIRED, refreshModel.state.value.failure)
+        assertTrue(refreshModel.state.value.showAccountAction)
+        assertFalse(refreshModel.state.value.loading)
+        refreshModel.close()
+    }
+
+    @Test fun externalDisconnectAndInvalidatePendingDuringActiveLoadClosePopupCleanly() = runTest {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway().apply { gate = CompletableDeferred() }
+        val accounts = reconnectingAccounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        model.open("PAPA"); settle()
+        accounts.invalidatePending("PAPA"); settle()
+        gateway.gate!!.complete(Unit); settle()
+        assertFalse(model.state.value.visible)
+        assertTrue(model.state.value.rows.isEmpty())
+
+        gateway.gate = CompletableDeferred()
+        model.open("PAPA"); settle()
+        accounts.disconnect("PAPA"); settle()
+        gateway.gate!!.complete(Unit); settle()
+        assertFalse(model.state.value.visible)
+        assertTrue(model.state.value.rows.isEmpty())
+    }
 }

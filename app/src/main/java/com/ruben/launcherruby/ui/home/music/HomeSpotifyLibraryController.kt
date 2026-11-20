@@ -25,12 +25,13 @@ import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.PopupSpotifyPlaylistsBinding
-import com.ruben.launcherruby.features.spotify.auth.SpotifyFailure
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import com.ruben.launcherruby.ui.common.messageRes
 import com.ruben.launcherruby.ui.home.HomeViews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 
@@ -127,7 +128,7 @@ internal class HomeSpotifyLibraryController(
         ui.spotifyQueueNext.tooltipText=ui.spotifyQueueNext.contentDescription
         actionIcon(ui.spotifyQueueNext,R.drawable.ic_radio_next,ui.spotifyQueueNext.currentTextColor)
         listOf(ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.background=tabBackground(colors,foreground) }
-        val imageWork=Job(scope.coroutineContext[Job])
+        val imageWork=SupervisorJob(scope.coroutineContext[Job])
         val imageScope=CoroutineScope(scope.coroutineContext+imageWork)
         var heroJob: Job?=null
         val playlists=SpotifyPlaylistAdapter(activity,foreground,colors,imageScope,{ url,size -> artwork(profile,url,size) }) {
@@ -155,10 +156,10 @@ internal class HomeSpotifyLibraryController(
                 libraryScrollState=ui.spotifyPlaylistRows.layoutManager?.onSaveInstanceState()
             }
             heroJob?.cancel(); heroJob=null; ui.spotifyDetailArt.setImageDrawable(null)
-            playlists.clear(); tracks.clear(); queue.clear()
             ui.spotifyPlaylistRows.clearOnScrollListeners()
             while(ui.spotifyPlaylistRows.itemDecorationCount>0) ui.spotifyPlaylistRows.removeItemDecorationAt(0)
             ui.spotifyPlaylistRows.adapter=null
+            playlists.clear(); tracks.clear(); queue.clear()
             ui.root.tag=size.compact
             val verticalPadding=dp(if(size.compact) 4 else 8)
             ui.root.setPadding(dp(8),verticalPadding,dp(8),verticalPadding)
@@ -287,14 +288,14 @@ internal class HomeSpotifyLibraryController(
             detail && state.playAccepted && state.failure != null && !state.showAccountAction ->
                 activity.getString(R.string.spotify_playlist_read_after_play_failed)
             detail && state.loadingTracks -> activity.getString(R.string.spotify_tracks_loading)
-            detail && state.failure!=null -> activity.getString(failureString(state.failure,false))
-            detail && state.detailFailure!=null -> activity.getString(failureString(state.detailFailure,false))
+            detail && state.failure!=null -> activity.getString(state.failure.messageRes())
+            detail && state.detailFailure!=null -> activity.getString(state.detailFailure.messageRes())
             detail && state.tracks.isEmpty() -> activity.getString(R.string.spotify_tracks_empty)
             detail -> activity.getString(R.string.spotify_tracks_count,state.tracks.size,state.trackTotal)
             state.sending -> activity.getString(if(isQueue) R.string.spotify_queue_sending else R.string.spotify_playlist_sending)
             state.loading -> activity.getString(if(isQueue) R.string.spotify_queue_loading else R.string.spotify_playlist_loading)
             state.failure!=null && state.skipAccepted -> activity.getString(R.string.spotify_queue_read_after_skip_failed)
-            state.failure!=null -> activity.getString(failureString(state.failure,isQueue))
+            state.failure!=null -> activity.getString(state.failure.messageRes(isQueue))
             isQueue && state.queue?.upcoming.isNullOrEmpty() -> activity.getString(R.string.spotify_queue_empty)
             isQueue && state.skipAccepted -> activity.getString(R.string.spotify_queue_accepted)
             isQueue -> activity.getString(R.string.spotify_queue_count,state.queue?.upcoming?.size ?: 0)
@@ -363,18 +364,6 @@ internal class HomeSpotifyLibraryController(
         if(view is TextView) view.setTextColor(actionForeground)
         if(view is android.widget.ImageView) view.imageTintList=ColorStateList.valueOf(actionForeground)
     }
-    private fun failureString(failure: SpotifyFailure, queue: Boolean): Int=when(failure) {
-        SpotifyFailure.NETWORK -> R.string.spotify_error_network
-        SpotifyFailure.INVALID_RESPONSE -> R.string.spotify_error_response
-        SpotifyFailure.RECONNECT_REQUIRED -> R.string.spotify_error_reconnect
-        SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED -> if(queue) R.string.spotify_queue_permission else R.string.spotify_play_permission
-        SpotifyFailure.NO_ACTIVE_DEVICE -> R.string.spotify_no_active_device
-        SpotifyFailure.NOT_FOUND -> if(queue) R.string.spotify_queue_missing else R.string.spotify_playlist_missing
-        SpotifyFailure.FORBIDDEN -> R.string.spotify_error_forbidden
-        SpotifyFailure.RATE_LIMITED -> R.string.spotify_error_rate
-        SpotifyFailure.STORAGE -> R.string.spotify_error_storage
-        else -> R.string.spotify_error_response
-    }
     private fun enable(view: View, enabled: Boolean) { view.isEnabled=enabled; view.alpha=if(enabled) 1f else .45f }
     private fun canInteract(): Boolean {
         if(destroyed || popup==null || selectedProfile!=profileId() || !isSpotify(source)) { close(); return false }
@@ -391,13 +380,14 @@ internal class HomeSpotifyLibraryController(
     }
     private fun releaseWindow() {
         popup=null; collector?.cancel(); collector=null; model?.close()
-        clearArtwork?.invoke(); clearArtwork=null
         binding?.let { ui ->
             listOf(ui.spotifyDetailBack,ui.spotifyDetailPlay,ui.spotifyPlaylistClose,ui.spotifyPlaylistRefresh,
                 ui.spotifyOpenApp,ui.spotifyQueueNext,ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.setOnClickListener(null) }
+            ui.spotifyPlaylistRows.clearOnScrollListeners()
+            ui.spotifyPlaylistRows.adapter=null
         }
-        binding?.spotifyPlaylistRows?.clearOnScrollListeners()
-        binding?.spotifyPlaylistRows?.adapter=null; binding=null
+        binding=null
+        clearArtwork?.invoke(); clearArtwork=null
     }
     fun destroy() { destroyed=true; close(); views.btnSpotifyPlaylists?.setOnClickListener(null); model=null }
     private fun toast(id: Int) { Toast.makeText(activity.applicationContext,id,Toast.LENGTH_SHORT).show() }
