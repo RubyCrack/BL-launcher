@@ -65,14 +65,7 @@ internal class SpotifyPlaylistAdapter(
             val current = items.getOrNull(holder.adapterPosition)
             if(enabled && current!=null) select(current.id)
         }
-        holder.ui.spotifyAlbumArt.imageTintList=ColorStateList.valueOf(foreground)
-        holder.ui.spotifyAlbumArt.setImageResource(R.drawable.ic_music_note)
-        item?.imageUrl?.let { url ->
-            holder.job=scope.launch {
-                val image=artwork(url,dp(48))
-                if(kotlinx.coroutines.currentCoroutineContext().isActive) image?.let { holder.ui.spotifyAlbumArt.imageTintList=null; holder.ui.spotifyAlbumArt.setImageBitmap(it) }
-            }
-        }
+        holder.job = holder.ui.spotifyAlbumArt.bindArtwork(scope, foreground, item?.imageUrl, dp(48), artwork)
     }
     override fun onViewRecycled(holder: Holder) { clear(holder); holders-=holder; super.onViewRecycled(holder) }
     private fun clear(holder: Holder) {
@@ -125,15 +118,9 @@ internal class SpotifyTrackAdapter(
         holder.ui.spotifyTrackNumber.text=if(current) "▶" else String.format(java.util.Locale.ROOT,"%02d",position+1)
         holder.ui.spotifyTrackNumber.setTextColor(if(current) currentColor else ColorUtils.blendARGB(background,foreground,.75f))
         holder.ui.spotifyTrackDuration.text=duration
-        holder.ui.spotifyTrackArt.showArtworkPlaceholder(foreground)
-        item?.imageUrl?.let { url ->
-            holder.job=scope.launch {
-                val image=artwork(url,holder.ui.spotifyTrackArt.layoutParams.width)
-                if(kotlinx.coroutines.currentCoroutineContext().isActive) image?.let {
-                    holder.ui.spotifyTrackArt.imageTintList=null; holder.ui.spotifyTrackArt.setImageBitmap(it)
-                }
-            }
-        }
+        holder.job = holder.ui.spotifyTrackArt.bindArtwork(
+            scope, foreground, item?.imageUrl, holder.ui.spotifyTrackArt.layoutParams.width, artwork
+        )
         val description=context.getString(R.string.spotify_track_accessibility,position+1,title,item?.artist.orEmpty(),duration)
         holder.ui.root.contentDescription=if(current) context.getString(R.string.spotify_track_playing,description) else description
         holder.ui.root.isSelected=current
@@ -179,15 +166,9 @@ internal class SpotifyQueueAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         holders+=holder; holder.job?.cancel(); holder.job=null
         val item=items[position]
-        holder.ui.spotifyQueueArt.showArtworkPlaceholder(foreground)
-        item?.imageUrl?.let { url ->
-            holder.job=scope.launch {
-                val image=artwork(url,holder.ui.spotifyQueueArt.layoutParams.width)
-                if(kotlinx.coroutines.currentCoroutineContext().isActive) image?.let {
-                    holder.ui.spotifyQueueArt.imageTintList=null; holder.ui.spotifyQueueArt.setImageBitmap(it)
-                }
-            }
-        }
+        holder.job = holder.ui.spotifyQueueArt.bindArtwork(
+            scope, foreground, item?.imageUrl, holder.ui.spotifyQueueArt.layoutParams.width, artwork
+        )
         holder.ui.spotifyQueueNumber.text=String.format(java.util.Locale.ROOT,"%02d",position+1)
         holder.ui.root.contentDescription=holder.ui.root.context.getString(R.string.spotify_queue_row_accessibility,
             position+1,item?.title ?: holder.ui.root.context.getString(R.string.spotify_queue_unavailable),item?.subtitle.orEmpty())
@@ -217,4 +198,25 @@ private fun ImageView.prepareArtwork(background: Int, foreground: Int) {
 private fun ImageView.showArtworkPlaceholder(foreground: Int) {
     imageTintList=ColorStateList.valueOf(foreground)
     setImageResource(R.drawable.ic_music_note)
+}
+
+private fun ImageView.bindArtwork(
+    scope: CoroutineScope,
+    foreground: Int,
+    url: String?,
+    sizePx: Int,
+    artwork: suspend (String, Int) -> Bitmap?
+): Job? {
+    showArtworkPlaceholder(foreground)
+    return url?.let {
+        scope.launch {
+            val image = artwork(it, sizePx)
+            if (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                image?.let { bitmap ->
+                    imageTintList = null
+                    setImageBitmap(bitmap)
+                }
+            }
+        }
+    }
 }
