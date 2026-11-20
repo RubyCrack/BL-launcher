@@ -1,0 +1,229 @@
+package com.ruben.launcherruby.hardware.obd
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.SystemClock
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.transformLatest
+
+internal data class ObdDashboardReading(
+    val rpm: Int? = null,
+    val mapKpa: Int? = null,
+    val barometricKpa: Int? = null,
+    val coolantC: Int? = null,
+    val intakeC: Int? = null,
+    val oilC: Int? = null,
+    val loadPercent: Float? = null,
+    val throttlePercent: Float? = null,
+    val moduleVoltage: Float? = null
+) {
+    val boostBar: Float?
+        get() {
+            val map = mapKpa?.takeIf { it > 0 } ?: return null
+            val barometric = barometricKpa?.takeIf { it > 0 } ?: return null
+            return (map - barometric).coerceAtLeast(0) / 100f
+        }
+}
+
+internal object ObdDashboardTelemetry {
+    private enum class Pid(val id: Int, val command: String) {
+        RPM(0x0C, "010C"), MAP(0x0B, "010B"),
+        COOLANT(0x05, "0105"), INTAKE(0x0F, "010F"), OIL(0x5C, "015C"),
+        LOAD(0x04, "0104"), THROTTLE(0x11, "0111"),
+        BAROMETRIC(0x33, "0133"), VOLTAGE(0x42, "0142")
+    }
+
+    fun remember(prefs: SharedPreferences, kind: ObdConnectionKind, address: String) {
+        prefs.edit().putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, "$kind|$address").apply()
+    }
+
+    fun forget(prefs: SharedPreferences) {
+        prefs.edit().remove(Prefs.Key.OBD_DASHBOARD_ADAPTER).apply()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun observe(
+        readings: Flow<ObdDashboardReading?>,
+        onReading: (ObdDashboardReading?) -> Unit,
+        power: StateFlow<McuState> = JancarMcuEventMonitor.state,
+        active: StateFlow<Boolean> = MutableStateFlow(true)
+    ) {
+        var nextToken = 0L
+        val currentToken = MutableStateFlow<Long?>(null)
+        combine(power, active) { state, isActive ->
+            if (isActive && state.powerAwake) state.reverseActive to state.powerRevision else null
+        }
+            .distinctUntilChanged()
+            .transformLatest { state ->
+                if (state == null) {
+                    emit(null)
+                } else if (state.first) {
+                    onReading(null)
+                    delay(REVERSE_DEBOUNCE_MS)
+                    emit(null)
+                } else {
+                    emit(state.second)
+                }
+            }
+            .distinctUntilChanged()
+            .map { revision -> if (revision != null) ++nextToken else null }
+            .onEach { token ->
+                currentToken.value = token
+                onReading(null)
+            }
+            .collectLatest { token ->
+                if (token == null) return@collectLatest
+                try {
+                    readings.collect { reading ->
+                        val state = power.value
+                        if (currentToken.value == token && active.value && state.powerAwake && !state.reverseActive) {
+                            onReading(reading)
+                        }
+                    }
+                } finally {
+                    onReading(null)
+                }
+            }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun readings(context: Context, prefs: SharedPreferences): Flow<ObdDashboardReading?> =
+        flow<ObdDashboardReading?> {
+            if (!prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)) return@flow
+            val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) ?: return@flow
+            val kind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') } ?: return@flow
+            val address = saved.substringAfter('|', "")
+            if (!BluetoothAdapter.checkBluetoothAddress(address)) return@flow
+
+            var backoffMs = RETRY_DELAY_MS
+            while (currentCoroutineContext().isActive) {
+                try {
+                    val adapter = ObdDiscovery(context).adapter ?: return@flow
+                    if (!adapter.isEnabled) {
+                        CanBusDiagnosticLogger.logObd("PERFORMANCE_BT_DISABLED")
+                    } else {
+                        val device = adapter.getRemoteDevice(address)
+                        val port = when (kind) {
+                            ObdConnectionKind.CLASSIC -> ClassicObdTransport(device)
+                            ObdConnectionKind.BLE -> BleObdTransport(context, device)
+                        }
+                        var loggedAt = SystemClock.elapsedRealtime() - LOG_INTERVAL_MS
+                        poll(port) { sample ->
+                            if (sample != null) backoffMs = RETRY_DELAY_MS
+                            emit(sample)
+                            val now = SystemClock.elapsedRealtime()
+                            if (sample != null && now - loggedAt >= LOG_INTERVAL_MS) {
+                                loggedAt = now
+                                CanBusDiagnosticLogger.logObd("PERFORMANCE $sample")
+                            }
+                        }
+                        CanBusDiagnosticLogger.logObd("PERFORMANCE_NO_PIDS")
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    CanBusDiagnosticLogger.logObd("PERFORMANCE_ERROR ${e.javaClass.simpleName}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: SecurityException) {
+                    return@flow
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    CanBusDiagnosticLogger.logObd("PERFORMANCE_ERROR ${e.javaClass.simpleName}")
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs + RETRY_DELAY_MS).coerceAtMost(MAX_RETRY_DELAY_MS)
+            }
+        }.flowOn(DispatcherProvider.io).conflate().distinctUntilChanged()
+
+    internal suspend fun poll(port: ObdTransport, publish: suspend (ObdDashboardReading?) -> Unit) {
+        ObdProbe.withSession(port) {
+            try {
+                val supported = supportedPids(port)
+                if (supported.isEmpty()) return@withSession
+                val fast = supported.filter { it == Pid.RPM || it == Pid.MAP }
+                val slow = supported.filterNot(fast::contains)
+                var next = 0
+                val emptySample = ObdDashboardReading()
+                var sample = emptySample
+                while (true) {
+                    for (pid in fast) sample = sample.read(port, pid)
+                    if (slow.isNotEmpty()) {
+                        sample = sample.read(port, slow[next])
+                        next = (next + 1) % slow.size
+                    }
+                    publish(sample.takeUnless { it == emptySample })
+                    delay(POLL_DELAY_MS)
+                }
+            } finally {
+                // The UI can drop stale data while Bluetooth still owns the old session.
+                if (currentCoroutineContext().isActive) publish(null)
+            }
+        }
+    }
+
+    private suspend fun supportedPids(port: ObdTransport): List<Pid> {
+        val masks = mutableListOf<Int>()
+        for ((page, command) in listOf("0100", "0120", "0140").withIndex()) {
+            // An exchange without the ELM prompt leaves the stream unsafe for the next command.
+            val raw = ObdProbe.exchange(port, null, command, if (page == 0) 8_000L else SECONDARY_PID_PAGE_TIMEOUT_MS)
+            val mask = ObdHexDecoder.supportedPidMask(raw, page * 32) ?: break
+            masks += mask
+            if (!ObdHexDecoder.isPidSupported(mask, 32)) break
+        }
+        return Pid.entries.filter { pid ->
+            val offset = pid.id - 1
+            ObdHexDecoder.isPidSupported(masks.getOrNull(offset / 32), offset % 32 + 1)
+        }
+    }
+
+    private suspend fun ObdDashboardReading.read(port: ObdTransport, pid: Pid): ObdDashboardReading {
+        val raw = ObdProbe.exchange(port, null, pid.command, PID_TIMEOUT_MS)
+        fun byte(): Int? = ObdHexDecoder.extractHexBytes(raw, pid.command.drop(2), 1)?.first()
+        return when (pid) {
+            Pid.RPM -> copy(rpm = ObdHexDecoder.decodeRpm(raw))
+            Pid.COOLANT -> copy(coolantC = ObdHexDecoder.decodeCoolant(raw))
+            Pid.LOAD -> copy(loadPercent = ObdHexDecoder.decodeEngineLoad(raw))
+            Pid.INTAKE -> copy(intakeC = byte()?.minus(40))
+            Pid.OIL -> copy(oilC = byte()?.minus(40))
+            Pid.THROTTLE -> copy(throttlePercent = byte()?.let { it * 100f / 255f })
+            Pid.MAP -> copy(mapKpa = byte())
+            Pid.BAROMETRIC -> copy(barometricKpa = byte())
+            Pid.VOLTAGE -> {
+                val bytes = ObdHexDecoder.extractHexBytes(raw, "42", 2)
+                copy(moduleVoltage = bytes?.let { ((it[0] shl 8) or it[1]) / 1_000f }?.takeIf { it in 0f..30f })
+            }
+        }
+    }
+
+    private const val POLL_DELAY_MS = 250L
+    private const val PID_TIMEOUT_MS = 1_250L
+    private const val SECONDARY_PID_PAGE_TIMEOUT_MS = 3_000L
+    private const val RETRY_DELAY_MS = 10_000L
+    private const val MAX_RETRY_DELAY_MS = 30_000L
+    private const val REVERSE_DEBOUNCE_MS = 1_500L
+    private const val LOG_INTERVAL_MS = 2_000L
+}

@@ -18,7 +18,7 @@ class SettingsHealthActionsContractTest {
         val source = actions.readText()
 
         listOf(
-            "fun bindTorque(button: TextView)",
+            "fun bindObd(button: TextView)",
             "fun bindMap(button: TextView)",
             "fun bindTelemetrySource(binding: TabAdvancedTelemetryBinding)",
             "fun bindAlerts(button: TextView, diagnostics: LauncherDiagnostics.Snapshot)",
@@ -61,7 +61,7 @@ class SettingsHealthActionsContractTest {
         assertFalse(healthController.contains("startActivity"))
         assertFalse(healthController.contains("profilePrefs.put"))
         listOf(
-            "actionsController.bindTorque(binding.btnOpenTorque)",
+            "actionsController.bindObd(binding.btnOpenObd)",
             "actionsController.bindMap(binding.btnTestMap)",
             "actionsController.bindTelemetrySource(binding)",
             "actionsController.bindAlerts(binding.btnShowDiagnosticAlerts, diagnostics)",

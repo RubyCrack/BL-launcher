@@ -8,7 +8,6 @@ import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.events.LauncherEventBus
-import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import io.mockk.every
 import io.mockk.mockk
@@ -33,7 +32,7 @@ class SettingsOperationalNoticesControllerContractTest {
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get().apply {
             setTheme(R.style.Theme_LauncherRuby)
         }
-        val controller = SettingsOperationalNoticesController(activity, ProfilePrefsManager(activity))
+        val controller = SettingsOperationalNoticesController(activity)
         val button = TextView(activity)
         val snapshot = snapshot(internetOk = true)
 
@@ -60,7 +59,7 @@ class SettingsOperationalNoticesControllerContractTest {
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get().apply {
             setTheme(R.style.Theme_LauncherRuby)
         }
-        val controller = SettingsOperationalNoticesController(activity, ProfilePrefsManager(activity))
+        val controller = SettingsOperationalNoticesController(activity)
         val button = TextView(activity)
         val snapshot = snapshot(internetOk = false)
 
@@ -116,7 +115,6 @@ class SettingsOperationalNoticesControllerContractTest {
         )
         every { notificationListenerEnabled } returns true
         every { permissionStates } returns listOf("location" to true)
-        every { torqueLaunchable } returns true
         every { appStates } returns emptyList()
         every { health } returns LauncherEventBus.HealthState()
     }

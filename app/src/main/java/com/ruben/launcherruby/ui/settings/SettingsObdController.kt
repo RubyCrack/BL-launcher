@@ -64,7 +64,7 @@ internal class SettingsObdController(
         view.switchObdEnabled.isChecked = obdEnabled()
         view.switchObdEnabled.setOnCheckedChangeListener { _, enabled ->
             prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, enabled).apply()
-            if (!enabled) disconnect()
+            if (!enabled) disconnect(forgetAdapter = true, clearFap = true)
             applyEnabled(view, enabled)
         }
         view.switchObdC4Fap.isChecked = false
@@ -77,7 +77,7 @@ internal class SettingsObdController(
                 if (generation == activation && binding === view) search()
             }
         }
-        view.btnObdDisconnect.setOnClickListener { disconnect() }
+        view.btnObdDisconnect.setOnClickListener { disconnect(forgetAdapter = true) }
         view.btnObdBluetoothSettings.setOnClickListener {
             guard.runWhenStationary(activity.getString(R.string.settings_obd_bluetooth_action)) {
                 if (generation != activation || binding !== view) return@runWhenStationary
@@ -223,6 +223,7 @@ internal class SettingsObdController(
             view.obdEmpty.visibility = android.view.View.VISIBLE
             view.obdStatus.setText(R.string.settings_obd_scanning)
             try {
+                ObdProbe.awaitSessionIdle()
                 discovery.scan(selectedKind) { device ->
                     if (binding === view && kind == selectedKind) addDevice(view, device)
                 }
@@ -279,7 +280,8 @@ internal class SettingsObdController(
         if (!obdEnabled()) return
         val queryC4Fap = view.switchObdC4Fap.isChecked
         val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
-        startOperation(view) {
+        startOperation(view, clearC4Fap = queryC4Fap) { powerRevision ->
+            if (queryC4Fap) C4FapProbe.clearReading()
             val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
                 event("SESSION transport=$selectedKind")
             }
@@ -306,7 +308,11 @@ internal class SettingsObdController(
                 onResult = { result ->
                     if (binding === view) {
                         view.obdStatus.text = formatProbeResult(name, result)
-                        if (queryC4Fap) view.obdC4FapReading.text = formatC4FapReading(result.c4Fap)
+                        if (result.ecuConnected) ObdDashboardTelemetry.remember(prefs, selectedKind, device.address)
+                        if (queryC4Fap) {
+                            result.c4Fap?.let { C4FapProbe.publish(it, powerRevision) }
+                            view.obdC4FapReading.text = formatC4FapReading(C4FapProbe.currentReading())
+                        }
                     }
                 }
             )
@@ -334,7 +340,14 @@ internal class SettingsObdController(
         )
     }
 
-    private fun startOperation(view: TabConnectionsObdBinding, block: suspend () -> Unit) {
+    private fun startOperation(view: TabConnectionsObdBinding, block: suspend (Long) -> Unit) =
+        startOperation(view, clearC4Fap = false, block = block)
+
+    private fun startOperation(
+        view: TabConnectionsObdBinding,
+        clearC4Fap: Boolean,
+        block: suspend (Long) -> Unit
+    ) {
         val power = JancarMcuEventMonitor.state.value
         if (!power.powerAwake) return
         val currentScope = scope ?: return
@@ -358,7 +371,7 @@ internal class SettingsObdController(
                 }
                 try {
                     ensureActive()
-                    block()
+                    block(power.powerRevision)
                 }
                 catch (failure: ObdWriteTimeoutException) { showFailure(view, R.string.settings_obd_send_timeout, failure) }
                 catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
@@ -376,6 +389,7 @@ internal class SettingsObdController(
             }
         }
         operation = next
+        if (clearC4Fap) C4FapProbe.clearReading()
         resetC4FapReading(view)
         setOperationActive(view, true)
         next.start()
@@ -431,7 +445,9 @@ internal class SettingsObdController(
         EcuFailureReason.UNKNOWN -> activity.getString(R.string.settings_obd_fail_unknown)
     }
 
-    private fun disconnect() {
+    private fun disconnect(forgetAdapter: Boolean = false, clearFap: Boolean = false) {
+        if (clearFap) C4FapProbe.clearReading()
+        if (forgetAdapter) ObdDashboardTelemetry.forget(prefs)
         operation?.cancel()
         operation = null
         binding?.let {

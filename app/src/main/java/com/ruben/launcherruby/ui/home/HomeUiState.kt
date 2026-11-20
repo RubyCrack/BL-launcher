@@ -23,8 +23,7 @@ data class TelemetryUiState(
     val batteryVoltage: Float = Float.NaN,
     val oilTemp: Int = CarTelemetryManager.UNKNOWN_INT,
     val throttlePosition: Float = Float.NaN,
-    val mapPressure: Float = Float.NaN,
-    val avgConsumption: Float = Float.NaN
+    val mapPressure: Float = Float.NaN
 )
 
 data class WeatherUiState(

@@ -65,7 +65,7 @@ class SettingsHealthStatusController internal constructor(
 
     fun bindTelemetry(binding: TabAdvancedTelemetryBinding) {
         actionsController.bindTelemetrySource(binding)
-        actionsController.bindTorque(binding.btnOpenTorque)
+        actionsController.bindObd(binding.btnOpenObd)
     }
 
     fun renderTelemetry(binding: TabAdvancedTelemetryBinding) {
@@ -107,11 +107,6 @@ class SettingsHealthStatusController internal constructor(
             nowElapsedMs
         ))
         binding.rowMapsValue.setTextIfChanged(MapDiagnostics.compactStatus(payload.diagnostics.maps))
-        binding.rowTorqueValue.setTextIfChanged(SettingsHealthFormatter.withTelemetryAge(
-            actionsController.torqueState(health),
-            health.lastTelemetryAtMs,
-            nowElapsedMs
-        ))
         binding.rowThermalValue.setTextIfChanged(SettingsHealthFormatter.thermal(health.thermalLevel, health.thermalTempC))
         binding.rowGpsValue.setTextIfChanged(payload.gps)
         binding.rowWeatherValue.setTextIfChanged(payload.weather)

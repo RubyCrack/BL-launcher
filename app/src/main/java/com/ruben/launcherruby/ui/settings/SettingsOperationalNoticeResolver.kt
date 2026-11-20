@@ -6,9 +6,6 @@ import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 internal class SettingsOperationalNoticeResolver {
     fun resolve(input: SettingsOperationalNoticeInput): List<SettingsOperationalNotice> = buildList {
         addMapNotice(input)
-        if (input.obdEnabled && input.telemetrySource == TORQUE_SOURCE && !input.torqueLaunchable) {
-            add(torqueUnavailableNotice())
-        }
         if (!input.locationPermissionGranted) add(locationPermissionNotice())
         if (!input.notificationListenerEnabled) add(notificationListenerNotice())
         if (input.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT) add(telemetryTimeoutNotice())
@@ -49,16 +46,6 @@ internal class SettingsOperationalNoticeResolver {
         dismissible = false
     )
 
-    private fun torqueUnavailableNotice() = SettingsOperationalNotice(
-        id = SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE,
-        severity = SettingsOperationalNotice.Severity.WARNING,
-        title = "Torque Pro no instalado",
-        summary = "La app Torque no se puede abrir",
-        help = "Instala Torque Pro y configura su adaptador OBD. Elegir Torque como fuente de " +
-            "telemetría no instala la app ni conecta automáticamente el adaptador.",
-        dismissible = true
-    )
-
     private fun locationPermissionNotice() = SettingsOperationalNotice(
         id = SettingsOperationalNotice.Id.LOCATION_PERMISSION,
         severity = SettingsOperationalNotice.Severity.WARNING,
@@ -86,7 +73,7 @@ internal class SettingsOperationalNoticeResolver {
         severity = SettingsOperationalNotice.Severity.WARNING,
         title = "Telemetría sin respuesta",
         summary = "No llegan datos recientes del vehículo",
-        help = "La fuente seleccionada no ha enviado datos a tiempo. Comprueba el adaptador OBD, " +
+        help = "La fuente seleccionada no ha enviado datos a tiempo. Comprueba " +
             "la conexión CAN y la fuente de telemetría elegida.",
         dismissible = true
     )
@@ -101,7 +88,4 @@ internal class SettingsOperationalNoticeResolver {
         dismissible = true
     )
 
-    private companion object {
-        private const val TORQUE_SOURCE = "torque"
-    }
 }

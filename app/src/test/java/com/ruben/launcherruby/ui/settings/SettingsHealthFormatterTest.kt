@@ -47,8 +47,6 @@ class SettingsHealthFormatterTest {
 
     @Test
     fun telemetryLabelsPreserveEveryStatus() {
-        assertEquals("TORQUE OK", SettingsHealthFormatter.telemetryLabel(LauncherEventBus.TelemetryStatus.TORQUE))
-        assertEquals("HYBRID OK", SettingsHealthFormatter.telemetryLabel(LauncherEventBus.TelemetryStatus.HYBRID))
         assertEquals("CANBUS OK", SettingsHealthFormatter.telemetryLabel(LauncherEventBus.TelemetryStatus.CANBUS))
         assertEquals("SIN DATOS", SettingsHealthFormatter.telemetryLabel(LauncherEventBus.TelemetryStatus.TIMEOUT))
         assertEquals("--", SettingsHealthFormatter.telemetryLabel(LauncherEventBus.TelemetryStatus.UNKNOWN))
@@ -65,7 +63,6 @@ class SettingsHealthFormatterTest {
     fun telemetryAgeSkipsUnknownAndMissingAppLabels() {
         assertEquals("CANBUS OK · 5s", SettingsHealthFormatter.withTelemetryAge("CANBUS OK", 5_000, 10_000))
         assertEquals("--", SettingsHealthFormatter.withTelemetryAge("--", 5_000, 10_000))
-        assertEquals("NO INSTALADO", SettingsHealthFormatter.withTelemetryAge("NO INSTALADO", 5_000, 10_000))
         assertEquals("CANBUS OK", SettingsHealthFormatter.withTelemetryAge("CANBUS OK", 0, 10_000))
         assertEquals("CANBUS OK · 0s", SettingsHealthFormatter.withTelemetryAge("CANBUS OK", 12_000, 10_000))
         assertEquals(" · 1m", SettingsHealthFormatter.sourceAge(1_000, 61_000))

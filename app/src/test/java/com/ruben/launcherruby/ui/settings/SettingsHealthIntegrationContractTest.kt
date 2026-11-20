@@ -14,7 +14,7 @@ class SettingsHealthIntegrationContractTest {
         val render = body(health, "renderTelemetry")
         listOf("JancarCanBusClient.state.value", "JancarCarServiceClient.state.value", "JancarMcuEventMonitor.state.value")
             .forEach { assertTrue(it, render.contains(it)) }
-        listOf("LauncherDiagnostics", "PackageManager", "resourceSnapshots", "bindTelemetrySource", "bindTorque")
+        listOf("LauncherDiagnostics", "PackageManager", "resourceSnapshots", "bindTelemetrySource", "bindObd")
             .forEach { assertFalse(it, render.contains(it)) }
         for (name in listOf("renderStatus", "renderDiagnostics")) {
             val renderFull = body(health, name)

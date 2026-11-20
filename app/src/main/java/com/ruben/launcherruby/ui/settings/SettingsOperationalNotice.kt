@@ -16,7 +16,6 @@ internal data class SettingsOperationalNotice(
     enum class Id {
         MAP_NET,
         MAP_CONFIGURATION,
-        TORQUE_UNAVAILABLE,
         LOCATION_PERMISSION,
         NOTIFICATION_LISTENER,
         TELEMETRY_TIMEOUT,
@@ -29,19 +28,15 @@ internal data class SettingsOperationalNotice(
         OPEN_CONNECTIVITY_SETTINGS,
         OPEN_APP_PERMISSIONS,
         OPEN_NOTIFICATION_LISTENER_SETTINGS,
-        OPEN_TORQUE,
         OPEN_MAP
     }
 }
 
 internal data class SettingsOperationalNoticeInput(
     val map: MapDiagnostics.State,
-    val torqueLaunchable: Boolean,
-    val telemetrySource: String,
     val locationPermissionGranted: Boolean,
     val notificationListenerEnabled: Boolean,
     val telemetryStatus: LauncherEventBus.TelemetryStatus,
     val appStates: List<LauncherDiagnostics.AppState>,
-    val dismissedIds: Set<SettingsOperationalNotice.Id>,
-    val obdEnabled: Boolean
+    val dismissedIds: Set<SettingsOperationalNotice.Id>
 )

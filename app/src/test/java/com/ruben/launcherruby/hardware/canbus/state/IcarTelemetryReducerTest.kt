@@ -28,20 +28,9 @@ class IcarTelemetryReducerTest {
         )!!
 
         assertEquals(14.2f, result.state.batteryVoltage)
-        assertFalse(result.hasDriveData)
         assertFalse(result.refreshesCanHealth)
         assertTrue(result.state.canTimedOut)
         assertFalse(result.state.everReceivedCan)
-    }
-
-    @Test
-    fun freshObdVoltageKeepsPriorityOverIcar() {
-        val result = IcarTelemetryReducer.reduce(
-            CarState(batteryVoltage = 14.4f, obdTimedOut = false),
-            CarServiceState(batteryVoltage = 12.1f),
-            obdVoltageFresh = true
-        )!!
-        assertEquals(14.4f, result.state.batteryVoltage)
     }
 
     @Test
@@ -59,7 +48,6 @@ class IcarTelemetryReducerTest {
             )
         )!!
 
-        assertTrue(result.hasDriveData)
         assertTrue(result.refreshesCanHealth)
         assertEquals(1_850, result.state.canRpm)
         assertEquals(64, result.state.canSpeed)

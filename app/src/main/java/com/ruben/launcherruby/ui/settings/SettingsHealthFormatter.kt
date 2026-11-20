@@ -57,15 +57,13 @@ internal object SettingsHealthFormatter {
     }
 
     fun telemetryLabel(status: LauncherEventBus.TelemetryStatus): String = when (status) {
-        LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
-        LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
         LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
         LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
         LauncherEventBus.TelemetryStatus.UNKNOWN -> "--"
     }
 
     fun withTelemetryAge(label: String, lastAtMs: Long, nowElapsedMs: Long): String {
-        if (lastAtMs <= 0L || label == "NO INSTALADO" || label == "--") return label
+        if (lastAtMs <= 0L || label == "--") return label
         return "$label · ${age((nowElapsedMs - lastAtMs) / 1_000L)}"
     }
 

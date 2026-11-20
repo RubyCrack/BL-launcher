@@ -24,7 +24,6 @@
         <package android:name="com.autochips.carplayapp" />
         <package android:name="com.google.android.projection.sink" />
         <package android:name="com.android.settings" />
-        <package android:name="org.prowl.torque" />
     </queries>
 
     <!-- Permisos — sin duplicados -->

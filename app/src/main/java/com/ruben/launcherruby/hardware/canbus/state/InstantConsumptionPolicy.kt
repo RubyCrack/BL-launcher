@@ -3,10 +3,10 @@ package com.ruben.launcherruby.hardware.canbus.state
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 
-enum class ConsumptionSource { TORQUE, RAISE_PSA }
-enum class ConsumptionValidation { UNVALIDATED, REFERENCE_VERIFIED }
+enum class ConsumptionSource { RAISE_PSA }
+enum class ConsumptionValidation { UNVALIDATED }
 enum class ConsumptionAvailability {
-    AVAILABLE, DISABLED, DISCONNECTED, TIMED_OUT, UNKNOWN_UNIT, NO_SAMPLE, INVALID_SAMPLE, INVALID_TIMESTAMP, STALE
+    AVAILABLE, DISABLED, DISCONNECTED, UNKNOWN_UNIT, NO_SAMPLE, INVALID_SAMPLE, INVALID_TIMESTAMP, STALE
 }
 
 data class InstantConsumptionReading(
@@ -17,14 +17,13 @@ data class InstantConsumptionReading(
 
 data class InstantConsumptionResolution(
     val reading: InstantConsumptionReading?,
-    val torqueStatus: ConsumptionAvailability,
     val canStatus: ConsumptionAvailability
 ) {
     fun toDiagnosticLog(): String =
         "consumptionSource=${reading?.source?.name?.lowercase() ?: "none"} " +
             "consumptionValidation=${reading?.validation?.name?.lowercase() ?: "not_available"} " +
             "consumptionStatus=${if (reading != null) "available" else "unavailable"} " +
-            "torqueStatus=${torqueStatus.name.lowercase()} canStatus=${canStatus.name.lowercase()}"
+            "canStatus=${canStatus.name.lowercase()}"
 }
 
 /** OEM decoded units are known for this profile; physical accuracy remains unvalidated. */
@@ -42,11 +41,9 @@ internal object InstantConsumptionPolicy {
 
     fun resolve(
         nowMs: Long,
-        torqueEnabled: Boolean,
         canEnabled: Boolean,
         can: JancarCanBusClient.NativeCanState
     ): InstantConsumptionResolution {
-        val torqueStatus = if (torqueEnabled) ConsumptionAvailability.UNKNOWN_UNIT else ConsumptionAvailability.DISABLED
         val canStatus = when {
             !canEnabled -> ConsumptionAvailability.DISABLED
             !can.connected -> ConsumptionAvailability.DISCONNECTED
@@ -57,7 +54,7 @@ internal object InstantConsumptionPolicy {
         val reading = if (canStatus == ConsumptionAvailability.AVAILABLE)
             InstantConsumptionReading(can.instantFuelSample, ConsumptionSource.RAISE_PSA)
         else null
-        return InstantConsumptionResolution(reading, torqueStatus, canStatus)
+        return InstantConsumptionResolution(reading, canStatus)
     }
 
     private fun sampleStatus(value: Float, atMs: Long, nowMs: Long): ConsumptionAvailability = when {

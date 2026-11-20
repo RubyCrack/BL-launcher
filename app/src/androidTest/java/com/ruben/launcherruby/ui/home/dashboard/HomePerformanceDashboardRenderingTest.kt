@@ -110,15 +110,17 @@ class HomePerformanceDashboardRenderingTest {
         assertEquals(Color.parseColor("#66FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
     }
 
-    @Test fun obdAndC4FapStripReflectsLiveStatusAndLastRegeneration() = instrumentation.runOnMainSync {
+    @Test fun c4FapStripShowsLastReadingOnlyWhenAvailable() = instrumentation.runOnMainSync {
         val f = fixture()
-        f.controller.renderTelemetry(TelemetryUiState(status = com.ruben.launcherruby.core.events.LauncherEventBus.TelemetryStatus.TORQUE), 1_000L)
-        assertEquals("CONECTADO", f.binding.txtObdStatusPerf.text.toString())
+        f.controller.onC4FapReading(null)
+        assertEquals("--", f.binding.txtFapRegenPerf.text.toString())
         f.controller.onC4FapReading(
             com.ruben.launcherruby.hardware.obd.C4FapReading(false, 180, 224, 2.5, 4, 10, 12000)
         )
         assertEquals("INACTIVA", f.binding.txtFapRegenPerf.text.toString())
         assertEquals("180", f.binding.txtFapLastRegenPerf.text.toString())
+        f.controller.onC4FapReading(null)
+        assertEquals("--", f.binding.txtFapLastRegenPerf.text.toString())
     }
 
     private class TextWrites(view: TextView) : TextWatcher {

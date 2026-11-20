@@ -2,16 +2,24 @@ package com.ruben.launcherruby.hardware.canbus
 
 import com.ruben.launcherruby.ui.home.JavapBytecode
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TelemetrySourceRefreshContractTest {
+    @Test
+    fun retiredSourceFallsBackToAutoAndKeepsNativeChoices() {
+        assertEquals(CarTelemetryManager.SOURCE_AUTO, CarTelemetryManager.normalizeTelemetrySource("torque"))
+        assertEquals(CarTelemetryManager.SOURCE_AUTOAI, CarTelemetryManager.normalizeTelemetrySource("AUTOAI"))
+        assertEquals(CarTelemetryManager.SOURCE_ICAR, CarTelemetryManager.normalizeTelemetrySource("icar"))
+    }
+
 
     @Test
     fun `registration refreshes telemetry source before connecting`() {
         val source = source("hardware/canbus/CarTelemetryManager.kt")
         val registrar = source.substringAfter("fun registrar()")
-            .substringBefore("private fun isTorqueInstalled")
+            .substringBefore("private fun onPowerChanged")
 
         assertTrue(registrar.indexOf("refreshTelemetrySource()") < registrar.indexOf("connectionController.start()"))
     }
@@ -20,7 +28,7 @@ class TelemetrySourceRefreshContractTest {
     fun `registration reconciles retained freshness after source refresh and before connecting`() {
         val source = source("hardware/canbus/CarTelemetryManager.kt")
         val registrar = source.substringAfter("fun registrar()")
-            .substringBefore("private fun isTorqueInstalled")
+            .substringBefore("private fun onPowerChanged")
 
         assertTrue(
             registrar.indexOf("refreshTelemetrySource()") <

@@ -19,7 +19,7 @@
         android:fontFamily="@font/inter"
         android:text="@string/settings_telemetry_help" />
     <TextView
-        android:id="@+id/btnOpenTorque"
+        android:id="@+id/btnOpenObd"
         android:layout_width="wrap_content"
         android:minWidth="190dp"
         android:layout_height="wrap_content"
@@ -35,7 +35,7 @@
         android:fontFamily="@font/inter"
         android:includeFontPadding="false"
         android:gravity="center"
-        android:text="@string/settings_telemetry_open_torque"
+        android:text="@string/settings_telemetry_open_obd"
         android:textColor="#FFFFFF"
         android:textSize="15sp"
         android:textStyle="bold" />
@@ -100,7 +100,7 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintWidth_percent="0.23" />
+            app:layout_constraintWidth_percent="0.31" />
         <TextView
             android:id="@+id/btnTelemetryAutoAi"
             android:layout_width="0dp"
@@ -122,7 +122,7 @@
             app:layout_constraintStart_toEndOf="@id/btnTelemetryAuto"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintWidth_percent="0.23" />
+            app:layout_constraintWidth_percent="0.31" />
         <TextView
             android:id="@+id/btnTelemetryIcar"
             android:layout_width="0dp"
@@ -140,33 +140,11 @@
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
-            app:layout_constraintEnd_toStartOf="@id/btnTelemetryTorque"
+            app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toEndOf="@id/btnTelemetryAutoAi"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintWidth_percent="0.23" />
-        <TextView
-            android:id="@+id/btnTelemetryTorque"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:minHeight="56dp"
-            android:background="@drawable/bg_action_btn"
-            android:clickable="true"
-            android:focusable="true"
-            android:fontFamily="@font/inter"
-            android:includeFontPadding="false"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="10dp"
-            android:text="@string/settings_telemetry_torque"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toEndOf="@id/btnTelemetryIcar"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintWidth_percent="0.23" />
+            app:layout_constraintWidth_percent="0.31" />
     </androidx.constraintlayout.widget.ConstraintLayout>
     <LinearLayout
         android:layout_width="match_parent"

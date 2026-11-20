@@ -47,7 +47,6 @@ class NativeCanTelemetryReducerTest {
             )
         )!!
 
-        assertTrue(result.hasDriveData)
         assertEquals(2_100, result.state.canRpm)
         assertEquals(82, result.state.canSpeed)
         assertEquals(640, result.state.rangeKm)
@@ -63,10 +62,9 @@ class NativeCanTelemetryReducerTest {
     }
 
     @Test
-    fun preservesObdCoolantAndRejectsInvalidEnvironmentalValues() {
+    fun updatesCoolantAndRejectsInvalidEnvironmentalValues() {
         val old = CarState(
             coolantTemp = 93,
-            obdTimedOut = false,
             rangeKm = 500,
             temperaturaExterior = 20,
             lightMask = 7
@@ -81,21 +79,10 @@ class NativeCanTelemetryReducerTest {
             )
         )!!
 
-        assertFalse(result.hasDriveData)
-        assertEquals(93, result.state.coolantTemp)
+        assertEquals(70, result.state.coolantTemp)
         assertEquals(500, result.state.rangeKm)
         assertEquals(20, result.state.temperaturaExterior)
         assertEquals(7, result.state.lightMask)
     }
 
-    @Test
-    fun freshCanCoolantReplacesStaleObdCoolantWithoutChangingRpmOwnership() {
-        val result = NativeCanTelemetryReducer.reduce(
-            state = CarState(coolantTemp = 93, obdTimedOut = false, obdRpm = 1_900),
-            sample = NativeCanState(coolantTemp = 70, speed = 0, lastDashboardAtMs = 1L),
-            obdCoolantFresh = false
-        )!!
-        assertEquals(70, result.state.coolantTemp)
-        assertEquals(1_900, result.state.obdRpm)
-    }
 }

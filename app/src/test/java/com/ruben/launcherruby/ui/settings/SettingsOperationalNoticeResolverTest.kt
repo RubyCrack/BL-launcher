@@ -11,9 +11,8 @@ import org.junit.Test
 class SettingsOperationalNoticeResolverTest {
     private val resolver = SettingsOperationalNoticeResolver()
 
-    @Test fun disabledObdSuppressesMissingTorqueButPreservesOtherNotices() {
-        val notices = resolver.resolve(input(obdEnabled = false, torqueLaunchable = false,
-            telemetrySource = "torque", locationPermissionGranted = false))
+    @Test fun missingLocationPermissionHasActionableNotice() {
+        val notices = resolver.resolve(input(locationPermissionGranted = false))
         assertEquals(listOf(SettingsOperationalNotice.Id.LOCATION_PERMISSION), notices.map { it.id })
         assertEquals(SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS, notices.single().action)
     }
@@ -47,29 +46,6 @@ class SettingsOperationalNoticeResolverTest {
         assertTrue(notices.any { it.id == SettingsOperationalNotice.Id.MAP_CONFIGURATION })
         assertTrue(notices.none { it.id == SettingsOperationalNotice.Id.MAP_NET })
         assertFalse(notices.first { it.id == SettingsOperationalNotice.Id.MAP_CONFIGURATION }.dismissible)
-    }
-
-    @Test
-    fun missingTorqueIsDismissibleForTheCurrentSession() {
-        val notices = resolver.resolve(input(torqueLaunchable = false, telemetrySource = "torque"))
-
-        assertTrue(notices.single { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE }.dismissible)
-        assertTrue(
-            resolver.resolve(
-                input(
-                    torqueLaunchable = false,
-                    telemetrySource = "torque",
-                    dismissedIds = setOf(SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE)
-                )
-            ).none { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE }
-        )
-    }
-
-    @Test
-    fun missingTorqueIsIgnoredWhenAnotherTelemetrySourceIsSelected() {
-        val notices = resolver.resolve(input(torqueLaunchable = false, telemetrySource = "icar"))
-
-        assertTrue(notices.none { it.id == SettingsOperationalNotice.Id.TORQUE_UNAVAILABLE })
     }
 
     @Test
@@ -108,24 +84,18 @@ class SettingsOperationalNoticeResolverTest {
 
     private fun input(
         map: MapDiagnostics.State = mapState(),
-        torqueLaunchable: Boolean = true,
-        telemetrySource: String = "auto",
         locationPermissionGranted: Boolean = true,
         notificationListenerEnabled: Boolean = true,
         telemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
         appStates: List<LauncherDiagnostics.AppState> = emptyList(),
         dismissedIds: Set<SettingsOperationalNotice.Id> = emptySet(),
-        obdEnabled: Boolean = true
     ) = SettingsOperationalNoticeInput(
         map = map,
-        torqueLaunchable = torqueLaunchable,
-        telemetrySource = telemetrySource,
         locationPermissionGranted = locationPermissionGranted,
         notificationListenerEnabled = notificationListenerEnabled,
         telemetryStatus = telemetryStatus,
         appStates = appStates,
         dismissedIds = dismissedIds,
-        obdEnabled = obdEnabled
     )
 
     private fun mapState(

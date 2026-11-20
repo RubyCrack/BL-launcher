@@ -1,10 +1,21 @@
 package com.ruben.launcherruby.hardware.obd
 
+import android.content.SharedPreferences
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.utils.McuState
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -12,6 +23,115 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObdProbeTest {
+    @Test fun dashboardPollsSupportedPagesAndClearsMissingRpm() = runTest {
+        val slowReplies = listOf("41 05 82>", "41 0F 46>", "41 5C 8C>", "41 04 FF>",
+            "41 11 00>", "41 33 64>", "41 42 36 B0>")
+        val replies = listOf("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 18 32 80 01>", "41 20 00 00 20 01>", "41 40 40 00 00 10>") +
+            slowReplies.flatMap { listOf("41 0C 1F 40>", "41 0B BE>", it) } +
+            listOf("NO DATA>", "41 0B BE>", "41 05 82>")
+        val port = Port(*replies.toTypedArray())
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            advanceTimeBy(1_751)
+            assertEquals(8, readings.size)
+            assertEquals(ObdDashboardReading(
+                rpm = 2_000, mapKpa = 190, barometricKpa = 100, coolantC = 90,
+                intakeC = 30, oilC = 100, loadPercent = 100f, throttlePercent = 0f,
+                moduleVoltage = 14f
+            ), readings[6])
+            assertEquals(0.9f, checkNotNull(readings[6]?.boostBar), 0.001f)
+            assertNull(checkNotNull(readings.last()).rpm)
+            assertEquals(8, port.sent.count { it == "010C\r" })
+            assertFalse(port.sent.any { it == "010D\r" })
+        } finally {
+            job.cancelAndJoin()
+        }
+        assertTrue(port.closed)
+    }
+
+    @Test fun dashboardDoesNotQueryUnsupportedPidsOrLaterPages() = runTest {
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 00>", "NO DATA>", "41 0C 00 00>")
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            advanceTimeBy(251)
+            assertEquals(listOf(null, ObdDashboardReading(rpm = 0)), readings)
+            assertEquals(listOf("0100\r", "010C\r", "010C\r"), port.sent.drop(5))
+        } finally {
+            job.cancelAndJoin()
+        }
+        assertTrue(port.closed)
+    }
+
+    @Test fun newPowerCycleClearsRpmBeforeReleasingPreviousTransport() = runTest {
+        val initialPort = rpmPort("41 0C 1F 40>")
+        val nextPort = rpmPort("41 0C 0F A0>")
+        val released = CompletableDeferred<Unit>()
+        val portAwaitingRelease = object : ObdTransport by initialPort {
+            override suspend fun awaitClosed() { released.await() }
+        }
+        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
+        val readings = mutableListOf<ObdDashboardReading?>()
+        var sessions = 0
+        val samples = flow {
+            val port = if (++sessions == 1) portAwaitingRelease else nextPort
+            ObdDashboardTelemetry.poll(port) { emit(it) }
+        }
+        val job = launch { ObdDashboardTelemetry.observe(samples, { readings += it }, power) }
+        try {
+            runCurrent()
+            assertEquals(2_000, readings.last()?.rpm)
+
+            power.value = power.value.copy(powerRevision = 2)
+            runCurrent()
+            assertNull(readings.last())
+            assertTrue(initialPort.closed)
+            assertEquals(1, sessions)
+
+            released.complete(Unit)
+            runCurrent()
+            assertEquals(2, sessions)
+            assertEquals(1_000, readings.last()?.rpm)
+        } finally {
+            released.complete(Unit)
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun pidTimeoutClearsRpmBeforeReleasingTransport() = runTest {
+        val delegate = rpmPort("41 0C 1F 40>")
+        val released = CompletableDeferred<Unit>()
+        val port = object : ObdTransport by delegate {
+            override suspend fun awaitClosed() { released.await() }
+        }
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val job = launch {
+            try {
+                ObdDashboardTelemetry.poll(port) { readings += it }
+            } catch (_: TimeoutCancellationException) {
+                // Expected when the first unanswered request times out.
+            }
+        }
+        try {
+            runCurrent()
+            assertEquals(2_000, readings.last()?.rpm)
+            advanceTimeBy(1_501)
+            assertNull(readings.last())
+            assertEquals(listOf("0100\r", "010C\r", "010C\r"), delegate.sent.drop(5))
+            assertTrue(delegate.closed)
+            assertFalse(job.isCompleted)
+        } finally {
+            released.complete(Unit)
+            job.join()
+        }
+    }
+
+    private fun rpmPort(reply: String) = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+        "41 00 00 10 00 00>", reply)
+
     @Test fun c4FapReadsKnownSoftwareAndPublishesOnlyAfterClosing() = runTest {
         val port = c4FapPort(fap = elmRecord(0xCB, IntArray(37).apply {
             this[9] = 0x0F
@@ -405,5 +525,190 @@ class ObdProbeTest {
         assertNull(result!!.metrics.engineLoadPercent)
         assertEquals("PID failure reason must be captured", EcuFailureReason.CAN_ERROR, result!!.failureReason)
         assertTrue(port.closed)
+    }
+
+    @Test fun secondaryPidPageWithoutPromptClosesSessionBeforeSendingAnotherCommand() = runTest {
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 01>", "41 20 00")
+        val readings = mutableListOf<ObdDashboardReading?>()
+
+        val result = runCatching { ObdDashboardTelemetry.poll(port) { readings += it } }
+
+        assertTrue(result.exceptionOrNull() is TimeoutCancellationException)
+        assertEquals(listOf("0100\r", "0120\r"), port.sent.drop(5))
+        assertEquals(listOf<ObdDashboardReading?>(null), readings)
+        assertTrue(port.closed)
+    }
+
+    @Test fun secondaryPidPageWithCompletedNoDataKeepsPageZeroPids() = runTest {
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 01>", "NO DATA>", "41 0C 1F 40>")
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            runCurrent()
+            assertEquals(listOf(ObdDashboardReading(rpm = 2_000)), readings)
+            assertEquals(listOf("0100\r", "0120\r", "010C\r"), port.sent.drop(5))
+        } finally {
+            job.cancelAndJoin()
+        }
+        assertTrue(port.closed)
+    }
+
+    @Test fun observeRespectsActiveReverseAndPowerStates() = runTest {
+        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
+        val active = MutableStateFlow(true)
+        val readings = mutableListOf<ObdDashboardReading?>()
+        var sessions = 0
+        var activeSessions = 0
+        val upstream = flow {
+            sessions++
+            activeSessions++
+            try {
+                emit(ObdDashboardReading(rpm = sessions * 1_000))
+                awaitCancellation()
+            } finally {
+                activeSessions--
+            }
+        }
+        val job = launch { ObdDashboardTelemetry.observe(upstream, { readings += it }, power, active) }
+        try {
+            runCurrent()
+            assertEquals(1, sessions)
+            assertEquals(1, activeSessions)
+            assertEquals(1_000, readings.last()?.rpm)
+
+            // active = false tears down immediately; active = true starts fresh with same powerRevision
+            active.value = false
+            runCurrent()
+            assertNull(readings.last())
+            assertEquals(0, activeSessions)
+
+            active.value = true
+            runCurrent()
+            assertEquals(2, sessions)
+            assertEquals(1, activeSessions)
+            assertEquals(2_000, readings.last()?.rpm)
+
+            // Quick reverse flicker clears UI immediately without tearing down session
+            power.value = power.value.copy(reverseActive = true)
+            runCurrent()
+            assertNull(readings.last())
+            assertEquals(1, activeSessions)
+            advanceTimeBy(500)
+            power.value = power.value.copy(reverseActive = false)
+            runCurrent()
+            assertEquals(2, sessions)
+            assertEquals(1, activeSessions)
+
+            // Sustained reverse tears down session after debounce
+            power.value = power.value.copy(reverseActive = true)
+            runCurrent()
+            assertNull(readings.last())
+            advanceTimeBy(1_500)
+            runCurrent()
+            assertEquals(0, activeSessions)
+
+            // Returning from reverse restarts session, then powerAwake = false tears down immediately
+            power.value = power.value.copy(reverseActive = false)
+            runCurrent()
+            assertEquals(3, sessions)
+            assertEquals(3_000, readings.last()?.rpm)
+
+            power.value = power.value.copy(powerAwake = false)
+            runCurrent()
+            assertNull(readings.last())
+            assertEquals(0, activeSessions)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun boostBarHandlesNegativeZeroAndMissingPressures() {
+        assertEquals(0f, checkNotNull(ObdDashboardReading(mapKpa = 45, barometricKpa = 100).boostBar), 0.001f)
+        assertEquals(0f, checkNotNull(ObdDashboardReading(mapKpa = 100, barometricKpa = 100).boostBar), 0.001f)
+        assertEquals(0.9f, checkNotNull(ObdDashboardReading(mapKpa = 190, barometricKpa = 100).boostBar), 0.001f)
+        assertNull(ObdDashboardReading(mapKpa = 0, barometricKpa = 100).boostBar)
+        assertNull(ObdDashboardReading(mapKpa = 100, barometricKpa = null).boostBar)
+    }
+
+    @Test fun pidVoltageEnforcesZeroToThirtyVoltBounds() = runTest {
+        val port = Port(
+            "ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 00 00 01>",
+            "41 20 00 00 00 01>",
+            "41 40 40 00 00 00>",
+            "41 42 75 30>", // 30.000V (valid upper bound)
+            "41 42 75 31>", // 30.001V (invalid -> null)
+            "41 42 00 00>"  // 0.000V (valid lower bound)
+        )
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            advanceTimeBy(501)
+            assertEquals(30f, checkNotNull(readings[0]?.moduleVoltage), 0.001f)
+            assertNull(readings[1])
+            assertEquals(0f, checkNotNull(readings[2]?.moduleVoltage), 0.001f)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun obdProbeRunTimesOutWhenSessionLockIsHeldAndAwaitSessionIdleWaits() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val busyPort = object : ObdTransport {
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) { entered.complete(Unit) }
+            override suspend fun read(): ByteArray = awaitCancellation()
+            override fun close() = Unit
+        }
+        val secondPort = object : ObdTransport {
+            var connected = false
+            override suspend fun connect() { connected = true }
+            override suspend fun write(bytes: ByteArray) = Unit
+            override suspend fun read(): ByteArray = awaitCancellation()
+            override fun close() = Unit
+        }
+        val holder = launch { ObdProbe.withSession(busyPort) {} }
+        try {
+            entered.await()
+
+            var idleCompleted = false
+            val idleJob = launch {
+                ObdProbe.awaitSessionIdle(timeoutMs = 1_500L)
+                idleCompleted = true
+            }
+            runCurrent()
+            assertFalse(idleCompleted)
+
+            var timedOut = false
+            val probeJob = launch {
+                try {
+                    ObdProbe.run(secondPort, ObdTrace())
+                } catch (_: TimeoutCancellationException) {
+                    timedOut = true
+                }
+            }
+            advanceTimeBy(3_001)
+            assertTrue(idleCompleted)
+            assertTrue(timedOut)
+            assertFalse(secondPort.connected)
+            idleJob.join()
+            probeJob.join()
+        } finally {
+            holder.cancelAndJoin()
+        }
+    }
+
+    @Test fun forgetRemovesSavedDashboardAdapterPreference() {
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        val prefs = mockk<SharedPreferences>()
+        every { prefs.edit() } returns editor
+        every { editor.remove(Prefs.Key.OBD_DASHBOARD_ADAPTER) } returns editor
+
+        ObdDashboardTelemetry.forget(prefs)
+
+        verify { editor.remove(Prefs.Key.OBD_DASHBOARD_ADAPTER) }
+        verify { editor.apply() }
     }
 }

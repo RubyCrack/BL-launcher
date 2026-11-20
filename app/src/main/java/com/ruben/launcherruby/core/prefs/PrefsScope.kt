@@ -131,6 +131,7 @@ object PrefsScope {
         Prefs.Key.THERMAL_WATCHDOG_ON,
         Prefs.Key.AUTO_START_CAN_LOG,
         Prefs.Key.OBD_ENABLED,
+        Prefs.Key.OBD_DASHBOARD_ADAPTER,
         Prefs.Key.FUEL_AVERAGE_HISTORY,
         Prefs.Key.MEMORY_INACTIVITY,
         Prefs.Key.OTA_CHANNEL,

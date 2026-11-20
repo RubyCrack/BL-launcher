@@ -110,7 +110,6 @@ class HomeClassicDashboardController(
             } ?: "— L/100 km"
             if (binding.txtClassicConsumption.text.toString() != fuel) binding.txtClassicConsumption.text = fuel
             val help = context.getString(when (consumption?.source) {
-                ConsumptionSource.TORQUE -> R.string.classic_consumption_torque_help
                 ConsumptionSource.RAISE_PSA -> R.string.classic_consumption_can_help
                 null -> R.string.classic_consumption_unavailable_help
             })

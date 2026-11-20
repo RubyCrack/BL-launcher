@@ -7,12 +7,10 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 
 /** Only values consumed by Home participate in StateFlow equality. */
 internal object HomeTelemetryUiMapper {
-    fun map(state: CarState, speedKmh: Int?, previous: TelemetryUiState = TelemetryUiState()): TelemetryUiState {
-        val status = if (state.timeout && (state.everReceivedCan || state.everReceivedObd)) {
+    fun map(state: CarState, speedKmh: Int?): TelemetryUiState {
+        val status = if (state.canTimedOut && state.everReceivedCan) {
             LauncherEventBus.TelemetryStatus.TIMEOUT
         } else HomeTelemetryFormatter.resolveStatus(state)
-        val boostUnchanged = state.turboBoost == previous.turboBoost ||
-            (state.turboBoost.isNaN() && previous.turboBoost.isNaN())
         return TelemetryUiState(
             status = status,
             rpm = state.rpm,
@@ -22,22 +20,14 @@ internal object HomeTelemetryUiMapper {
                 state.rpm >= GaugeThresholds.RPM_YELLOW -> 0xFFFF9100.toInt()
                 else -> 0x33FFFFFF
             },
-            boostText = if (boostUnchanged) previous.boostText else HomeTelemetryFormatter.formatBoost(state.turboBoost),
-            requiresWeatherFallback = state.timeout,
+            requiresWeatherFallback = state.canTimedOut,
             speed = speedKmh,
             ambientTemp = state.temperaturaExterior,
             lightsMask = state.lucesEncendidas,
             doorsMask = state.puertaAbierta,
             rangeKm = state.rangeKm,
-            turboBoost = state.turboBoost,
             coolantTemp = state.coolantTemp,
-            engineLoad = state.engineLoad,
-            intakeTemp = state.intakeTemp,
-            batteryVoltage = state.batteryVoltage,
-            oilTemp = state.oilTemp,
-            throttlePosition = state.throttlePosition,
-            mapPressure = state.mapPressure,
-            avgConsumption = state.avgConsumption
+            batteryVoltage = state.batteryVoltage
         )
     }
 }

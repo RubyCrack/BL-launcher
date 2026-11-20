@@ -11,7 +11,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 @SuppressLint("MissingPermission")
@@ -84,11 +83,12 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
         }
     }
 
-    private suspend fun <T> io(block: () -> T): T = withContext(DispatcherProvider.io) {
-        suspendCancellableCoroutine { continuation ->
-            // shortcut: relies on socket.close() to unblock Android I/O, revisit if OEM firmware does not unblock it.
-            continuation.invokeOnCancellation { close() }
-            if (!continuation.isActive) return@suspendCancellableCoroutine
+    private suspend fun <T> io(block: () -> T): T = suspendCancellableCoroutine { continuation ->
+        // shortcut: relies on socket.close() to unblock Android I/O, revisit if OEM firmware does not unblock it.
+        continuation.invokeOnCancellation { close() }
+        if (!continuation.isActive) return@suspendCancellableCoroutine
+        DispatcherProvider.io.dispatch(EmptyCoroutineContext) {
+            if (!continuation.isActive) return@dispatch
             try {
                 val value = block()
                 if (continuation.isActive) continuation.resume(value)

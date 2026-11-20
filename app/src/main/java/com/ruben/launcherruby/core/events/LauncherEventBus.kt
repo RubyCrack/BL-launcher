@@ -15,8 +15,6 @@ object LauncherEventBus {
     enum class TelemetryStatus {
         UNKNOWN,
         CANBUS,
-        TORQUE,
-        HYBRID,
         TIMEOUT
     }
 

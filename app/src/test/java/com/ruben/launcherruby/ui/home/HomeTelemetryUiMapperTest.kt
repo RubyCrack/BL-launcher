@@ -6,9 +6,9 @@ import org.junit.Test
 
 class HomeTelemetryUiMapperTest {
     @Test fun diagnosticOnlyChangesDoNotInvalidatePresentation() {
-        val source = CarState(rpm = 1500, obdRpm = 1500, obdSpeed = 42, obdTimedOut = false, everReceivedObd = true)
+        val source = CarState(rpm = 1500, canRpm = 1500, canSpeed = 42, canTimedOut = false, everReceivedCan = true)
         val original = HomeTelemetryUiMapper.map(source, 42)
-        val next = HomeTelemetryUiMapper.map(source.copy(lastObdPidName = "VOLTAGE", instantConsumption = 99f), 42, original)
+        val next = HomeTelemetryUiMapper.map(source.copy(nativeAmbientAtMs = 100L, telemetrySourceRevision = 1), 42)
         assertEquals(original, next)
     }
 
@@ -16,7 +16,7 @@ class HomeTelemetryUiMapperTest {
         val source = CarState()
         val original = HomeTelemetryUiMapper.map(source, null)
         val changed = source.copy(coolantTemp = 90, batteryVoltage = 14.2f, temperaturaExterior = 20)
-        val next = HomeTelemetryUiMapper.map(changed, 0, original)
+        val next = HomeTelemetryUiMapper.map(changed, 0)
         assertNotEquals(original, next)
         assertEquals(90, next.coolantTemp)
         assertEquals(0, next.speed)

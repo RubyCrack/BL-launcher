@@ -1,11 +1,18 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.app.Application
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
+import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.hardware.obd.C4FapReading
+import com.ruben.launcherruby.hardware.obd.ObdConnectionKind
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.obd.ObdDevice
 import com.ruben.launcherruby.hardware.obd.ObdProbe
 import com.ruben.launcherruby.hardware.obd.ObdTrace
 import com.ruben.launcherruby.hardware.obd.ObdTransport
@@ -13,11 +20,14 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.mockk
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
@@ -46,12 +56,12 @@ class SettingsObdPowerTest {
         }
         val original = power.value
         val start = controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java,
-            Function1::class.java).apply { isAccessible = true }
+            Function2::class.java).apply { isAccessible = true }
         set("binding", view)
         set("scope", backgroundScope)
         var closed = false
         var started = 0
-        val probe: suspend () -> Unit = {
+        val probe: suspend (Long) -> Unit = {
             val transport = object : ObdTransport {
                 override suspend fun connect() { started++ }
                 override suspend fun write(bytes: ByteArray) = Unit
@@ -84,10 +94,10 @@ class SettingsObdPowerTest {
             assertEquals(2, started)
 
             val release = CompletableDeferred<Unit>()
-            val closing: suspend () -> Unit = {
+            val closing: suspend (Long) -> Unit = {
                 try { awaitCancellation() } finally { withContext(NonCancellable) { release.await() } }
             }
-            val queued: suspend () -> Unit = { started++ }
+            val queued: suspend (Long) -> Unit = { started++ }
             start.invoke(controller, view, closing)
             runCurrent()
             start.invoke(controller, view, queued)
@@ -104,7 +114,7 @@ class SettingsObdPowerTest {
 
             val closeStarted = CompletableDeferred<Unit>()
             val closeFinished = CompletableDeferred<Unit>()
-            val failedProbe: suspend () -> Unit = {
+            val failedProbe: suspend (Long) -> Unit = {
                 val transport = object : ObdTransport {
                     override suspend fun connect() = Unit
                     override suspend fun write(bytes: ByteArray) = Unit
@@ -130,6 +140,145 @@ class SettingsObdPowerTest {
         } finally {
             (controller.javaClass.getDeclaredField("operation").run { isAccessible = true; get(controller) } as? Job)?.cancel()
             power.value = original
+        }
+    }
+
+    @Test fun c4FapProbePublishesDeduplicatesAndInvalidatesOnSleepOrPowerCycle() = runTest {
+        @Suppress("UNCHECKED_CAST")
+        val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
+            isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        }
+        val original = power.value
+        val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12_000)
+        val emitted = mutableListOf<C4FapReading?>()
+        val collector = launch { C4FapProbe.latestReading.collect { emitted += it } }
+        try {
+            C4FapProbe.clearReading()
+            power.value = McuState(powerAwake = true, powerRevision = 10L)
+            runCurrent()
+            assertNull(C4FapProbe.currentReading())
+
+            C4FapProbe.publish(reading, 10L)
+            runCurrent()
+            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, emitted.last())
+            val countAfterPublish = emitted.size
+
+            // Unrelated MCU field change must not re-emit identical reading
+            power.value = power.value.copy(brakeActive = true)
+            runCurrent()
+            assertEquals(countAfterPublish, emitted.size)
+
+            // Sleep invalidates reading; waking with same revision restores it
+            power.value = power.value.copy(powerAwake = false)
+            runCurrent()
+            assertNull(C4FapProbe.currentReading())
+            assertNull(emitted.last())
+
+            power.value = power.value.copy(powerAwake = true)
+            runCurrent()
+            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, emitted.last())
+
+            // New powerRevision permanently invalidates old reading
+            power.value = power.value.copy(powerRevision = 11L)
+            runCurrent()
+            assertNull(C4FapProbe.currentReading())
+            assertNull(emitted.last())
+
+            C4FapProbe.publish(reading, 11L)
+            runCurrent()
+            assertEquals(reading, C4FapProbe.currentReading())
+            C4FapProbe.clearReading()
+            runCurrent()
+            assertNull(C4FapProbe.currentReading())
+            assertNull(emitted.last())
+        } finally {
+            collector.cancelAndJoin()
+            C4FapProbe.clearReading()
+            power.value = original
+        }
+    }
+
+    @Test fun connectPreservesC4FapWhenRejectedOrDisabledAndControllerHandlesForgetPolicy() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
+        val prefs = activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val controller = SettingsObdController(activity, mockk(relaxed = true), mockk(relaxed = true), {}, {})
+        val view = TabConnectionsObdBinding.inflate(LayoutInflater.from(RuntimeEnvironment.getApplication()))
+        @Suppress("UNCHECKED_CAST")
+        val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
+            isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        }
+        val original = power.value
+        val reading = C4FapReading(false, 120, 400, 1.25, 3, 20, 80_000)
+        val device = ObdDevice("00:11:22:33:44:55", "OBD", -50, false)
+        val connectMethod = controller.javaClass.getDeclaredMethod(
+            "connect", ObdDevice::class.java, ObdConnectionKind::class.java
+        ).apply { isAccessible = true }
+        val chooseKindMethod = controller.javaClass.getDeclaredMethod(
+            "chooseKind", ObdConnectionKind::class.java
+        ).apply { isAccessible = true }
+
+        try {
+            prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).apply()
+            controller.bind(view)
+            runCurrent()
+
+            // 1. Rejected startOperation (!powerAwake) must preserve existing C4Fap reading
+            power.value = McuState(powerAwake = false, powerRevision = 5L)
+            C4FapProbe.publish(reading, 5L)
+            view.switchObdC4Fap.isChecked = true
+            connectMethod.invoke(controller, device, ObdConnectionKind.BLE)
+            runCurrent()
+            power.value = McuState(powerAwake = true, powerRevision = 5L)
+            assertEquals(reading, C4FapProbe.currentReading())
+
+            // 2. Admitted connect with queryC4Fap == false must preserve existing C4Fap reading
+            view.switchObdC4Fap.isChecked = false
+            connectMethod.invoke(controller, device, ObdConnectionKind.BLE)
+            runCurrent()
+            assertEquals(reading, C4FapProbe.currentReading())
+            view.btnObdDisconnect.performClick()
+            advanceTimeBy(2_001)
+            runCurrent()
+
+            // 3. Admitted connect with queryC4Fap == true clears C4Fap reading
+            view.switchObdC4Fap.isChecked = true
+            connectMethod.invoke(controller, device, ObdConnectionKind.BLE)
+            runCurrent()
+            assertNull(C4FapProbe.currentReading())
+
+            // 4. Switching Classic <-> BLE preserves C4Fap reading and remembered adapter
+            C4FapProbe.publish(reading, 5L)
+            ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, device.address)
+            chooseKindMethod.invoke(controller, ObdConnectionKind.CLASSIC)
+            advanceTimeBy(2_001)
+            runCurrent()
+            assertEquals(reading, C4FapProbe.currentReading())
+            assertNotNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
+
+            // 5. Explicit disconnect button forgets adapter without clearing C4Fap reading
+            view.btnObdDisconnect.isEnabled = true
+            view.btnObdDisconnect.performClick()
+            assertNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
+            assertEquals(reading, C4FapProbe.currentReading())
+
+            // 6. Disabling OBD_ENABLED forgets adapter and clears C4Fap reading
+            ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.CLASSIC, device.address)
+            view.switchObdEnabled.isChecked = false
+            assertNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
+            assertNull(C4FapProbe.currentReading())
+        } finally {
+            controller.pause()
+            ObdProbe.awaitSessionIdle()
+            advanceTimeBy(2_001)
+            runCurrent()
+            C4FapProbe.clearReading()
+            ObdDashboardTelemetry.forget(prefs)
+            prefs.edit().remove(Prefs.Key.OBD_ENABLED).apply()
+            power.value = original
+            Dispatchers.resetMain()
         }
     }
 }

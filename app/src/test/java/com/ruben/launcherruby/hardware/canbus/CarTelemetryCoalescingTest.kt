@@ -22,7 +22,7 @@ class CarTelemetryCoalescingTest {
                     repeat(500) {
                         fixture.update { state ->
                             if (source % 2 == 0) state.copy(canRpm = state.canRpm + 1)
-                            else state.copy(obdRpm = state.obdRpm + 1)
+                            else state.copy(canSpeed = state.canSpeed + 1)
                         }
                     }
                 }
@@ -30,10 +30,10 @@ class CarTelemetryCoalescingTest {
             start.countDown()
             workers.forEach { it.join(5_000L); check(!it.isAlive) }
             val published = withTimeout(5_000L) {
-                fixture.state.first { it.canRpm == 1_000 && it.obdRpm == 1_000 }
+                fixture.state.first { it.canRpm == 1_000 && it.canSpeed == 1_000 }
             }
             assertEquals(1_000, published.canRpm)
-            assertEquals(1_000, published.obdRpm)
+            assertEquals(1_000, published.canSpeed)
         } finally { fixture.close() }
     }
 
@@ -41,14 +41,14 @@ class CarTelemetryCoalescingTest {
         val fixture = Fixture()
         val observer = launch(Dispatchers.Unconfined) {
             fixture.state.collect { state ->
-                if (state.canRpm == 1 && state.obdRpm == 0) {
-                    fixture.update { it.copy(obdRpm = 2) }
+                if (state.canRpm == 1 && state.canSpeed == 0) {
+                    fixture.update { it.copy(canSpeed = 2) }
                 }
             }
         }
         try {
             fixture.update { it.copy(canRpm = 1) }
-            val published = withTimeout(5_000L) { fixture.state.first { it.obdRpm == 2 } }
+            val published = withTimeout(5_000L) { fixture.state.first { it.canSpeed == 2 } }
             assertEquals(1, published.canRpm)
         } finally { observer.cancel(); fixture.close() }
     }
@@ -56,7 +56,7 @@ class CarTelemetryCoalescingTest {
     // Only the coalescer is under test; avoid starting Android receivers or OEM clients.
     private class Fixture {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val state = MutableStateFlow(CarTelemetryManager.CarState(canRpm = 0, obdRpm = 0))
+        val state = MutableStateFlow(CarTelemetryManager.CarState(canRpm = 0, canSpeed = 0))
         private val manager = (Unsafe::class.java.getDeclaredField("theUnsafe").apply {
             isAccessible = true
         }.get(null) as Unsafe).allocateInstance(CarTelemetryManager::class.java) as CarTelemetryManager

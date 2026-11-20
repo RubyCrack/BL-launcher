@@ -122,7 +122,7 @@ class SettingsObdLayoutContractTest {
         try {
             controller.bind(view)
             controller.javaClass.getDeclaredField("trace").apply { isAccessible = true }.set(controller, trace)
-            val probe: suspend () -> Unit = {
+            val probe: suspend (Long) -> Unit = {
                 com.ruben.launcherruby.hardware.obd.ObdProbe.run(object : com.ruben.launcherruby.hardware.obd.ObdTransport {
                     override suspend fun connect() { throw java.io.IOException("probe failure") }
                     override suspend fun write(bytes: ByteArray) = Unit
@@ -130,7 +130,7 @@ class SettingsObdLayoutContractTest {
                     override fun close() { closed = true }
                 }, trace)
             }
-            controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java, Function1::class.java)
+            controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java, Function2::class.java)
                 .apply { isAccessible = true }.invoke(controller, view, probe)
             runCurrent()
             assertTrue(closed)

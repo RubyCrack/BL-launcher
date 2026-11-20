@@ -11,13 +11,11 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
 import com.ruben.launcherruby.core.prefs.Prefs
-import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.common.AlertUtils
 import java.lang.ref.WeakReference
 
 internal class SettingsOperationalNoticesController(
     private val activity: AppCompatActivity,
-    private val profilePrefs: ProfilePrefsManager,
     private val resolver: SettingsOperationalNoticeResolver = SettingsOperationalNoticeResolver()
 ) {
     private val dismissedIds = mutableSetOf<SettingsOperationalNotice.Id>()
@@ -120,8 +118,6 @@ internal class SettingsOperationalNoticesController(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
         SettingsOperationalNotice.Action.OPEN_NOTIFICATION_LISTENER_SETTINGS ->
             Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
-        SettingsOperationalNotice.Action.OPEN_TORQUE ->
-            activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
         SettingsOperationalNotice.Action.OPEN_MAP -> mapIntent()
         null -> null
     }?.takeIf { action == SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS || it.resolveActivity(activity.packageManager) != null }
@@ -142,7 +138,6 @@ internal class SettingsOperationalNoticesController(
         SettingsOperationalNotice.Action.OPEN_CONNECTIVITY_SETTINGS -> "CONEXIÓN"
         SettingsOperationalNotice.Action.OPEN_APP_PERMISSIONS -> "PERMISOS"
         SettingsOperationalNotice.Action.OPEN_NOTIFICATION_LISTENER_SETTINGS -> "NOTIFICACIONES"
-        SettingsOperationalNotice.Action.OPEN_TORQUE -> "ABRIR TORQUE"
         SettingsOperationalNotice.Action.OPEN_MAP -> "PROBAR MAPA"
         null -> ""
     }
@@ -151,12 +146,6 @@ internal class SettingsOperationalNoticesController(
         resolver.resolve(
             SettingsOperationalNoticeInput(
                 map = diagnostics.maps,
-                torqueLaunchable = diagnostics.torqueLaunchable,
-                obdEnabled = profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED),
-                telemetrySource = profilePrefs.getString(
-                    Prefs.Key.TELEMETRY_SOURCE,
-                    Prefs.Default.TELEMETRY_SOURCE
-                ).lowercase(),
                 locationPermissionGranted = diagnostics.permissionStates
                     .firstOrNull { it.first == LOCATION_PERMISSION_KEY }
                     ?.second ?: true,
@@ -180,6 +169,5 @@ internal class SettingsOperationalNoticesController(
 
     private companion object {
         private const val LOCATION_PERMISSION_KEY = "location"
-        private const val TORQUE_PACKAGE = "org.prowl.torque"
     }
 }

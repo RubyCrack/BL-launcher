@@ -69,17 +69,4 @@ class AverageConsumptionHistoryTest {
             assertEquals(6f, restored.reading!!.litersPer100Km, 0.001f)
         } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
     }
-    @Test fun unverifiedTorqueInstantaneousReadingCannotCreateAnAverage() {
-        val context = RuntimeEnvironment.getApplication()
-        val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit()
-        try {
-            val history = AverageConsumptionHistory(context)
-            val unverified = InstantConsumptionReading(7f, ConsumptionSource.TORQUE)
-            history.update(1_000, 10_000, unverified, 60.0)
-            history.update(2_000, 11_000, unverified, 60.0)
-            assertNull(history.reading)
-            assertFalse(prefs.contains(Prefs.Key.FUEL_AVERAGE_HISTORY))
-        } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
-    }
 }

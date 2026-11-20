@@ -55,6 +55,7 @@ import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
@@ -307,6 +308,8 @@ class HomeActivity : AppCompatActivity() {
         return try {
             observersJob?.cancel()
             observersJob = null
+            obdObserverJob?.cancel()
+            obdObserverJob = null
             mapPresentationController.detach()
             dashboardCoordinator.prepareDestroy()
             mediaCoordinator.detach()
@@ -418,11 +421,12 @@ class HomeActivity : AppCompatActivity() {
 
     internal val startupHealthController: HomeStartupHealthController
         get() = startupHealthControllerRef ?: run {
-            HomeStartupHealthController(this, homeScope, dashboardCoordinator.musicManager, viewModel.carManager, profilePrefs)
+            HomeStartupHealthController(this, homeScope, dashboardCoordinator.musicManager)
 
         }.also { startupHealthControllerRef = it }
 
     internal var observersJob: Job? = null
+    internal var obdObserverJob: Job? = null
 
     internal var diagnosticHomeToken = 0L
 
@@ -439,7 +443,19 @@ class HomeActivity : AppCompatActivity() {
                 launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
                 launch { CombinedDiagnosticRecording.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
                 launch { DiagnosticRecordingTransitions.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
-                launch { com.ruben.launcherruby.hardware.obd.C4FapProbe.latestReading.collectLatest { dashboardCoordinator.perfDashboard?.onC4FapReading(it) } }
+                dashboardCoordinator.perfDashboard?.let { performance ->
+                    launch { com.ruben.launcherruby.hardware.obd.C4FapProbe.latestReading.collectLatest { performance.onC4FapReading(it) } }
+                }
+            }
+        }
+        obdObserverJob?.cancel()
+        obdObserverJob = dashboardCoordinator.perfDashboard?.let { performance ->
+            homeScope.launch(DispatcherProvider.mainImmediate) {
+                ObdDashboardTelemetry.observe(
+                    ObdDashboardTelemetry.readings(applicationContext, prefs),
+                    performance::onObdReading,
+                    active = performance.obdActiveState
+                )
             }
         }
         periodicTasksController.startDashboard(when (dashboardCoordinator.dashboardActual) {
@@ -740,6 +756,7 @@ class HomeActivity : AppCompatActivity() {
         )?.let { throw it } } finally {
             presentationScope = null
             observersJob = null
+            obdObserverJob = null
             appFallbackControllerRef = null
             startupPermissionsControllerRef = null
             profileSwitchControllerRef = null

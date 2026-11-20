@@ -9,14 +9,12 @@ import kotlin.math.roundToInt
 internal object IcarTelemetryReducer {
     data class Result(
         val state: CarState,
-        val hasDriveData: Boolean,
         val refreshesCanHealth: Boolean
     )
 
     fun reduce(
         state: CarState,
         sample: CarServiceState,
-        obdVoltageFresh: Boolean = !state.obdTimedOut,
         acceptSpeed: Boolean = sample.speed >= 0,
         acceptRpm: Boolean = sample.rpm >= 0
     ): Result? {
@@ -54,12 +52,11 @@ internal object IcarTelemetryReducer {
                 lucesEncendidas = sample.headLightOn.toTelemetryInt(state.lucesEncendidas),
                 lucesLargasActivas = state.lucesLargasActivas,
                 batteryVoltage = sample.batteryVoltage
-                    .takeIf { !obdVoltageFresh && it.isFinite() }
+                    .takeIf { it.isFinite() }
                     ?: state.batteryVoltage,
                 canTimedOut = state.canTimedOut && !classification.refreshesCanHealth,
                 everReceivedCan = state.everReceivedCan || classification.refreshesCanHealth
             ),
-            hasDriveData = hasDriveData,
             refreshesCanHealth = classification.refreshesCanHealth
         )
     }

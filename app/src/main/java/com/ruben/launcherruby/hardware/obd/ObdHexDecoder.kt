@@ -75,10 +75,10 @@ internal object ObdHexDecoder {
      * Checks if a standard PID (0x01 to 0x20) is supported based on Mode 01 PID 00 response bitmasks.
      * Evaluates all responding ECUs: if ANY ECU supports the PID, returns true so the telemetry query is issued.
      */
-    fun supportedPidMask(raw: String): Int? {
+    fun supportedPidMask(raw: String, basePid: Int = 0): Int? {
         var mask: Int? = null
         for (frame in parseFrames(raw)) {
-            val payload = extractFramePayload(frame, 0x00, 4) ?: continue
+            val payload = extractFramePayload(frame, basePid, 4) ?: continue
             val ecuMask = payload.fold(0) { bits, byte -> (bits shl 8) or byte }
             mask = (mask ?: 0) or ecuMask
         }

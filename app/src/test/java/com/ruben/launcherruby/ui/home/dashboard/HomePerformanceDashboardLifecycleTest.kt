@@ -5,8 +5,10 @@ import android.view.View
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
+import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,6 +20,27 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class HomePerformanceDashboardLifecycleTest {
+    @Test fun obdRpmTakesPriorityAndPauseRestoresVehicleTelemetry() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            presentation.bindShell()
+            presentation.renderTelemetry(TelemetryUiState(rpm = 900, rpmText = "900", speed = 35), 0L)
+            presentation.onObdReading(ObdDashboardReading(rpm = 0, mapKpa = 190, barometricKpa = 100))
+            assertEquals("--", binding.txtRpmPerf.text.toString())
+            assertEquals("0.9 bar", binding.txtBoostPerf.text.toString())
+            assertEquals("35", binding.txtVelocidadPerf.text.toString())
+
+            presentation.pause()
+            assertEquals("900", binding.txtRpmPerf.text.toString())
+            assertEquals("-- bar", binding.txtBoostPerf.text.toString())
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
     @Test fun bindingWhileHotAndLaterWarmUpdateReachEveryInstrument() {
         val previous = LauncherEventBus.health.value
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().visible()
@@ -81,6 +104,168 @@ class HomePerformanceDashboardLifecycleTest {
             presentation.applyVisualEffects(neon = true, metal = true)
             assertTrue(binding.tachoViewPerformance.isNeonGlowEnabled)
             assertTrue(binding.gaugeTurbo.isMetalGlowEnabled)
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun mergePerformanceTelemetryMergesAllNineGaugesAndFormatsRpmAndBorderColor() {
+        val vehicle = TelemetryUiState(
+            rpm = 900,
+            rpmText = "900",
+            rpmBorderColor = 0x33FFFFFF,
+            turboBoost = 0.2f,
+            boostText = "0.2 bar",
+            coolantTemp = 75,
+            engineLoad = 20f,
+            intakeTemp = 18,
+            batteryVoltage = 12.6f,
+            oilTemp = 82,
+            throttlePosition = 12f,
+            mapPressure = 110f
+        )
+        val fullObd = ObdDashboardReading(
+            rpm = 4150,
+            mapKpa = 220,
+            barometricKpa = 100,
+            coolantC = 91,
+            loadPercent = 84.5f,
+            intakeC = 34,
+            moduleVoltage = 14.2f,
+            oilC = 104,
+            throttlePercent = 78.0f
+        )
+
+        val merged = HomePerformanceDashboardController.mergePerformanceTelemetry(vehicle, fullObd)
+        assertEquals(4150, merged.rpm)
+        assertEquals("4150", merged.rpmText)
+        assertEquals(0xFFFF1744.toInt(), merged.rpmBorderColor)
+        assertEquals(1.2f, merged.turboBoost, 0.001f)
+        assertEquals("1.2 bar", merged.boostText)
+        assertEquals(91, merged.coolantTemp)
+        assertEquals(84.5f, merged.engineLoad, 0.001f)
+        assertEquals(34, merged.intakeTemp)
+        assertEquals(14.2f, merged.batteryVoltage, 0.001f)
+        assertEquals(104, merged.oilTemp)
+        assertEquals(78.0f, merged.throttlePosition, 0.001f)
+        assertEquals(220f, merged.mapPressure, 0.001f)
+
+        val yellowMerged = HomePerformanceDashboardController.mergePerformanceTelemetry(
+            vehicle,
+            ObdDashboardReading(rpm = GaugeThresholds.RPM_YELLOW)
+        )
+        assertEquals(GaugeThresholds.RPM_YELLOW.toString(), yellowMerged.rpmText)
+        assertEquals(0xFFFF9100.toInt(), yellowMerged.rpmBorderColor)
+
+        val zeroRpmMerged = HomePerformanceDashboardController.mergePerformanceTelemetry(
+            vehicle,
+            ObdDashboardReading(rpm = 0)
+        )
+        assertEquals(0, zeroRpmMerged.rpm)
+        assertEquals("--", zeroRpmMerged.rpmText)
+        assertEquals(0x33FFFFFF, zeroRpmMerged.rpmBorderColor)
+
+        assertSame(vehicle, HomePerformanceDashboardController.mergePerformanceTelemetry(vehicle, null))
+    }
+
+    @Test fun mergePerformanceTelemetryFallsBackToCanOrIcarForNullObdFields() {
+        val vehicle = TelemetryUiState(
+            rpm = 1850,
+            rpmText = "1850",
+            rpmBorderColor = 0x33FFFFFF,
+            turboBoost = 0.4f,
+            boostText = "0.4 bar",
+            coolantTemp = 88,
+            engineLoad = 41f,
+            intakeTemp = 26,
+            batteryVoltage = 13.9f,
+            oilTemp = 96,
+            throttlePosition = 33f,
+            mapPressure = 140f
+        )
+        val partialObd = ObdDashboardReading(
+            coolantC = 92,
+            mapKpa = 165,
+            barometricKpa = null
+        )
+
+        val merged = HomePerformanceDashboardController.mergePerformanceTelemetry(vehicle, partialObd)
+        assertEquals(1850, merged.rpm)
+        assertEquals("1850", merged.rpmText)
+        assertEquals(0x33FFFFFF, merged.rpmBorderColor)
+        assertEquals(0.4f, merged.turboBoost, 0.001f)
+        assertEquals("0.4 bar", merged.boostText)
+        assertEquals(92, merged.coolantTemp)
+        assertEquals(41f, merged.engineLoad, 0.001f)
+        assertEquals(26, merged.intakeTemp)
+        assertEquals(13.9f, merged.batteryVoltage, 0.001f)
+        assertEquals(96, merged.oilTemp)
+        assertEquals(33f, merged.throttlePosition, 0.001f)
+        assertEquals(165f, merged.mapPressure, 0.001f)
+    }
+
+    @Test fun obdReadingBeforeVehicleTelemetryMergesWhenTelemetryArrives() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            presentation.bindShell()
+            presentation.onObdReading(
+                ObdDashboardReading(rpm = 2400, mapKpa = 180, barometricKpa = 100)
+            )
+            assertEquals("OBD OK", binding.txtTelemetryStatusPerf.text.toString())
+            assertEquals("2400", binding.txtRpmPerf.text.toString())
+            assertEquals("0.8 bar", binding.txtBoostPerf.text.toString())
+
+            presentation.onStatus(LauncherEventBus.TelemetryStatus.CANBUS)
+            presentation.renderTelemetry(
+                TelemetryUiState(
+                    status = LauncherEventBus.TelemetryStatus.CANBUS,
+                    rpm = 900,
+                    rpmText = "900",
+                    speed = 64
+                ),
+                100L
+            )
+            assertEquals("CAN + OBD", binding.txtTelemetryStatusPerf.text.toString())
+            assertEquals("2400", binding.txtRpmPerf.text.toString())
+            assertEquals("0.8 bar", binding.txtBoostPerf.text.toString())
+            assertEquals("64", binding.txtVelocidadPerf.text.toString())
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun obdActiveStateAndStatusTextFollowLifecycleAndConnectionState() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            presentation.bindShell()
+            assertFalse(presentation.obdActiveState.value)
+
+            presentation.resume()
+            assertTrue(presentation.obdActiveState.value)
+
+            presentation.onStatus(LauncherEventBus.TelemetryStatus.TIMEOUT)
+            assertEquals("SIN DATOS", binding.txtTelemetryStatusPerf.text.toString())
+
+            presentation.onObdReading(ObdDashboardReading(rpm = 1200))
+            assertEquals("OBD OK", binding.txtTelemetryStatusPerf.text.toString())
+
+            presentation.onStatus(LauncherEventBus.TelemetryStatus.CANBUS)
+            assertEquals("CAN + OBD", binding.txtTelemetryStatusPerf.text.toString())
+
+            presentation.pause()
+            assertFalse(presentation.obdActiveState.value)
+            assertEquals("CANBUS OK", binding.txtTelemetryStatusPerf.text.toString())
+
+            presentation.resume()
+            assertTrue(presentation.obdActiveState.value)
+            presentation.destroy()
+            assertFalse(presentation.obdActiveState.value)
         } finally {
             presentation.destroy()
             owner.pause().stop().destroy()

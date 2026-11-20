@@ -2,7 +2,6 @@ package com.ruben.launcherruby.hardware.canbus
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,126 +109,42 @@ class CarTelemetryManagerSampleFreshnessTest {
         }
     }
 
-    @Test fun disabledTorqueSharedClocksDoNotReturnAfterAutoAiAndIcarRoundTrips() {
+    @Test fun switchingAutoAiToIcarUnderStateLockRejectsPendingNativeSampleAndEnforcesSourceGating() {
         val context = isolatedContext()
         val prefs = ProfilePrefsManager(context)
-        prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTO)
+        prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTOAI)
         val manager = CarTelemetryManager(context, prefs)
         val native = nativeStateFlow()
         val icar = carServiceStateFlow()
         val originalNative = native.value
         val originalIcar = icar.value
-        try {
-            manager.onTorqueIntent(torqueIntent(coolant = 88f, voltage = 14.8f))
-            val firstObdAt = SystemClock.elapsedRealtime()
-            await {
-                manager.state.value.coolantTemp == 88 &&
-                    manager.state.value.batteryVoltage == 14.8f
-            }
-
-            val autoAiAt = SystemClock.elapsedRealtime()
-            val nativeFallback = NativeCanState(
-                connected = true,
-                coolantTemp = 70,
-                lastDashboardAtMs = autoAiAt,
-                lastCoolantAtMs = autoAiAt
-            )
-            native.value = nativeFallback
-            prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTOAI)
-            manager.refreshTelemetrySource()
-            manager.onNativeCanState(nativeFallback)
-            assertTrue(SystemClock.elapsedRealtime() - firstObdAt < 10_000L)
-            await { manager.state.value.coolantTemp == 70 }
-
-            val autoAiReturnAt = SystemClock.elapsedRealtime()
-            val newerNativeFallback = nativeFallback.copy(
-                coolantTemp = 71,
-                lastDashboardAtMs = autoAiReturnAt,
-                lastCoolantAtMs = autoAiReturnAt
-            )
-            native.value = newerNativeFallback
-            prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTO)
-            manager.refreshTelemetrySource()
-            manager.onNativeCanState(newerNativeFallback)
-            await { manager.state.value.coolantTemp == 71 }
-            assertTrue(SystemClock.elapsedRealtime() - firstObdAt < 10_000L)
-
-            manager.onTorqueIntent(torqueIntent(coolant = 89f, voltage = 14.8f))
-            val voltageObdAt = SystemClock.elapsedRealtime()
-            await {
-                manager.state.value.coolantTemp == 89 &&
-                    manager.state.value.batteryVoltage == 14.8f
-            }
-
-            val icarAt = SystemClock.elapsedRealtime()
-            val icarFallback = CarServiceState(
-                connected = true,
-                batteryVoltage = 13.9f,
-                lastSampleAtMs = icarAt,
-                lastBatteryAtMs = icarAt
-            )
-            icar.value = icarFallback
-            prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_ICAR)
-            manager.refreshTelemetrySource()
-            manager.onCarServiceState(icarFallback)
-            assertTrue(SystemClock.elapsedRealtime() - voltageObdAt < 10_000L)
-            await { manager.state.value.batteryVoltage == 13.9f }
-
-            val icarReturnAt = SystemClock.elapsedRealtime()
-            val newerIcarFallback = icarFallback.copy(
-                batteryVoltage = 13.7f,
-                lastSampleAtMs = icarReturnAt,
-                lastBatteryAtMs = icarReturnAt
-            )
-            icar.value = newerIcarFallback
-            prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTO)
-            manager.refreshTelemetrySource()
-            manager.onCarServiceState(newerIcarFallback)
-            await { manager.state.value.batteryVoltage == 13.7f }
-            assertTrue(SystemClock.elapsedRealtime() - voltageObdAt < 10_000L)
-
-            manager.onTorqueIntent(torqueIntent(coolant = 90f, voltage = 14.4f))
-            await {
-                manager.state.value.coolantTemp == 90 &&
-                    manager.state.value.batteryVoltage == 14.4f
-            }
-        } finally {
-            native.value = originalNative
-            icar.value = originalIcar
-            manager.desregistrar()
-            context.filesDir.deleteRecursively()
-        }
-    }
-
-    @Test fun sourceRefreshRejectsTorqueCallbackAlreadyWaitingForStateLock() {
-        val context = isolatedContext()
-        val prefs = ProfilePrefsManager(context)
-        prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTO)
-        val manager = CarTelemetryManager(context, prefs)
-        val native = nativeStateFlow()
-        val icar = carServiceStateFlow()
-        val originalNative = native.value
-        val originalIcar = icar.value
+        val workerFailure = AtomicReference<Throwable?>()
         var worker: Thread? = null
         try {
-            manager.onTorqueIntent(torqueIntent(coolant = 80f, voltage = 14f))
-            await {
-                manager.state.value.coolantTemp == 80 &&
-                    manager.state.value.batteryVoltage == 14f
-            }
-
-            val workerFailure = AtomicReference<Throwable?>(null)
+            manager.refreshTelemetrySource()
+            val sampleAt = SystemClock.elapsedRealtime()
             synchronized(stateLock(manager)) {
-                val torqueWorker = Thread({
+                val nativeWorker = Thread({
                     try {
-                        manager.onTorqueIntent(torqueIntent(coolant = 99f, voltage = 15.1f))
+                        manager.onNativeCanState(
+                            NativeCanState(
+                                connected = true,
+                                speed = 99,
+                                rpm = 2_500,
+                                coolantTemp = 99,
+                                lastDashboardAtMs = sampleAt,
+                                lastSpeedAtMs = sampleAt,
+                                lastRpmAtMs = sampleAt,
+                                lastCoolantAtMs = sampleAt
+                            )
+                        )
                     } catch (failure: Throwable) {
                         workerFailure.set(failure)
                     }
-                }, "torque-source-race")
-                worker = torqueWorker
-                torqueWorker.start()
-                awaitUpdateStateLock(torqueWorker)
+                }, "autoai-source-race")
+                worker = nativeWorker
+                nativeWorker.start()
+                awaitUpdateStateLock(nativeWorker)
 
                 val fallbackAt = SystemClock.elapsedRealtime()
                 native.value = NativeCanState(
@@ -243,18 +159,20 @@ class CarTelemetryManagerSampleFreshnessTest {
                     lastSampleAtMs = fallbackAt,
                     lastBatteryAtMs = fallbackAt
                 )
-                prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTOAI)
+                prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_ICAR)
                 manager.refreshTelemetrySource()
             }
 
             val completedWorker = requireNotNull(worker)
             completedWorker.join(3_000L)
-            assertFalse("Torque callback remained alive after releasing stateLock", completedWorker.isAlive)
-            workerFailure.get()?.let { throw AssertionError("Torque callback failed", it) }
+            assertFalse("Native worker remained alive after releasing stateLock", completedWorker.isAlive)
+            workerFailure.get()?.let { throw AssertionError("Native worker failed", it) }
             await {
-                manager.state.value.coolantTemp == 70 &&
-                    manager.state.value.batteryVoltage.isNaN()
+                manager.state.value.coolantTemp == CarTelemetryManager.UNKNOWN_INT &&
+                    manager.state.value.batteryVoltage == 13.8f &&
+                    manager.state.value.canSpeed == CarTelemetryManager.UNKNOWN_INT
             }
+            assertNull(manager.resolvedSpeedSnapshot())
 
             prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTO)
             manager.refreshTelemetrySource()
@@ -280,11 +198,6 @@ class CarTelemetryManagerSampleFreshnessTest {
             override fun getSharedPreferences(name: String, mode: Int) =
                 super.getSharedPreferences("$prefix-$name", mode)
         }
-    }
-
-    private fun torqueIntent(coolant: Float, voltage: Float): Intent = Intent().apply {
-        putExtra("keys", arrayOf("ff1005", "ff1042"))
-        putExtra("values", floatArrayOf(coolant, voltage))
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -319,7 +232,7 @@ class CarTelemetryManagerSampleFreshnessTest {
             Thread.yield()
         }
         assertTrue(
-            "Torque worker did not block in updateState: state=${thread.state} stack=${thread.stackTrace.contentToString()}",
+            "Native worker did not block on stateLock: state=${thread.state} stack=${thread.stackTrace.contentToString()}",
             false
         )
     }

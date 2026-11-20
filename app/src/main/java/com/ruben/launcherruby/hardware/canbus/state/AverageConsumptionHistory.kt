@@ -60,7 +60,7 @@ internal class AverageConsumptionHistory(context: Context) {
                 val liters = json.optDouble("liters", 0.0)
                 val source = ConsumptionSource.valueOf(json.getString("source"))
                 val at = json.getLong("at")
-                // Legacy Torque units/identity were never confirmed; retain the bytes, not a live reading.
+                // Only histories written with a recognized source and unit are shown.
                 if (source == ConsumptionSource.RAISE_PSA && json.getString("unit") == "L/100km" && value.isFinite() && value in 0.0..6553.4 && at > 0 &&
                     distance.isFinite() && distance >= 0 && liters.isFinite() && liters >= 0) {
                     reading = AverageConsumptionReading(value.toFloat(), source, json.getBoolean("estimated"), true, at)

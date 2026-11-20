@@ -1,8 +1,10 @@
 package com.ruben.launcherruby.hardware.obd
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal data class C4FapReading(
     val regenerationActive: Boolean,
@@ -26,11 +28,23 @@ internal object C4FapProbe {
     private val setup = listOf(
         "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1", "ATFCSH6A8", "ATFCSD300000", "ATFCSM1"
     )
-    private val _latestReading = MutableStateFlow<C4FapReading?>(null)
-    val latestReading: StateFlow<C4FapReading?> = _latestReading.asStateFlow()
+    private data class Sample(val reading: C4FapReading, val powerRevision: Long) {
+        fun forPower(power: McuState): C4FapReading? =
+            reading.takeIf { power.powerAwake && power.powerRevision == powerRevision }
+    }
 
-    internal fun publish(reading: C4FapReading) {
-        _latestReading.value = reading
+    private val sample = MutableStateFlow<Sample?>(null)
+    val latestReading = combine(sample, JancarMcuEventMonitor.state) { sample, power -> sample?.forPower(power) }
+        .distinctUntilChanged()
+
+    fun currentReading(): C4FapReading? = sample.value?.forPower(JancarMcuEventMonitor.state.value)
+
+    fun publish(reading: C4FapReading, powerRevision: Long) {
+        sample.value = Sample(reading, powerRevision)
+    }
+
+    fun clearReading() {
+        sample.value = null
     }
 
     suspend fun read(exchange: suspend (String) -> String): C4FapReading? {

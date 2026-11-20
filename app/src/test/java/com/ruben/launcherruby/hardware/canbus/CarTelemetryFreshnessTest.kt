@@ -83,8 +83,8 @@ class CarTelemetryFreshnessTest {
         }
         fun acceptSpeed(speed: Int) = update { old ->
             set("lastCanSpeedEventMs", now.get())
-            CarTelemetryStateReducer.resolvePriorities(old.copy(canSpeed = speed, canRpm = 1_500,
-                canTimedOut = false, everReceivedCan = true), CarTelemetryManager.SOURCE_AUTOAI)
+            CarTelemetryStateReducer.resolveDriveValues(old.copy(canSpeed = speed, canRpm = 1_500,
+                canTimedOut = false, everReceivedCan = true))
         }
         fun update(reduce: (CarTelemetryManager.CarState) -> CarTelemetryManager.CarState) { update.invoke(manager, reduce) }
         fun field(name: String): Any? = manager.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(manager)

@@ -134,9 +134,10 @@ object Prefs {
         const val OTA_CHANNEL = "ota_channel"
         const val OTA_PREPARE_ON_START = "ota_prepare_on_start"
 
-        // ── Telemetría Avanzada v4.0 (OBD-II / Torque) ────────────────────
-        const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar" | "torque"
+        // ── Fuentes de telemetría CAN ────────────────────
+        const val TELEMETRY_SOURCE    = "telemetry_source"  // "auto" | "autoai" | "icar"
         const val OBD_ENABLED = "obd_enabled"
+        const val OBD_DASHBOARD_ADAPTER = "obd_dashboard_adapter"
         const val FUEL_AVERAGE_HISTORY = "fuel_average_history"
     }
 

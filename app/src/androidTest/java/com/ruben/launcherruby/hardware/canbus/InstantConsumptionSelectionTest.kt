@@ -45,9 +45,6 @@ class InstantConsumptionSelectionTest {
             val native = client.javaClass.getDeclaredField("_state").apply { isAccessible = true }
                 .get(client) as MutableStateFlow<JancarCanBusClient.NativeCanState>
             val original = native.value
-            @Suppress("UNCHECKED_CAST")
-            val managerState = manager.javaClass.getDeclaredField("_state").apply { isAccessible = true }
-                .get(manager) as MutableStateFlow<CarTelemetryManager.CarState>
             val read = client.javaClass.getDeclaredMethod("readDashboard", Parcel::class.java,
                 Boolean::class.javaPrimitiveType).apply { isAccessible = true }
             val root = LayoutInflater.from(activity).inflate(R.layout.activity_home, null)
@@ -75,16 +72,9 @@ class InstantConsumptionSelectionTest {
                 return result
             }
             try {
-                managerState.value = CarTelemetryManager.CarState(obdTimedOut = false)
                 native.value = JancarCanBusClient.NativeCanState(fuelUnit = "L/100km")
                 callback(7f)
-                manager.onTorqueIntent(Intent("org.prowl.torque.DATA_RECEIVED")
-                    .putExtra("keys", arrayOf("ff125a", "ff125c"))
-                    .putExtra("values", floatArrayOf(6f, 7f)))
-                assertEquals(ConsumptionSource.RAISE_PSA, render().reading!!.source)
-                assertFalse(binding.classicConsumptionCell.tooltipText.toString().contains("Torque"))
                 val fallback = render()
-                assertEquals(ConsumptionAvailability.UNKNOWN_UNIT, fallback.torqueStatus)
                 assertEquals(ConsumptionSource.RAISE_PSA, fallback.reading!!.source)
                 assertEquals(7f, fallback.reading.litersPer100Km, 0f)
 
@@ -106,9 +96,12 @@ class InstantConsumptionSelectionTest {
                 prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_AUTOAI)
                 manager.refreshTelemetrySource()
                 assertEquals(ConsumptionSource.RAISE_PSA, render().reading!!.source)
-                prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_TORQUE)
+                prefs.putString(Prefs.Key.TELEMETRY_SOURCE, CarTelemetryManager.SOURCE_ICAR)
                 manager.refreshTelemetrySource()
                 assertEquals(ConsumptionAvailability.DISABLED, render().canStatus)
+                prefs.putString(Prefs.Key.TELEMETRY_SOURCE, "torque")
+                manager.refreshTelemetrySource()
+                assertEquals(9f, render().reading!!.litersPer100Km, 0f)
             } finally {
                 native.value = original
                 (manager.javaClass.getDeclaredField("scope").apply { isAccessible = true }.get(manager) as CoroutineScope).cancel()

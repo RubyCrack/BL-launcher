@@ -6,8 +6,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class ObdConnectionKind { CLASSIC, BLE }
 
@@ -75,6 +78,7 @@ internal class ObdTrace(private val onEvent: (String) -> Unit = {}) {
 }
 
 internal object ObdProbe {
+    private val sessionLock = Mutex()
     private val identityPattern = Regex("(?i)^(ELM\\d*|STN\\d+|OBDLink|VGATE|VLINK|ICAR)\\b.*")
     // ATH0 turns CAN headers off so standard PIDs are not corrupted by CAN address headers
     private val setupCommands = listOf("ATE0", "ATL0", "ATH0", "ATSP0")
@@ -88,20 +92,8 @@ internal object ObdProbe {
         queryC4Fap: Boolean = false,
         onResult: (ObdProbeResult) -> Unit = {}
     ) {
-        val result = try {
-            withTimeout(15_000) { port.connect() }
-            trace.event("TRANSPORT_OPEN")
-            onLinked()
-            val identity = exchange(port, trace, "ATZ").lineSequence().map(String::trim).firstOrNull {
-                it.length <= 160 && identityPattern.matches(it)
-            } ?: throw ObdIdentityException()
-            for (command in setupCommands) {
-                if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
-                    throw IOException("ELM rejected $command")
-                }
-            }
+        val result = withSession(port, trace, onLinked, lockTimeoutMs = 3_000L) { identity ->
             onIdentity(identity)
-
             if (queryEcu) {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_PROBE_START")
                 val obd = readEcu(port, trace, identity)
@@ -112,14 +104,54 @@ internal object ObdProbe {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_NOT_TESTED")
                 ObdProbeResult(identity, ecuConnected = false)
             }
-        } finally {
-            port.close()
-            withContext(NonCancellable) { port.awaitClosed() }
-            trace.event("TRANSPORT_CLOSED")
         }
         currentCoroutineContext().ensureActive()
-        result.c4Fap?.let(C4FapProbe::publish)
         onResult(result)
+    }
+
+    internal suspend fun awaitSessionIdle(timeoutMs: Long = 1_500L) {
+        withTimeoutOrNull(timeoutMs) { sessionLock.withLock {} }
+    }
+
+    internal suspend fun <T> withSession(
+        port: ObdTransport,
+        trace: ObdTrace? = null,
+        onLinked: () -> Unit = {},
+        lockTimeoutMs: Long? = null,
+        block: suspend (String) -> T
+    ): T {
+        var locked = false
+        try {
+            if (lockTimeoutMs != null) {
+                withTimeout(lockTimeoutMs) {
+                    sessionLock.lock()
+                    locked = true
+                }
+            } else {
+                sessionLock.lock()
+                locked = true
+            }
+            try {
+                withTimeout(15_000) { port.connect() }
+                trace?.event("TRANSPORT_OPEN")
+                onLinked()
+                val identity = exchange(port, trace, "ATZ").lineSequence().map(String::trim).firstOrNull {
+                    it.length <= 160 && identityPattern.matches(it)
+                } ?: throw ObdIdentityException()
+                for (command in setupCommands) {
+                    if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
+                        throw IOException("ELM rejected $command")
+                    }
+                }
+                return block(identity)
+            } finally {
+                port.close()
+                withContext(NonCancellable) { withTimeoutOrNull(2_000L) { port.awaitClosed() } }
+                trace?.event("TRANSPORT_CLOSED")
+            }
+        } finally {
+            if (locked) sessionLock.unlock()
+        }
     }
 
     private suspend fun readEcu(port: ObdTransport, trace: ObdTrace, identity: String): ObdProbeResult {
@@ -191,15 +223,15 @@ internal object ObdProbe {
         return reading
     }
 
-    private suspend fun exchange(port: ObdTransport, trace: ObdTrace, command: String, timeoutMs: Long = 5_000): String {
+    internal suspend fun exchange(port: ObdTransport, trace: ObdTrace?, command: String, timeoutMs: Long = 5_000): String {
         var sent = false
         try {
             return withTimeout(timeoutMs) {
                 val payload = "$command\r".toByteArray(Charsets.US_ASCII)
-                trace.event("TX_ATTEMPT $command")
+                trace?.event("TX_ATTEMPT $command")
                 port.write(payload)
                 sent = true
-                trace.record("TX", payload)
+                trace?.record("TX", payload)
                 val reply = StringBuilder()
                 do {
                     val bytes = port.read()
@@ -207,10 +239,10 @@ internal object ObdProbe {
                     val prompt = bytes.indexOf('>'.code.toByte())
                     val length = if (prompt < 0) bytes.size else prompt
                     if (length > 4096 - reply.length) {
-                        trace.event("RX_LIMIT command=$command limit=4096")
+                        trace?.event("RX_LIMIT command=$command limit=4096")
                         throw IOException("ELM response exceeds 4096 bytes")
                     }
-                    trace.record("RX", bytes, if (prompt < 0) length else length + 1)
+                    trace?.record("RX", bytes, if (prompt < 0) length else length + 1)
                     reply.append(String(bytes, 0, length, Charsets.US_ASCII))
                 } while (prompt < 0)
                 reply.toString()
@@ -218,7 +250,7 @@ internal object ObdProbe {
         } catch (timeout: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (sent) throw timeout
-            trace.event("TX_TIMEOUT command=$command")
+            trace?.event("TX_TIMEOUT command=$command")
             throw ObdWriteTimeoutException(command, timeout)
         }
     }

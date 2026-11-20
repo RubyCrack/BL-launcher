@@ -6,7 +6,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.provider.Settings
-import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,7 +26,7 @@ class SettingsOperationalNoticeRouteTest {
                     activityInfo = ActivityInfo().apply { name = "Settings"; packageName = "com.android.settings"; exported = true }
                 })
             }
-            val controller = SettingsOperationalNoticesController(host, ProfilePrefsManager(host))
+            val controller = SettingsOperationalNoticesController(host)
             val resolve = controller.javaClass.getDeclaredMethod("actionIntent", SettingsOperationalNotice.Action::class.java)
                 .apply { isAccessible = true }
             val open = controller.javaClass.getDeclaredMethod("openAction", Intent::class.java)

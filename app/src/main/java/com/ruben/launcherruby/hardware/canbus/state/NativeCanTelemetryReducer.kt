@@ -6,14 +6,12 @@ import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCa
 
 internal object NativeCanTelemetryReducer {
     data class Result(
-        val state: CarState,
-        val hasDriveData: Boolean
+        val state: CarState
     )
 
     fun reduce(
         state: CarState,
         sample: NativeCanState,
-        obdCoolantFresh: Boolean = !state.obdTimedOut,
         acceptSpeed: Boolean = sample.speed >= 0,
         acceptRpm: Boolean = sample.rpm >= 0,
         acceptAmbient: Boolean = true
@@ -27,7 +25,7 @@ internal object NativeCanTelemetryReducer {
         if (!hasAnyData) return null
 
         val coolantTemp = sample.coolantTemp
-            .takeIf { !obdCoolantFresh && it != CarTelemetryManager.UNKNOWN_INT }
+            .takeIf { it != CarTelemetryManager.UNKNOWN_INT }
             ?: state.coolantTemp
         val ambient = sample.ambientTemp.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
         val exterior = when {
@@ -49,8 +47,7 @@ internal object NativeCanTelemetryReducer {
                 coolantTemp = coolantTemp,
                 canTimedOut = false,
                 everReceivedCan = true
-            ),
-            hasDriveData = hasDriveData
+            )
         )
     }
 

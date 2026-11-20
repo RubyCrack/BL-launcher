@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.canbus.diagnostics
 
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
@@ -479,7 +480,7 @@ object CanBusDiagnosticLogger {
         if (writerOwnerToken != token) return false
         return runCatching {
             writer?.let(::measuredFlush)
-            if (syncToDisk) runCatching { writerStream?.fd?.sync() }
+            if (syncToDisk) writerStream?.fd?.sync()
             linesSinceFlush = 0
             lastFlushAtMs = SystemClock.elapsedRealtime()
             true
@@ -512,7 +513,7 @@ object CanBusDiagnosticLogger {
         writeLine(
             token,
             "SESSION_CONFIG schema=3 profile=${sanitizeReason(profilePrefs.activeProfile)} " +
-                "telemetrySource=${sanitizeReason(profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE))} " +
+                "telemetrySource=${sanitizeReason(CarTelemetryManager.normalizeTelemetrySource(profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)))} " +
                 "clockSane=${!ClockSanity.isImplausible(System.currentTimeMillis())} " +
                 "uptimeMs=${SystemClock.elapsedRealtime()}"
         )
@@ -545,7 +546,7 @@ object CanBusDiagnosticLogger {
             writer = currentWriter,
             flush = {
                 measuredFlush(it)
-                runCatching { currentStream?.fd?.sync() }
+                currentStream?.fd?.sync()
             },
             close = { it.close() },
             reportFailure = { error -> reportedFailure = error }

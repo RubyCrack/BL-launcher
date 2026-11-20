@@ -21,7 +21,7 @@ class SettingsXmlHierarchyContractTest {
     fun advancedActionsKeepBindingsTypographyAndSafeHeights() {
         val pages = mapOf(
             "status" to listOf("btnShowDiagnosticAlerts"),
-            "telemetry" to listOf("btnOpenTorque", "btnTelemetryAuto", "btnTelemetryAutoAi", "btnTelemetryIcar", "btnTelemetryTorque"),
+            "telemetry" to listOf("btnOpenObd", "btnTelemetryAuto", "btnTelemetryAutoAi", "btnTelemetryIcar"),
             "logs" to listOf("switchAutoStartCanLog", "btnStartCanLog", "btnStopCanLog", "btnStartCombinedLog",
                 "btnChooseCanLogFolder", "btnDefaultCanLogFolder", "btnCaptureOemLogcat"),
             "diagnostics" to listOf("btnTestMap", "btnApplyRadioMode", "btnExportDiagnostics", "btnPreviewPhoneCard"),

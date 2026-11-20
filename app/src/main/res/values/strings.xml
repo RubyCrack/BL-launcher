@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- OBD II: sesión diagnóstica de conexión, sin sondeo de PIDs. -->
+    <!-- OBD II: comprobación diagnóstica en Ajustes y telemetría en vivo para Performance. -->
     <string name="settings_obd_title">OBD II</string>
     <string name="settings_obd_enabled">Activar OBD</string>
-    <string name="settings_obd_enabled_help">Con OBD activado, sus eventos se añaden al registro CAN mientras esté grabando. Al desactivarlo se cierra la conexión y se ocultan los avisos de Torque.</string>
+    <string name="settings_obd_enabled_help">Con OBD activado, sus eventos se añaden al registro CAN mientras esté grabando. Al desactivarlo se cierra la conexión.</string>
     <string name="settings_obd_disabled">OBD desactivado. Actívalo para buscar y conectar el adaptador.</string>
     <string name="section_tab_obd">OBD II</string>
-    <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar su respuesta. El nombre no confirma el transporte. La prueba identifica el adaptador e intenta obtener una lectura puntual de la centralita (ECU).</string>
+    <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar la centralita (ECU). Si responde, Performance usará ese adaptador para alimentar sus indicadores al abrirse.</string>
     <string name="settings_obd_classic">Bluetooth clásico</string>
     <string name="settings_obd_ble">BLE</string>
-    <string name="settings_obd_ready">Pulsa Buscar con el vehículo detenido. La conexión se cierra al terminar la prueba o al salir de esta pestaña.</string>
+    <string name="settings_obd_ready">Pulsa Buscar con el vehículo detenido. La prueba se cierra al salir de Ajustes y Performance usará el adaptador al abrirse.</string>
     <string name="settings_obd_search">Buscar</string>
     <string name="settings_obd_disconnect">Desconectar</string>
     <string name="settings_obd_devices_title">Dispositivos disponibles</string>
@@ -64,6 +64,7 @@
     <string name="settings_obd_c4_fap">Consultar FAP del Citroën C4 II (9HP)</string>
     <string name="settings_obd_c4_fap_ready">Selecciona un adaptador para consultar el filtro de partículas.</string>
     <string name="settings_obd_c4_fap_unavailable">Sin lectura del FAP. Comprueba la conexión y la compatibilidad de la centralita.</string>
+    <string name="performance_fap_regeneration_sample">REGEN FAP · ÚLT. LECTURA</string>
     <string name="settings_obd_c4_fap_active">Activa</string>
     <string name="settings_obd_c4_fap_inactive">Inactiva</string>
     <string name="settings_obd_c4_fap_reading">Regeneración: %1$s\nDesde la última regeneración: %2$d km\nMedia de las últimas 10: %3$d km\nHollín: %4$.3f g/L\nPresión diferencial: %5$d mbar\nNivel de cenizas: %6$d %%\nDistancia estimada hasta la sustitución: %7$d km</string>
@@ -195,7 +196,6 @@
     <string name="classic_vehicle_range">Autonomía</string>
     <string name="classic_vehicle_consumption">Instantáneo</string>
     <string name="classic_consumption_can_help">≈ Lectura CAN Raise PSA en L/100 km, sin conversión por velocidad. Precisión pendiente de validar. La antigüedad indica la recepción del callback, no la generación del dato. Sin lectura válida se muestra —.</string>
-    <string name="classic_consumption_torque_help">≈ Consumo calculado comunicado por Torque OBD en L/100 km. Precisión pendiente de validar con una referencia independiente.</string>
     <string name="classic_consumption_unavailable_help">Sin lectura reciente de consumo. El diagnóstico indica si falta conexión, muestra válida o una unidad conocida.</string>
     <string name="map_dynamic_zoom_title">Zoom dinámico (beta)</string>
     <string name="map_dynamic_zoom_description">Activado: ajusta el zoom según la velocidad. Desactivado: zoom fijo 17 con vista plana (máximo rendimiento). Se aplica al volver a Home.</string>
@@ -407,13 +407,12 @@
     <string name="settings_advanced_status_alerts">Alertas</string>
     <string name="settings_advanced_status_show_alerts">VER AVISOS</string>
     <string name="settings_telemetry_title">Telemetría y vehículo</string>
-    <string name="settings_telemetry_help">Elige la fuente de telemetría y consulta la conexión con el vehículo. Torque requiere su app instalada.</string>
-    <string name="settings_telemetry_open_torque">ABRIR TORQUE</string>
+    <string name="settings_telemetry_help">Elige la fuente de telemetría CAN o abre OBDII para consultar el adaptador.</string>
+    <string name="settings_telemetry_open_obd">ABRIR OBDII</string>
     <string name="settings_telemetry_source">Fuente telemetría</string>
     <string name="settings_telemetry_auto">AUTO</string>
     <string name="settings_telemetry_autoai">AUTOAI</string>
     <string name="settings_telemetry_icar">ICAR</string>
-    <string name="settings_telemetry_torque">TORQUE</string>
     <string name="settings_telemetry_mcu">MCU</string>
     <string name="settings_telemetry_vehicle_sources">Fuentes vehículo</string>
     <string name="settings_telemetry_autoai_can">AutoAI CAN</string>
@@ -434,7 +433,6 @@
     <string name="settings_diagnostics_weather">Tiempo</string>
     <string name="settings_diagnostics_maps">Mapas</string>
     <string name="settings_diagnostics_test_map">PROBAR MAPA</string>
-    <string name="settings_diagnostics_torque">Torque</string>
     <string name="settings_diagnostics_telemetry">Telemetría</string>
     <string name="settings_diagnostics_apps">Aplicaciones</string>
     <string name="settings_diagnostics_temperature">Temperatura</string>
@@ -458,7 +456,6 @@
     <string name="settings_android_tweaks_restart">REVISAR DESDE EL PRINCIPIO</string>
     <string name="settings_android_tweaks_restore">RESTAURAR VALORES</string>
     <string name="settings_advanced_value_pending" translatable="false">--</string>
-    <string name="settings_telemetry_torque_not_installed">TORQUE NO INSTALADO</string>
     <string name="settings_diagnostics_radio_active">MODO RADIO ACTIVO</string>
     <string name="settings_advanced_status_no_alerts">SIN AVISOS</string>
     <string name="settings_android_tweaks_mark_reviewed">MARCAR REVISADO</string>
@@ -563,7 +560,7 @@
     <string name="classic_average_historical">Última media</string>
     <string name="classic_average_value">≈ %1$.1f L/100 km</string>
     <string name="classic_average_reported_value">%1$.1f L/100 km</string>
-    <string name="classic_average_reported_description">Media comunicada por Torque: %1$s. Actualizada: %2$s.</string>
+    <string name="classic_average_reported_description">Media registrada: %1$s. Actualizada: %2$s.</string>
     <string name="classic_average_empty">— L/100 km</string>
     <string name="classic_average_description">Media guardada: %1$s. Actualizada: %2$s. Estimación de tramos con señal, sin consumo al ralentí.</string>
     <string name="classic_average_unavailable">Consumo medio no disponible</string>

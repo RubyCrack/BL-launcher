@@ -6,7 +6,6 @@ import android.net.Uri
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics
-import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabAdvancedTelemetryBinding
@@ -27,6 +26,7 @@ import kotlinx.coroutines.withContext
 internal class SettingsHealthActionsController(
     private val activity: AppCompatActivity,
     private val profilePrefs: ProfilePrefsManager,
+    private val openObd: () -> Unit = {},
     private val onRadioModeApplied: () -> Unit = {}
 ) {
     private var mapActionJob: Job? = null
@@ -39,21 +39,12 @@ internal class SettingsHealthActionsController(
         })
     }
     private val operationalNoticesControllerDelegate = lazy {
-        SettingsOperationalNoticesController(activity, profilePrefs)
+        SettingsOperationalNoticesController(activity)
     }
     private val operationalNoticesController by operationalNoticesControllerDelegate
 
-    fun bindTorque(button: TextView) {
-        val torqueIntent = activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE)
-        button.alpha = if (torqueIntent == null) 0.45f else 1f
-        button.text = if (torqueIntent == null) activity.getString(R.string.settings_telemetry_torque_not_installed) else activity.getString(R.string.settings_telemetry_open_torque)
-        button.isEnabled = torqueIntent != null
-        button.setOnClickListener {
-            if (torqueIntent != null) {
-                runCatching { activity.startActivity(torqueIntent) }
-                    .onFailure { AlertUtils.show(activity, "No se pudo abrir Torque") }
-            }
-        }
+    fun bindObd(button: TextView) {
+        button.setOnClickListener { openObd() }
     }
 
     fun bindMap(button: TextView) {
@@ -85,8 +76,7 @@ internal class SettingsHealthActionsController(
         val buttons = listOf(
             binding.btnTelemetryAuto to CarTelemetryManager.SOURCE_AUTO,
             binding.btnTelemetryAutoAi to CarTelemetryManager.SOURCE_AUTOAI,
-            binding.btnTelemetryIcar to CarTelemetryManager.SOURCE_ICAR,
-            binding.btnTelemetryTorque to CarTelemetryManager.SOURCE_TORQUE
+            binding.btnTelemetryIcar to CarTelemetryManager.SOURCE_ICAR
         )
         buttons.forEach { (button, source) ->
             val selected = source == current
@@ -144,25 +134,7 @@ internal class SettingsHealthActionsController(
         }
     }
 
-    fun torqueState(health: LauncherEventBus.HealthState): String =
-        when {
-            activity.packageManager.getLaunchIntentForPackage(TORQUE_PACKAGE) == null -> "NO INSTALADO"
-            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TORQUE ||
-                health.telemetryStatus == LauncherEventBus.TelemetryStatus.HYBRID -> health.telemetryDetail
-            health.telemetryStatus == LauncherEventBus.TelemetryStatus.CANBUS -> "INSTALADO SIN OBD"
-            health.telemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT -> "TIMEOUT"
-            else -> "ESPERANDO"
-        }
-
-    private fun telemetrySource(): String =
-        when (profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE).lowercase()) {
-            CarTelemetryManager.SOURCE_AUTOAI -> CarTelemetryManager.SOURCE_AUTOAI
-            CarTelemetryManager.SOURCE_ICAR -> CarTelemetryManager.SOURCE_ICAR
-            CarTelemetryManager.SOURCE_TORQUE -> CarTelemetryManager.SOURCE_TORQUE
-            else -> CarTelemetryManager.SOURCE_AUTO
-        }
-
-    private companion object {
-        private const val TORQUE_PACKAGE = "org.prowl.torque"
-    }
+    private fun telemetrySource(): String = CarTelemetryManager.normalizeTelemetrySource(
+        profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
+    )
 }

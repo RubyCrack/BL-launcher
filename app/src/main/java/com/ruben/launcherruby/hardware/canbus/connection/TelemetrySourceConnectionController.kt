@@ -11,7 +11,6 @@ import android.os.SystemClock
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
-import com.ruben.launcherruby.hardware.canbus.policy.ReceiverRegistrationTransaction
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +25,6 @@ internal class TelemetrySourceConnectionController(
     listener: TelemetrySourceConnectionListener
 ) {
     companion object {
-        private const val TORQUE_ACTION = "org.prowl.torque.DATA_RECEIVED"
         private const val WATCHDOG_INTERVAL_MS = 2_000L
         private val CAN_ACTIONS = arrayOf(
             "com.jancar.canbus.carinfo",
@@ -45,7 +43,7 @@ internal class TelemetrySourceConnectionController(
     private val listenerRef = WeakReference(listener)
     private val gate = TelemetryConnectionGate()
     private val lock = Any()
-    @Volatile private var activeGeneration = 0L
+    private var activeReceiver: BroadcastReceiver? = null
     private var receiverThread: HandlerThread? = null
     private var receiverHandler: Handler? = null
     private var scope: CoroutineScope? = null
@@ -53,40 +51,25 @@ internal class TelemetrySourceConnectionController(
     val isStarted: Boolean
         get() = gate.isStarted
 
-    private val carReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val value = intent ?: return
-            if (gate.accepts(activeGeneration)) listenerRef.get()?.onCarIntent(value)
-        }
-    }
-
-    private val torqueReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val value = intent?.takeIf { it.action == TORQUE_ACTION } ?: return
-            if (gate.accepts(activeGeneration)) listenerRef.get()?.onTorqueIntent(value)
-        }
-    }
-
     fun start(): Boolean = synchronized(lock) {
         if (gate.isStarted) return@synchronized true
         val generation = checkNotNull(gate.start())
-        activeGeneration = generation
         ensureReceiverThread()
         val handler = checkNotNull(receiverHandler)
-        val transaction = ReceiverRegistrationTransaction<BroadcastReceiver>()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val value = intent ?: return
+                if (gate.accepts(generation)) listenerRef.get()?.onCarIntent(value)
+            }
+        }
         try {
-            transaction.register(carReceiver) {
-                registerReceiver(carReceiver, IntentFilter().apply { CAN_ACTIONS.forEach(::addAction) }, handler)
-            }
-            transaction.register(torqueReceiver) {
-                registerReceiver(torqueReceiver, IntentFilter(TORQUE_ACTION), handler)
-            }
+            registerReceiver(receiver, IntentFilter().apply { CAN_ACTIONS.forEach(::addAction) }, handler)
         } catch (error: Exception) {
-            transaction.rollback(::unregisterReceiver)
             gate.stop()
             stopReceiverThread()
             throw error
         }
+        activeReceiver = receiver
         startJobs(generation)
         true
     }
@@ -94,8 +77,8 @@ internal class TelemetrySourceConnectionController(
     fun stop() = synchronized(lock) {
         if (!gate.isStarted) return@synchronized
         gate.stop()
-        unregisterReceiver(carReceiver)
-        unregisterReceiver(torqueReceiver)
+        activeReceiver?.let(::unregisterReceiver)
+        activeReceiver = null
         scope?.cancel()
         scope = null
         stopReceiverThread()

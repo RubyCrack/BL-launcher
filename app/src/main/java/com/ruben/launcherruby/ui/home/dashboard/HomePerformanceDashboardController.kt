@@ -7,6 +7,7 @@ import android.view.View
 import androidx.appcompat.app.AlertDialog
 import com.ruben.launcherruby.hardware.obd.C4FapProbe
 import com.ruben.launcherruby.hardware.obd.C4FapReading
+import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import androidx.core.graphics.toColorInt
 import com.ruben.launcherruby.R
@@ -21,6 +22,9 @@ import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Owns Performance's view binding and presentation; capture and safety stay in their owners. */
 class HomePerformanceDashboardController(
@@ -35,12 +39,22 @@ class HomePerformanceDashboardController(
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
     private var tripResetDialog: AlertDialog? = null
+    private var vehicleTelemetry: TelemetryUiState? = null
+    private var obdReading: ObdDashboardReading? = null
+    private var lastTelemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN
+    private val _obdActiveState = MutableStateFlow(false)
+    internal val obdActiveState: StateFlow<Boolean> = _obdActiveState.asStateFlow()
 
-    override fun resume() = setMotionActive(true)
+    override fun resume() {
+        _obdActiveState.value = true
+        setMotionActive(true)
+    }
 
     override fun pause() {
+        _obdActiveState.value = false
         tripResetDialog?.dismiss()
         setMotionActive(false)
+        onObdReading(null)
     }
 
     private fun setMotionActive(active: Boolean) {
@@ -83,6 +97,19 @@ class HomePerformanceDashboardController(
     }
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
+        vehicleTelemetry = state
+        renderCurrentTelemetry(state)
+    }
+
+    internal fun onObdReading(reading: ObdDashboardReading?) {
+        if (obdReading == reading) return
+        obdReading = reading
+        renderTelemetryStatus()
+        renderCurrentTelemetry(vehicleTelemetry ?: TelemetryUiState())
+    }
+
+    private fun renderCurrentTelemetry(vehicle: TelemetryUiState) {
+        val state = mergePerformanceTelemetry(vehicle, obdReading)
         binding.tachoViewPerformance.setRpm(state.rpm)
         onTelemetry(state)
     }
@@ -92,7 +119,6 @@ class HomePerformanceDashboardController(
     override fun invalidateTelemetryCache() {
         cacheBoost = null
         cacheTelemetry = null
-        cacheObdStatus = null
         cacheFap = null
         cacheTripDist = null
         cacheTripAvg = null
@@ -110,7 +136,6 @@ class HomePerformanceDashboardController(
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
-    private var cacheObdStatus: Boolean? = null
     private var cacheFap: String? = null
     private var cacheTripDist: String? = null
     private var cacheTripAvg: String? = null
@@ -157,7 +182,7 @@ class HomePerformanceDashboardController(
         bindGauges()
         renderTripUnitLabels()
         renderTrip()
-        renderFapReading(C4FapProbe.latestReading.value)
+        renderFapReading(C4FapProbe.currentReading())
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
@@ -259,8 +284,6 @@ class HomePerformanceDashboardController(
         val turbo   = HomeTelemetryFormatter.floatValueOrNaN(state.turboBoost)
         val coolant = HomeTelemetryFormatter.intValueOrNaN(state.coolantTemp)
         val load    = HomeTelemetryFormatter.floatValueOrNaN(state.engineLoad)
-        // INTAKE (PID 0x0F) y OIL (PID 0x5C) llegan por OBD-II/Torque. Si el vehículo
-        // no responde ese PID, el valor queda en UNKNOWN → NaN → gauge "--" y texto neutro.
         val intake  = HomeTelemetryFormatter.intValueOrNaN(state.intakeTemp)
         val voltage = HomeTelemetryFormatter.floatValueOrNaN(state.batteryVoltage)
         val oil     = HomeTelemetryFormatter.intValueOrNaN(state.oilTemp)
@@ -273,21 +296,11 @@ class HomePerformanceDashboardController(
         views.gaugeVoltage?.apply { setData(voltage, 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE); setValueColor(GaugeThresholds.voltage(voltage)) }
         views.gaugeOil?.apply { setData(oil, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL); setValueColor(GaugeThresholds.oil(oil)) }
 
-        // THROTTLE (PID 0x11) y MAP (PID 0x0B): estándar OBD-II, solo por Torque —
-        // candidatos sin confirmar en captura para este vehículo (ver doc PIDs Torque).
         // Sin coloreado de zona: no son métricas de seguridad, igual que LOAD.
         val throttle = HomeTelemetryFormatter.floatValueOrNaN(state.throttlePosition)
         val map      = HomeTelemetryFormatter.floatValueOrNaN(state.mapPressure)
         views.gaugeThrottle?.setData(throttle, 0f, 100f, "THROTTLE", "%", COLOR_GAUGE_THROTTLE)
         views.gaugeMap?.setData(map, 0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
-
-        val obdConnected = state.status == LauncherEventBus.TelemetryStatus.TORQUE ||
-            state.status == LauncherEventBus.TelemetryStatus.HYBRID
-        if (obdConnected != cacheObdStatus) {
-            binding.txtObdStatusPerf.text = if (obdConnected) "CONECTADO" else "OFFLINE"
-            binding.txtObdStatusPerf.setTextColor(if (obdConnected) COLOR_OBD_OK else COLOR_TEXT_DIM)
-            cacheObdStatus = obdConnected
-        }
 
         // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
         val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
@@ -366,36 +379,78 @@ class HomePerformanceDashboardController(
     }
 
     fun onStatus(status: LauncherEventBus.TelemetryStatus) {
-        val texto = when (status) {
-            LauncherEventBus.TelemetryStatus.TORQUE -> "TORQUE OK"
-            LauncherEventBus.TelemetryStatus.HYBRID -> "HYBRID OK"
-            LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
-            LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
-            LauncherEventBus.TelemetryStatus.UNKNOWN -> "OBD --"
+        lastTelemetryStatus = status
+        renderTelemetryStatus()
+    }
+
+    private fun renderTelemetryStatus() {
+        val (texto, color) = if (obdReading != null) {
+            val label = if (lastTelemetryStatus == LauncherEventBus.TelemetryStatus.CANBUS) {
+                "CAN + OBD"
+            } else {
+                "OBD OK"
+            }
+            label to COLOR_TEXT_NORMAL
+        } else {
+            val label = when (lastTelemetryStatus) {
+                LauncherEventBus.TelemetryStatus.CANBUS -> "CANBUS OK"
+                LauncherEventBus.TelemetryStatus.TIMEOUT -> "SIN DATOS"
+                LauncherEventBus.TelemetryStatus.UNKNOWN -> "CANBUS --"
+            }
+            val textColor = if (lastTelemetryStatus == LauncherEventBus.TelemetryStatus.TIMEOUT) {
+                COLOR_TEXT_WARNING
+            } else {
+                COLOR_TEXT_NORMAL
+            }
+            label to textColor
         }
         if (texto == cacheTelemetry) return
         binding.txtTelemetryStatusPerf.text = texto
-        binding.txtTelemetryStatusPerf.setTextColor(
-            if (status == LauncherEventBus.TelemetryStatus.TIMEOUT) COLOR_TEXT_WARNING else COLOR_TEXT_NORMAL
-        )
+        binding.txtTelemetryStatusPerf.setTextColor(color)
         cacheTelemetry = texto
     }
 
-    private companion object {
-        const val KM_TO_MILES = 0.621371f
-        val COLOR_OBD_OK = "#4CAF50".toColorInt()
-        val COLOR_TEXT_BRIGHT = "#FFFFFFFF".toColorInt()
-        val COLOR_TEXT_MUTED = "#66FFFFFF".toColorInt()
-        val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
-        val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
-        val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()
-        val COLOR_GAUGE_INTAKE  = "#9C27B0".toColorInt()
-        val COLOR_GAUGE_VOLTAGE = "#FFEB3B".toColorInt()
-        val COLOR_GAUGE_OIL     = "#F44336".toColorInt()
-        val COLOR_GAUGE_THROTTLE = "#00BCD4".toColorInt()
-        val COLOR_GAUGE_MAP     = "#8BC34A".toColorInt()
-        val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
-        val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
-        val COLOR_TEXT_DIM      = "#55FFFFFF".toColorInt()
+    internal companion object {
+        private const val KM_TO_MILES = 0.621371f
+        private val COLOR_TEXT_BRIGHT = "#FFFFFFFF".toColorInt()
+        private val COLOR_TEXT_MUTED = "#66FFFFFF".toColorInt()
+        private val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
+        private val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
+        private val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()
+        private val COLOR_GAUGE_INTAKE  = "#9C27B0".toColorInt()
+        private val COLOR_GAUGE_VOLTAGE = "#FFEB3B".toColorInt()
+        private val COLOR_GAUGE_OIL     = "#F44336".toColorInt()
+        private val COLOR_GAUGE_THROTTLE = "#00BCD4".toColorInt()
+        private val COLOR_GAUGE_MAP     = "#8BC34A".toColorInt()
+        private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
+        private val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
+        private val COLOR_TEXT_DIM      = "#55FFFFFF".toColorInt()
+
+        internal fun mergePerformanceTelemetry(
+            vehicle: TelemetryUiState,
+            obd: ObdDashboardReading?
+        ): TelemetryUiState {
+            if (obd == null) return vehicle
+            val rpm = obd.rpm ?: vehicle.rpm
+            val boost = obd.boostBar
+            return vehicle.copy(
+                rpm = rpm,
+                rpmText = if (rpm > 0) rpm.toString() else "--",
+                rpmBorderColor = when {
+                    rpm >= GaugeThresholds.RPM_REDLINE -> 0xFFFF1744.toInt()
+                    rpm >= GaugeThresholds.RPM_YELLOW -> 0xFFFF9100.toInt()
+                    else -> 0x33FFFFFF
+                },
+                turboBoost = boost ?: vehicle.turboBoost,
+                boostText = boost?.let(HomeTelemetryFormatter::formatBoost) ?: vehicle.boostText,
+                coolantTemp = obd.coolantC ?: vehicle.coolantTemp,
+                engineLoad = obd.loadPercent ?: vehicle.engineLoad,
+                intakeTemp = obd.intakeC ?: vehicle.intakeTemp,
+                batteryVoltage = obd.moduleVoltage ?: vehicle.batteryVoltage,
+                oilTemp = obd.oilC ?: vehicle.oilTemp,
+                throttlePosition = obd.throttlePercent ?: vehicle.throttlePosition,
+                mapPressure = obd.mapKpa?.toFloat() ?: vehicle.mapPressure
+            )
+        }
     }
 }

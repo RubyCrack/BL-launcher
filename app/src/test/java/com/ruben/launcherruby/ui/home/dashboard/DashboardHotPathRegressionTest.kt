@@ -7,9 +7,10 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
-import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
+import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.mockk
@@ -19,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,34 +60,49 @@ class DashboardHotPathRegressionTest {
     }
 
     @Test
-    fun performanceReadingsKeepObdAndFapStatusAndCacheRefresh() {
+    fun performanceFapReadingsShowPlaceholdersAndRestoreInvalidatedViews() {
         val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
         val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
         try {
-            controller.renderTelemetry(TelemetryUiState(status = LauncherEventBus.TelemetryStatus.TORQUE), 100L)
-            assertEquals("CONECTADO", binding.txtObdStatusPerf.text.toString())
             controller.onC4FapReading(
                 com.ruben.launcherruby.hardware.obd.C4FapReading(true, 226, 224, 4.045, 5, 12, 12000)
             )
             assertEquals("ACTIVA", binding.txtFapRegenPerf.text.toString())
             assertEquals("226", binding.txtFapLastRegenPerf.text.toString())
 
-            controller.renderTelemetry(TelemetryUiState(status = LauncherEventBus.TelemetryStatus.CANBUS), 140L)
-            assertEquals("OFFLINE", binding.txtObdStatusPerf.text.toString())
             controller.onC4FapReading(null)
             assertEquals("--", binding.txtFapRegenPerf.text.toString())
             assertEquals("--", binding.txtFapLastRegenPerf.text.toString())
 
-            binding.txtObdStatusPerf.text = "stale"
             binding.txtFapRegenPerf.text = "stale"
             controller.invalidateTelemetryCache()
-            controller.renderTelemetry(TelemetryUiState(status = LauncherEventBus.TelemetryStatus.CANBUS), 220L)
-            assertEquals("OFFLINE", binding.txtObdStatusPerf.text.toString())
             assertEquals("--", binding.txtFapRegenPerf.text.toString())
         } finally {
             controller.destroy()
             host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun fapSampleIsUnavailableAfterNewAttemptOrPowerCycle() {
+        @Suppress("UNCHECKED_CAST")
+        val power = field(JancarMcuEventMonitor, "_state") as MutableStateFlow<McuState>
+        val original = power.value
+        val awake = original.copy(powerAwake = true)
+        val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12000)
+        try {
+            power.value = awake
+            C4FapProbe.publish(reading, awake.powerRevision)
+            assertEquals(reading, C4FapProbe.currentReading())
+            C4FapProbe.clearReading()
+            assertNull(C4FapProbe.currentReading())
+            C4FapProbe.publish(reading, awake.powerRevision)
+            power.value = awake.copy(powerRevision = awake.powerRevision + 1)
+            assertNull(C4FapProbe.currentReading())
+        } finally {
+            C4FapProbe.clearReading()
+            power.value = original
         }
     }
 

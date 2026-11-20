@@ -397,11 +397,7 @@
                 android:contentDescription="GPS" />
         </LinearLayout>
     </LinearLayout>
-    <!--
-        Estado OBD + FAP (Citroën C4 II 9HP): reemplaza la tarjeta redundante de
-        autonomía/consumo (RANGE ya está en SafeRouteView). Muestra enlace OBD en vivo,
-        regeneración activa/inactiva y distancia desde la última regeneración.
-    -->
+    <!-- Tarjeta FAP (conserva el ID cruiseFuelStripPerf por compatibilidad con tests). -->
     <LinearLayout
         android:id="@+id/cruiseFuelStripPerf"
         android:layout_width="0dp"
@@ -416,30 +412,6 @@
         app:layout_constraintTop_toBottomOf="@id/cruiseWeatherStripPerf"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center">
-            <TextView
-                android:id="@+id/txtObdStatusPerf"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textStyle="bold"
-                android:textSize="20sp"
-                android:textColor="#80FFFFFF"
-                android:text="OFFLINE" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-condensed"
-                android:textSize="10sp"
-                android:letterSpacing="0.08"
-                android:textColor="#B3FFFFFF"
-                android:text="OBD · ESTADO" />
-        </LinearLayout>
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -462,7 +434,7 @@
                 android:textSize="10sp"
                 android:letterSpacing="0.08"
                 android:textColor="#B3FFFFFF"
-                android:text="FAP · REGEN" />
+                android:text="@string/performance_fap_regeneration_sample" />
         </LinearLayout>
         <LinearLayout
             android:layout_width="0dp"
@@ -491,10 +463,10 @@
         </LinearLayout>
     </LinearLayout>
     <!--
-        Ordenador de viaje: aprovecha el hueco restante bajo la tarjeta de
-        combustible. Distancia/velocidad media/tiempo integrados localmente
-        desde la velocidad efectiva (TripComputer) — sin PID nuevo. Tap en la
-        tarjeta reinicia el viaje (bindTripReset en HomePerformanceDashboardController).
+        Ordenador de viaje: aprovecha el hueco restante bajo la tarjeta FAP
+        (cruiseFuelStripPerf). Distancia/velocidad media/tiempo integrados
+        localmente desde la velocidad efectiva (TripComputer). Tap en el botón
+        REINICIAR reinicia el viaje (bindTripReset en HomePerformanceDashboardController).
     -->
     <LinearLayout
         android:id="@+id/cruiseTripStripPerf"
@@ -752,7 +724,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="18dp"
-        android:text="OBD --"
+        android:text="CANBUS --"
         android:textColor="#CCFFFFFF"
         android:textSize="16sp"
         android:textStyle="bold"
@@ -797,20 +769,13 @@
         app:layout_constraintTop_toBottomOf="@id/txtVelocidadPerf"
         app:layout_constraintEnd_toEndOf="@id/txtVelocidadPerf" />
     <!--
-        FIX-2: Grid de instrumentación 2×3.
-        El ConstraintLayout anidado original se elimina. Las 6 CircularGaugeView
-        se anclan directamente al root ConstraintLayout.
-        Distribución mediante dos chains horizontales (top y bottom) con
-        layout_constraintWidth_percent = 0.18 (55% del ancho restante / 3 columnas).
-        layout_constraintHeight_percent se aplica sobre el alto total del parent,
-        descontando el bottomDock (80dp). En lugar de anidar un contenedor
-        intermedio y recalcular, usamos una Barrier inferior como referencia.
-        FILA 1 — top chain horizontal packed entre guidelinePerformance y el borde derecho.
-        FILA 2 — bottom chain horizontal packed entre guidelinePerformance y el borde derecho.
-        Nota: en la GE8300 tener 6 Custom Views invalidando en paralelo puede
-        saturar el draw thread. Se recomienda agrupar las actualizaciones CAN
-        en el ViewModel y llamar invalidate() en batch (una sola pasada por
-        choreographer tick), no por cada señal CAN individual.
+        FIX-2: Grid de instrumentación 3+3+2 (8 CircularGaugeView).
+        El ConstraintLayout anidado original se elimina. Las 8 CircularGaugeView
+        se anclan directamente al root ConstraintLayout mediante chains horizontales
+        con layout_constraintWidth_percent = 0.18 y layout_constraintHeight_percent = 0.27,
+        con la fila inferior alineada sobre bottomDock.
+        Los gauges sincronizan su cadencia por frame mediante ViewFrameScheduler
+        para evitar invalidaciones redundantes en la GE8300.
     -->
     <!-- ── FILA 1 ─────────────────────────────────────────────────────── -->
     <com.ruben.launcherruby.ui.views.CircularGaugeView
@@ -882,9 +847,8 @@
         app:layout_constraintStart_toEndOf="@id/gaugeVoltage"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintVertical_bias="0.5" />
-    <!-- ── FILA 3: THROTTLE (PID 0x11) + MAP (PID 0x0B), OBD/Torque — candidatos
-         sin confirmar en captura para este vehículo. Mismo tamaño/estilo que
-         intake/voltage/oil (width/height percent idénticos). ──────────────── -->
+    <!-- ── FILA 3: THROTTLE (PID 0x11) + MAP (PID 0x0B) vía OBD-II.
+         Mismo tamaño/estilo que la fila 2 (width/height percent idénticos). ── -->
     <com.ruben.launcherruby.ui.views.CircularGaugeView
         android:id="@+id/gaugeThrottle"
         android:layout_width="0dp"
