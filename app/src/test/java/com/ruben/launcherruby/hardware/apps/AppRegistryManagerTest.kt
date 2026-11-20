@@ -25,10 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,7 +80,7 @@ class AppRegistryManagerTest {
     }
 
     @Test
-    fun accOffInvalidatesCachesLazilyCancelsPendingRescanAndSkipsPrewarm() = runTest {
+    fun packageChangesDuringAccOffRefreshThePublishedListOnWake() = runBlocking<Unit> {
         val pkg = "com.example.asleep"
         val context = RuntimeEnvironment.getApplication()
         shadowOf(context).grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
@@ -87,28 +88,33 @@ class AppRegistryManagerTest {
         registry.load { listOf(AppInfo("Asleep", pkg, "$pkg.Main")) }
         AppIconCache.loadCached(pkg) { ColorDrawable(Color.BLUE) }
 
-        // While awake, a broadcast schedules a pending rescanJob.
         mcuStateFlow().value = McuState(accActive = true, powerAwake = true)
         packageReceiver().onReceive(context, Intent(Intent.ACTION_PACKAGE_CHANGED, Uri.parse("package:$pkg")))
-        val pending = rescanJob()
-        assertNotNull(pending)
-        assertTrue(pending!!.isActive)
+        val pending = checkNotNull(rescanJob())
 
-        // Transitioning to ACC_OFF cancels the pending rescanJob and clears it without rescanning.
         mcuStateFlow().value = McuState(accActive = false, powerAwake = false)
-        packageReceiver().onReceive(context, Intent(Intent.ACTION_PACKAGE_CHANGED, Uri.parse("package:$pkg")))
+        packageReceiver().onReceive(context, Intent(Intent.ACTION_PACKAGE_REMOVED, Uri.parse("package:$pkg")))
         assertTrue(pending.isCancelled)
-        assertNull(rescanJob())
         assertNull(AppIconCache[pkg])
+        assertEquals(pkg, AppRegistryManager.getCachedApps()!!.single().packageName)
 
-        val updated = registry.load { listOf(AppInfo("Asleep", pkg, "$pkg.Main")) }
-        assertEquals(2L, updated.single().iconRevision)
+        mcuStateFlow().value = McuState()
+        withTimeout(5_000L) {
+            AppRegistryManager.state.first { apps -> apps != null && apps.none { it.packageName == pkg } }
+        }
+    }
 
-        // Prewarm while ACC_OFF registers receiver but launches zero jobs on AppRegistryManager.scope.
-        registry.invalidate(pkg)
+    @Test
+    fun prewarmRequestedDuringAccOffPublishesAppsOnWake() = runBlocking<Unit> {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        mcuStateFlow().value = McuState(accActive = false, powerAwake = false)
         AppRegistryManager.prewarm(context)
         assertTrue(isReceiverRegistered())
-        assertEquals(0, managerScope().coroutineContext.job.children.count { it.isActive })
+        assertNull(AppRegistryManager.getCachedApps())
+
+        mcuStateFlow().value = McuState()
+        withTimeout(5_000L) { AppRegistryManager.state.first { it != null } }
     }
 
     @Test
@@ -243,9 +249,6 @@ class AppRegistryManagerTest {
 
     private fun registryCache(): AppRegistryCache =
         getField(AppRegistryManager, "registry") as AppRegistryCache
-
-    private fun managerScope(): CoroutineScope =
-        getField(AppRegistryManager, "scope") as CoroutineScope
 
     private fun packageReceiver(): BroadcastReceiver =
         getField(AppRegistryManager, "packageReceiver") as BroadcastReceiver

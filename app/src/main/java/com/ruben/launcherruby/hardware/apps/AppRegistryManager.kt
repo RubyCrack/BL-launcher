@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,6 +37,7 @@ object AppRegistryManager {
     // reprograma un único rescan retrasado, cancelando el anterior pendiente.
     @Volatile
     private var rescanJob: Job? = null
+    private val rescanLock = Any()
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -47,18 +49,8 @@ object AppRegistryManager {
             val packageName = intent.data?.schemeSpecificPart ?: return
             AppIconCache.invalidate(packageName)
             registry.invalidate(packageName)
-            if (!JancarMcuEventMonitor.state.value.powerAwake) {
-                rescanJob?.cancel()
-                rescanJob = null
-                return
-            }
             val appContext = context?.applicationContext ?: return
-            rescanJob?.cancel()
-            rescanJob = scope.launch {
-                delay(RESCAN_DEBOUNCE_MS)
-                if (!JancarMcuEventMonitor.state.value.powerAwake) return@launch
-                loadAppsSafely(appContext)
-            }
+            scheduleRefresh(appContext, RESCAN_DEBOUNCE_MS)
         }
     }
 
@@ -67,9 +59,17 @@ object AppRegistryManager {
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
         ensureReceiverRegistered(appContext)
-        if (!JancarMcuEventMonitor.state.value.powerAwake) return
-        scope.launch {
-            loadAppsSafely(appContext)
+        scheduleRefresh(appContext, 0L)
+    }
+
+    private fun scheduleRefresh(appContext: Context, delayMs: Long) {
+        synchronized(rescanLock) {
+            rescanJob?.cancel()
+            rescanJob = scope.launch {
+                delay(delayMs)
+                JancarMcuEventMonitor.state.first { it.powerAwake }
+                loadAppsSafely(appContext)
+            }
         }
     }
 
