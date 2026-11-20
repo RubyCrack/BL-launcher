@@ -50,7 +50,7 @@ object FrameMetricsLogger {
 
     @Volatile private var active = false
     @Volatile private var currentSection = SECTION_DASHBOARD
-    private var sessionId: String? = null
+    @Volatile private var sessionId: String? = null
     private var sessionStartMs = 0L
 
     @Volatile private var lastSessionId: String? = null
@@ -61,7 +61,7 @@ object FrameMetricsLogger {
     internal val isExporting: Boolean get() = exporting.value
     val isActive: Boolean get() = active
     val section: String get() = currentSection
-    internal val activeRecordingId: String? get() = sessionId.takeIf { active }
+    internal val activeRecordingId: String? get() = synchronized(sessionLock) { if (active) sessionId else null }
 
     /** Fija el apartado al que se atribuyen los siguientes frames. */
     fun setSection(section: String) {
@@ -98,20 +98,21 @@ object FrameMetricsLogger {
             exporting.value = true
             active = false
             activeFrames = null
-            Triple(sessionId, SystemClock.elapsedRealtime() - sessionStartMs, frames)
+            val sections = frames.finish().sections
+            Triple(sessionId, SystemClock.elapsedRealtime() - sessionStartMs, sections)
         }
         if (snapshot == null) {
             onResult?.let { cb -> Handler(Looper.getMainLooper()).post { cb(false) } }
             return
         }
-        val (id, durationMs, frames) = snapshot
+        val (id, durationMs, sections) = snapshot
         val app = context.applicationContext
         try {
             exportExecutor.execute {
                 var saved = false
                 var status = "Error al guardar el registro FPS"
                 try {
-                    val reportResult = runCatching { buildReport(id, durationMs, frames.finish().sections) }
+                    val reportResult = runCatching { buildReport(id, durationMs, sections) }
                     val exportResult = reportResult.fold(
                         onSuccess = { report -> runCatching { writeAndExport(app, id, report) }.getOrElse { error ->
                             com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult(
@@ -132,20 +133,20 @@ object FrameMetricsLogger {
                     )
                     status = exportResult.message
                     saved = exportResult.success && exportResult.verified
+                } finally {
                     lastSessionId = id
                     lastExportStatus = status
-                } finally {
                     exporting.value = false
-                }
-                Handler(Looper.getMainLooper()).post {
-                    if (onResult != null) onResult(saved)
-                    else AlertUtils.show(app, if (saved) "Registro FPS terminado" else "No se pudo guardar el registro FPS")
+                    Handler(Looper.getMainLooper()).post {
+                        if (onResult != null) onResult(saved)
+                        else AlertUtils.show(app, if (saved) "Registro FPS terminado" else "No se pudo guardar el registro FPS")
+                    }
                 }
             }
         } catch (error: Throwable) {
-            exporting.value = false
             lastSessionId = id
             lastExportStatus = "Error: ${error.javaClass.simpleName}"
+            exporting.value = false
             Handler(Looper.getMainLooper()).post {
                 if (onResult != null) onResult(false)
                 else AlertUtils.show(app, "No se pudo guardar el registro FPS")

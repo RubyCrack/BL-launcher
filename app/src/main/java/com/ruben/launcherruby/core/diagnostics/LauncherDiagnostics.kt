@@ -47,8 +47,6 @@ object LauncherDiagnostics {
         val alertSummary: String,
         val alertDetails: List<String>,
         val maps: MapDiagnostics.State,
-        val torqueInstalled: Boolean,
-        val torqueLaunchable: Boolean,
         val notificationListenerEnabled: Boolean,
         val permissionStates: List<Pair<String, Boolean>>,
         val appStates: List<AppState>,
@@ -84,8 +82,6 @@ object LauncherDiagnostics {
         val systemSummary: String,
         val storageSummary: String,
         val maps: MapDiagnostics.State,
-        val torqueInstalled: Boolean,
-        val torqueLaunchable: Boolean,
         val notificationListenerEnabled: Boolean,
         val permissions: List<Pair<String, Boolean>>,
         val apps: List<AppState>,
@@ -122,8 +118,6 @@ object LauncherDiagnostics {
             systemSummary = systemSummary(),
             storageSummary = storageSummary(appContext),
             maps = MapDiagnostics.inspect(appContext),
-            torqueInstalled = isPackageInstalled(appContext, TORQUE_PACKAGE),
-            torqueLaunchable = JancarAppCatalog.isLaunchable(appContext, TORQUE_PACKAGE),
             notificationListenerEnabled = isNotificationListenerEnabled(appContext),
             permissions = permissionStates(appContext),
             apps = appStates(appContext, prefs, profilePrefs),
@@ -171,11 +165,8 @@ object LauncherDiagnostics {
             permissions = static.permissions,
             apps = static.apps,
             ownPackage = appContext.packageName,
-            torqueInstalled = static.torqueInstalled,
             notificationListenerEnabled = static.notificationListenerEnabled,
-            health = health,
-            obdEnabled = profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED),
-            telemetrySource = profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
+            health = health
         )
 
         return Snapshot(
@@ -188,8 +179,6 @@ object LauncherDiagnostics {
             alertSummary = if (alerts.isEmpty()) "OK" else "${alerts.size} AVISO${if (alerts.size == 1) "" else "S"}",
             alertDetails = alerts,
             maps = static.maps,
-            torqueInstalled = static.torqueInstalled,
-            torqueLaunchable = static.torqueLaunchable,
             notificationListenerEnabled = static.notificationListenerEnabled,
             permissionStates = static.permissions,
             appStates = static.apps,
@@ -299,7 +288,6 @@ object LauncherDiagnostics {
         snapshot.appStates.forEach { app ->
             appendLine("${app.label}=${app.packageName} installed=${app.installed} launchable=${app.launchable}")
         }
-        appendLine("torque=$TORQUE_PACKAGE installed=${snapshot.torqueInstalled} launchable=${snapshot.torqueLaunchable}")
         appendLine()
         appendLine("[profile_prefs]")
         prefStates(profilePrefs).forEach { (label, value) -> appendLine("$label=$value") }
@@ -490,7 +478,9 @@ object LauncherDiagnostics {
         "motion" to profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE),
         "mapStyle" to profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE),
         "mapFusion" to profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON).toString(),
-        "telemetrySource" to profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE),
+        "telemetrySource" to CarTelemetryManager.normalizeTelemetrySource(
+            profilePrefs.getString(Prefs.Key.TELEMETRY_SOURCE, Prefs.Default.TELEMETRY_SOURCE)
+        ),
         "obdEnabled" to profilePrefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED).toString(),
         "radioRealMode" to profilePrefs.getBoolean(Prefs.Key.RADIO_REAL_MODE, Prefs.Default.RADIO_REAL_MODE).toString(),
         "musicProgress" to profilePrefs.getString(Prefs.Key.MUSIC_PROGRESS_STYLE, Prefs.Default.MUSIC_PROGRESS_STYLE),
@@ -505,11 +495,8 @@ object LauncherDiagnostics {
         permissions: List<Pair<String, Boolean>>,
         apps: List<AppState>,
         ownPackage: String,
-        torqueInstalled: Boolean,
         notificationListenerEnabled: Boolean,
-        health: LauncherEventBus.HealthState,
-        obdEnabled: Boolean,
-        telemetrySource: String
+        health: LauncherEventBus.HealthState
     ): List<String> = buildList {
         if (maps.isApiKeyMissing) add("Maps sin API key")
         if (maps.isPlayServicesUnavailable) add("Play Services: ${maps.playServicesStatus}")
@@ -517,7 +504,6 @@ object LauncherDiagnostics {
         maps.lastError?.let { add("Maps error: $it") }
         permissions.filterNot { it.second }.forEach { (label, _) -> add("Permiso pendiente: $label") }
         if (!notificationListenerEnabled) add("Notification Listener OFF")
-        if (obdEnabled && telemetrySource == CarTelemetryManager.SOURCE_TORQUE && !torqueInstalled) add("Torque Pro no instalado")
         // Solo apps configuradas hacia un paquete externo real: ignoramos las sin
         // configurar ("--") y las que apuntan al propio launcher (default de perfil),
         // que no son un fallo sino ausencia de configuración.
@@ -556,7 +542,6 @@ object LauncherDiagnostics {
     private fun Int.asDiagnosticValue(): String =
         takeIf { it != Int.MIN_VALUE }?.toString() ?: "--"
 
-    private const val TORQUE_PACKAGE = "org.prowl.torque"
     private const val MAX_ALERTS = 8
     private const val MB = 1024L * 1024L
     private const val STATIC_TTL_MS = 4000L

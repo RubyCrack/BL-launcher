@@ -12,6 +12,11 @@ import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,5 +112,73 @@ class PerfAndFrameMetricsHardeningTest {
         assertEquals("FrameMetricsLogger export callback timed out", 0L, latch.count)
         assertTrue("FrameMetricsLogger export must succeed even when local dir has newer timestamps", saved.get())
         assertFalse(FrameMetricsLogger.isExporting)
+    }
+
+    @Test
+    fun frameMetricsStartIsRejectedWhileExporting() {
+        val app = RuntimeEnvironment.getApplication()
+        val exportStarted = CountDownLatch(1)
+        val releaseExport = CountDownLatch(1)
+        val exportFinished = CountDownLatch(1)
+        mockkObject(DiagnosticLogStorage)
+        try {
+            every { DiagnosticLogStorage.export(any(), any()) } answers {
+                exportStarted.countDown()
+                assertTrue(releaseExport.await(5, TimeUnit.SECONDS))
+                DiagnosticExportResult(
+                    success = true,
+                    verified = true,
+                    destination = DiagnosticExportDestination.DOWNLOADS,
+                    usedFallback = false,
+                    preferredConfigured = false,
+                    message = "ok"
+                )
+            }
+            FrameMetricsLogger.start(app)
+            assertTrue(FrameMetricsLogger.isActive)
+            FrameMetricsLogger.stop(app) { exportFinished.countDown() }
+            assertTrue(exportStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(FrameMetricsLogger.isExporting)
+            assertFalse(FrameMetricsLogger.isActive)
+
+            FrameMetricsLogger.start(app)
+            assertFalse("start() must be rejected while export is in progress", FrameMetricsLogger.isActive)
+        } finally {
+            releaseExport.countDown()
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (exportFinished.count > 0 && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                exportFinished.await(25, TimeUnit.MILLISECONDS)
+            }
+            assertFalse(FrameMetricsLogger.isExporting)
+            unmockkObject(DiagnosticLogStorage)
+        }
+    }
+
+    @Test
+    fun frameMetricsExportFailureResetsExportingAndInvokesOnResultFalse() {
+        val app = RuntimeEnvironment.getApplication()
+        val latch = CountDownLatch(1)
+        var result: Boolean? = null
+        mockkObject(DiagnosticLogStorage)
+        try {
+            every { DiagnosticLogStorage.export(any(), any()) } throws AssertionError("simulated export failure")
+            FrameMetricsLogger.start(app)
+            assertTrue(FrameMetricsLogger.isActive)
+            FrameMetricsLogger.stop(app) { saved ->
+                result = saved
+                latch.countDown()
+            }
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (latch.count > 0 && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                latch.await(25, TimeUnit.MILLISECONDS)
+            }
+            assertEquals("FrameMetricsLogger export failure callback timed out", 0L, latch.count)
+            assertEquals(false, result)
+            assertFalse(FrameMetricsLogger.isExporting)
+        } finally {
+            unmockkObject(DiagnosticLogStorage)
+        }
     }
 }
