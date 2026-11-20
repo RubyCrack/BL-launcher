@@ -78,6 +78,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private var ultimaSeccion = SettingsNavigationPolicy.DEFAULT.section.key
     private var ultimoTab = SettingsNavigationPolicy.DEFAULT.tab
+    private var hadSpotifyViewModel = false
 
     private lateinit var binding: ActivitySettingsBinding
 
@@ -426,6 +427,7 @@ class SettingsActivity : AppCompatActivity() {
         outState.putString("nested_tab", currentNestedTab())
         outState.putString("permission_action", permissionCoordinator.pendingAction()?.name)
         outState.putString("obd_export", pendingObdTrace)
+        outState.putBoolean("has_spotify_vm", hadSpotifyViewModel || settingsSpotifyControllerDelegate.isInitialized())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -447,6 +449,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnVolverSettings.setOnClickListener { finish() }
         permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
         pendingObdTrace = savedInstanceState?.getString("obd_export")
+        hadSpotifyViewModel = savedInstanceState?.getBoolean("has_spotify_vm", false) == true
 
         val route = SettingsNavigationPolicy.restore(
             savedInstanceState?.getString("seccion") ?: intent.getStringExtra("settings_section") ?: ultimaSeccion,
@@ -492,6 +495,12 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         enPrimerPlano = true
         window.ocultarBarrasSistema()
+        if (settingsSpotifyControllerDelegate.isInitialized() || hadSpotifyViewModel) {
+            ViewModelProvider(
+                this,
+                SettingsSpotifyViewModel.Factory(SpotifyServices.get(applicationContext).accounts, applicationContext)
+            )[SettingsSpotifyViewModel::class.java].onSettingsResumed()
+        }
         settingsDisplayController.applyStoredBrightness()
         settingsThemeController.applyStoredTheme()
         aplicarModoMovimientoSettings()

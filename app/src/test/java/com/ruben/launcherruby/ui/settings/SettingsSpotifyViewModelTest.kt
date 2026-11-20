@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.ruben.launcherruby.features.spotify.auth.*
 import io.mockk.*
 import kotlinx.coroutines.*
@@ -152,5 +153,68 @@ class SettingsSpotifyViewModelTest {
             assertEquals(SpotifyConnectionState.Disconnected, model.state.value)
             assertFalse(model.hasLocalAccount)
         } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+
+    @Test fun clearingWithoutConnectDoesNotInvalidateCacheOrGeneration() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = ViewModelStore()
+        try {
+            val invalidated = mutableListOf<String>()
+            val accounts = SpotifyAccountRepository(store, gateway, onInvalidated = invalidated::add)
+            coEvery { store.read(any()) } returns credentials()
+            coEvery { gateway.profile(any()) } returns user
+            val model = SettingsSpotifyViewModel(accounts)
+            owner.put("spotify", model)
+            model.loadLocal("PAPA"); advanceUntilIdle()
+            val generationBeforeClear = accounts.generation("PAPA")
+            owner.clear()
+            assertEquals(generationBeforeClear, accounts.generation("PAPA"))
+            assertTrue(invalidated.isEmpty())
+        } finally { owner.clear(); Dispatchers.resetMain() }
+    }
+
+    @Test fun clearingPendingConnectInvalidatesGenerationAndClosesListener() = runBlocking {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val owner = ViewModelStore()
+        var model: SettingsSpotifyViewModel? = null
+        try {
+            val invalidated = mutableListOf<String>()
+            val accounts = SpotifyAccountRepository(store, gateway, onInvalidated = invalidated::add)
+            var listener: SpotifyLoopbackCallbackServer? = null
+            model = SettingsSpotifyViewModel(
+                accounts,
+                sessionFactory = { SpotifyAuthSession(nowElapsedMs = { 1L }) },
+                serverFactory = { session -> SpotifyLoopbackCallbackServer(session, port = 0).also { listener = it } }
+            )
+            owner.put("spotify", model)
+            model.connect("PAPA")
+            withTimeout(3000) {
+                while (model.state.value !is SpotifyConnectionState.AwaitingConsent) {
+                    dispatcher.scheduler.runCurrent(); delay(5)
+                }
+            }
+            val generationDuringConnect = accounts.generation("PAPA")
+            invalidated.clear()
+            owner.clear()
+            assertEquals(generationDuringConnect + 1, accounts.generation("PAPA"))
+            assertEquals(listOf("PAPA"), invalidated)
+            val socket = listener!!.javaClass.getDeclaredField("listener").apply { isAccessible = true }
+                .get(listener) as java.net.ServerSocket
+            assertTrue(socket.isClosed)
+        } finally {
+            owner.clear()
+            val scopeJob = model?.viewModelScope?.coroutineContext?.get(Job)
+            if (scopeJob != null) {
+                withTimeoutOrNull(3000) {
+                    while (!scopeJob.isCompleted) {
+                        dispatcher.scheduler.runCurrent()
+                        delay(5)
+                    }
+                }
+            }
+            dispatcher.scheduler.runCurrent()
+            Dispatchers.resetMain()
+        }
     }
 }

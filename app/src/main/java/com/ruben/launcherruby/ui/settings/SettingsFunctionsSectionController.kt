@@ -78,7 +78,6 @@ internal class SettingsFunctionsSectionController(
             },
             init = { view ->
                 musicController.bindPlayback(TabFunctionsMusicPlaybackBinding.bind(view))
-                spotifyController().bind(TabFunctionsMusicPlaybackBinding.bind(view))
             }
         )
     }

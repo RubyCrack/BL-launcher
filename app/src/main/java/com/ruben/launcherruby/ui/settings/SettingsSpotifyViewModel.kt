@@ -25,6 +25,7 @@ internal class SettingsSpotifyViewModel(
     val state: StateFlow<SpotifyConnectionState> = mutableState.asStateFlow()
     private val version = AtomicLong()
     private var profile: String? = null
+    private var pendingAuthProfile: String? = null
     private var operation: Job? = null
     private var localRead: Job? = null
     private var automaticReturn: Job? = null
@@ -48,36 +49,42 @@ internal class SettingsSpotifyViewModel(
         if (operation?.isActive == true) return
         localRead?.cancel()
         val request = version.incrementAndGet()
+        pendingAuthProfile = profileId
         val generation = accounts.invalidatePending(profileId)
         mutableState.value = SpotifyConnectionState.Authorizing
         operation = viewModelScope.launch {
-            runSafely(request) {
-                val (session, authorization) = withContext(DispatcherProvider.computation) {
-                    val pending = sessionFactory()
-                    pending to pending.prepare(profileId, generation)
-                }
-                val listener = serverFactory(session)
-                server = listener
-                try {
-                    when (val callback = listener.awaitCallback {
-                        viewModelScope.launch {
-                            if (request == version.get()) mutableState.value = SpotifyConnectionState.AwaitingConsent(authorization)
-                        }
-                    }) {
-                        is SpotifyCallbackResult.Accepted -> {
-                            automaticReturn?.cancel()
-                            // API 28 can return natively even when Chrome blocks timer-driven intents.
-                            automaticReturn = viewModelScope.launch {
-                                delay(SpotifyConfig.RETURN_DELAY_MS)
-                                returnToSettings()
-                            }
-                            accounts.accept(callback)
-                            publishLocal(profileId, request)
-                        }
-                        SpotifyCallbackResult.Expired -> throw SpotifyRequestException(SpotifyFailure.EXPIRED)
-                        else -> publishLocal(profileId, request)
+            try {
+                runSafely(request) {
+                    val (session, authorization) = withContext(DispatcherProvider.computation) {
+                        val pending = sessionFactory()
+                        pending to pending.prepare(profileId, generation)
                     }
-                } finally { listener.close(); if (server === listener) server = null }
+                    val listener = serverFactory(session)
+                    server = listener
+                    try {
+                        when (val callback = listener.awaitCallback {
+                            viewModelScope.launch {
+                                if (request == version.get()) mutableState.value = SpotifyConnectionState.AwaitingConsent(authorization)
+                            }
+                        }) {
+                            is SpotifyCallbackResult.Accepted -> {
+                                automaticReturn?.cancel()
+                                // API 28 can return natively even when Chrome blocks timer-driven intents.
+                                automaticReturn = viewModelScope.launch {
+                                    delay(SpotifyConfig.RETURN_DELAY_MS)
+                                    returnToSettings()
+                                }
+                                accounts.accept(callback)
+                                if (pendingAuthProfile == profileId) pendingAuthProfile = null
+                                publishLocal(profileId, request)
+                            }
+                            SpotifyCallbackResult.Expired -> throw SpotifyRequestException(SpotifyFailure.EXPIRED)
+                            else -> publishLocal(profileId, request)
+                        }
+                    } finally { listener.close(); if (server === listener) server = null }
+                }
+            } finally {
+                if (request == version.get() && pendingAuthProfile == profileId) pendingAuthProfile = null
             }
         }
     }
@@ -114,10 +121,7 @@ internal class SettingsSpotifyViewModel(
         mutableState.value = SpotifyConnectionState.Checking
         operation = viewModelScope.launch {
             runSafely(request) {
-                val result = try { accounts.probe(profileId) } catch (failure: SpotifyRequestException) {
-                    if (request == version.get() && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) hasLocalAccount = false
-                    throw failure
-                }
+                val result = accounts.probe(profileId)
                 if (request == version.get()) mutableState.value = SpotifyConnectionState.Checked(result, when (val previous = beforeProbe) {
                     is SpotifyConnectionState.Connected -> previous.user
                     is SpotifyConnectionState.Checked -> previous.user
@@ -144,7 +148,8 @@ internal class SettingsSpotifyViewModel(
     private fun cancelPending() {
         onSettingsResumed()
         version.incrementAndGet()
-        profile?.let(accounts::invalidatePending)
+        pendingAuthProfile?.let(accounts::invalidatePending)
+        pendingAuthProfile = null
         localRead?.cancel(); localRead = null
         operation?.cancel(); operation = null
         server?.close(); server = null
@@ -154,8 +159,7 @@ internal class SettingsSpotifyViewModel(
         catch (failure: SpotifyRequestException) {
             if (request == version.get()) {
                 if (failure.failure == SpotifyFailure.STORAGE || failure.failure == SpotifyFailure.RECONNECT_REQUIRED) hasLocalAccount = false
-                mutableState.value = SpotifyConnectionState.Failed(failure.failure,
-                    failure.retryAfterSeconds?.let { System.currentTimeMillis() + it * 1000 })
+                mutableState.value = SpotifyConnectionState.Failed(failure.failure)
             }
         }
     }

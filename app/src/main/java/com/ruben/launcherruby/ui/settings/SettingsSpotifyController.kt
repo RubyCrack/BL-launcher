@@ -18,6 +18,8 @@ import com.ruben.launcherruby.features.spotify.SpotifyServices
 import kotlinx.coroutines.flow.collectLatest
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.ui.common.SpotifyIconResolver
+import com.ruben.launcherruby.ui.common.messageRes
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -52,47 +54,62 @@ internal class SettingsSpotifyController(
         collector?.cancel()
         loadedAvatarUrl = null
         bind(binding)
-        model.loadLocal(profiles.activeProfile)
-        return scope.launch {
-            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                model.onSettingsResumed()
-                // Profile identity may refresh on return; playback checks remain explicit.
-                model.loadLocal(profiles.activeProfile)
-                try {
-                    model.state.collectLatest { state ->
-                        render(binding, state)
-                        if (state is SpotifyConnectionState.AwaitingConsent) {
-                            model.browserLaunchResult(state.request.generation, openBrowser(state.request.authorizationUrl))
-                        }
-                        val avatar = user(state)?.avatarUrl
-                        if (!avatar.isNullOrBlank() && loadedAvatarUrl != avatar) {
-                            val profile = profiles.activeProfile
-                            val services = SpotifyServices.get(activity.applicationContext)
-                            val generation = services.accounts.generation(profile)
-                            val size = (64 * activity.resources.displayMetrics.density).toInt()
-                            val image = services.artwork.load(profile, generation, avatar, size)
-                            if (!activity.isDestroyed && !activity.isFinishing &&
-                                profile == profiles.activeProfile &&
-                                generation == services.accounts.generation(profile) &&
-                                image != null
-                            ) {
-                                loadedAvatarUrl = avatar
-                                binding.imgSpotifyAvatar.setImageBitmap(image)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val currentJob = coroutineContext[Job]
+            try {
+                activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    model.onSettingsResumed()
+                    // Profile identity may refresh on return; playback checks remain explicit.
+                    model.loadLocal(profiles.activeProfile)
+                    try {
+                        model.state.collectLatest { state ->
+                            render(binding, state)
+                            if (state is SpotifyConnectionState.AwaitingConsent) {
+                                model.browserLaunchResult(state.request.generation, openBrowser(state.request.authorizationUrl))
+                            }
+                            val avatar = user(state)?.avatarUrl
+                            if (!avatar.isNullOrBlank() && loadedAvatarUrl != avatar) {
+                                val profile = profiles.activeProfile
+                                val services = SpotifyServices.get(activity.applicationContext)
+                                val generation = services.accounts.generation(profile)
+                                val size = (64 * activity.resources.displayMetrics.density).toInt()
+                                val image = services.artwork.load(profile, generation, avatar, size)
+                                if (!activity.isDestroyed && !activity.isFinishing &&
+                                    profile == profiles.activeProfile &&
+                                    generation == services.accounts.generation(profile) &&
+                                    image != null
+                                ) {
+                                    loadedAvatarUrl = avatar
+                                    binding.imgSpotifyAvatar.setImageBitmap(image)
+                                }
                             }
                         }
-                    }
-                } finally { model.cancelProbe() }
+                    } finally { model.cancelProbe() }
+                }
+            } finally {
+                if (collector === currentJob) {
+                    collector = null
+                    if (bound === binding) unbind(binding)
+                }
             }
-        }.also { collector = it }
+        }
+        collector = job
+        job.start()
+        return job
     }
     fun onPause() { model.cancelProbe() }
     fun close() {
         collector?.cancel(); collector = null
         loadedAvatarUrl = null
-        bound?.let {
-            it.btnSpotifyConnect.setOnClickListener(null); it.btnSpotifyProbe.setOnClickListener(null)
-            it.btnSpotifyDisconnect.setOnClickListener(null); it.btnSpotifyCancel.setOnClickListener(null)
-        }
+        bound?.let(::unbind)
+    }
+    private fun unbind(binding: TabFunctionsMusicPlaybackBinding) {
+        binding.btnSpotifyConnect.setOnClickListener(null)
+        binding.btnSpotifyProbe.setOnClickListener(null)
+        binding.btnSpotifyDisconnect.setOnClickListener(null)
+        binding.btnSpotifyCancel.setOnClickListener(null)
+        binding.imgSpotifyAvatar.setImageDrawable(null)
+        loadedAvatarUrl = null
         bound = null
     }
     private fun render(binding: TabFunctionsMusicPlaybackBinding, state: SpotifyConnectionState) {
@@ -105,20 +122,7 @@ internal class SettingsSpotifyController(
             is SpotifyConnectionState.Checked -> if (!state.probe.available) activity.getString(R.string.spotify_player_waiting)
                 else activity.getString(if (state.probe.isPlaying) R.string.spotify_player_playing else R.string.spotify_player_paused,
                     state.probe.deviceName ?: activity.getString(R.string.spotify_unknown_device))
-            is SpotifyConnectionState.Failed -> activity.getString(when (state.reason) {
-                SpotifyFailure.NETWORK -> R.string.spotify_error_network
-                SpotifyFailure.INVALID_RESPONSE -> R.string.spotify_error_response
-                SpotifyFailure.RECONNECT_REQUIRED -> R.string.spotify_error_reconnect
-                SpotifyFailure.FORBIDDEN -> R.string.spotify_error_forbidden
-                SpotifyFailure.RATE_LIMITED -> R.string.spotify_error_rate
-                SpotifyFailure.PORT_IN_USE -> R.string.spotify_error_port
-                SpotifyFailure.NO_BROWSER -> R.string.spotify_error_browser
-                SpotifyFailure.STORAGE -> R.string.spotify_error_storage
-                SpotifyFailure.EXPIRED -> R.string.spotify_error_expired
-                SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED -> R.string.spotify_play_permission
-                SpotifyFailure.NOT_FOUND -> R.string.spotify_playlist_missing
-                SpotifyFailure.NO_ACTIVE_DEVICE -> R.string.spotify_no_active_device
-            })
+            is SpotifyConnectionState.Failed -> activity.getString(state.reason.messageRes())
         }
         if (binding.txtSpotifyStatus.text.toString() != text) binding.txtSpotifyStatus.text = text
         val consent = state is SpotifyConnectionState.AwaitingConsent || state == SpotifyConnectionState.Authorizing
@@ -127,7 +131,7 @@ internal class SettingsSpotifyController(
         val user = user(state)
         binding.spotifyIdentity.visibility = if (user != null) View.VISIBLE else View.GONE
         val avatarUrl = user?.avatarUrl
-        if (avatarUrl.isNullOrBlank() || loadedAvatarUrl != avatarUrl) {
+        if (state != SpotifyConnectionState.Checking && (avatarUrl.isNullOrBlank() || loadedAvatarUrl != avatarUrl)) {
             loadedAvatarUrl = null
             binding.imgSpotifyAvatar.setImageResource(android.R.drawable.ic_menu_myplaces)
         }
