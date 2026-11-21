@@ -13,6 +13,7 @@ import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * CircularGaugeView v12.3 — No-Shader-OnDraw + NeedlePath-Fix Edition
@@ -74,7 +75,6 @@ class CircularGaugeView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
-            rebuildSweepGradient()
             invalidate()
         }
 
@@ -184,7 +184,7 @@ class CircularGaugeView @JvmOverloads constructor(
     private val valueBuffer    = CharArray(8)
     private var valueBufferStart = 0
     private var valueCharCount   = 0
-    private var lastValueInt     = -1
+    private var lastValueInt     = Int.MIN_VALUE
 
     companion object {
         private const val UNKNOWN_VALUE_TEXT = "--"
@@ -251,6 +251,7 @@ class CircularGaugeView @JvmOverloads constructor(
         frameIntervalMs = interval
         syncMotionVisibility()
         frameScheduler.updateInterval(interval)
+        if (interval == null) frameScheduler.request()
     }
 
     private fun canRender(): Boolean =
@@ -260,6 +261,7 @@ class CircularGaugeView @JvmOverloads constructor(
 
     private fun syncMotionVisibility() {
         val visible = canAnimate()
+        if (!canRender()) frameScheduler.cancel()
         if (visible == motionVisible) return
         stopMotion()
         motionVisible = visible
@@ -278,7 +280,7 @@ class CircularGaugeView @JvmOverloads constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        syncMotionVisibility()
+        if (isAttachedToWindow) syncMotionVisibility()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -320,7 +322,8 @@ class CircularGaugeView @JvmOverloads constructor(
         applyAccentColor(color, forceInit = !accentColorInitialized)
         accentColorInitialized = true
         configureWasCalled     = true   // FIX-N (v12.1)
-        lastValueInt           = -1
+        lastValueInt           = Int.MIN_VALUE
+        frameScheduler.request()
     }
 
     /**
@@ -328,15 +331,23 @@ class CircularGaugeView @JvmOverloads constructor(
      * Preserve fractional telemetry; the frame scheduler coalesces redraws.
      */
     fun updateValue(value: Float) {
-        if (value.isNaN()) {
+        if (!value.isFinite()) {
             // Sin dato: aguja al mínimo y "--". Solo invalida en la transición a desconocido.
-            if (!isUnknown) { isUnknown = true; targetValue = minValue; if (!isCalibrating) frameScheduler.request() }
+            if (!isUnknown) {
+                isUnknown = true
+                lastValueInt = Int.MIN_VALUE
+                targetValue = minValue
+                if (!canAnimate()) { syncMotionVisibility(); needleValue = targetValue }
+                if (!isCalibrating) frameScheduler.request()
+            }
             return
         }
-        if (isUnknown) { isUnknown = false; if (!isCalibrating) frameScheduler.request() }
+        val wasUnknown = isUnknown
+        isUnknown = false
         // Keep the reading intact; onDraw limits only the dial geometry.
-        if (value == targetValue) return
-        targetValue = value
+        val targetChanged = value != targetValue
+        if (!wasUnknown && !targetChanged) return
+        if (targetChanged) targetValue = value
         if (!canAnimate()) { syncMotionVisibility(); needleValue = targetValue }
         if (!isCalibrating) frameScheduler.request()
     }
@@ -374,7 +385,7 @@ class CircularGaugeView @JvmOverloads constructor(
     private fun applyAccentColor(color: Int, forceInit: Boolean = false) {
         if (!forceInit && this.accentColor == color) return
         this.accentColor      = color
-        lastValueInt          = -1
+        lastValueInt          = Int.MIN_VALUE
         this.accentColorAlpha = (70 shl 24) or (color and 0x00FFFFFF)
         // FIX-I (v12.0): asignación a paintFillAlpha aquí, nunca en onDraw().
         paintFillAlpha.color  = this.accentColorAlpha
@@ -474,7 +485,8 @@ class CircularGaugeView @JvmOverloads constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     private fun formatValueToBuffer(value: Float) {
-        val total = (value * 10).toInt()
+        if (!value.isFinite()) return
+        val total = (value * 10f).roundToInt().coerceIn(-999_999, 9_999_999)
         if (total == lastValueInt) return
         lastValueInt = total
 
@@ -534,7 +546,7 @@ class CircularGaugeView @JvmOverloads constructor(
             }
         }
 
-        formatValueToBuffer(needleValue)
+        if (!isUnknown) formatValueToBuffer(needleValue)
 
         // FIX-Q (v12.2): guard contra división por cero cuando maxValue == minValue.
         // Produce NaN en sweepAngle → comportamiento indefinido en drawArc() sobre
@@ -558,10 +570,11 @@ class CircularGaugeView @JvmOverloads constructor(
         }
 
         // 3 — Arco alpha ancho (paintFillAlpha: color y strokeWidth inmutables)
-        canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillAlpha)
-
         // 4 — Arco brillante estrecho con SweepGradient precalculado fuera de onDraw()
-        canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillShader)
+        if (sweepAngle > 0.01f) {
+            canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillAlpha)
+            canvas.drawArc(rectF, 135f, sweepAngle, false, paintFillShader)
+        }
 
         // 5 — Aguja compacta con relleno limpio y contorno fino.
         canvas.save()

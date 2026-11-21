@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.views
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -10,7 +12,9 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.OvershootInterpolator
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.ui.common.UiMotionInterpolators
 import com.ruben.launcherruby.ui.home.dashboard.SafeRouteRadarPresentation
 
@@ -51,6 +55,8 @@ class SafeRouteView @JvmOverloads constructor(
     private var cachedTouchBounds: SafeRouteBadgeBounds? = null
 
     // ── Animation & State Feedback ───────────────────────────────────────
+    private var motionActive = true
+    private var thermalLevel = ThermalLevel.NORMAL
     private var currentBadgeColor = COLOR_IDLE
     private var badgeScale = 1f
     private var badgeColorAnimator: ValueAnimator? = null
@@ -63,7 +69,7 @@ class SafeRouteView @JvmOverloads constructor(
     }
     private val paintValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        color = Color.WHITE
+        color = COLOR_SUB
         typeface = Typeface.DEFAULT_BOLD
     }
     private val paintSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -71,8 +77,14 @@ class SafeRouteView @JvmOverloads constructor(
         color = COLOR_SUB
         typeface = Typeface.DEFAULT_BOLD
     }
+    private val paintSubDim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        color = COLOR_SUB_DIM
+        typeface = Typeface.DEFAULT_BOLD
+    }
     private val paintBadge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
+        color = COLOR_IDLE
     }
     private val paintRangeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -85,7 +97,7 @@ class SafeRouteView @JvmOverloads constructor(
     }
     private val paintRangeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        color = Color.WHITE
+        color = COLOR_SUB_DIM
         typeface = Typeface.DEFAULT_BOLD
     }
     private val paintBadgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -97,7 +109,10 @@ class SafeRouteView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
-        rangeTextWidth = paintRangeText.measureText(rangeText)
+        updateRadarColors()
+        updateRangeText()
+        updateBadgePaintColor()
+        updateContentDescription()
     }
 
     override fun performClick(): Boolean {
@@ -141,12 +156,76 @@ class SafeRouteView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
-    private fun animateBadgePress(pressed: Boolean) {
-        badgeScaleAnimator?.cancel()
-        val target = if (pressed) 0.90f else 1f
-        if (!isAttachedToWindow || !isShown || !ValueAnimator.areAnimatorsEnabled()) {
-            badgeScale = target
+    fun setMotionActive(active: Boolean) {
+        if (motionActive == active) return
+        motionActive = active
+        if (!canAnimate()) {
+            cancelBadgeAnimatorsAndSnap()
+        }
+    }
+
+    fun setThermalLevel(level: ThermalLevel) {
+        if (thermalLevel == level) return
+        thermalLevel = level
+        if (!canAnimate()) {
+            cancelBadgeAnimatorsAndSnap()
+        }
+    }
+
+    private fun canAnimate(): Boolean =
+        motionActive &&
+            isAttachedToWindow &&
+            isShown &&
+            windowVisibility == VISIBLE &&
+            thermalLevel != ThermalLevel.HOT &&
+            ValueAnimator.areAnimatorsEnabled()
+
+    private fun cancelBadgeAnimatorsAndSnap(allowInvalidate: Boolean = true) {
+        val colorAnim = badgeColorAnimator
+        val hadRunningColor = colorAnim?.isRunning == true
+        badgeColorAnimator = null
+        colorAnim?.cancel()
+
+        val scaleAnim = badgeScaleAnimator
+        val hadRunningScale = scaleAnim?.isRunning == true
+        badgeScaleAnimator = null
+        scaleAnim?.cancel()
+
+        val targetColor = resolveBadgeColor(logBadgeState.tone)
+        val changed = hadRunningColor || hadRunningScale ||
+            currentBadgeColor != targetColor || badgeScale != 1f
+        currentBadgeColor = targetColor
+        badgeScale = 1f
+        updateBadgePaintColor()
+        if (allowInvalidate && changed && isAttachedToWindow) {
             invalidate()
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (!canAnimate()) {
+            cancelBadgeAnimatorsAndSnap()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (!canAnimate()) {
+            cancelBadgeAnimatorsAndSnap()
+        }
+    }
+
+    private fun animateBadgePress(pressed: Boolean) {
+        val prevScaleAnim = badgeScaleAnimator
+        badgeScaleAnimator = null
+        prevScaleAnim?.cancel()
+        val target = if (pressed) 0.90f else 1f
+        if (!canAnimate()) {
+            if (badgeScale != 1f) {
+                badgeScale = 1f
+                invalidate()
+            }
             return
         }
         val startScale = badgeScale
@@ -154,9 +233,20 @@ class SafeRouteView @JvmOverloads constructor(
             duration = if (pressed) 100L else 200L
             interpolator = UiMotionInterpolators.decelerate
             addUpdateListener { anim ->
+                if (!canAnimate()) {
+                    cancelBadgeAnimatorsAndSnap()
+                    return@addUpdateListener
+                }
                 badgeScale = startScale + (target - startScale) * anim.animatedFraction
                 invalidate()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (badgeScaleAnimator === animation) {
+                        badgeScaleAnimator = null
+                    }
+                }
+            })
             start()
         }
     }
@@ -197,27 +287,29 @@ class SafeRouteView @JvmOverloads constructor(
         fpsLogActive: Boolean = false,
         combinedPhase: String? = null
     ) {
-        radarPresentation = SafeRouteRadarPresentation.resolve(
-            status = radarStatus,
-            radarTitle = radarTitle,
-            radarDistance = radarDistance,
-            radarAhead = radarAhead,
-            positionFresh = positionFresh
+        val nextRadar = SafeRouteRadarPresentation.resolve(
+            radarStatus, radarTitle, radarDistance, radarAhead, positionFresh
         )
-        this.radarAhead = radarAhead
-
         val nextBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive, combinedPhase)
-        if (nextBadgeState != logBadgeState) {
-            animateBadgeStateChange(nextBadgeState)
-        } else {
-            currentBadgeColor = resolveBadgeColor(nextBadgeState.tone)
+        val radarChanged = radarPresentation != nextRadar || this.radarAhead != radarAhead
+        val rangeChanged = this.rangeKm != rangeKm
+        if (!radarChanged && !rangeChanged && nextBadgeState == logBadgeState) return
+
+        if (radarChanged) {
+            radarPresentation = nextRadar
+            this.radarAhead = radarAhead
+            updateRadarText()
+            updateRadarColors()
         }
 
-        if (this.rangeKm != rangeKm) {
+        if (nextBadgeState != logBadgeState) {
+            animateBadgeStateChange(nextBadgeState)
+        }
+
+        if (rangeChanged) {
             this.rangeKm = rangeKm
             updateRangeText()
         }
-        updateRadarText()
         updateContentDescription()
         invalidate()
     }
@@ -228,22 +320,54 @@ class SafeRouteView @JvmOverloads constructor(
         SafeRouteLogBadgeState.Tone.Idle -> COLOR_IDLE
     }
 
+    private fun updateBadgePaintColor() {
+        paintBadge.color = currentBadgeColor
+    }
+
+    private fun updateRadarColors() {
+        paintValue.color = when {
+            !radarPresentation.hasRadar -> COLOR_SUB
+            radarAhead -> COLOR_AHEAD
+            else -> Color.WHITE
+        }
+        paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
+    }
+
     private fun animateBadgeStateChange(next: SafeRouteLogBadgeState) {
         val targetColor = resolveBadgeColor(next.tone)
-        badgeColorAnimator?.cancel()
-        badgeScaleAnimator?.cancel()
+        val prevColorAnim = badgeColorAnimator
+        badgeColorAnimator = null
+        prevColorAnim?.cancel()
+
+        val prevScaleAnim = badgeScaleAnimator
+        badgeScaleAnimator = null
+        prevScaleAnim?.cancel()
+
         logBadgeState = next
-        if (!isAttachedToWindow || !isShown || !ValueAnimator.areAnimatorsEnabled()) {
+        if (!canAnimate()) {
             currentBadgeColor = targetColor
             badgeScale = 1f
+            updateBadgePaintColor()
             return
         }
         badgeColorAnimator = ValueAnimator.ofArgb(currentBadgeColor, targetColor).apply {
             duration = 260L
             addUpdateListener { anim ->
+                if (!canAnimate()) {
+                    cancelBadgeAnimatorsAndSnap()
+                    return@addUpdateListener
+                }
                 currentBadgeColor = anim.animatedValue as Int
+                updateBadgePaintColor()
                 invalidate()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (badgeColorAnimator === animation) {
+                        badgeColorAnimator = null
+                    }
+                }
+            })
             start()
         }
 
@@ -251,9 +375,20 @@ class SafeRouteView @JvmOverloads constructor(
             duration = 320L
             interpolator = BADGE_OVERSHOOT_INTERPOLATOR
             addUpdateListener { anim ->
+                if (!canAnimate()) {
+                    cancelBadgeAnimatorsAndSnap()
+                    return@addUpdateListener
+                }
                 badgeScale = anim.animatedValue as Float
                 invalidate()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (badgeScaleAnimator === animation) {
+                        badgeScaleAnimator = null
+                    }
+                }
+            })
             start()
         }
     }
@@ -266,8 +401,11 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     private fun updateRangeText() {
-        rangeText = if (hasValidRange()) "$rangeKm km" else "-- km"
+        val valid = hasValidRange()
+        rangeText = if (valid) "$rangeKm km" else "-- km"
         rangeTextWidth = paintRangeText.measureText(rangeText)
+        paintRangeFill.color = if (rangeKm <= RANGE_WARNING_KM) COLOR_IDLE else COLOR_RANGE
+        paintRangeText.color = if (valid) Color.WHITE else COLOR_SUB_DIM
     }
 
     private fun updateContentDescription() {
@@ -287,9 +425,11 @@ class SafeRouteView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         density = resources.displayMetrics.density
         compact = h < 140f * density
+        val subTextSize = if (compact) 10.5f * density else 12f * density
         paintTitle.textSize = if (compact) 11f * density else 12f * density
         paintValue.textSize = if (compact) 26f * density else (h * 0.17f).coerceIn(28f * density, 36f * density)
-        paintSub.textSize = if (compact) 10.5f * density else 12f * density
+        paintSub.textSize = subTextSize
+        paintSubDim.textSize = subTextSize
         paintRangeText.textSize = if (compact) 11f * density else 15f * density
         paintBadgeText.textSize = if (compact) 10f * density else 13.5f * density
         paintRangeStroke.strokeWidth = if (compact) 1.2f * density else 1.5f * density
@@ -316,16 +456,10 @@ class SafeRouteView @JvmOverloads constructor(
         canvas.drawText(radarPresentation.headerText, cx, 22f * d, paintTitle)
 
         if (radarPresentation.hasRadar) {
-            paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
             canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
-
-            paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
             canvas.drawText(if (radarAhead) "▲ DELANTE" else "CERCANO", cx, centerY + 15f * d, paintSub)
-
-            paintSub.color = COLOR_SUB_DIM
-            canvas.drawText(radarSecondaryText, cx, centerY + 29f * d, paintSub)
+            canvas.drawText(radarSecondaryText, cx, centerY + 29f * d, paintSubDim)
         } else {
-            paintValue.color = COLOR_SUB
             canvas.drawText(radarPrimaryText, cx, centerY, paintValue)
         }
 
@@ -344,19 +478,15 @@ class SafeRouteView @JvmOverloads constructor(
 
         if (radarPresentation.hasRadar) {
             val subY = (h * 0.28f).coerceIn(44f * d, 58f * d)
-            paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
             canvas.drawText(if (radarAhead) "▲ RADAR DELANTE" else "RADAR CERCANO", cx, subY, paintSub)
 
             val valY = (h * 0.45f).coerceIn(72f * d, 96f * d)
-            paintValue.color = if (radarAhead) COLOR_AHEAD else Color.WHITE
             canvas.drawText(radarPrimaryText, cx, valY, paintValue)
 
             val titleDescY = (h * 0.57f).coerceIn(92f * d, 122f * d)
-            paintSub.color = COLOR_SUB_DIM
-            canvas.drawText(radarSecondaryText, cx, titleDescY, paintSub)
+            canvas.drawText(radarSecondaryText, cx, titleDescY, paintSubDim)
         } else {
             val valY = (h * 0.42f).coerceIn(68f * d, 92f * d)
-            paintValue.color = COLOR_SUB
             canvas.drawText(radarPrimaryText, cx, valY, paintValue)
         }
 
@@ -394,10 +524,6 @@ class SafeRouteView @JvmOverloads constructor(
         )
 
         if (valid && fillLevel > 0f) {
-            paintRangeFill.color = when {
-                rangeKm <= RANGE_WARNING_KM -> COLOR_IDLE
-                else -> COLOR_RANGE
-            }
             canvas.drawRoundRect(
                 left + fillInset,
                 top + fillInset,
@@ -409,7 +535,6 @@ class SafeRouteView @JvmOverloads constructor(
             )
         }
 
-        paintRangeText.color = if (valid) Color.WHITE else COLOR_SUB_DIM
         canvas.drawText(rangeText, right + capWidth + gap + textWidth / 2f, centerY + 5.5f * d, paintRangeText)
     }
 
@@ -430,7 +555,7 @@ class SafeRouteView @JvmOverloads constructor(
             ellipsize(radarPresentation.primaryText, paintValue, maxWidth)
         }
         radarSecondaryText = radarPresentation.secondaryText?.let { title ->
-            ellipsize(title, paintSub, maxWidth)
+            ellipsize(title, paintSubDim, maxWidth)
         } ?: ""
     }
 
@@ -441,7 +566,6 @@ class SafeRouteView @JvmOverloads constructor(
         val radius = bounds.halfHeight
         canvas.save()
         canvas.scale(badgeScale, badgeScale, centerX, centerY)
-        paintBadge.color = currentBadgeColor
         canvas.drawRoundRect(
             centerX - bounds.halfWidth,
             centerY - bounds.halfHeight,
@@ -469,11 +593,8 @@ class SafeRouteView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        cancelBadgeAnimatorsAndSnap(allowInvalidate = false)
         super.onDetachedFromWindow()
-        badgeColorAnimator?.cancel()
-        badgeColorAnimator = null
-        badgeScaleAnimator?.cancel()
-        badgeScaleAnimator = null
     }
 
     private companion object {
@@ -485,7 +606,7 @@ class SafeRouteView @JvmOverloads constructor(
         private const val COLOR_AHEAD = 0xFFFFA726.toInt()    // ámbar: radar en tu camino
         private const val COLOR_RANGE = 0xFF64D2FF.toInt()
         private const val LOG_BADGE_TOUCH_PADDING_DP = 10f  // agranda el objetivo táctil del badge
-        private const val UNKNOWN_RANGE_KM = Int.MIN_VALUE
+        private const val UNKNOWN_RANGE_KM = CarTelemetryManager.UNKNOWN_INT
         private const val RANGE_MIN_KM = 0
         private const val RANGE_MAX_KM = 2_000
         private const val RANGE_WARNING_KM = 80

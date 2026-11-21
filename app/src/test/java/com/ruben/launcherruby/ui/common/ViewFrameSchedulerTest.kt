@@ -81,10 +81,37 @@ class ViewFrameSchedulerTest {
         assertTrue(loop.pending.isEmpty())
         loop.advanceTo(1_004L)
         loop.scheduler.updateInterval(50L)
+        assertTrue(loop.pending.isEmpty())
+        loop.advanceTo(1_005L)
+        assertEquals(3, loop.frames.size)
+        loop.speed = 220
+        loop.scheduler.request()
         loop.advanceTo(1_052L)
         assertEquals(3, loop.frames.size)
         loop.advanceTo(1_053L)
+        assertEquals(Frame(1_053L, 220, 1f), loop.frames.last())
         assertEquals(4, loop.frames.size)
+    }
+
+    @Test fun updateIntervalDoesNotInvalidateWhenIdle() {
+        val loop = Loop(34L)
+        loop.scheduler.updateInterval(50L)
+        loop.scheduler.updateInterval(null)
+        loop.scheduler.updateInterval(34L)
+        assertTrue(loop.frames.isEmpty())
+        assertTrue(loop.pending.isEmpty())
+
+        loop.scheduler.request()
+        assertEquals(1, loop.frames.size)
+        assertTrue(loop.pending.isEmpty())
+
+        loop.advanceTo(1_010L)
+        loop.scheduler.updateInterval(50L)
+        loop.scheduler.updateInterval(null)
+        loop.scheduler.updateInterval(34L)
+        loop.advanceTo(1_200L)
+        assertEquals(1, loop.frames.size)
+        assertTrue(loop.pending.isEmpty())
     }
 
     @Test fun cancellationRemovesTheFinalCallbackAndResumeUsesTheLatestData() {

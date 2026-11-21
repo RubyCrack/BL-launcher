@@ -24,6 +24,37 @@ internal data class SafeRouteRadarPresentation(
     }
 
     companion object {
+        private val NO_GPS = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "SIN POSICIÓN GPS",
+            accessibilityText = "SIN POSICIÓN GPS"
+        )
+        private val STATUS_DISABLED = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "RADARES DESACTIVADOS",
+            accessibilityText = "RADARES DESACTIVADOS"
+        )
+        private val STATUS_SEARCHING = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "BUSCANDO RADARES",
+            accessibilityText = "BUSCANDO RADARES"
+        )
+        private val STATUS_UNAVAILABLE = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "SIN DATOS DE RADAR",
+            accessibilityText = "SIN DATOS DE RADAR"
+        )
+        private val STATUS_STALE_CACHE = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "DATOS DE RADAR EN CACHÉ",
+            accessibilityText = "DATOS DE RADAR EN CACHÉ"
+        )
+        private val STATUS_READY = SafeRouteRadarPresentation(
+            hasRadar = false,
+            primaryText = "SIN RADAR CERCANO",
+            accessibilityText = "SIN RADAR CERCANO"
+        )
+
         fun resolve(
             status: RadarRuntimeStatus,
             radarTitle: String?,
@@ -32,11 +63,7 @@ internal data class SafeRouteRadarPresentation(
             positionFresh: Boolean = true
         ): SafeRouteRadarPresentation {
             if (status != RadarRuntimeStatus.DISABLED && !positionFresh) {
-                return SafeRouteRadarPresentation(
-                    hasRadar = false,
-                    primaryText = "SIN POSICIÓN GPS",
-                    accessibilityText = "SIN POSICIÓN GPS"
-                )
+                return NO_GPS
             }
             if (radarTitle != null && radarDistance != null) {
                 val direction = if (radarAhead) "RADAR DELANTE" else "RADAR CERCANO"
@@ -52,18 +79,13 @@ internal data class SafeRouteRadarPresentation(
                 )
             }
 
-            val statusText = when (status) {
-                RadarRuntimeStatus.DISABLED -> "RADARES DESACTIVADOS"
-                RadarRuntimeStatus.SEARCHING -> "BUSCANDO RADARES"
-                RadarRuntimeStatus.UNAVAILABLE -> "SIN DATOS DE RADAR"
-                RadarRuntimeStatus.STALE_CACHE -> "DATOS DE RADAR EN CACHÉ"
-                RadarRuntimeStatus.READY -> "SIN RADAR CERCANO"
+            return when (status) {
+                RadarRuntimeStatus.DISABLED -> STATUS_DISABLED
+                RadarRuntimeStatus.SEARCHING -> STATUS_SEARCHING
+                RadarRuntimeStatus.UNAVAILABLE -> STATUS_UNAVAILABLE
+                RadarRuntimeStatus.STALE_CACHE -> STATUS_STALE_CACHE
+                RadarRuntimeStatus.READY -> STATUS_READY
             }
-            return SafeRouteRadarPresentation(
-                hasRadar = false,
-                primaryText = statusText,
-                accessibilityText = statusText
-            )
         }
     }
 }

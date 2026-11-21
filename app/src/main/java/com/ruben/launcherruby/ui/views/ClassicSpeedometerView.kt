@@ -148,12 +148,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         frameIntervalMs = interval
         if (interval == null) stopMotion()
         frameScheduler.updateInterval(interval?.coerceAtLeast(34L))
+        if (interval == null) frameScheduler.request()
     }
 
     fun setMotionActive(active: Boolean) {
         motionActive = active
         if (isAttachedToWindow) syncMotionVisibility()
-        if (active && frameIntervalMs == null) frameScheduler.request()
     }
 
     private fun canRender(): Boolean =

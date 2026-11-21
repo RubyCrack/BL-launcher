@@ -61,8 +61,8 @@ internal class ViewFrameScheduler(
 
     fun updateInterval(intervalMs: Long?) {
         if (this.intervalMs == intervalMs) return
-        if (intervalMs != null) gate.updateInterval(intervalMs)
+        if (intervalMs != null) gate.updateInterval(intervalMs) else gate.reset()
         this.intervalMs = intervalMs
-        request()
+        if (pendingDeadline != Long.MIN_VALUE) request()
     }
 }

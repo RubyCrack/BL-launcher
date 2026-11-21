@@ -75,11 +75,11 @@ class AngularTachoInterpolationTest {
         assertTrue(dynamics.setTarget(4_200, nowMs = 500L, animate = true, trackPeak = true))
         dynamics.stepFrame(nowMs = 516L, nowNs = 16_000_000L)
         assertTrue(dynamics.setTarget(1_800, nowMs = 1_000L, animate = true, trackPeak = true))
-        assertTrue(dynamics.shouldSchedulePeakWake)
 
         // Snap display close enough so it converges immediately on next frame
         dynamics.alignDisplay(1_800f)
         dynamics.stepFrame(nowMs = 1_600L, nowNs = 1_600_000_000L)
+        assertEquals(2_100L, dynamics.peakWakeAtMs)
         assertEquals(4_200f, dynamics.peakRpm, 0f)
         assertFalse(dynamics.needsNextFrame)
 
