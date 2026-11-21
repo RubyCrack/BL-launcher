@@ -6,6 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JancarMediaSourceClientTest {
+    @Test fun activeRadioForStartupRequiresFreshEvidenceFromTheSamePowerCycle() {
+        val snapshot = JancarMediaSourceClient.MediaSourceSnapshot(
+            source = MediaSourceCatalog.SOURCE_RADIO, lastSampleAtMs = 1_000L, powerRevision = 7L
+        )
+        assertTrue(snapshot.isCurrentRadio(nowMs = 2_000L, revision = 7L))
+        assertFalse(snapshot.isCurrentRadio(nowMs = 6_001L, revision = 7L))
+        assertFalse(snapshot.isCurrentRadio(nowMs = 2_000L, revision = 8L))
+        assertFalse(snapshot.copy(source = MediaSourceCatalog.SOURCE_NONE).isCurrentRadio(2_000L, 7L))
+    }
 
     @Test fun snapshotDiagnosticLines_incluyeFuenteLegibleYEdad() {
         val snapshot = JancarMediaSourceClient.MediaSourceSnapshot(

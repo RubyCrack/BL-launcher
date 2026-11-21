@@ -53,13 +53,13 @@ class ObdProbeTest {
 
     @Test fun dashboardDoesNotQueryUnsupportedPidsOrLaterPages() = runTest {
         val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
-            "41 00 00 10 00 00>", "NO DATA>", "41 0C 00 00>")
+            "41 00 00 10 00 00>", "NO DATA>", "41 0C 00 00>", "12.2V>")
         val readings = mutableListOf<ObdDashboardReading?>()
         val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
         try {
             advanceTimeBy(251)
-            assertEquals(listOf(null, ObdDashboardReading(rpm = 0)), readings)
-            assertEquals(listOf("0100\r", "010C\r", "010C\r"), port.sent.drop(5))
+            assertEquals(listOf(null, ObdDashboardReading(rpm = 0), ObdDashboardReading(rpm = 0, adapterVoltage = 12.2f)), readings)
+            assertEquals(listOf("0100\r", "010C\r", "010C\r", "ATRV\r"), port.sent.drop(5))
         } finally {
             job.cancelAndJoin()
         }
@@ -120,7 +120,7 @@ class ObdProbeTest {
             assertEquals(2_000, readings.last()?.rpm)
             advanceTimeBy(1_501)
             assertNull(readings.last())
-            assertEquals(listOf("0100\r", "010C\r", "010C\r"), delegate.sent.drop(5))
+            assertEquals(listOf("0100\r", "010C\r", "ATRV\r", "010C\r"), delegate.sent.drop(5))
             assertTrue(delegate.closed)
             assertFalse(job.isCompleted)
         } finally {
@@ -129,8 +129,31 @@ class ObdProbeTest {
         }
     }
 
+    @Test fun atrvTimeoutPublishesPidAndDisablesVoltageForNextConnection() = runTest {
+        var enabled = true
+        val first = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 00>", "41 0C 1F 40>")
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val result = runCatching {
+            ObdDashboardTelemetry.poll(first, { enabled }, { enabled = false }) { readings += it }
+        }
+        assertTrue(result.exceptionOrNull() is TimeoutCancellationException)
+        assertEquals(2_000, readings.first()?.rpm)
+        assertFalse(enabled)
+        assertTrue(first.closed)
+        val second = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 00>", "41 0C 0F A0>")
+        val retry = launch {
+            ObdDashboardTelemetry.poll(second, { enabled }, { enabled = false }) { readings += it }
+        }
+        runCurrent()
+        assertEquals(1_000, readings.last()?.rpm)
+        assertFalse(second.sent.contains("ATRV\r"))
+        retry.cancelAndJoin()
+    }
+
     private fun rpmPort(reply: String) = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
-        "41 00 00 10 00 00>", reply)
+        "41 00 00 10 00 00>", reply, "?>")
 
     @Test fun c4FapReadsKnownSoftwareAndPublishesOnlyAfterClosing() = runTest {
         val port = c4FapPort(fap = elmRecord(0xCB, IntArray(37).apply {
@@ -542,13 +565,13 @@ class ObdProbeTest {
 
     @Test fun secondaryPidPageWithCompletedNoDataKeepsPageZeroPids() = runTest {
         val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
-            "41 00 00 10 00 01>", "NO DATA>", "41 0C 1F 40>")
+            "41 00 00 10 00 01>", "NO DATA>", "41 0C 1F 40>", "?>")
         val readings = mutableListOf<ObdDashboardReading?>()
         val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
         try {
             runCurrent()
             assertEquals(listOf(ObdDashboardReading(rpm = 2_000)), readings)
-            assertEquals(listOf("0100\r", "0120\r", "010C\r"), port.sent.drop(5))
+            assertEquals(listOf("0100\r", "0120\r", "010C\r", "ATRV\r"), port.sent.drop(5))
         } finally {
             job.cancelAndJoin()
         }

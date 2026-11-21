@@ -53,6 +53,62 @@ class OemClientContractsTest {
         } finally { binderField.set(client, previous) }
     }
 
+    @Test fun delayedOlderMediaSourceReplyCannotReplaceNewerReply() {
+        val client = JancarMediaSourceClient
+        val controller = field(client, "connectionController").get(client)
+        val binderField = field(controller, "binder")
+        org.junit.Assume.assumeTrue("Never replace a real OEM connection", binderField.get(controller) == null)
+        org.junit.Assume.assumeTrue(com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake)
+        @Suppress("UNCHECKED_CAST")
+        val source = field(client, "_source").get(client) as MutableStateFlow<Int>
+        @Suppress("UNCHECKED_CAST")
+        val snapshot = field(client, "_snapshot").get(client) as MutableStateFlow<JancarMediaSourceClient.MediaSourceSnapshot>
+        @Suppress("UNCHECKED_CAST")
+        val metadata = field(client, "_metadata").get(client) as MutableStateFlow<JancarMediaSourceClient.MediaMetadataSnapshot>
+        val previousSource = source.value
+        val previousSnapshot = snapshot.value
+        val previousMetadata = metadata.value
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val service = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                data.enforceInterface("com.jancar.services.media.IMedia")
+                if (code == 7) {
+                    val first = reads.incrementAndGet() == 1
+                    if (first) {
+                        firstEntered.countDown()
+                        check(releaseFirst.await(3, TimeUnit.SECONDS))
+                    }
+                    reply!!.writeNoException()
+                    reply.writeInt(if (first) 1 else 7)
+                } else reply!!.writeNoException()
+                return true
+            }
+        }
+        val read = client.javaClass.getDeclaredMethod("readSource", IBinder::class.java).apply { isAccessible = true }
+        val old = Thread { read.invoke(client, service) }
+        try {
+            binderField.set(controller, service)
+            old.start()
+            assertTrue(firstEntered.await(3, TimeUnit.SECONDS))
+            read.invoke(client, service)
+            assertEquals(7, source.value)
+            releaseFirst.countDown()
+            old.join(3_000)
+            assertFalse(old.isAlive)
+            assertEquals(7, source.value)
+            assertEquals(7, snapshot.value.source)
+        } finally {
+            releaseFirst.countDown()
+            old.join(3_000)
+            binderField.set(controller, null)
+            source.value = previousSource
+            snapshot.value = previousSnapshot
+            metadata.value = previousMetadata
+        }
+    }
+
     @Test fun radioOnlyPollsActiveSourceButKeepsExplicitInactiveCaptures() {
         val client = JancarRadioClient
         val binderField = field(client, "binder")

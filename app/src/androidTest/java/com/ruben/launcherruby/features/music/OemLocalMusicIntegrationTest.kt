@@ -167,8 +167,8 @@ class OemLocalMusicIntegrationTest {
             method(JancarMediaSourceClient, "registerInfoCallback", IBinder::class.java).invoke(JancarMediaSourceClient, owner)
         }
         fun source(value: Int) = onMain {
-            method(JancarMediaSourceClient, "publishSource", Int::class.javaPrimitiveType!!, String::class.java)
-                .invoke(JancarMediaSourceClient, value, "test")
+            method(JancarMediaSourceClient, "publishSource", Int::class.javaPrimitiveType!!, String::class.java, java.lang.Long::class.java)
+                .invoke(JancarMediaSourceClient, value, "test", null)
         }
         fun media(title: String, pixels: ByteArray?) = send(binder.callback!!, 1) {
             writeInt(0); writeString(title); writeString("Artist"); writeInt(if (pixels == null) 0 else 2)
@@ -215,6 +215,10 @@ class OemLocalMusicIntegrationTest {
         private val prefix = "OemMusic_${UUID.randomUUID()}_"
         private val names = mutableSetOf<String>()
         override fun getApplicationContext(): Context = this
+        override fun getSystemService(name: String): Any? {
+            if (name == Context.MEDIA_SESSION_SERVICE) throw SecurityException("Notification listener unavailable in fixture")
+            return super.getSystemService(name)
+        }
         @Synchronized override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
             val isolated = prefix + name; names += isolated
             return baseContext.getSharedPreferences(isolated, mode)

@@ -22,9 +22,10 @@ object DrivingActionPolicy {
             samples.isNotEmpty() && samples.all { it.speedKmh == 0 }
         }
 
+    internal fun isFresh(sample: SpeedSample, nowMs: Long): Boolean =
+        sample.speedKmh >= 0 && sample.sampledAtMs in 1..nowMs &&
+            nowMs - sample.sampledAtMs <= MAX_AGE_MS
+
     private fun freshSamples(vehicle: SpeedSample?, gps: SpeedSample?, nowMs: Long) =
-        listOfNotNull(vehicle, gps).filter { sample ->
-            sample.speedKmh >= 0 && sample.sampledAtMs in 1..nowMs &&
-                nowMs - sample.sampledAtMs <= MAX_AGE_MS
-        }
+        listOfNotNull(vehicle, gps).filter { isFresh(it, nowMs) }
 }

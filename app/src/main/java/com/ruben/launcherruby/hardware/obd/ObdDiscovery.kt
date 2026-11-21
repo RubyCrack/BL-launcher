@@ -62,13 +62,18 @@ internal class ObdDiscovery(context: Context) {
                 }
                 if (kind == ObdConnectionKind.BLE) {
                     val scanner = bluetooth.bluetoothLeScanner ?: throw IOException("BLE scanner unavailable")
-                    val callback = object : ScanCallback() {
+                    val callback = DetachableBleScanCallback(object : ScanCallback() {
                         override fun onScanResult(callbackType: Int, result: ScanResult) = found(result.device, result.rssi, result.scanRecord?.deviceName)
                         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { found(it.device, it.rssi, it.scanRecord?.deviceName) }
                         override fun onScanFailed(errorCode: Int) { close(IOException("BLE scan error=$errorCode")) }
+                    })
+                    try {
+                        scanner.startScan(callback)
+                        awaitClose { }
+                    } finally {
+                        callback.detach()
+                        runCatching { scanner.stopScan(callback) }
                     }
-                    scanner.startScan(callback)
-                    awaitClose { runCatching { scanner.stopScan(callback) } }
                 } else {
                     bluetooth.bondedDevices.filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }.forEach { found(it, null) }
                     val receiver = object : BroadcastReceiver() {
@@ -113,5 +118,24 @@ internal class ObdDiscovery(context: Context) {
         fun requiredPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 31) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         } else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+}
+
+/** The OEM scanner may retain this callback after stopScan(). */
+private class DetachableBleScanCallback(
+    @Volatile private var delegate: ScanCallback?
+) : ScanCallback() {
+    fun detach() { delegate = null }
+
+    override fun onScanResult(callbackType: Int, result: ScanResult) {
+        delegate?.onScanResult(callbackType, result)
+    }
+
+    override fun onBatchScanResults(results: MutableList<ScanResult>) {
+        delegate?.onBatchScanResults(results)
+    }
+
+    override fun onScanFailed(errorCode: Int) {
+        delegate?.onScanFailed(errorCode)
     }
 }

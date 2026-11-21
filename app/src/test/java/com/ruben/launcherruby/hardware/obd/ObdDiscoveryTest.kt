@@ -45,6 +45,7 @@ class ObdDiscoveryTest {
         assertEquals(-65, found.single().rssi)
         job.cancel(); job.join()
         assertTrue(shadowOf(scanner).scanCallbacks.isEmpty())
+        assertNull(ReflectionHelpers.getField<Any?>(callback, "delegate"))
         callback.onScanResult(0, ScanResult(device, record, -50, 1))
         runCurrent()
         assertEquals(1, found.size)

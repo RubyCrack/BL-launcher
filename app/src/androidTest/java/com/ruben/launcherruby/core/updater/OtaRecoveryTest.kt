@@ -129,7 +129,7 @@ class OtaRecoveryTest {
         assertEquals(OtaState.Phase.READY, state.value.phase)
         assertEquals(2, requests)
         val apk = requireNotNull(OtaUpdater.verifiedApk(context))
-        val signals = listOf("vehicle", "gps").map {
+        val signals = listOf("vehicle", "gps", "vehicleRevision").map {
             DrivingActionSignals.javaClass.getDeclaredField(it).apply { isAccessible = true }
         }
         val savedSignals = signals.map { it.get(null) }

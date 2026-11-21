@@ -41,13 +41,21 @@ class DrivingActionGuard(private val activity: Activity) {
     }
 
     internal fun confirmVerifiedStationaryAction(action: String, message: String, proceed: () -> Unit) {
-        if (!DrivingActionSignals.isStationary()) { showMovingMessage(action); return }
-        showConfirmation(action, message) {
-            if (DrivingActionSignals.isStationary()) proceed() else showMovingMessage(action)
+        if (!DrivingActionSignals.isOtaStationary()) {
+            if (DrivingActionSignals.currentState() == DrivingState.MOVING) showMovingMessage(action)
+            else showUnverifiedStopMessage(action)
+            return
+        }
+        showConfirmation(action, message, verifiedOta = true, proceed = proceed)
+    }
+
+    internal fun showUnverifiedStopMessage(action: String) {
+        if (canUseActivity()) {
+            AlertUtils.show(activity, "Para $action, hace falta una lectura reciente y fiable de 0 km/h del vehículo o GPS.")
         }
     }
 
-    private fun showConfirmation(action: String, message: String, proceed: () -> Unit) {
+    private fun showConfirmation(action: String, message: String, proceed: () -> Unit, verifiedOta: Boolean = false) {
         if (!canUseActivity() || activeDialog?.isShowing == true) return
         val dialog = LauncherDialogBuilder(activity)
             .setTitle("Confirmar: $action")
@@ -55,7 +63,11 @@ class DrivingActionGuard(private val activity: Activity) {
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Estoy detenido") { _, _ ->
                 if (!canUseActivity()) return@setPositiveButton
-                if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
+                if (verifiedOta) {
+                    if (DrivingActionSignals.isOtaStationary()) proceed()
+                    else if (DrivingActionSignals.currentState() == DrivingState.MOVING) showMovingMessage(action)
+                    else showUnverifiedStopMessage(action)
+                } else if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
                     showMovingMessage(action)
                 } else {
                     proceed()

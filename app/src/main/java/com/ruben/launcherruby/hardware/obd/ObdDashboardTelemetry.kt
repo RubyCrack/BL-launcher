@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.transformLatest
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 internal data class ObdDashboardReading(
     val rpm: Int? = null,
@@ -39,7 +41,8 @@ internal data class ObdDashboardReading(
     val oilC: Int? = null,
     val loadPercent: Float? = null,
     val throttlePercent: Float? = null,
-    val moduleVoltage: Float? = null
+    val moduleVoltage: Float? = null,
+    val adapterVoltage: Float? = null
 ) {
     val boostBar: Float?
         get() {
@@ -111,16 +114,23 @@ internal object ObdDashboardTelemetry {
     }
 
     @SuppressLint("MissingPermission")
-    fun readings(context: Context, prefs: SharedPreferences): Flow<ObdDashboardReading?> =
-        flow<ObdDashboardReading?> {
+    fun readings(context: Context, prefs: SharedPreferences): Flow<ObdDashboardReading?> {
+        var adapterVoltageEnabled = true
+        var voltageAdapter: String? = null
+        return flow<ObdDashboardReading?> {
             if (!prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)) return@flow
             val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) ?: return@flow
+            if (saved != voltageAdapter) {
+                voltageAdapter = saved
+                adapterVoltageEnabled = true
+            }
             val kind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') } ?: return@flow
             val address = saved.substringAfter('|', "")
             if (!BluetoothAdapter.checkBluetoothAddress(address)) return@flow
 
             var backoffMs = RETRY_DELAY_MS
             while (currentCoroutineContext().isActive) {
+                val hadAdapterVoltage = adapterVoltageEnabled
                 try {
                     val adapter = ObdDiscovery(context).adapter ?: return@flow
                     if (!adapter.isEnabled) {
@@ -132,7 +142,7 @@ internal object ObdDashboardTelemetry {
                             ObdConnectionKind.BLE -> BleObdTransport(context, device)
                         }
                         var loggedAt = SystemClock.elapsedRealtime() - LOG_INTERVAL_MS
-                        poll(port) { sample ->
+                        poll(port, { adapterVoltageEnabled }, { adapterVoltageEnabled = false }) { sample ->
                             if (sample != null) backoffMs = RETRY_DELAY_MS
                             emit(sample)
                             val now = SystemClock.elapsedRealtime()
@@ -154,18 +164,28 @@ internal object ObdDashboardTelemetry {
                     currentCoroutineContext().ensureActive()
                     CanBusDiagnosticLogger.logObd("PERFORMANCE_ERROR ${e.javaClass.simpleName}")
                 }
+                if (hadAdapterVoltage && !adapterVoltageEnabled) continue
                 delay(backoffMs)
                 backoffMs = (backoffMs + RETRY_DELAY_MS).coerceAtMost(MAX_RETRY_DELAY_MS)
             }
         }.flowOn(DispatcherProvider.io).conflate().distinctUntilChanged()
+    }
 
-    internal suspend fun poll(port: ObdTransport, publish: suspend (ObdDashboardReading?) -> Unit) {
+    internal suspend fun poll(
+        port: ObdTransport,
+        adapterVoltageEnabled: () -> Boolean = { true },
+        disableAdapterVoltage: () -> Unit = {},
+        publish: suspend (ObdDashboardReading?) -> Unit
+    ) {
         ObdProbe.withSession(port) {
             try {
                 val supported = supportedPids(port)
                 if (supported.isEmpty()) return@withSession
                 val fast = supported.filter { it == Pid.RPM || it == Pid.MAP }
                 val slow = supported.filterNot(fast::contains)
+                val needsAdapterVoltage = Pid.VOLTAGE !in supported
+                var adapterVoltage: Float? = null
+                var lastVoltageRequest = TimeSource.Monotonic.markNow() - 5.seconds
                 var next = 0
                 val emptySample = ObdDashboardReading()
                 var sample = emptySample
@@ -175,7 +195,23 @@ internal object ObdDashboardTelemetry {
                         sample = sample.read(port, slow[next])
                         next = (next + 1) % slow.size
                     }
-                    publish(sample.takeUnless { it == emptySample })
+                    if (sample == emptySample) {
+                        publish(null)
+                    } else {
+                        publish(if (adapterVoltage == null) sample else sample.copy(adapterVoltage = adapterVoltage))
+                        if (needsAdapterVoltage && adapterVoltageEnabled() && lastVoltageRequest.elapsedNow() >= 5.seconds) {
+                            lastVoltageRequest = TimeSource.Monotonic.markNow()
+                            adapterVoltage = try {
+                                ObdHexDecoder.parseVoltage(ObdProbe.exchange(port, null, "ATRV", PID_TIMEOUT_MS))
+                            } catch (failure: Exception) {
+                                currentCoroutineContext().ensureActive()
+                                disableAdapterVoltage()
+                                throw failure
+                            }
+                            if (adapterVoltage == null) disableAdapterVoltage()
+                            else publish(sample.copy(adapterVoltage = adapterVoltage))
+                        }
+                    }
                     delay(POLL_DELAY_MS)
                 }
             } finally {
@@ -208,7 +244,7 @@ internal object ObdDashboardTelemetry {
             Pid.COOLANT -> copy(coolantC = ObdHexDecoder.decodeCoolant(raw))
             Pid.LOAD -> copy(loadPercent = ObdHexDecoder.decodeEngineLoad(raw))
             Pid.INTAKE -> copy(intakeC = byte()?.minus(40))
-            Pid.OIL -> copy(oilC = byte()?.minus(40))
+            Pid.OIL -> copy(oilC = byte()?.takeIf { it > 0 }?.minus(40))
             Pid.THROTTLE -> copy(throttlePercent = byte()?.let { it * 100f / 255f })
             Pid.MAP -> copy(mapKpa = byte())
             Pid.BAROMETRIC -> copy(barometricKpa = byte())

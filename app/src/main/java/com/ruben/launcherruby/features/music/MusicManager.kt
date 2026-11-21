@@ -563,6 +563,13 @@ class MusicManager(
         controladorActivo?.let { it.packageName == packageName && isSesionActiva(it) } == true
 
     fun isPackagePlayingOrActive(packageName: String, isAudioActive: Boolean): Boolean {
+        if (packageName.startsWith("com.jancar.") && JancarAppCatalog.isNativeRadioPackage(packageName)) {
+            val power = JancarMcuEventMonitor.state.value
+            if (power.powerAwake && JancarMediaSourceClient.snapshot.value.isCurrentRadio(
+                    SystemClock.elapsedRealtime(), power.powerRevision
+                )
+            ) return true
+        }
         val s = _state.value
         val ctrl = controladorActivo
         val isCtrlPlaying = sessionConnectionController.snapshot.playback?.state == PlaybackState.STATE_PLAYING

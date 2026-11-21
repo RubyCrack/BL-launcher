@@ -49,8 +49,13 @@ object JancarMediaSourceClient {
     data class MediaSourceSnapshot(
         val source: Int = SOURCE_NONE,
         val lastSampleAtMs: Long = 0L,
-        val lastEvent: String = "idle"
+        val lastEvent: String = "idle",
+        val powerRevision: Long? = null
     ) {
+        internal fun isCurrentRadio(nowMs: Long, revision: Long): Boolean =
+            MediaSourceCatalog.isRadioSource(source) && powerRevision == revision &&
+                lastSampleAtMs > 0L && nowMs - lastSampleAtMs in 0L..5_000L
+
         // MediaSourceCatalog, no sourceName() del objeto: llamar al singleton dispararía su
         // <clinit> (Binder.attachInterface) y esta función dejaría de ser testable en JVM.
         fun toDiagnosticLines(nowMs: Long = android.os.SystemClock.elapsedRealtime()): List<String> = listOf(
@@ -108,6 +113,7 @@ object JancarMediaSourceClient {
     val snapshot: StateFlow<MediaSourceSnapshot> = _snapshot.asStateFlow()
     private val metadataLock = Any()
     private val callbackGeneration = java.util.concurrent.atomic.AtomicLong()
+    private var sourceReadGeneration = 0L
     private var registeredCallback: Pair<IBinder, IBinder>? = null
     private val _metadata = MutableStateFlow(MediaMetadataSnapshot())
     /** Metadata/estado de reproducción empujados por el OEM (IMediaInfoCallback). */
@@ -234,6 +240,7 @@ object JancarMediaSourceClient {
     private fun readSource(currentBinder: IBinder) {
         val power = JancarMcuEventMonitor.state.value
         if (!power.powerAwake) return
+        val generation = synchronized(metadataLock) { ++sourceReadGeneration }
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
@@ -241,12 +248,12 @@ object JancarMediaSourceClient {
             if (!currentBinder.transact(TRANSACTION_GET_ACTIVE_MEDIA, data, reply, 0)) return
             reply.readException()
             val next = reply.readInt()
-            val previous = _source.value
-            synchronized(metadataLock) {
+            val previous = synchronized(metadataLock) {
                 val currentPower = JancarMcuEventMonitor.state.value
                 if (!currentPower.powerAwake || currentPower.powerRevision != power.powerRevision ||
-                    connectionController.activeBinder() !== currentBinder) return
-                publishSource(next, "poll")
+                    connectionController.activeBinder() !== currentBinder ||
+                    sourceReadGeneration != generation) return
+                _source.value.also { publishSource(next, "poll", power.powerRevision) }
             }
             if (previous != next) {
                 transactRegister(currentBinder, TRANSACTION_REQUEST_MEDIA_INFO_AND_STATE) {}
@@ -262,7 +269,7 @@ object JancarMediaSourceClient {
         }
     }
 
-    private fun publishSource(next: Int, event: String) = synchronized(metadataLock) {
+    private fun publishSource(next: Int, event: String, powerRevision: Long? = null) = synchronized(metadataLock) {
         if (_source.value != next && (_source.value != SOURCE_NONE || _metadata.value.mediaType != next)) {
             _metadata.value = MediaMetadataSnapshot()
         }
@@ -272,7 +279,8 @@ object JancarMediaSourceClient {
         _snapshot.value = MediaSourceSnapshot(
             source = next,
             lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
-            lastEvent = event
+            lastEvent = event,
+            powerRevision = powerRevision
         )
         _source.value = next
     }

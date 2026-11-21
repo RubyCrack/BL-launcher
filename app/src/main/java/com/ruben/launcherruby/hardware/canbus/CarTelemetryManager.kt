@@ -235,7 +235,7 @@ class CarTelemetryManager(
             )
             CarTelemetryStateReducer.resolveTripSpeedSnapshot(
                 reduced, lastCanSpeedEventMs, now
-            )?.let { DrivingActionSignals.updateVehicle(it.speedKmh, it.sampledAtMs) }
+            )?.let { DrivingActionSignals.updateVehicle(it.speedKmh, it.sampledAtMs, observedPowerRevision) }
             if (speed != null) scheduleSpeedExpiry(speed, now)
             val next = reduced.copy(speedKmh = speed?.speedKmh)
             if (next == current) return
@@ -381,7 +381,7 @@ class CarTelemetryManager(
     private fun onPowerChanged(awake: Boolean, revision: Long) = synchronized(receiverLock) {
         if (!receptorRegistrado) return@synchronized
         powerSuspended = true
-        observedPowerRevision = revision
+        synchronized(stateLock) { observedPowerRevision = revision }
         stopTelemetryWork(cancelScope = false)
         clearTelemetryState()
         powerSuspended = !awake

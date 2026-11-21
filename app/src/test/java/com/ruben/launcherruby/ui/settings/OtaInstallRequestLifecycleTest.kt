@@ -64,9 +64,9 @@ class OtaInstallRequestLifecycleTest {
         every { OtaUpdater.canInstall(any()) } returns true
         every { OtaUpdater.installIntent(any(), any()) } returns Intent("audit.INSTALL_INTERCEPTED")
         every { DrivingActionSignals.currentState(any()) } returns DrivingState.STOPPED
-        every { DrivingActionSignals.isStationary(any()) } returns true
+        every { DrivingActionSignals.isOtaStationary(any()) } returns true
         var confirmation: () -> Unit = {}
-        val guard = mockk<DrivingActionGuard>()
+        val guard = mockk<DrivingActionGuard>(relaxUnitFun = true)
         every { guard.confirmVerifiedStationaryAction(any(), any(), any()) } answers {
             confirmation = thirdArg()
             if (exit != Exit.LATE_CONFIRMATION) confirmation()
@@ -91,7 +91,7 @@ class OtaInstallRequestLifecycleTest {
                 }
                 Exit.HIDE_VIEW -> activity.setContentView(FrameLayout(activity))
                 Exit.LATE_CONFIRMATION -> { controller.cancelInstallRequest(); confirmation() }
-                Exit.SPEED_CHANGED -> every { DrivingActionSignals.isStationary(any()) } returns false
+                Exit.SPEED_CHANGED -> every { DrivingActionSignals.isOtaStationary(any()) } returns false
                 Exit.NONE -> Unit
             }
             gate.complete(File(activity.cacheDir, "fake-verified-for-lifecycle-only.apk"))
