@@ -180,12 +180,15 @@ private class BindingHomePerformanceSafetyViewPort(
             binding.txtBoostLabel.visibility = telemetryVisibility
             binding.txtTelemetryStatusPerf.visibility = telemetryVisibility
             binding.txtThermalStatusPerf.visibility = telemetryVisibility
-            binding.txtVelocidadPerf.visibility = telemetryVisibility
         }
     }
 
     override fun setSpeedVisible(visible: Boolean) {
-        if (performanceBinding() != null) views.txtKmh?.visibility = visibility(visible)
+        performanceBinding()?.let { binding ->
+            val speedVisibility = visibility(visible)
+            binding.txtVelocidadPerf.visibility = speedVisibility
+            views.txtKmh?.visibility = speedVisibility
+        }
     }
 
     override fun renderCard(snapshot: HomePerformanceSafetyController.Snapshot) {

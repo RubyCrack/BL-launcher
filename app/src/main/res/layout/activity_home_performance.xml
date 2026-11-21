@@ -76,18 +76,20 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toStartOf="@id/guidelinePerformance" />
     <!--
-        Cruise panel (modo safety). SafeRouteView se reduce a la mitad superior
-        (radar + range + badge LOG, en modo compacto <170dp) y el cruiseMusicStripPerf
-        ocupa la mitad inferior. Ambos comparten el gating de safety-mode
-        (aplicarPerformanceTachoWidget) y el mismo fondo/columna que el tacho.
+        Cruise panel (modo safety). SafeRouteView se reduce a la parte superior
+        (radar + range + badge LOG, en modo compacto <140dp) y debajo se apilan
+        música, tiempo, FAP, ordenador de viaje y estado. Todos comparten el gating
+        de safety-mode (HomePerformanceSafetyController) y la columna del tacho.
         El badge LOG del SafeRouteView es el único hit-target del toggle CAN
         (badgeScopedLogToggle); el resto del strip alterna play/pause de la música.
     -->
     <com.ruben.launcherruby.ui.views.SafeRouteView
         android:id="@+id/safeRouteViewPerformance"
         android:layout_width="0dp"
-        android:layout_height="110dp"
-        android:layout_margin="12dp"
+        android:layout_height="96dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_card_tacho"
         android:visibility="gone"
         app:layout_constraintTop_toTopOf="parent"
@@ -102,7 +104,7 @@
         android:id="@+id/cruiseMusicStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/bg_card_tacho"
         android:clipChildren="true"
         android:clipToOutline="true"
@@ -136,11 +138,11 @@
             app:layout_constraintEnd_toEndOf="parent" />
         <com.ruben.launcherruby.ui.home.music.AlbumArtCardView
             android:id="@+id/cardAlbumCruise"
-            android:layout_width="100dp"
-            android:layout_height="100dp"
+            android:layout_width="76dp"
+            android:layout_height="76dp"
             android:layout_marginStart="14dp"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="10dp"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
             app:cardBackgroundColor="#22FFFFFF"
@@ -263,9 +265,9 @@
         android:id="@+id/cruiseWeatherStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="16dp"
+        android:paddingVertical="8dp"
         android:background="@drawable/bg_card_tacho"
         android:orientation="horizontal"
         android:gravity="center_vertical"
@@ -402,8 +404,8 @@
         android:id="@+id/cruiseFuelStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:paddingVertical="14dp"
+        android:layout_marginTop="6dp"
+        android:paddingVertical="8dp"
         android:background="@drawable/bg_card_tacho"
         android:orientation="horizontal"
         android:gravity="center"
@@ -472,7 +474,7 @@
         android:id="@+id/cruiseTripStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:paddingHorizontal="12dp"
         android:paddingVertical="8dp"
         android:background="@drawable/bg_card_tacho"
@@ -571,23 +573,20 @@
             android:textSize="14sp"
             android:fontFamily="@font/inter" />
     </LinearLayout>
-    <!--
-        Estado: SoC térmico (espejo de txtThermalStatusPerf) + puertas + luces (CAN,
-        ya parseados pero sin mostrar en este dashboard). Última tarjeta del panel
-        izquierdo, bajo el ordenador de viaje.
-    -->
     <LinearLayout
         android:id="@+id/cruiseStatusStripPerf"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:paddingVertical="14dp"
+        android:layout_marginTop="6dp"
+        android:paddingVertical="8dp"
         android:background="@drawable/bg_card_tacho"
         android:orientation="horizontal"
         android:gravity="center"
         android:baselineAligned="false"
         android:visibility="gone"
         app:layout_constraintTop_toBottomOf="@id/cruiseTripStripPerf"
+        app:layout_constraintBottom_toTopOf="@id/bottomDock"
+        app:layout_constraintVertical_bias="0"
         app:layout_constraintStart_toStartOf="@id/safeRouteViewPerformance"
         app:layout_constraintEnd_toEndOf="@id/safeRouteViewPerformance">
         <TextView
@@ -600,13 +599,15 @@
             android:textStyle="bold"
             android:textSize="14sp"
             android:textColor="#CCFFFFFF"
-            android:text="CPU --°C" />
+            android:visibility="gone" />
         <View
+            android:id="@+id/thermalStatusDividerCruise"
             android:layout_width="1dp"
             android:layout_height="24dp"
-            android:background="#33FFFFFF" />
+            android:background="#33FFFFFF"
+            android:visibility="gone" />
         <TextView
-            android:id="@+id/txtDoorStatusCruise"
+            android:id="@+id/txtObdStatusCruise"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -615,22 +616,7 @@
             android:textStyle="bold"
             android:textSize="14sp"
             android:textColor="#CCFFFFFF"
-            android:text="--" />
-        <View
-            android:layout_width="1dp"
-            android:layout_height="24dp"
-            android:background="#33FFFFFF" />
-        <TextView
-            android:id="@+id/txtLightsStatusCruise"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:fontFamily="sans-serif-condensed"
-            android:textStyle="bold"
-            android:textSize="14sp"
-            android:textColor="#CCFFFFFF"
-            android:text="--" />
+            android:text="@string/performance_obd_no_data" />
     </LinearLayout>
     <!--
         FIX-3 + FIX-4: TextView RPM — tamaño fijo, constraint directa sobre

@@ -11,10 +11,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ThermalSensorReader(private val sample: () -> ThermalZonePolicy.Reading?) {
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
     private var pending: Deferred<ThermalZonePolicy.Reading?>? = null
+    private var pendingRevision = 0L
 
-    suspend fun read(timeoutMs: Long = 2_000L): ThermalZonePolicy.Reading? {
+    suspend fun read(powerRevision: Long, timeoutMs: Long = 2_000L): ThermalZonePolicy.Reading? {
         val task = synchronized(this) {
-            pending?.takeIf { !it.isCompleted } ?: scope.async { sample() }.also { pending = it }
+            val running = pending?.takeUnless { it.isCompleted }
+            if (running != null) {
+                if (pendingRevision != powerRevision) return null
+                running
+            } else {
+                pendingRevision = powerRevision
+                scope.async { sample() }.also { pending = it }
+            }
         }
         // Cancelling a waiter cannot interrupt every sysfs driver; keep the same worker until it returns.
         return withTimeoutOrNull(timeoutMs) { task.await() }

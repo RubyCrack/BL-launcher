@@ -7,12 +7,15 @@ import com.ruben.launcherruby.ui.common.InAppAlertPriority
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import java.io.File
 
 internal class HomeHmiSafetyController(
     private val context: Context,
-    private val updateThermalPerformance: (ThermalLevel, Int?) -> Unit,
-    private val sample: suspend () -> ThermalZonePolicy.Reading? = { thermalReader.read() }
+    private val updateThermalPerformance: (ThermalLevel, Int?, Boolean) -> Unit,
+    private val sample: suspend (Long) -> ThermalZonePolicy.Reading? = { revision -> thermalReader.read(revision) },
+    private val powerState: () -> McuState = { JancarMcuEventMonitor.state.value }
 ) {
     private var thermalLevel = LauncherEventBus.health.value.thermalLevel
     private val thermalPolicy = ThermalThrottlePolicy()
@@ -29,24 +32,28 @@ internal class HomeHmiSafetyController(
         thermalLevel = ThermalLevel.NORMAL
         ThermalWatchdogDiagnostics.latest = null
         LauncherEventBus.updateThermal(thermalLevel, null)
-        updateThermalPerformance(thermalLevel, null)
+        updateThermalPerformance(thermalLevel, null, false)
     }
 
-    suspend fun checkThermalHealth() {
-        if (!watchdogEnabled) return
+    suspend fun checkThermalHealth(showTemperature: Boolean = false) {
+        if (!watchdogEnabled && !showTemperature) return
+        val readPower = powerState()
+        if (!readPower.powerAwake) return
         val readGeneration = generation
-        val reading = sample()
-        // An old read must not restore a restriction after the watchdog was toggled.
-        if (!watchdogEnabled || generation != readGeneration) return
+        val reading = sample(readPower.powerRevision)
+        val currentPower = powerState()
+        if (generation != readGeneration || !currentPower.powerAwake ||
+            currentPower.powerRevision != readPower.powerRevision
+        ) return
         val tempC = reading?.temperatureC
         ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
             tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
             SystemClock.elapsedRealtime()
         )
         val previousLevel = thermalLevel
-        thermalLevel = thermalPolicy.evaluate(tempC, thermalLevel)
+        if (watchdogEnabled) thermalLevel = thermalPolicy.evaluate(tempC, thermalLevel)
         LauncherEventBus.updateThermal(thermalLevel, tempC)
-        updateThermalPerformance(thermalLevel, tempC)
+        updateThermalPerformance(thermalLevel, tempC, ThermalZonePolicy.isCpuOrSoc(reading?.type))
         notifyTransition(previousLevel, thermalLevel)
     }
 

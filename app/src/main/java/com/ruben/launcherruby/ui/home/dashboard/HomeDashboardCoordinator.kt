@@ -295,10 +295,14 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 applyValues = ::aplicarValoresSweep,
                 currentReading = {
                     val state = viewModel.telemetryUiState.value
-                    needleSweepReading.apply { rpm = state.rpm; speed = state.speed ?: 0 }
+                    needleSweepReading.apply {
+                        rpm = perfDashboard?.currentMergedRpm() ?: state.rpm
+                        speed = state.speed ?: 0
+                    }
                 },
                 isHostDestroyed = { destructionPrepared || activity?.let { it.isDestroyed || it.isFinishing } != false },
                 onCompleted = {
+                    perfDashboard?.setSweepActive(false)
                     activeDashboard?.invalidateTelemetryCache()
                     actualizarRpmVisual(viewModel.telemetryUiState.value)
                 },
@@ -519,6 +523,10 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun initViews() {
         requireNotNull(activeDashboard).bindShell()
+        views.activeSafeRouteView?.let { route ->
+            route.setThermalLevel(LauncherEventBus.health.value.thermalLevel)
+            route.setMotionActive(output?.hostResumed?.invoke() == true)
+        }
         cardDashboard?.setMapSurfaceEnabled(cardMapEnabledActual)
         perfDashboard?.let { performance ->
             performance.bindTripReset()
@@ -627,6 +635,9 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun aplicarValoresSweep(rpm: Int, speed: Int?) {
+        if (needleSweepControllerRef?.isActive == true) {
+            perfDashboard?.setSweepActive(true)
+        }
         activeDashboard?.renderSweep(rpm, speed)
     }
 
@@ -770,6 +781,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             { needleSweepControllerRef?.cancel() },
             { performanceSafetyControllerRef?.clear() },
             { nightModeControllerRef?.clear() },
+            { viewRefs?.activeSafeRouteView?.setMotionActive(false) },
             { activeDashboard?.destroy() },
             { cruisePanel?.setMusicStripVisibilityListener(null) },
             { cruisePanel?.unbind() }

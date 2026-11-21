@@ -1,12 +1,16 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.views.SafeRouteView
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -56,6 +60,35 @@ class HomeDashboardCoordinatorTest {
         complete()
         assertSame(readings.value, dashboard.lastTelemetry)
         assertEquals(0, dashboard.syntheticWrites)
+    }
+
+    @Test fun eachNewSafeRouteStartsWithTheCurrentThermalBudget() {
+        val previous = LauncherEventBus.health.value
+        try {
+            LauncherEventBus.updateThermal(ThermalLevel.HOT, 85)
+            val assignRoute = listOf<(HomeViews, SafeRouteView) -> Unit>(
+                { views, route -> views.safeRouteViewCard = route },
+                { views, route -> views.safeRouteViewClassic = route },
+                { views, route -> views.safeRouteViewPerformance = route }
+            )
+            for (assign in assignRoute) {
+                val home = home()
+                val route = mockk<SafeRouteView>(relaxed = true)
+                assign(home.views, route)
+                val coordinator = HomeDashboardCoordinator()
+                coordinator.attach(home)
+                setField(coordinator, "activeDashboard", RecordingDashboard())
+
+                coordinator.initViews()
+
+                verify(exactly = 1) {
+                    route.setThermalLevel(ThermalLevel.HOT)
+                    route.setMotionActive(false)
+                }
+            }
+        } finally {
+            LauncherEventBus.updateThermal(previous.thermalLevel, previous.thermalTempC)
+        }
     }
 
     @Test fun attachIsLazyAndCannotReplaceOrReuseTheHost() {

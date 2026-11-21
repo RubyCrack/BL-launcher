@@ -24,11 +24,10 @@ class HomeThermalProtectionContractTest {
         val watchdog = kotlinBlock(periodicTasks, "fun startThermalWatchdog()")
 
         assertFalse(clock.contains("checkThermalHealth()"))
-        assertTrue(watchdog.contains("if (port.isThermalWatchdogEnabled()) port.checkThermalHealth()"))
+        assertTrue(watchdog.contains("port.checkThermalHealth()"))
         assertTrue(watchdog.contains("waitForNextTick(THERMAL_INTERVAL_MS)"))
         assertTrue(periodicTasks.contains("const val THERMAL_INTERVAL_MS = 10_000L"))
-        assertTrue(host.contains("override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn"))
-        assertTrue(host.contains("override suspend fun checkThermalHealth() = telemetryCoordinator.checkThermalHealth()"))
+        assertTrue(host.contains("telemetryCoordinator.checkThermalHealth(showTemperature)"))
     }
 
     @Test
@@ -44,10 +43,11 @@ class HomeThermalProtectionContractTest {
         ))
         val coordinator = File("src/main/java/com/ruben/launcherruby/ui/home/telemetry/HomeTelemetryCoordinator.kt").readText()
         assertTrue(coordinator.contains("budgetController ?: checkNotNull(output?.createThermalBudget).invoke()"))
-        assertTrue(coordinator.contains("if (activity != null) thermalBudget.onThermalUpdate(level, tempC)"))
+        assertTrue(coordinator.contains("if (activity != null) thermalBudget.onThermalUpdate(level, tempC, isCpuOrSoc)"))
         assertTrue(host.contains("createThermalBudget = ::createTelemetryThermalBudget"))
-        assertTrue(coordinator.contains("suspend fun checkThermalHealth() = hmiSafetyController.checkThermalHealth()"))
+        assertTrue(coordinator.contains("hmiSafetyController.checkThermalHealth(showTemperature)"))
         assertTrue(thermalBudget.contains("dashboardCoordinator.perfDashboard?.setThermalLevel(level)"))
+        assertTrue(thermalBudget.contains("views.activeSafeRouteView?.setThermalLevel(level)"))
         assertTrue(thermalBudget.contains("views.phoneAnimatedBackground?.pausarAnimador()"))
         assertTrue(thermalBudget.contains("dashboardCoordinator.phoneCardController.onMotionPolicyChanged()"))
         assertTrue(phoneController.contains("thermalLevelProvider: () -> ThermalLevel"))

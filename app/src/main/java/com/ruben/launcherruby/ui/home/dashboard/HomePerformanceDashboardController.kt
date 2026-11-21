@@ -36,7 +36,25 @@ class HomePerformanceDashboardController(
     override val dashboardType: String get() = "performance"
     override val frameSection: String get() = FrameSectionPolicy.SECTION_PERFORMANCE
     override val root: View get() = binding.root
-    private val speedSource = HomeSpeedSourceCoordinator()
+    private var gpsSpeedKmh: Int? = null
+    private val gauges = listOf(
+        binding.gaugeTurbo,
+        binding.gaugeCoolant,
+        binding.gaugeLoad,
+        binding.gaugeIntake,
+        binding.gaugeVoltage,
+        binding.gaugeOil,
+        binding.gaugeThrottle,
+        binding.gaugeMap
+    )
+    private val throttleLabel: String by lazy(LazyThreadSafetyMode.NONE) {
+        root.context.getString(R.string.performance_throttle)
+    }
+    private val adapterVoltageLabel: String by lazy(LazyThreadSafetyMode.NONE) {
+        root.context.getString(R.string.performance_adapter_voltage)
+    }
+    private var voltageAdapterLabelActive = false
+    private var sweepActive = false
     private var speedInKm = true
     private var tripResetDialog: AlertDialog? = null
     private var vehicleTelemetry: TelemetryUiState? = null
@@ -52,27 +70,25 @@ class HomePerformanceDashboardController(
 
     override fun pause() {
         _obdActiveState.value = false
-        tripResetDialog?.dismiss()
+        sweepActive = false
+        tripComputer.pause()
+        val dialog = tripResetDialog
+        tripResetDialog = null
+        dialog?.dismiss()
         setMotionActive(false)
         onObdReading(null)
     }
 
     private fun setMotionActive(active: Boolean) {
         binding.tachoViewPerformance.setMotionActive(active)
-        views.gaugeTurbo?.setMotionActive(active)
-        views.gaugeCoolant?.setMotionActive(active)
-        views.gaugeLoad?.setMotionActive(active)
-        views.gaugeIntake?.setMotionActive(active)
-        views.gaugeVoltage?.setMotionActive(active)
-        views.gaugeOil?.setMotionActive(active)
-        views.gaugeThrottle?.setMotionActive(active)
-        views.gaugeMap?.setMotionActive(active)
+        gauges.forEach { it.setMotionActive(active) }
     }
 
     override fun destroy() = pause()
 
     override fun onGpsSpeed(speedKmh: Int?) {
-        if (speedSource.onGps(speedKmh)) renderSpeed(speedSource.speedKmh)
+        gpsSpeedKmh = speedKmh
+        renderSpeed(gpsSpeedKmh)
     }
 
     override fun setSpeedUnit(inKm: Boolean) {
@@ -80,7 +96,7 @@ class HomePerformanceDashboardController(
         lastRenderedSpeedInKm = null
         views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
         renderTripUnitLabels()
-        renderSpeed(speedSource.speedKmh)
+        renderSpeed(gpsSpeedKmh)
         renderTrip()
         cacheFap = null
         renderFapReading(lastFapReading)
@@ -108,9 +124,17 @@ class HomePerformanceDashboardController(
         renderCurrentTelemetry(vehicleTelemetry ?: TelemetryUiState())
     }
 
+    internal fun setSweepActive(active: Boolean) {
+        sweepActive = active
+    }
+
+    internal fun currentMergedRpm(): Int = obdReading?.rpm ?: vehicleTelemetry?.rpm ?: 0
+
     private fun renderCurrentTelemetry(vehicle: TelemetryUiState) {
         val state = mergePerformanceTelemetry(vehicle, obdReading)
-        binding.tachoViewPerformance.setRpm(state.rpm)
+        if (!sweepActive) {
+            binding.tachoViewPerformance.setRpm(state.rpm)
+        }
         onTelemetry(state)
     }
 
@@ -123,12 +147,11 @@ class HomePerformanceDashboardController(
         cacheTripDist = null
         cacheTripAvg = null
         cacheTripTime = null
-        cacheDoorStatus = null
-        cacheLightsStatus = null
         lastRenderedSpeedInKm = null
-        renderSpeed(speedSource.speedKmh)
+        renderSpeed(gpsSpeedKmh)
         renderTrip()
         renderFapReading(lastFapReading)
+        renderTelemetryStatus()
     }
 
     private var lastFapReading: C4FapReading? = null
@@ -140,8 +163,6 @@ class HomePerformanceDashboardController(
     private var cacheTripDist: String? = null
     private var cacheTripAvg: String? = null
     private var cacheTripTime: String? = null
-    private var cacheDoorStatus: String? = null
-    private var cacheLightsStatus: String? = null
 
     override fun bindShell() {
         views.txtClock = binding.txtWeatherTimeCruise; views.txtVelocidad = binding.txtVelocidadPerf; views.txtTiempoDock = null
@@ -171,7 +192,10 @@ class HomePerformanceDashboardController(
         views.btnNav = binding.bottomDock.btnNav; views.btnWeb = binding.bottomDock.btnWeb; views.btnSettings = binding.bottomDock.btnSettings
         views.btnProfile = binding.bottomDock.btnProfile
         views.btnProfileTouchTarget = binding.bottomDock.profileCell
-        views.animatedBackground = binding.animatedBackground; views.radioWaveView = null
+        views.animatedBackground = binding.animatedBackground.apply {
+            setMaxColorChannel(76)
+        }
+        views.radioWaveView = null
         views.musicAnimatedBackground = binding.musicAnimatedBackgroundPerf.apply {
             setMusicPanelPresentation(true)
             setMaxColorChannel(76)
@@ -191,12 +215,15 @@ class HomePerformanceDashboardController(
 
     fun renderDate(date: String) { binding.txtWeatherDateCruise.setTextIfChanged(date) }
 
-    fun renderThermalStatus(text: String, hot: Boolean) {
+    fun renderThermalStatus(text: String, hot: Boolean, temperatureAvailable: Boolean = true) {
         val color = if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
         binding.txtThermalStatusPerf.setTextIfChanged(text)
         binding.txtThermalStatusPerf.setTextColorIfChanged(color)
         binding.txtThermalStatusCruise.setTextIfChanged(text)
         binding.txtThermalStatusCruise.setTextColorIfChanged(color)
+        val occupancy = if (temperatureAvailable || hot) View.VISIBLE else View.GONE
+        binding.txtThermalStatusCruise.visibility = occupancy
+        binding.thermalStatusDividerCruise.visibility = occupancy
     }
 
     fun bindTripReset() {
@@ -226,51 +253,32 @@ class HomePerformanceDashboardController(
         renderTrip()
     }
 
-    fun pauseTrip() {
-        tripComputer.pause()
-    }
-
-    /** Publica los 8 gauges de este binding en el holder compartido HomeViews. */
+    /** Configures the 8 gauges once and applies the current thermal budget. */
     fun bindGauges() {
-        views.gaugeTurbo = binding.gaugeTurbo
-        views.gaugeCoolant = binding.gaugeCoolant
-        views.gaugeLoad = binding.gaugeLoad
-        views.gaugeIntake = binding.gaugeIntake
-        views.gaugeVoltage = binding.gaugeVoltage
-        views.gaugeOil = binding.gaugeOil
-        views.gaugeThrottle = binding.gaugeThrottle
-        views.gaugeMap = binding.gaugeMap
+        binding.gaugeTurbo.configure(0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO)
+        binding.gaugeCoolant.configure(40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT)
+        binding.gaugeLoad.configure(0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
+        binding.gaugeIntake.configure(0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE)
+        voltageAdapterLabelActive = false
+        binding.gaugeVoltage.configure(10f, 15f, LABEL_VOLTAGE, "V", COLOR_GAUGE_VOLTAGE)
+        binding.gaugeOil.configure(40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL)
+        binding.gaugeThrottle.configure(0f, 100f, throttleLabel, "%", COLOR_GAUGE_THROTTLE)
+        binding.gaugeMap.configure(0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
         setThermalLevel(LauncherEventBus.health.value.thermalLevel)
     }
 
     fun setThermalLevel(level: ThermalLevel) {
         binding.tachoViewPerformance.setThermalLevel(level)
-        binding.gaugeTurbo.setThermalLevel(level)
-        binding.gaugeCoolant.setThermalLevel(level)
-        binding.gaugeLoad.setThermalLevel(level)
-        binding.gaugeIntake.setThermalLevel(level)
-        binding.gaugeVoltage.setThermalLevel(level)
-        binding.gaugeOil.setThermalLevel(level)
-        binding.gaugeThrottle.setThermalLevel(level)
-        binding.gaugeMap.setThermalLevel(level)
+        gauges.forEach { it.setThermalLevel(level) }
     }
 
     fun applyVisualEffects(neon: Boolean, metal: Boolean) {
         binding.tachoViewPerformance.isNeonGlowEnabled = neon
-        views.gaugeTurbo?.isMetalGlowEnabled = metal
-        views.gaugeCoolant?.isMetalGlowEnabled = metal
-        views.gaugeLoad?.isMetalGlowEnabled = metal
-        views.gaugeIntake?.isMetalGlowEnabled = metal
-        views.gaugeVoltage?.isMetalGlowEnabled = metal
-        views.gaugeOil?.isMetalGlowEnabled = metal
-        views.gaugeThrottle?.isMetalGlowEnabled = metal
-        views.gaugeMap?.isMetalGlowEnabled = metal
+        gauges.forEach { it.isMetalGlowEnabled = metal }
     }
 
     fun onTelemetry(state: TelemetryUiState) {
         binding.txtRpmPerf.setTextIfChanged(state.rpmText)
-
-        if (speedSource.onTelemetry(state.speed)) renderSpeed(speedSource.speedKmh)
 
         if (state.boostText != cacheBoost) {
             binding.txtBoostPerf.text = state.boostText
@@ -285,40 +293,33 @@ class HomePerformanceDashboardController(
         val coolant = HomeTelemetryFormatter.intValueOrNaN(state.coolantTemp)
         val load    = HomeTelemetryFormatter.floatValueOrNaN(state.engineLoad)
         val intake  = HomeTelemetryFormatter.intValueOrNaN(state.intakeTemp)
-        val voltage = HomeTelemetryFormatter.floatValueOrNaN(state.batteryVoltage)
-        val oil     = HomeTelemetryFormatter.intValueOrNaN(state.oilTemp)
+        val adapterVoltage = obdReading?.adapterVoltage.takeIf { state.batteryVoltage.isNaN() }
+        val voltage = adapterVoltage ?: HomeTelemetryFormatter.floatValueOrNaN(state.batteryVoltage)
+        val oil     = if (state.oilTemp == -40) Float.NaN else HomeTelemetryFormatter.intValueOrNaN(state.oilTemp)
 
-        views.gaugeTurbo?.apply { setData(turbo, 0f, 2f, "TURBO", "BAR", COLOR_GAUGE_TURBO); setValueColor(GaugeThresholds.boost(turbo)) }
-        views.gaugeCoolant?.apply { setData(coolant, 40f, 120f, "COOLANT", "°C", COLOR_GAUGE_COOLANT); setValueColor(GaugeThresholds.coolant(coolant)) }
+        binding.gaugeTurbo.apply { updateValue(turbo); setValueColor(GaugeThresholds.boost(turbo)) }
+        binding.gaugeCoolant.apply { updateValue(coolant); setValueColor(GaugeThresholds.coolant(coolant)) }
         // Load no es métrica de seguridad → sin coloreado de zona (arco fijo).
-        views.gaugeLoad?.setData(load, 0f, 100f, "LOAD", "%", COLOR_GAUGE_LOAD)
-        views.gaugeIntake?.apply { setData(intake, 0f, 60f, "INTAKE", "°C", COLOR_GAUGE_INTAKE); setValueColor(GaugeThresholds.intake(intake)) }
-        views.gaugeVoltage?.apply { setData(voltage, 10f, 15f, "VOLTAGE", "V", COLOR_GAUGE_VOLTAGE); setValueColor(GaugeThresholds.voltage(voltage)) }
-        views.gaugeOil?.apply { setData(oil, 40f, 150f, "OIL", "°C", COLOR_GAUGE_OIL); setValueColor(GaugeThresholds.oil(oil)) }
+        binding.gaugeLoad.updateValue(load)
+        binding.gaugeIntake.apply { updateValue(intake); setValueColor(GaugeThresholds.intake(intake)) }
+        binding.gaugeVoltage.apply {
+            val useAdapterLabel = adapterVoltage != null
+            if (useAdapterLabel != voltageAdapterLabelActive) {
+                voltageAdapterLabelActive = useAdapterLabel
+                val label = if (useAdapterLabel) adapterVoltageLabel else LABEL_VOLTAGE
+                configure(10f, 15f, label, "V", COLOR_GAUGE_VOLTAGE)
+            }
+            updateValue(voltage)
+            setValueColor(GaugeThresholds.voltage(voltage))
+        }
+        binding.gaugeOil.apply { updateValue(oil); setValueColor(GaugeThresholds.oil(oil)) }
 
         // Sin coloreado de zona: no son métricas de seguridad, igual que LOAD.
         val throttle = HomeTelemetryFormatter.floatValueOrNaN(state.throttlePosition)
         val map      = HomeTelemetryFormatter.floatValueOrNaN(state.mapPressure)
-        views.gaugeThrottle?.setData(throttle, 0f, 100f, "THROTTLE", "%", COLOR_GAUGE_THROTTLE)
-        views.gaugeMap?.setData(map, 0f, 250f, "MAP", "KPA", COLOR_GAUGE_MAP)
+        binding.gaugeThrottle.updateValue(throttle)
+        binding.gaugeMap.updateValue(map)
 
-        // Puertas/luces: ya parseados de CAN, sin mostrar en ningún dashboard hasta ahora.
-        val doorText = HomeTelemetryFormatter.formatDoorStatus(state.doorsMask)
-        if (doorText != cacheDoorStatus) {
-            binding.txtDoorStatusCruise.text = doorText
-            binding.txtDoorStatusCruise.setTextColor(
-                if (HomeTelemetryFormatter.telemetryBooleanOrNull(state.doorsMask) == true) COLOR_TEXT_WARNING else COLOR_TEXT_NORMAL
-            )
-            cacheDoorStatus = doorText
-        }
-        val lightsText = HomeTelemetryFormatter.formatLightsStatus(state.lightsMask)
-        if (lightsText != cacheLightsStatus) {
-            binding.txtLightsStatusCruise.text = lightsText
-            binding.txtLightsStatusCruise.setTextColor(
-                if (HomeTelemetryFormatter.telemetryBooleanOrNull(state.lightsMask) == true) COLOR_TEXT_NORMAL else COLOR_TEXT_DIM
-            )
-            cacheLightsStatus = lightsText
-        }
     }
 
     private fun renderTripUnitLabels() {
@@ -355,7 +356,7 @@ class HomePerformanceDashboardController(
             binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_BRIGHT)
         }
         val distance = if (speedInKm) reading.distanceSinceRegenerationKm
-            else (reading.distanceSinceRegenerationKm * KM_TO_MILES).roundToInt()
+            else HomeTelemetryFormatter.kmToMiles(reading.distanceSinceRegenerationKm.toFloat()).roundToInt()
         binding.txtFapLastRegenPerf.text = distance.toString()
         binding.txtFapLastRegenPerf.setTextColor(COLOR_TEXT_BRIGHT)
     }
@@ -407,13 +408,15 @@ class HomePerformanceDashboardController(
         if (texto == cacheTelemetry) return
         binding.txtTelemetryStatusPerf.text = texto
         binding.txtTelemetryStatusPerf.setTextColor(color)
+        val obdLabel = if (obdReading != null) R.string.performance_obd_ok else R.string.performance_obd_no_data
+        binding.txtObdStatusCruise.setTextIfChanged(root.context.getString(obdLabel))
         cacheTelemetry = texto
     }
 
     internal companion object {
-        private const val KM_TO_MILES = 0.621371f
+        private const val LABEL_VOLTAGE = "VOLTAGE"
         private val COLOR_TEXT_BRIGHT = "#FFFFFFFF".toColorInt()
-        private val COLOR_TEXT_MUTED = "#66FFFFFF".toColorInt()
+        private val COLOR_TEXT_MUTED = "#B3FFFFFF".toColorInt()
         private val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
         private val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
         private val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()
@@ -424,7 +427,7 @@ class HomePerformanceDashboardController(
         private val COLOR_GAUGE_MAP     = "#8BC34A".toColorInt()
         private val COLOR_TEXT_WARNING  = "#FFFF7043".toColorInt()
         private val COLOR_TEXT_NORMAL   = "#88FFFFFF".toColorInt()
-        private val COLOR_TEXT_DIM      = "#55FFFFFF".toColorInt()
+        private val COLOR_TEXT_DIM      = "#99FFFFFF".toColorInt()
 
         internal fun mergePerformanceTelemetry(
             vehicle: TelemetryUiState,

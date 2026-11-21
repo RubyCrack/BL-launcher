@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HomeDashboardSpeedUnitsTest {
-    @Test fun cardAndPerformanceKeepUnitsCanPriorityAndGpsExpiryConsistent() {
+    @Test fun cardRetainsCanPriorityAndPerformanceUsesGpsInBothUnits() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
@@ -36,8 +36,9 @@ class HomeDashboardSpeedUnitsTest {
                     assertEquals("mph", views.txtKmh?.text.toString())
                     dashboard.renderTelemetry(TelemetryUiState(speed = 0), 100L)
                     dashboard.onGpsSpeed(60)
-                    assertEquals("0", views.txtVelocidad?.text.toString())
+                    assertEquals(if (dashboard === perf) "37" else "0", views.txtVelocidad?.text.toString())
                     dashboard.onGpsSpeed(null)
+                    if (dashboard === perf) assertEquals("--", views.txtVelocidad?.text.toString())
                     dashboard.renderTelemetry(TelemetryUiState(speed = null), 200L)
                     assertEquals("--", views.txtVelocidad?.text.toString())
                     dashboard.onGpsSpeed(50)

@@ -8,7 +8,6 @@ import android.widget.TextView
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.ui.views.AngularTachoView
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
-import com.ruben.launcherruby.ui.views.CircularGaugeView
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
 import com.ruben.launcherruby.ui.views.PillProgressView
 import com.ruben.launcherruby.ui.views.RadioWaveView
@@ -18,16 +17,6 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 
 /** Resolved Home views; Media and Dashboard clear their groups during terminal detach. */
 class HomeViews {
-    // ── Performance Dashboard Gauges ──────────────────────────────────────
-    var gaugeTurbo:   CircularGaugeView? = null
-    var gaugeCoolant: CircularGaugeView? = null
-    var gaugeLoad:    CircularGaugeView? = null
-    var gaugeIntake:  CircularGaugeView? = null
-    var gaugeVoltage: CircularGaugeView? = null
-    var gaugeOil:     CircularGaugeView? = null
-    var gaugeThrottle: CircularGaugeView? = null
-    var gaugeMap:      CircularGaugeView? = null
-
     // ── Cards (v3.5.0, dashboard "card") ──────────────────────────────────
     var cardRpm:     MaterialCardView? = null
     var cardWeather: MaterialCardView? = null
@@ -94,6 +83,7 @@ class HomeViews {
     var controlsLayout:     View? = null
     var tachoViewCard:      AngularTachoView? = null
     var safeRouteViewCard:  SafeRouteView? = null
+    internal val activeSafeRouteView get() = safeRouteViewPerformance ?: safeRouteViewCard ?: safeRouteViewClassic
     var safeRouteViewPerformance: SafeRouteView? = null
     var safeRouteViewClassic: SafeRouteView? = null
     var btnNext:            View? = null
@@ -182,8 +172,7 @@ class HomeViews {
 
     internal fun clearDashboardViews() {
         listOfNotNull(
-            gaugeTurbo, gaugeCoolant, gaugeLoad, gaugeIntake, gaugeVoltage,
-            gaugeOil, gaugeThrottle, gaugeMap, cardRpm, cardWeather,
+            cardRpm, cardWeather,
             stubMapView, iconGps, iconBluetooth, navInfoCard, navProgressBar,
             txtNavDist, txtNavStreet, imgNavTurn, txtNavEta, btnZoomInCard,
             btnZoomOutCard, btnVolume, btnCompass, phoneWidget, phoneAnimatedBackground,
@@ -206,14 +195,6 @@ class HomeViews {
         safeRouteViewCard?.onLogBadgeClick = null
         safeRouteViewClassic?.onLogBadgeClick = null
         safeRouteViewPerformance?.onLogBadgeClick = null
-        gaugeTurbo = null
-        gaugeCoolant = null
-        gaugeLoad = null
-        gaugeIntake = null
-        gaugeVoltage = null
-        gaugeOil = null
-        gaugeThrottle = null
-        gaugeMap = null
         cardRpm = null
         cardWeather = null
         stubMapView = null

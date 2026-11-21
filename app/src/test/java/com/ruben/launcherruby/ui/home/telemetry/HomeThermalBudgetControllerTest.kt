@@ -277,7 +277,7 @@ class HomeThermalBudgetControllerTest {
         var refreshCount = 0
 
         fun controller() = HomeThermalBudgetController(
-            renderStatus = { text, _, temp ->
+            renderStatus = { text, _, temp, _ ->
                 renderedTexts += text
                 renderedTemperatures += temp
             },

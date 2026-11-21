@@ -21,7 +21,7 @@ import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
  * glow/onda/fondo lo consultan en sus propias decisiones.
  */
 class HomeThermalBudgetController(
-    private val renderStatus: (texto: String, hot: Boolean, tempC: Int?) -> Unit,
+    private val renderStatus: (texto: String, hot: Boolean, tempC: Int?, hasCpuTemperature: Boolean) -> Unit,
     private val aplicarNivelesTermicos: (ThermalLevel) -> Unit,
     private val calmarDecoraciones: () -> Unit,
     private val restaurarPreferenciaMovimiento: () -> Unit,
@@ -45,21 +45,24 @@ class HomeThermalBudgetController(
 
     private var cacheUltimoTexto: String? = null
     private var cacheUltimaTemperatura: Int? = null
+    private var lastHadCpuTemperature = false
     private var lastSpeedMotionSuppression: Boolean? = null
     private var appliedThermalLevel: ThermalLevel? = null
 
-    fun onThermalUpdate(nuevoNivel: ThermalLevel, tempC: Int?) {
+    fun onThermalUpdate(nuevoNivel: ThermalLevel, tempC: Int?, isCpuOrSoc: Boolean = true) {
         level = nuevoNivel
-        val baseText = tempC?.let { "CPU $it°C" } ?: "TEMP N/A"
+        val hasCpuTemperature = tempC != null && isCpuOrSoc
+        val baseText = if (hasCpuTemperature) "CPU $tempC°C" else "TEMP N/A"
         val texto = when (nuevoNivel) {
             ThermalLevel.NORMAL -> baseText
             ThermalLevel.WARM -> "$baseText · 20 FPS"
             ThermalLevel.HOT -> "THERMAL OVERHEAT"
         }
-        if (texto != cacheUltimoTexto || tempC != cacheUltimaTemperatura) {
-            renderStatus(texto, nuevoNivel == ThermalLevel.HOT, tempC)
+        if (texto != cacheUltimoTexto || tempC != cacheUltimaTemperatura || hasCpuTemperature != lastHadCpuTemperature) {
+            renderStatus(texto, nuevoNivel == ThermalLevel.HOT, tempC, hasCpuTemperature)
             cacheUltimoTexto = texto
             cacheUltimaTemperatura = tempC
+            lastHadCpuTemperature = hasCpuTemperature
         }
         if (appliedThermalLevel != nuevoNivel) aplicarPresupuesto(nuevoNivel)
     }
@@ -72,6 +75,12 @@ class HomeThermalBudgetController(
             lastSpeedMotionSuppression = false
         }
         aplicarPresupuesto(level)
+    }
+
+    /** Re-renders the last cached thermal status onto a newly bound dashboard view. */
+    fun reapplyStatus() {
+        val texto = cacheUltimoTexto ?: return
+        renderStatus(texto, level == ThermalLevel.HOT, cacheUltimaTemperatura, lastHadCpuTemperature)
     }
 
     /** Reaplica límites y calmado HOT sin habilitar movimiento decorativo. */

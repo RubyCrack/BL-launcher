@@ -152,7 +152,7 @@ class HomeTelemetryCoordinatorTest {
         val ticker = RecordingTicker()
         setField(coordinator, "fusionController", fusion(ticker))
         setField(coordinator, "budgetController", budget())
-        setField(coordinator, "safetyController", HomeHmiSafetyController(mockk(relaxed = true), updateThermalPerformance = { _, _ -> }))
+        setField(coordinator, "safetyController", HomeHmiSafetyController(mockk(relaxed = true), updateThermalPerformance = { _, _, _ -> }))
 
         coordinator.detach()
         jobs.forEach { assertTrue(it.isCancelled) }
@@ -169,7 +169,7 @@ class HomeTelemetryCoordinatorTest {
         val ticker = RecordingTicker(fail = true)
         setField(coordinator, "fusionController", fusion(ticker))
         setField(coordinator, "budgetController", budget())
-        setField(coordinator, "safetyController", HomeHmiSafetyController(mockk(relaxed = true), updateThermalPerformance = { _, _ -> }))
+        setField(coordinator, "safetyController", HomeHmiSafetyController(mockk(relaxed = true), updateThermalPerformance = { _, _, _ -> }))
         val observer = Job()
         setField(coordinator, "telemetryObserver", observer)
 
@@ -328,7 +328,7 @@ class HomeTelemetryCoordinatorTest {
     )
 
     private fun budget() = HomeThermalBudgetController(
-        renderStatus = { _, _, _ -> }, aplicarNivelesTermicos = {}, calmarDecoraciones = {},
+        renderStatus = { _, _, _, _ -> }, aplicarNivelesTermicos = {}, calmarDecoraciones = {},
         restaurarPreferenciaMovimiento = {}, refrescarDecoracionesMusica = {},
         isReverseActive = { false }, reduceMotionWhileDriving = { false },
         currentThermalLevel = { ThermalLevel.NORMAL }

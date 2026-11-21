@@ -85,13 +85,13 @@ internal class HomeTelemetryCoordinator {
     private val hmiSafetyController: HomeHmiSafetyController
         get() = safetyController ?: HomeHmiSafetyController(
             checkNotNull(activity).applicationContext,
-            updateThermalPerformance = { level, tempC ->
-                if (activity != null) thermalBudget.onThermalUpdate(level, tempC)
+            updateThermalPerformance = { level, tempC, isCpuOrSoc ->
+                if (activity != null) thermalBudget.onThermalUpdate(level, tempC, isCpuOrSoc)
             }
         ).also { safetyController = it }
 
     fun setWatchdogEnabled(enabled: Boolean) = hmiSafetyController.setWatchdogEnabled(enabled)
-    suspend fun checkThermalHealth() = hmiSafetyController.checkThermalHealth()
+    suspend fun checkThermalHealth(showTemperature: Boolean) = hmiSafetyController.checkThermalHealth(showTemperature)
 
     fun registerTelemetry() {
         val owner = activity ?: return

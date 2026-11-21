@@ -87,9 +87,7 @@ object LauncherEventBus {
             )
             if (_health.compareAndSet(previous, next)) break
         }
-        if (speed.lastFixAtMs > 0L) {
-            DrivingActionSignals.updateGps(speed.speedKmh, speed.lastFixAtMs)
-        }
+        DrivingActionSignals.updateGps(location)
         return true
     }
 

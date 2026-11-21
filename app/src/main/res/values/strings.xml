@@ -50,6 +50,10 @@
     <string name="settings_obd_fail_timeout">tiempo de espera agotado</string>
     <string name="settings_obd_fail_unknown">sin respuesta</string>
     <string name="settings_obd_disconnected">Sesión desconectada.</string>
+    <string name="performance_obd_no_data">OBD SIN DATOS</string>
+    <string name="performance_obd_ok">OBD OK</string>
+    <string name="performance_adapter_voltage">ADAPTADOR</string>
+    <string name="performance_throttle">MARIPOSA</string>
     <string name="settings_obd_timeout">El adaptador no ha respondido a tiempo. Comprueba que otra app no esté conectada.</string>
     <string name="settings_obd_gatt_unsupported">El dispositivo BLE no ofrece el servicio OBD compatible. Exporta el registro para revisar sus servicios.</string>
     <string name="settings_obd_unrecognized">Se recibieron datos, pero no una identificación ELM reconocible. Revisa el registro.</string>

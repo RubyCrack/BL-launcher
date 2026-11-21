@@ -21,7 +21,6 @@ internal class HomePeriodicTasksController(
     enum class Dashboard { CARD, CLASSIC, PERFORMANCE }
     interface Port {
         fun updateClockNightModeAndMap()
-        fun isThermalWatchdogEnabled(): Boolean
         suspend fun checkThermalHealth()
         fun updateClassic(nowMillis: Long)
         fun updatePerformanceTrip(nowMillis: Long)
@@ -77,7 +76,7 @@ internal class HomePeriodicTasksController(
         jobs += owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
-                    if (port.isThermalWatchdogEnabled()) port.checkThermalHealth()
+                    port.checkThermalHealth()
                     waitForNextTick(THERMAL_INTERVAL_MS)
                 }
             }

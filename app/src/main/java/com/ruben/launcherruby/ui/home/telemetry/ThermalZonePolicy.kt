@@ -18,7 +18,7 @@ internal object ThermalZonePolicy {
             val temperature = parseTemperature(zone.rawTemperature) ?: return@forEach
             val reading = Reading(temperature, zone.type, zone.name)
             if (temperature > (hottestGeneric?.temperatureC ?: -1)) hottestGeneric = reading
-            if (isRelevant(zone.type)) {
+            if (isCpuOrSoc(zone.type)) {
                 if (temperature > (hottestRelevant?.temperatureC ?: -1)) hottestRelevant = reading
             }
         }
@@ -35,7 +35,7 @@ internal object ThermalZonePolicy {
         }
     }
 
-    private fun isRelevant(type: String?): Boolean {
+    fun isCpuOrSoc(type: String?): Boolean {
         val normalized = type?.trim()?.lowercase().orEmpty()
         return normalized.contains("cpu") || normalized.contains("soc")
     }

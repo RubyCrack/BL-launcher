@@ -9,6 +9,8 @@ import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.TelemetryUiState
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
+import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,7 +28,8 @@ class HomePerformanceDashboardLifecycleTest {
         val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
         try {
             presentation.bindShell()
-            presentation.renderTelemetry(TelemetryUiState(rpm = 900, rpmText = "900", speed = 35), 0L)
+            presentation.onGpsSpeed(35)
+            presentation.renderTelemetry(TelemetryUiState(rpm = 900, rpmText = "900", speed = 0), 0L)
             presentation.onObdReading(ObdDashboardReading(rpm = 0, mapKpa = 190, barometricKpa = 100))
             assertEquals("--", binding.txtRpmPerf.text.toString())
             assertEquals("0.9 bar", binding.txtBoostPerf.text.toString())
@@ -231,6 +234,8 @@ class HomePerformanceDashboardLifecycleTest {
             assertEquals("CAN + OBD", binding.txtTelemetryStatusPerf.text.toString())
             assertEquals("2400", binding.txtRpmPerf.text.toString())
             assertEquals("0.8 bar", binding.txtBoostPerf.text.toString())
+            assertEquals("--", binding.txtVelocidadPerf.text.toString())
+            presentation.onGpsSpeed(64)
             assertEquals("64", binding.txtVelocidadPerf.text.toString())
         } finally {
             presentation.destroy()
@@ -251,9 +256,11 @@ class HomePerformanceDashboardLifecycleTest {
 
             presentation.onStatus(LauncherEventBus.TelemetryStatus.TIMEOUT)
             assertEquals("SIN DATOS", binding.txtTelemetryStatusPerf.text.toString())
+            assertEquals("OBD SIN DATOS", binding.txtObdStatusCruise.text.toString())
 
             presentation.onObdReading(ObdDashboardReading(rpm = 1200))
             assertEquals("OBD OK", binding.txtTelemetryStatusPerf.text.toString())
+            assertEquals("OBD OK", binding.txtObdStatusCruise.text.toString())
 
             presentation.onStatus(LauncherEventBus.TelemetryStatus.CANBUS)
             assertEquals("CAN + OBD", binding.txtTelemetryStatusPerf.text.toString())
@@ -261,11 +268,141 @@ class HomePerformanceDashboardLifecycleTest {
             presentation.pause()
             assertFalse(presentation.obdActiveState.value)
             assertEquals("CANBUS OK", binding.txtTelemetryStatusPerf.text.toString())
+            assertEquals("OBD SIN DATOS", binding.txtObdStatusCruise.text.toString())
 
             presentation.resume()
             assertTrue(presentation.obdActiveState.value)
             presentation.destroy()
             assertFalse(presentation.obdActiveState.value)
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun adapterVoltageFallbackFlipsVoltageGaugeLabelAndOilMinus40MapsToUnknown() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        val labelField = binding.gaugeVoltage.javaClass.getDeclaredField("label").apply { isAccessible = true }
+        val targetField = binding.gaugeVoltage.javaClass.getDeclaredField("targetValue").apply { isAccessible = true }
+        val oilUnknownField = binding.gaugeOil.javaClass.getDeclaredField("isUnknown").apply { isAccessible = true }
+        try {
+            presentation.bindShell()
+            assertEquals("VOLTAGE", labelField.get(binding.gaugeVoltage))
+
+            presentation.onObdReading(ObdDashboardReading(adapterVoltage = 12.7f))
+            assertEquals("ADAPTADOR", labelField.get(binding.gaugeVoltage))
+            assertEquals(12.7f, targetField.getFloat(binding.gaugeVoltage), 0.001f)
+
+            presentation.renderTelemetry(TelemetryUiState(batteryVoltage = 14.1f, oilTemp = -40), 100L)
+            assertEquals("VOLTAGE", labelField.get(binding.gaugeVoltage))
+            assertEquals(14.1f, targetField.getFloat(binding.gaugeVoltage), 0.001f)
+            assertTrue(oilUnknownField.getBoolean(binding.gaugeOil))
+
+            presentation.renderTelemetry(TelemetryUiState(oilTemp = 92), 200L)
+            assertFalse(oilUnknownField.getBoolean(binding.gaugeOil))
+            assertEquals("ADAPTADOR", labelField.get(binding.gaugeVoltage))
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun pauseCutsTripIntervalAndSweepActiveGatesTachoRpm() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val trip = TripComputer()
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), trip)
+        val rpmTarget = binding.tachoViewPerformance.javaClass.getDeclaredField("rpmTarget").apply { isAccessible = true }
+        try {
+            presentation.bindShell()
+            trip.tick(60, 1000L, 1000L)
+            trip.tick(60, 2000L, 2000L)
+            assertEquals(1000L, trip.elapsedMillis)
+
+            presentation.pause()
+            trip.tick(60, 4000L, 4000L)
+            assertEquals(1000L, trip.elapsedMillis)
+
+            presentation.resume()
+            presentation.setSweepActive(true)
+            presentation.renderSweep(4500, null)
+            presentation.onObdReading(ObdDashboardReading(rpm = 2100))
+            presentation.renderTelemetry(TelemetryUiState(rpm = 900, rpmText = "900"), 100L)
+            assertEquals(4500f, rpmTarget.getFloat(binding.tachoViewPerformance), 0f)
+            assertEquals(2100, presentation.currentMergedRpm())
+
+            presentation.setSweepActive(false)
+            presentation.renderTelemetry(TelemetryUiState(rpm = 900, rpmText = "900"), 200L)
+            assertEquals(2100f, rpmTarget.getFloat(binding.tachoViewPerformance), 0f)
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun invalidateTelemetryCacheRerendersBothStatusLabels() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            presentation.bindShell()
+            presentation.resume()
+            presentation.onStatus(LauncherEventBus.TelemetryStatus.CANBUS)
+            binding.txtTelemetryStatusPerf.text = "STALE"
+            binding.txtObdStatusCruise.text = "STALE"
+
+            presentation.invalidateTelemetryCache()
+            assertEquals("CANBUS OK", binding.txtTelemetryStatusPerf.text.toString())
+            assertEquals("OBD SIN DATOS", binding.txtObdStatusCruise.text.toString())
+
+        } finally {
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun safetyRendererControlsSpeedVisibilityAndThermalReapplyUpdatesStatus() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val views = HomeViews()
+        val presentation = HomePerformanceDashboardController(binding, views, TripComputer())
+        try {
+            presentation.bindShell()
+            val renderer = AndroidHomePerformanceSafetyRenderer(
+                performanceBinding = { binding },
+                views = views,
+                cardDashboard = { null },
+                cruisePanel = { null }
+            )
+            renderer.setMode(active = false, showSpeed = false)
+            assertEquals(View.GONE, binding.txtVelocidadPerf.visibility)
+            assertEquals(View.GONE, views.txtKmh?.visibility)
+
+            renderer.setMode(active = false, showSpeed = true)
+            assertEquals(View.VISIBLE, binding.txtVelocidadPerf.visibility)
+            assertEquals(View.VISIBLE, views.txtKmh?.visibility)
+
+            val budget = HomeThermalBudgetController(
+                renderStatus = { text, hot, _, hasCpuTemperature ->
+                    presentation.renderThermalStatus(text, hot, hasCpuTemperature)
+                },
+                aplicarNivelesTermicos = {},
+                calmarDecoraciones = {},
+                restaurarPreferenciaMovimiento = {},
+                refrescarDecoracionesMusica = {},
+                isReverseActive = { false },
+                reduceMotionWhileDriving = { false }
+            )
+            budget.onThermalUpdate(ThermalLevel.WARM, 78)
+            binding.txtThermalStatusPerf.text = "TEMP N/A"
+            budget.reapplyStatus()
+            assertEquals("CPU 78°C · 20 FPS", binding.txtThermalStatusPerf.text.toString())
+
+            assertEquals("31", HomeTelemetryFormatter.formatTripAvgSpeed(50.0, inKm = false))
+            assertEquals(50.0 / 1.609344, HomeTelemetryFormatter.kmToMiles(50.0), 0.0001)
+            assertEquals((50f / 1.609344).toFloat(), HomeTelemetryFormatter.kmToMiles(50f), 0.0001f)
         } finally {
             presentation.destroy()
             owner.pause().stop().destroy()

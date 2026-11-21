@@ -43,8 +43,8 @@ class HomePerformanceDashboardRenderingTest {
         assertSame(b.bottomDock.btnSettings, f.views.btnSettings)
         assertSame(b.animatedBackground, f.views.animatedBackground)
         assertSame(b.safeRouteViewPerformance, f.views.safeRouteViewPerformance)
-        assertSame(b.gaugeTurbo, f.views.gaugeTurbo)
-        assertSame(b.gaugeMap, f.views.gaugeMap)
+        assertSame(b.gaugeTurbo, b.root.findViewById(R.id.gaugeTurbo))
+        assertSame(b.gaugeMap, b.root.findViewById(R.id.gaugeMap))
         assertSame(b.root.findViewById<android.view.View>(R.id.iconGps), f.views.iconGps)
         assertSame(b.root.findViewById<android.view.View>(R.id.iconBluetooth), f.views.iconBluetooth)
         assertSame(b.musicAlbumBackdropPerf, f.views.musicAlbumBackdrop)
@@ -65,13 +65,14 @@ class HomePerformanceDashboardRenderingTest {
         for (hot in listOf(false, true)) {
             val text = if (hot) "HOT 84°C" else "NORMAL"
             f.controller.renderThermalStatus(text, hot)
-            val color = Color.parseColor(if (hot) "#FFFF7043" else "#66FFFFFF")
+            val color = Color.parseColor(if (hot) "#FFFF7043" else "#B3FFFFFF")
             assertEquals(text, f.binding.txtThermalStatusPerf.text.toString())
             assertEquals(text, f.binding.txtThermalStatusCruise.text.toString())
             assertEquals(color, f.binding.txtThermalStatusPerf.currentTextColor)
             assertEquals(color, f.binding.txtThermalStatusCruise.currentTextColor)
         }
-        f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speed = 42))
+        f.controller.onGpsSpeed(42)
+        f.controller.onTelemetry(TelemetryUiState(rpmText = "1500", speed = 0))
         f.controller.renderSweep(3200, null)
         assertEquals("1500", f.binding.txtRpmPerf.text.toString())
         assertEquals("42", f.binding.txtVelocidadPerf.text.toString())
@@ -107,7 +108,7 @@ class HomePerformanceDashboardRenderingTest {
         f.binding.txtThermalStatusPerf.setTextColor(Color.MAGENTA)
         f.controller.renderThermalStatus("NORMAL", false)
         assertEquals("NORMAL", f.binding.txtThermalStatusPerf.text.toString())
-        assertEquals(Color.parseColor("#66FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
+        assertEquals(Color.parseColor("#B3FFFFFF"), f.binding.txtThermalStatusPerf.currentTextColor)
     }
 
     @Test fun c4FapStripShowsLastReadingOnlyWhenAvailable() = instrumentation.runOnMainSync {

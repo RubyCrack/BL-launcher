@@ -35,6 +35,7 @@ import android.view.View
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.ui.home.HomePeriodicTasksController
 import com.ruben.launcherruby.BlackBirdApplication
 import com.ruben.launcherruby.ui.home.HomeAppFallbackController
@@ -51,6 +52,7 @@ import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.MapSafetyState
+import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
@@ -244,12 +246,14 @@ class HomeActivity : AppCompatActivity() {
                         { views.phoneAnimatedBackground?.pausarAnimador() },
                         { (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)?.setAnimationBudget(null) },
                         { views.tachoViewCard?.setMotionActive(false) },
+                        { views.activeSafeRouteView?.setMotionActive(false) },
                         { dashboardCoordinator.activeDashboard?.pause() }
                     )?.let { throw it }
                 } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     // Same gate as onResume(): a DEFERRED resume must not restart dashboard motion.
                     if (mediaCoordinator.hostResumed) {
                         views.tachoViewCard?.setMotionActive(true)
+                        views.activeSafeRouteView?.setMotionActive(true)
                         dashboardCoordinator.activeDashboard?.resume()
                     }
                     dashboardCoordinator.themeMotionController.applyMotionPreference()
@@ -325,7 +329,13 @@ class HomeActivity : AppCompatActivity() {
             dashboardCoordinator.activeDashboard?.start()
             dashboardCoordinator.actualizarRelojYCalendario()
             dashboardCoordinator.renderTelemetryState(viewModel.telemetryUiState.value)
+            val gps = telemetryCoordinator.speedSnapshot
+            val gpsAgeMs = android.os.SystemClock.elapsedRealtime() - gps.lastFixAtMs
+            dashboardCoordinator.activeDashboard?.onGpsSpeed(gps.speedKmh.takeIf {
+                it >= 0 && gps.lastFixAtMs > 0 && gpsAgeMs in 0..GpsFixAdmissionGate.MAX_FIX_AGE_MS
+            })
             dashboardCoordinator.onWeatherUiStateChanged(viewModel.weatherUiState.value)
+            telemetryCoordinator.thermalBudget.reapplyStatus()
             observarFlujosDeDatos()
             PerfProbe.mark("Home.dashboard.replace.end")
             true
@@ -357,8 +367,12 @@ class HomeActivity : AppCompatActivity() {
                     dashboardCoordinator.nightModeController.applyIfAutomatic()
                     mapPresentationController.refreshFallback()
                 }
-                override fun isThermalWatchdogEnabled() = prefsCache.thermalWatchdogOn
-                override suspend fun checkThermalHealth() = telemetryCoordinator.checkThermalHealth()
+                override suspend fun checkThermalHealth() {
+                    if (!JancarMcuEventMonitor.state.value.powerAwake) return
+                    val showTemperature = dashboardCoordinator.perfDashboard != null &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    telemetryCoordinator.checkThermalHealth(showTemperature)
+                }
                 override fun updateClassic(nowMillis: Long) {
                     val gps = telemetryCoordinator.speedSnapshot
                     viewModel.carManager.sampleAverageConsumption(nowMillis, gps.speedKmh?.toDouble(), gps.lastFixAtMs)
@@ -370,7 +384,7 @@ class HomeActivity : AppCompatActivity() {
                     val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)
                     dashboardCoordinator.perfDashboard?.onTripTick(speed?.speedKmh, speed?.sampledAtMs, nowMillis)
                 }
-                override fun pausePerformanceTrip() { dashboardCoordinator.perfDashboard?.pauseTrip() }
+                override fun pausePerformanceTrip() { dashboardCoordinator.tripComputer.pause() }
                 override fun refreshWeather() { viewModel.weatherManager.pedirConPrefs() }
             })
 
@@ -509,8 +523,8 @@ class HomeActivity : AppCompatActivity() {
 
     internal fun createTelemetryThermalBudget(): HomeThermalBudgetController {
         return HomeThermalBudgetController(
-            renderStatus = { texto, hot, tempC ->
-                dashboardCoordinator.perfDashboard?.renderThermalStatus(texto, hot)
+            renderStatus = { texto, hot, tempC, hasCpuTemperature ->
+                dashboardCoordinator.perfDashboard?.renderThermalStatus(texto, hot, hasCpuTemperature)
                 views.txtThermalWarningGlobal?.visibility = if (hot) View.VISIBLE else View.GONE
                 views.txtThermalWarningGlobal?.text =
                     if (hot) tempC?.let { "$it°C" } ?: "THERMAL" else "THERMAL"
@@ -520,6 +534,7 @@ class HomeActivity : AppCompatActivity() {
                 dashboardCoordinator.classicDashboard?.setThermalLevel(level)
                 dashboardCoordinator.perfDashboard?.setThermalLevel(level)
                 views.tachoViewCard?.setThermalLevel(level)
+                views.activeSafeRouteView?.setThermalLevel(level)
                 mediaCoordinator.vinylController.setThermalLevel(level)
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.setThermalLevel(level)
@@ -597,6 +612,7 @@ class HomeActivity : AppCompatActivity() {
                 mediaCoordinator.hostResumed = true
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
                 views.tachoViewCard?.setMotionActive(true)
+                views.activeSafeRouteView?.setMotionActive(JancarMcuEventMonitor.state.value.powerAwake)
                 startupTasks.refreshPreferenceSnapshot()
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.onResume()
@@ -609,6 +625,7 @@ class HomeActivity : AppCompatActivity() {
                 mediaCoordinator.updateMiniEqualizerMotion()
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
                 views.tachoViewCard?.setMotionActive(false)
+                views.activeSafeRouteView?.setMotionActive(false)
                 dashboardCoordinator.activeDashboard?.pause()
                 mediaCoordinator.radioWaveController.detener()
                 mediaCoordinator.vinylController.onPause()
@@ -630,6 +647,7 @@ class HomeActivity : AppCompatActivity() {
         mediaCoordinator.updateMiniEqualizerMotion()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
         if (dashboardCoordinator.isAttached) views.tachoViewCard?.setMotionActive(false)
+        views.activeSafeRouteView?.setMotionActive(false)
         mediaCoordinator.radioWaveController.detener()
         mediaCoordinator.vinylController.onPause()
         dashboardCoordinator.themeMotionController.onPause()

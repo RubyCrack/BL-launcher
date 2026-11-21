@@ -51,8 +51,9 @@ class HomePeriodicTasksControllerTest {
         val classicTicks = mutableListOf<Long>()
         val tripTicks = mutableListOf<Long>()
         override fun updateClockNightModeAndMap() { clockTicks++ }
-        override fun isThermalWatchdogEnabled() = thermalEnabled
-        override suspend fun checkThermalHealth() { thermalRead(); thermalTicks++ }
+        override suspend fun checkThermalHealth() {
+            if (thermalEnabled) { thermalRead(); thermalTicks++ }
+        }
         override fun updateClassic(nowMillis: Long) { classicTicks += nowMillis }
         override fun updatePerformanceTrip(nowMillis: Long) { tripTicks += nowMillis }
         override fun pausePerformanceTrip() { tripPauses++ }

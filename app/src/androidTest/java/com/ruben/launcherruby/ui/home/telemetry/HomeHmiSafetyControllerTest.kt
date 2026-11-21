@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
+import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -76,7 +77,7 @@ class HomeHmiSafetyControllerTest {
             runBlocking {
                 LauncherEventBus.updateThermal(ThermalLevel.NORMAL, null)
                 var samples = 0
-                val controller = HomeHmiSafetyController(instrumentation.targetContext, { _, _ -> }, sample = {
+                val controller = HomeHmiSafetyController(instrumentation.targetContext, { _, _, _ -> }, sample = {
                     samples++
                     ThermalZonePolicy.Reading(72, "cpu", "thermal_zone0")
                 })
@@ -101,7 +102,7 @@ class HomeHmiSafetyControllerTest {
                 val reading = CompletableDeferred<ThermalZonePolicy.Reading?>()
                 val updates = mutableListOf<ThermalLevel>()
                 val controller = HomeHmiSafetyController(instrumentation.targetContext,
-                    { level, _ -> updates += level }, sample = { reading.await() })
+                    { level, _, _ -> updates += level }, sample = { reading.await() })
                 val pending = async(start = CoroutineStart.UNDISPATCHED) { controller.checkThermalHealth() }
 
                 controller.setWatchdogEnabled(false)
@@ -116,13 +117,61 @@ class HomeHmiSafetyControllerTest {
         }
     }
 
+    @Test fun performanceReadsCpuWithTheWatchdogDisabledWithoutThrottling() {
+        instrumentation.runOnMainSync {
+            runBlocking {
+                val controller = HomeHmiSafetyController(instrumentation.targetContext, { _, _, _ -> }, sample = {
+                    ThermalZonePolicy.Reading(85, "cpu", "thermal_zone0")
+                })
+                controller.setWatchdogEnabled(false)
+                repeat(3) { controller.checkThermalHealth(showTemperature = true) }
+                assertEquals(ThermalLevel.NORMAL, LauncherEventBus.health.value.thermalLevel)
+                assertEquals(85, LauncherEventBus.health.value.thermalTempC)
+            }
+        }
+    }
+
+    @Test fun genericSensorKeepsItsTemperatureInHealthWithoutLabellingItCpu() {
+        instrumentation.runOnMainSync {
+            runBlocking {
+                LauncherEventBus.updateThermal(ThermalLevel.NORMAL, null)
+                val cpuReadings = mutableListOf<Boolean>()
+                val controller = HomeHmiSafetyController(instrumentation.targetContext,
+                    { _, _, cpu -> cpuReadings += cpu },
+                    sample = { ThermalZonePolicy.Reading(85, "board", "thermal_zone0") })
+                repeat(3) { controller.checkThermalHealth(showTemperature = true) }
+                assertEquals(ThermalLevel.HOT, LauncherEventBus.health.value.thermalLevel)
+                assertEquals(85, LauncherEventBus.health.value.thermalTempC)
+                assertEquals(listOf(false, false, false), cpuReadings)
+            }
+        }
+    }
+
+    @Test fun pendingTemperatureFromBeforePowerCycleIsDiscarded() {
+        instrumentation.runOnMainSync {
+            runBlocking {
+                LauncherEventBus.updateThermal(ThermalLevel.NORMAL, null)
+                var power = McuState(powerRevision = 1L)
+                val reading = CompletableDeferred<ThermalZonePolicy.Reading?>()
+                val controller = HomeHmiSafetyController(instrumentation.targetContext,
+                    { _, _, _ -> fail("Old power revision republished temperature") },
+                    sample = { reading.await() }, powerState = { power })
+                val pending = async(start = CoroutineStart.UNDISPATCHED) { controller.checkThermalHealth() }
+                power = power.copy(powerRevision = 3L)
+                reading.complete(ThermalZonePolicy.Reading(90, "cpu", "thermal_zone0"))
+                pending.await()
+                assertNull(LauncherEventBus.health.value.thermalTempC)
+            }
+        }
+    }
+
     private fun budget(
         levels: MutableList<ThermalLevel> = mutableListOf(),
         warnings: MutableList<Boolean> = mutableListOf(),
         reverse: Boolean = false,
         restore: () -> Unit = {}
     ) = HomeThermalBudgetController(
-        renderStatus = { _, hot, _ -> warnings += hot },
+        renderStatus = { _, hot, _, _ -> warnings += hot },
         aplicarNivelesTermicos = { levels += it },
         calmarDecoraciones = {},
         restaurarPreferenciaMovimiento = restore,
