@@ -29,6 +29,7 @@ internal class HomeMusicAppIconController(
     private var currentPackage: String? = null
     private var currentThemeName: String? = null
     private var destroyed = false
+    private var defaultCallbackNotified = false
 
     constructor(
         scope: CoroutineScope,
@@ -69,16 +70,23 @@ internal class HomeMusicAppIconController(
         }
         val spotifyResource = SpotifyIconResolver.drawableFor(packageName, theme)
         if (spotifyResource != null) {
+            defaultCallbackNotified = false
             port.renderThemedSpotify(spotifyResource)
             return
         }
         if (onlyThemeChanged) return
-        if (port.renderCached(packageName)) return
+        if (port.renderCached(packageName)) {
+            defaultCallbackNotified = false
+            return
+        }
 
         port.renderDefault()
         port.load(packageName) { loaded ->
             if (destroyed || packageName != currentPackage) return@load
-            if (loaded && port.renderCached(packageName)) return@load
+            if (loaded && port.renderCached(packageName)) {
+                defaultCallbackNotified = false
+                return@load
+            }
 
             // Permite reintentar el mismo paquete en la siguiente emisión de estado.
             currentPackage = null
@@ -103,7 +111,10 @@ internal class HomeMusicAppIconController(
 
     private fun renderDefault() {
         port.renderDefault()
-        onDefaultIconRendered()
+        if (!defaultCallbackNotified) {
+            defaultCallbackNotified = true
+            onDefaultIconRendered()
+        }
     }
 }
 

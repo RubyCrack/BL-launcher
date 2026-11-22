@@ -32,16 +32,17 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     private val activity: AppCompatActivity,
     private val lifecycleScope: LifecycleCoroutineScope,
     private val musicManager: MusicManager,
-    private val profilePrefs: ProfilePrefsManager,
+    @Suppress("UNUSED_PARAMETER") profilePrefs: ProfilePrefsManager,
     private val discoveryDispatcher: CoroutineDispatcher = DispatcherProvider.telemetry
 ) {
     private var selectorDialog: AlertDialog? = null
     private var selectionJob: Job? = null
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onPause(owner: LifecycleOwner) = dismiss()
+    }
 
     init {
-        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onPause(owner: LifecycleOwner) = dismiss()
-        })
+        activity.lifecycle.addObserver(lifecycleObserver)
     }
 
     fun openActiveOrSelector(anchor: View) {
@@ -78,6 +79,11 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
         selectionJob = null
         selectorDialog?.dismiss()
         selectorDialog = null
+    }
+
+    fun destroy() {
+        dismiss()
+        activity.lifecycle.removeObserver(lifecycleObserver)
     }
 
     private fun showDialog(apps: List<Pair<String, String>>) {

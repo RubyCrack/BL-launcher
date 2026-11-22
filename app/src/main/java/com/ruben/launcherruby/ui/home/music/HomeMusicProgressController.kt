@@ -295,7 +295,13 @@ class HomeMusicProgressController(
 
     private fun renderTimeline(positionMs: Long, durationMs: Long) {
         renderedPositionMs = positionMs.coerceIn(0L, durationMs)
-        renderProgressSurface(durationMs.toInt(), renderedPositionMs.toInt())
+        val max = durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val progress = if (durationMs > Int.MAX_VALUE) {
+            (renderedPositionMs.toDouble() / durationMs * max).toInt()
+        } else {
+            renderedPositionMs.toInt()
+        }
+        renderProgressSurface(max, progress)
         setTimelineText(views.txtTimeCurrent, formatearTiempo(renderedPositionMs))
         setTimelineText(views.txtTimeTotal, formatearTiempo(durationMs))
     }

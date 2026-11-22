@@ -81,35 +81,19 @@ internal class HomeSpotifyLibraryModel(
                     return@launch
                 }
                 val canControl = accounts.canControlPlayback(selected)
-                val (page, playback) = coroutineScope {
-                    val pageDeferred = async { repository.page(selected, offset, force) }
-                    val playbackDeferred = if (readPlayback) async {
-                        try { Result.success(repository.playback(selected, force)) }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: SpotifyRequestException) {
-                            if (e.failure == SpotifyFailure.RECONNECT_REQUIRED) throw e
-                            Result.failure<SpotifyPlaybackContext>(e)
-                        }
-                    } else null
-                    var pageValue: SpotifyPlaylistPage? = null
-                    val pageCancel = try { pageValue = pageDeferred.await(); null } catch (e: CancellationException) {
-                        currentCoroutineContext().ensureActive()
-                        e
-                    }
-                    val playbackValue = try { playbackDeferred?.await() } catch (e: CancellationException) {
-                        currentCoroutineContext().ensureActive()
-                        throw e
-                    }
-                    if (pageCancel != null) throw pageCancel
-                    pageValue!! to playbackValue
+                val (page, playback) = if (readPlayback) {
+                    fetchWithPlayback(selected, force) { repository.page(selected, offset, force) }
+                } else {
+                    repository.page(selected, offset, force) to null
                 }
-                if (page.offset != offset || (page.hasNext && page.items.size != 20)) {
-                    throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
-                }
+                validatePage(page.offset, offset, page.hasNext, page.items.size)
                 loadedPage = page
-                val availableState = previous.copy(total = page.total, contextLabel = state.value.contextLabel,
-                    rows = (if (offset == 0) page.items else previous.rows.take(offset) + page.items).take(page.total),
-                    nextOffset = (offset + 20).takeIf { page.hasNext && it <= 100_000 })
+                val availableState = previous.copy(
+                    total = page.total,
+                    contextLabel = state.value.contextLabel,
+                    rows = mergePage(previous.rows, page.items, offset, page.total),
+                    nextOffset = nextPageOffset(offset, page.hasNext)
+                )
                 val playbackValue = playback?.getOrThrow()
                 val playlistId = playbackValue?.playlistId
                 val knownName = playlistId?.let { id -> availableState.rows.firstOrNull { it?.id == id }?.name }
@@ -135,8 +119,8 @@ internal class HomeSpotifyLibraryModel(
                     if (page == null) current
                     else current.copy(
                         total = page.total,
-                        rows = (if (offset == 0) page.items else previous.rows.take(offset) + page.items).take(page.total),
-                        nextOffset = (offset + 20).takeIf { page.hasNext && it <= 100_000 }
+                        rows = mergePage(previous.rows, page.items, offset, page.total),
+                        nextOffset = nextPageOffset(offset, page.hasNext)
                     )
                 }
             }
@@ -189,13 +173,15 @@ internal class HomeSpotifyLibraryModel(
         detailOperation = scope.launch {
             try {
                 val page = repository.tracks(selected, playlist.id, offset, force)
-                if (page.offset != offset || (page.hasNext && page.items.size != 20))
-                    throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
+                validatePage(page.offset, offset, page.hasNext, page.items.size)
                 if (!valid(request, selected)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
                 val latest = state.value
-                mutable.value = latest.copy(loadingTracks = false, trackTotal = page.total,
-                    tracks = (if (offset == 0) page.items else latest.tracks.take(offset) + page.items).take(page.total),
-                    nextTrackOffset = (offset + 20).takeIf { page.hasNext && it <= 100_000 })
+                mutable.value = latest.copy(
+                    loadingTracks = false,
+                    trackTotal = page.total,
+                    tracks = mergePage(latest.tracks, page.items, offset, page.total),
+                    nextTrackOffset = nextPageOffset(offset, page.hasNext)
+                )
             } catch (e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
             catch (e: SpotifyRequestException) {
                 if (e.failure == SpotifyFailure.RECONNECT_REQUIRED) {
@@ -276,27 +262,8 @@ internal class HomeSpotifyLibraryModel(
             else closeIfSuperseded(selected, currentCoroutineContext()[Job])
             return
         }
-        val (queue, playbackResult) = coroutineScope {
-            val queueDeferred = async { repository.queue(selected, force) }
-            val playbackDeferred = async {
-                try { Result.success(repository.playback(selected, force)) }
-                catch (e: CancellationException) { throw e }
-                catch (e: SpotifyRequestException) {
-                    if (e.failure == SpotifyFailure.RECONNECT_REQUIRED) throw e
-                    Result.failure<SpotifyPlaybackContext>(e)
-                }
-            }
-            var queueValue: SpotifyQueue? = null
-            val queueCancel = try { queueValue = queueDeferred.await(); null } catch (e: CancellationException) {
-                currentCoroutineContext().ensureActive()
-                e
-            }
-            val playbackValue = try { playbackDeferred.await() } catch (e: CancellationException) {
-                currentCoroutineContext().ensureActive()
-                throw e
-            }
-            if (queueCancel != null) throw queueCancel
-            queueValue!! to playbackValue
+        val (queue, playbackResult) = fetchWithPlayback(selected, force) {
+            repository.queue(selected, force)
         }
         val playback = playbackResult.getOrNull()
         val canControl=accounts.canControlPlayback(selected)
@@ -369,5 +336,50 @@ internal class HomeSpotifyLibraryModel(
         version++; identityWatcher?.cancel(); identityWatcher = null
         contextNameOperation?.cancel(); contextNameOperation = null
         operation?.cancel(); operation = null; detailOperation?.cancel(); detailOperation = null; profile = null
+    }
+
+    private suspend fun <T> fetchWithPlayback(
+        selected: String,
+        force: Boolean,
+        primary: suspend () -> T
+    ): Pair<T, Result<SpotifyPlaybackContext>> = coroutineScope {
+        val primaryDeferred = async { primary() }
+        val playbackDeferred = async {
+            try { Result.success(repository.playback(selected, force)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: SpotifyRequestException) {
+                if (e.failure == SpotifyFailure.RECONNECT_REQUIRED) throw e
+                Result.failure<SpotifyPlaybackContext>(e)
+            }
+        }
+        val primaryResult = try {
+            Result.success(primaryDeferred.await())
+        } catch (e: CancellationException) {
+            // A parallel read can report RECONNECT_REQUIRED after this request loses its account generation.
+            currentCoroutineContext().ensureActive()
+            Result.failure(e)
+        }
+        val playbackValue = try { playbackDeferred.await() } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw e
+        }
+        primaryResult.getOrThrow() to playbackValue
+    }
+
+    private fun validatePage(actualOffset: Int, expectedOffset: Int, hasNext: Boolean, size: Int) {
+        if (actualOffset != expectedOffset || (hasNext && size != PAGE_SIZE)) {
+            throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
+        }
+    }
+
+    private fun <T> mergePage(existing: List<T>, incoming: List<T>, offset: Int, total: Int): List<T> =
+        (if (offset == 0) incoming else existing.take(offset) + incoming).take(total)
+
+    private fun nextPageOffset(offset: Int, hasNext: Boolean): Int? =
+        (offset + PAGE_SIZE).takeIf { hasNext && it <= MAX_OFFSET }
+
+    private companion object {
+        const val PAGE_SIZE = 20
+        const val MAX_OFFSET = 100_000
     }
 }

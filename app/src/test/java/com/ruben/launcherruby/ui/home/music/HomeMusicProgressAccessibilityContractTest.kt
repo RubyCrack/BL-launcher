@@ -226,6 +226,14 @@ class HomeMusicProgressAccessibilityContractTest {
         assertEquals(0, calls)
     }
 
+    @Test fun hugeDurationPreservesTheProgressFraction() {
+        state = state.copy(duracion = Long.MAX_VALUE, posicion = Long.MAX_VALUE / 2)
+        controller.actualizarProgreso(state)
+        assertEquals(Int.MAX_VALUE, views.musicProgressRing!!.max)
+        val progressBar = requireNotNull(views.musicProgressRing)
+        assertEquals(0.5, progressBar.progress.toDouble() / progressBar.max, 1e-8)
+    }
+
     private fun publish(position: Long) {
         state = state.copy(posicion = position)
         controller.actualizarProgreso(state)

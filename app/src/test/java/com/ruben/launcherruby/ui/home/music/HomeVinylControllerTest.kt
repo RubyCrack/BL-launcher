@@ -525,6 +525,23 @@ class HomeVinylControllerTest {
         fun runLatestFrame() {
             if (spinCallbacks.last().invoke() == null) latestSpinWork.complete()
         }
+
+        var clearCalled = false
+        override fun clear() {
+            clearCalled = true
+        }
+    }
+
+    @Test
+    fun destroyCallsPortClear() {
+        val fake = FakeVinylPort().apply { state = playingState(duration = 60_000L) }
+        val controller = controller(fake)
+
+        controller.onResume()
+        assertFalse(fake.clearCalled)
+
+        controller.onDestroy()
+        assertTrue(fake.clearCalled)
     }
 
     private class FakeCard : HomeVinylCard {

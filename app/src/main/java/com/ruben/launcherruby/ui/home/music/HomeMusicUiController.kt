@@ -151,7 +151,7 @@ class HomeMusicUiController {
         usesSkip: Boolean,
         isNativeRadioWithoutArtwork: Boolean
     ) {
-        if (!isRadio || usesSkip || isNativeRadioWithoutArtwork) {
+        if (MusicControlsVisibilityPolicy.shouldShow(isRadio, isNativeRadioWithoutArtwork, usesSkip)) {
             btnPrev?.visibility = View.VISIBLE
             btnNext?.visibility = View.VISIBLE
         } else {

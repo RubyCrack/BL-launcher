@@ -18,6 +18,7 @@ interface HomeVinylPort {
     fun card(): HomeVinylCard?
     fun observeRenderingVisibility(onChanged: (Boolean) -> Unit): HomeVinylWork
     fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork
+    fun clear() = Unit
 }
 
 interface HomeVinylCard {
@@ -103,6 +104,7 @@ class HomeVinylController(
         visibilityWork = null
         stopMotion()
         activeCard = null
+        port.clear()
     }
 
     fun onMusicStateChanged(state: MusicManager.MusicState) {
@@ -277,6 +279,10 @@ internal class AndroidHomeVinylPort(
                 while (isActive) delay(onFrame() ?: break)
             } finally { onFinished() }
         })
+
+    override fun clear() {
+        cachedCard = null
+    }
 }
 
 private class AndroidHomeVinylCard(

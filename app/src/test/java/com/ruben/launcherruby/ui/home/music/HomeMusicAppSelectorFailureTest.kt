@@ -75,4 +75,24 @@ class HomeMusicAppSelectorFailureTest {
             host.pause().stop().destroy()
         }
     }
+
+    @Test
+    fun destroyRemovesLifecycleObserverFromActivity() {
+        val host = Robolectric.buildActivity(FailingPmActivity::class.java).setup()
+        val activity = host.get()
+        val lifecycle = activity.lifecycle as androidx.lifecycle.LifecycleRegistry
+        val scope = activity.lifecycleScope
+        val before = lifecycle.observerCount
+        val controller = HomeMusicAppSelectorController(
+            activity,
+            scope,
+            mockk(relaxed = true),
+            ProfilePrefsManager(activity),
+            Dispatchers.Unconfined
+        )
+        org.junit.Assert.assertEquals(before + 1, lifecycle.observerCount)
+        controller.destroy()
+        org.junit.Assert.assertEquals(before, lifecycle.observerCount)
+        host.pause().stop().destroy()
+    }
 }
