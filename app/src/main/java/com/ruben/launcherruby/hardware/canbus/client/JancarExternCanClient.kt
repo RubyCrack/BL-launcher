@@ -208,8 +208,8 @@ object JancarExternCanClient {
             synchronized(bindingLock) {
                 if (!isCurrentWake()) return@launch
                 if (!alive) rebind()
-                else if (!_state.value.connected) {
-                    _state.value = _state.value.copy(connected = true, lastEvent = "power_resumed")
+                else _state.update { current ->
+                    if (!current.connected) current.copy(connected = true, lastEvent = "power_resumed") else current
                 }
             }
         }
