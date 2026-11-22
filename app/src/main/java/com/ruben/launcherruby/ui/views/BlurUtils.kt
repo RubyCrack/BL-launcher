@@ -83,17 +83,18 @@ object BlurUtils {
     private fun drawScrim(canvas: Canvas, width: Float, height: Float, geometry: HomeMusicBackdropGeometry) {
         val edgeColor = (HomeMusicBackdropRenderingPolicy.edgeFadeAlpha(geometry.profile) shl 24) or
             CLEAR_BACKDROP_COLOR
-        vignetteColors[2] = edgeColor
-        vignetteStops[1] = HomeMusicBackdropRenderingPolicy.vignetteCenterStop(geometry.profile)
-        vignetteMatrix.setScale(width * 0.5f, height * 0.5f)
-        vignetteMatrix.postTranslate(width * 0.5f, height * 0.5f)
+        val vignetteColors = intArrayOf(CLEAR_BACKDROP_COLOR, CLEAR_BACKDROP_COLOR, edgeColor)
+        val vignetteStops = floatArrayOf(0f, HomeMusicBackdropRenderingPolicy.vignetteCenterStop(geometry.profile), 1f)
+        val vignetteMatrix = Matrix().apply {
+            setScale(width * 0.5f, height * 0.5f)
+            postTranslate(width * 0.5f, height * 0.5f)
+        }
         // One broad ellipse avoids the rectangular window formed by intersecting edge strips.
         val shade = RadialGradient(0f, 0f, 1f, vignetteColors, vignetteStops, Shader.TileMode.CLAMP).apply {
             setLocalMatrix(vignetteMatrix)
         }
-        SCRIM_PAINT.shader = shade
-        canvas.drawRect(0f, 0f, width, height, SCRIM_PAINT)
-        SCRIM_PAINT.shader = null
+        val scrimPaint = Paint(Paint.DITHER_FLAG).apply { shader = shade }
+        canvas.drawRect(0f, 0f, width, height, scrimPaint)
     }
 
     private const val TAG = "BlurUtils"
@@ -103,8 +104,4 @@ object BlurUtils {
     private val ARTWORK_PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.92f) })
     }
-    private val SCRIM_PAINT = Paint(Paint.DITHER_FLAG)
-    private val vignetteMatrix = Matrix()
-    private val vignetteColors = intArrayOf(CLEAR_BACKDROP_COLOR, CLEAR_BACKDROP_COLOR, 0)
-    private val vignetteStops = floatArrayOf(0f, 0.5f, 1f)
 }

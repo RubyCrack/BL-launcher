@@ -14,16 +14,16 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.theme.ContrastMath
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 
 /** Applies the optional matte finish to dashboard surfaces outside render/update loops. */
 internal object HomeGraphicsQualityStyler {
     private const val QUALITY_ENHANCED = "enhanced"
-    private const val CARD_RIM_ALPHA = 0x30
-    private const val CLASSIC_RIM_ALPHA = 0x30
-    private const val PERFORMANCE_RIM_ALPHA = 0x30
+    private const val RIM_ALPHA = 0x30
     private const val ENTRY_FEEDBACK_DURATION_MS = 160L
+    private var cachedInterBold: Typeface? = null
 
     private data class SurfaceStyle(
         val dashboard: String,
@@ -147,8 +147,6 @@ internal object HomeGraphicsQualityStyler {
         styleClassicDock(root, enhanced, accentColor)
         styleBottomDock(root, enhanced, accentColor)
         hideGlassOverlays(root, CLASSIC_GLASS_OVERLAYS)
-        // Music foregrounds assume a dark surface; a white glass layer breaks that budget.
-        root.findViewById<View>(R.id.classicMusicGlassOverlay)?.visibility = View.GONE
         val standardCardBg = ContextCompat.getColor(root.context, R.color.classic_card)
         val standardSpeedBg = ContextCompat.getColor(root.context, R.color.classic_card_alt)
         val enhancedCardBg = ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.04f)
@@ -157,7 +155,7 @@ internal object HomeGraphicsQualityStyler {
             card.strokeWidth = if (enhanced) dp(root, 1f) else 0
             card.setStrokeColor(
                 ColorStateList.valueOf(
-                    if (enhanced) withAlpha(Color.WHITE, CLASSIC_RIM_ALPHA) else Color.TRANSPARENT
+                    if (enhanced) withAlpha(Color.WHITE, RIM_ALPHA) else Color.TRANSPARENT
                 )
             )
             card.setCardBackgroundColor(
@@ -208,7 +206,6 @@ internal object HomeGraphicsQualityStyler {
                 else ContextCompat.getColor(root.context, R.color.classic_card)
             )
         }
-        root.findViewById<View>(R.id.cardMusicGlassOverlay)?.visibility = View.GONE
         styleCardSurface(root.findViewById(R.id.phoneWidget), enhanced, accentColor)
         styleBottomDock(root, enhanced, accentColor)
     }
@@ -217,7 +214,7 @@ internal object HomeGraphicsQualityStyler {
         card?.strokeWidth = if (enhanced) dp(card, 1f) else dp(card, 1.5f)
         card?.setStrokeColor(
             ColorStateList.valueOf(
-                if (enhanced) withAlpha(Color.WHITE, CARD_RIM_ALPHA) else CARD_STANDARD_STROKE_COLOR
+                if (enhanced) withAlpha(Color.WHITE, RIM_ALPHA) else CARD_STANDARD_STROKE_COLOR
             )
         )
     }
@@ -263,7 +260,7 @@ internal object HomeGraphicsQualityStyler {
                     )
                     background.setStroke(
                         dp(root, PERFORMANCE_STROKE_WIDTH_DP),
-                        withAlpha(Color.WHITE, PERFORMANCE_RIM_ALPHA)
+                        withAlpha(Color.WHITE, RIM_ALPHA)
                     )
                 }
                 panel.background = background
@@ -292,7 +289,7 @@ internal object HomeGraphicsQualityStyler {
                 dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
                 0f, 0f
             )
-            setStroke(dp(root, 1f), withAlpha(Color.WHITE, CLASSIC_RIM_ALPHA))
+            setStroke(dp(root, 1f), withAlpha(Color.WHITE, RIM_ALPHA))
         }
     }
 
@@ -304,7 +301,7 @@ internal object HomeGraphicsQualityStyler {
                 ColorStateList.valueOf(withAlpha(darkAccent, 0xFF))
             )
             dock.strokeWidth = dp(root, 1f)
-            dock.setStrokeColor(ColorStateList.valueOf(withAlpha(Color.WHITE, CARD_RIM_ALPHA)))
+            dock.setStrokeColor(ColorStateList.valueOf(withAlpha(Color.WHITE, RIM_ALPHA)))
         } else {
             dock.setCardBackgroundColor(ColorStateList.valueOf(BOTTOM_DOCK_STANDARD_BACKGROUND))
             dock.strokeWidth = dp(root, 1f)
@@ -315,7 +312,9 @@ internal object HomeGraphicsQualityStyler {
     private fun styleClock(clock: TextView?, enhanced: Boolean) {
         clock ?: return
         clock.typeface = if (enhanced) {
-            ResourcesCompat.getFont(clock.context, R.font.inter_bold)
+            cachedInterBold
+                ?: ResourcesCompat.getFont(clock.context.applicationContext, R.font.inter_bold)
+                    ?.also { cachedInterBold = it }
                 ?: Typeface.create("sans-serif", Typeface.BOLD)
         } else {
             com.ruben.launcherruby.ui.common.UiTypography.condensedBold
@@ -503,7 +502,7 @@ internal object HomeArtworkAccentPolicy {
                 dominantSpread <= LOW_SATURATION_CHANNEL_SPREAD) &&
                 vibrantColor != null && vibrantSpread >= CHROMATIC_SWATCH_MIN_SPREAD
         if (shouldUseVibrant) {
-            return resolveDominantColor(checkNotNull(vibrantColor), themeAccent)
+            return resolveDominantColor(checkNotNull(vibrantColor))
         }
 
         if (dominantLuminance < DARK_ACCENT_LUMINANCE &&
@@ -512,15 +511,15 @@ internal object HomeArtworkAccentPolicy {
         ) {
             return DARK_ARTWORK_NEUTRAL
         }
-        return resolveDominantColor(dominant, themeAccent)
+        return resolveDominantColor(dominant)
     }
 
     fun decorativeTextColor(accentColor: Int): Int {
-        val contrast = contrastRatio(accentColor, DARK_WIDGET_REFERENCE)
+        val contrast = ContrastMath.contrastRatio(accentColor, DARK_WIDGET_REFERENCE)
         return if (contrast >= WHITE_ICON_MIN_CONTRAST_RATIO) accentColor else Color.WHITE
     }
 
-    private fun resolveDominantColor(color: Int, themeAccent: Int): Int {
+    private fun resolveDominantColor(color: Int): Int {
         val red = color ushr 16 and 0xFF
         val green = color ushr 8 and 0xFF
         val blue = color and 0xFF
@@ -572,7 +571,7 @@ internal object HomeArtworkAccentPolicy {
 
     private fun darkenForWhiteForeground(color: Int): Int {
         val opaqueColor = color or 0xFF000000.toInt()
-        if (relativeLuminance(opaqueColor) <= MAX_WHITE_ICON_BACKGROUND_LUMINANCE) {
+        if (ContrastMath.relativeLuminance(opaqueColor) <= MAX_WHITE_ICON_BACKGROUND_LUMINANCE) {
             return opaqueColor
         }
 
@@ -581,7 +580,7 @@ internal object HomeArtworkAccentPolicy {
         var brightestSafeScale = 1.0
         repeat(RGB_SCALE_SEARCH_ITERATIONS) {
             val scale = (darkestSafeScale + brightestSafeScale) / 2.0
-            if (relativeLuminance(scaleRgb(opaqueColor, scale)) <=
+            if (ContrastMath.relativeLuminance(scaleRgb(opaqueColor, scale)) <=
                 MAX_WHITE_ICON_BACKGROUND_LUMINANCE
             ) {
                 darkestSafeScale = scale
@@ -590,26 +589,6 @@ internal object HomeArtworkAccentPolicy {
             }
         }
         return scaleRgb(opaqueColor, darkestSafeScale)
-    }
-
-    private fun relativeLuminance(color: Int): Double =
-        0.2126 * linearize(color ushr 16 and 0xFF) +
-            0.7152 * linearize(color ushr 8 and 0xFF) +
-            0.0722 * linearize(color and 0xFF)
-
-    private fun contrastRatio(firstColor: Int, secondColor: Int): Double {
-        val first = relativeLuminance(firstColor)
-        val second = relativeLuminance(secondColor)
-        return (maxOf(first, second) + 0.05) / (minOf(first, second) + 0.05)
-    }
-
-    private fun linearize(channel: Int): Double {
-        val encoded = channel / 255.0
-        return if (encoded <= 0.04045) {
-            encoded / 12.92
-        } else {
-            Math.pow((encoded + 0.055) / 1.055, 2.4)
-        }
     }
 
     private fun scaleRgb(color: Int, scale: Double): Int {

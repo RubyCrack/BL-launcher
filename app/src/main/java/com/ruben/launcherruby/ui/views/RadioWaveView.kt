@@ -162,12 +162,14 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     // Double-buffer FFT
-    private var fftBufA: ByteArray? = null
-    private var fftBufB: ByteArray? = null
+    @Volatile private var fftBufA: ByteArray? = null
+    @Volatile private var fftBufB: ByteArray? = null
     @Volatile private var fftData: ByteArray? = null
 
-    private var cachedHalfSize = 0
+    @Volatile private var cachedHalfSize = 0
     @Volatile private var visualizer: Visualizer? = null
+    private var activeAudioSessionId = Int.MIN_VALUE
+    @Volatile private var captureVisible = false
     private var visualizerFailedUntilStop = false
     private val fftFrameCount = AtomicInteger()
     private val energyFrameCount = AtomicInteger()
@@ -268,8 +270,9 @@ class RadioWaveView @JvmOverloads constructor(
     fun iniciarConVisualizer(audioSessionId: Int) {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) { detener(); return }
         if (visualizerFailedUntilStop) return
-        if (mode == Mode.VISUALIZER && visualizer != null) {
+        if (mode == Mode.VISUALIZER && visualizer != null && activeAudioSessionId == audioSessionId) {
             visibility = VISIBLE
+            captureVisible = isRenderingVisible()
             return
         }
 
@@ -319,7 +322,7 @@ class RadioWaveView @JvmOverloads constructor(
                         fftFrameCount.incrementAndGet()
                         if (energyFilter.analyze(dest, s / 1000)) {
                             energyFrameCount.incrementAndGet()
-                            safePostInvalidate()
+                            if (captureVisible) postInvalidate()
                         }
                     }
                 },
@@ -331,6 +334,7 @@ class RadioWaveView @JvmOverloads constructor(
                 "Visualizer FFT listener rejected: $listenerStatus"
             }
             visualizer = v
+            activeAudioSessionId = audioSessionId
             localVisualizer = null
             mode       = Mode.VISUALIZER
         } catch (e: RuntimeException) {
@@ -367,6 +371,7 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     fun detener() {
+        captureVisible = false
         removeCallbacks(captureStopRunnable)
         captureStopPending.set(false)
         visualizerFailedUntilStop = false
@@ -401,6 +406,7 @@ class RadioWaveView @JvmOverloads constructor(
 
     private fun syncRenderingVisibility() {
         val visible = isRenderingVisible()
+        captureVisible = visible
         when (mode) {
             Mode.SIMULATED  -> {
                 removeCallbacks(simRunnable)
@@ -553,11 +559,6 @@ class RadioWaveView @JvmOverloads constructor(
         }
     }
 
-    private fun safePostInvalidate() {
-        if (!isRenderingVisible()) return
-        postInvalidate()
-    }
-
     private fun isRenderingVisible(): Boolean =
         android.animation.ValueAnimator.areAnimatorsEnabled() &&
             com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake &&
@@ -585,6 +586,7 @@ class RadioWaveView @JvmOverloads constructor(
     private fun releaseVisualizer() {
         val v = visualizer
         visualizer = null
+        activeAudioSessionId = Int.MIN_VALUE
         runCatching { v?.setDataCaptureListener(null, 0, false, false) }
         runCatching { v?.enabled = false }
         runCatching { v?.release() }
