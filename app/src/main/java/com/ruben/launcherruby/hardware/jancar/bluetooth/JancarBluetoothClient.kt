@@ -8,9 +8,11 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -40,7 +42,9 @@ import kotlinx.coroutines.withContext
  * (com/jancar/btservice/bluetooth/IBluetooth.java + IBluetoothCallback.java).
  */
 object JancarBluetoothClient {
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.oemBluetoothIpc)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
 
     data class BtSnapshot(
         val callStatus: Int = UNKNOWN_INT,
@@ -88,117 +92,129 @@ object JancarBluetoothClient {
     @Volatile private var bound = false
     @Volatile private var serviceBinder: IBinder? = null
     @Volatile private var listenerReady = false
+    @Volatile private var powerAwake = true
+    @Volatile private var powerRevision = 0L
     private val snapshotLock = Any()
     private var callbackGeneration = 0L
     private var callback: IBinder? = null
+    private var deathRecipient: IBinder.DeathRecipient? = null
     private var registrationJob: Job? = null
+    private var wakeProbe: Job? = null
     internal val isStartupReady: Boolean get() = synchronized(snapshotLock) { serviceBinder != null && listenerReady }
-    private var appContext: Context? = null
+    @Volatile private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
-        val current = serviceBinder
-        if (current != null) {
-            registerCallback(current)
-        } else appContext?.let { context ->
-            if (bound) runCatching { context.unbindService(connection) }
-            bound = false
-            start(context)
+        synchronized(snapshotLock) {
+            if (!powerAwake) return@synchronized
+            val current = serviceBinder?.takeIf { it.isBinderAlive }
+            if (current != null) registerCallback(current)
+            else appContext?.let { rebind(it, "rebind") }
         }
     }
 
 
     /** Binder de callback que el servicio OEM invoca con los eventos BT. Solo lee y registra. */
     private fun createCallback(owner: IBinder, generation: Long): IBinder = object : Binder() {
+        init {
+            attachInterface(null, CALLBACK_DESCRIPTOR)
+        }
+
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code == INTERFACE_TRANSACTION) {
                 reply?.writeString(CALLBACK_DESCRIPTOR)
                 return true
             }
-            return synchronized(snapshotLock) {
-                if (generation != callbackGeneration || serviceBinder !== owner) {
-                    reply?.writeNoException()
-                    return@synchronized true
-                }
-                if (code in CB_ON_CONNECT_STATUS until CB_ON_POWER_STATUS && _snapshot.value.powerOn == false) {
-                    data.enforceInterface(CALLBACK_DESCRIPTOR)
-                    reply?.writeNoException()
-                    return@synchronized true
-                }
-                when (code) {
-                    CB_ON_CONNECT_STATUS -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val status = data.readInt(); val addr = data.readString().orEmpty()
-                        val name = data.readString().orEmpty()
-                        update("onConnectStatus") { it.copy(connStatus = status, connDeviceName = name) }
-                        log("BT_CONNECT_STATUS status=$status namePresent=${name.isNotBlank()} addrPresent=${addr.isNotBlank()}")
-                        reply?.writeNoException(); true
+            return runCatching {
+                synchronized(snapshotLock) {
+                    if (!powerAwake || generation != callbackGeneration || serviceBinder !== owner) {
+                        reply?.writeNoException()
+                        return@runCatching true
                     }
-                    CB_ON_CALL_STATUS -> {
+                    if (code in CB_ON_CONNECT_STATUS until CB_ON_POWER_STATUS && _snapshot.value.powerOn == false) {
                         data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val status = data.readInt(); val number = data.readString().orEmpty()
-                        val contact = data.readString().orEmpty()
-                        update("onCallStatus") { it.copy(callStatus = status, callNumber = number, callName = contact) }
-                        log("BT_CALL_STATUS status=$status numberPresent=${number.isNotBlank()} namePresent=${contact.isNotBlank()}")
-                        reply?.writeNoException(); true
+                        reply?.writeNoException()
+                        return@runCatching true
                     }
-                    CB_ON_VOICE_CHANGE -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val type = data.readInt()
-                        update("onVoiceChange") { it }
-                        log("BT_VOICE_CHANGE type=$type")
-                        reply?.writeNoException(); true
-                    }
-                    CB_ON_A2DP_CONNECT_STATUS -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val type = data.readInt(); val stopped = data.readInt() != 0
-                        update("onA2DPConnectStatus") {
-                            when (type) {
-                                3, 4 -> it.copy(a2dpConnected = true)
-                                0, 1, 2 -> it.withClearedMusic(false)
-                                else -> it
+                    when (code) {
+                        CB_ON_CONNECT_STATUS -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val status = data.readInt(); val addr = data.readString().orEmpty()
+                            val name = data.readString().orEmpty()
+                            update("onConnectStatus") { it.copy(connStatus = status, connDeviceName = name) }
+                            log("BT_CONNECT_STATUS status=$status namePresent=${name.isNotBlank()} addrPresent=${addr.isNotBlank()}")
+                            reply?.writeNoException(); true
+                        }
+                        CB_ON_CALL_STATUS -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val status = data.readInt(); val number = data.readString().orEmpty()
+                            val contact = data.readString().orEmpty()
+                            update("onCallStatus") { it.copy(callStatus = status, callNumber = number, callName = contact) }
+                            log("BT_CALL_STATUS status=$status numberPresent=${number.isNotBlank()} namePresent=${contact.isNotBlank()}")
+                            reply?.writeNoException(); true
+                        }
+                        CB_ON_VOICE_CHANGE -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val type = data.readInt()
+                            update("onVoiceChange") { it }
+                            log("BT_VOICE_CHANGE type=$type")
+                            reply?.writeNoException(); true
+                        }
+                        CB_ON_A2DP_CONNECT_STATUS -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val type = data.readInt(); val stopped = data.readInt() != 0
+                            update("onA2DPConnectStatus") {
+                                when (type) {
+                                    3, 4 -> it.copy(a2dpConnected = true)
+                                    0, 1, 2 -> it.withClearedMusic(false)
+                                    else -> it
+                                }
                             }
+                            log("BT_A2DP_STATUS type=$type stopped=$stopped")
+                            reply?.writeNoException(); true
                         }
-                        log("BT_A2DP_STATUS type=$type stopped=$stopped")
-                        reply?.writeNoException(); true
-                    }
-                    CB_ON_MUSIC_ID3 -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val title = data.readString().orEmpty(); val artist = data.readString().orEmpty()
-                        val album = data.readString().orEmpty(); val duration = data.readLong()
-                        update("onBtMusicId3Info") {
-                            it.copy(
-                                musicTitle = title.trim(),
-                                musicArtist = artist.trim(),
-                                musicAlbum = album.trim(),
-                                musicDurationMs = duration
-                            )
+                        CB_ON_MUSIC_ID3 -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val title = data.readString().orEmpty(); val artist = data.readString().orEmpty()
+                            val album = data.readString().orEmpty(); val duration = data.readLong()
+                            update("onBtMusicId3Info") {
+                                it.copy(
+                                    musicTitle = title.trim(),
+                                    musicArtist = artist.trim(),
+                                    musicAlbum = album.trim(),
+                                    musicDurationMs = duration
+                                )
+                            }
+                            log("BT_MUSIC_ID3 titlePresent=${title.isNotBlank()} artistPresent=${artist.isNotBlank()} " +
+                                "albumPresent=${album.isNotBlank()} durationMs=$duration")
+                            reply?.writeNoException(); true
                         }
-                        log("BT_MUSIC_ID3 titlePresent=${title.isNotBlank()} artistPresent=${artist.isNotBlank()} " +
-                            "albumPresent=${album.isNotBlank()} durationMs=$duration")
-                        reply?.writeNoException(); true
+                        CB_ON_BATTERY -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val value = data.readInt()
+                            update("onBtBatteryValue") { it.copy(battery = value) }
+                            log("BT_BATTERY value=$value")
+                            reply?.writeNoException(); true
+                        }
+                        CB_ON_SIGNAL -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val value = data.readInt()
+                            update("onBtSignalValue") { it.copy(signal = value) }
+                            log("BT_SIGNAL value=$value")
+                            reply?.writeNoException(); true
+                        }
+                        CB_ON_POWER_STATUS -> {
+                            data.enforceInterface(CALLBACK_DESCRIPTOR)
+                            val on = data.readInt() != 0
+                            update("onPowerStatus") { if (on) it.copy(powerOn = true) else BtSnapshot(powerOn = false) }
+                            log("BT_POWER_STATUS on=$on")
+                            reply?.writeNoException(); true
+                        }
+                        else -> super.onTransact(code, data, reply, flags)
                     }
-                    CB_ON_BATTERY -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val value = data.readInt()
-                        update("onBtBatteryValue") { it.copy(battery = value) }
-                        log("BT_BATTERY value=$value")
-                        reply?.writeNoException(); true
-                    }
-                    CB_ON_SIGNAL -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val value = data.readInt()
-                        update("onBtSignalValue") { it.copy(signal = value) }
-                        log("BT_SIGNAL value=$value")
-                        reply?.writeNoException(); true
-                    }
-                    CB_ON_POWER_STATUS -> {
-                        data.enforceInterface(CALLBACK_DESCRIPTOR)
-                        val on = data.readInt() != 0
-                        update("onPowerStatus") { if (on) it.copy(powerOn = true) else BtSnapshot(powerOn = false) }
-                        log("BT_POWER_STATUS on=$on")
-                        reply?.writeNoException(); true
-                    }
-                    else -> super.onTransact(code, data, reply, flags)
                 }
+            }.getOrElse { error ->
+                log("BT_CALLBACK_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+                reply?.writeNoException()
+                true
             }
         }
     }
@@ -207,6 +223,8 @@ object JancarBluetoothClient {
         callbackGeneration++
         registrationJob?.cancel()
         registrationJob = null
+        deathRecipient?.let { recipient -> runCatching { serviceBinder?.unlinkToDeath(recipient, 0) } }
+        deathRecipient = null
         callback = null
         listenerReady = false
         serviceBinder = null
@@ -217,14 +235,35 @@ object JancarBluetoothClient {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             log("IBLUETOOTH_SERVICE_CONNECTED component=$name")
             synchronized(snapshotLock) {
+                if (!powerAwake) return
                 registrationJob?.cancel()
                 registrationJob = null
+                deathRecipient?.let { recipient -> runCatching { serviceBinder?.unlinkToDeath(recipient, 0) } }
                 listenerReady = false
                 serviceBinder = service
-                callback = createCallback(service, ++callbackGeneration)
+                val generation = ++callbackGeneration
+                callback = createCallback(service, generation)
+                val recipient = IBinder.DeathRecipient {
+                    synchronized(snapshotLock) {
+                        if (callbackGeneration != generation || serviceBinder !== service) return@DeathRecipient
+                        log("IBLUETOOTH_BINDER_DIED")
+                        clearConnection("binderDied")
+                        reconnect.schedule()
+                    }
+                }
+                deathRecipient = recipient
+                val linked = runCatching { service.linkToDeath(recipient, 0) }.onFailure { error ->
+                    log("IBLUETOOTH_LINK_DEATH_ERROR ${error.javaClass.simpleName}:${error.message}")
+                }.isSuccess
+                if (serviceBinder !== service || callbackGeneration != generation) return
+                if (!linked) {
+                    clearConnection("linkDeathFailed")
+                    reconnect.schedule()
+                    return
+                }
+                reconnect.cancelPending()
+                registerCallback(service)
             }
-            reconnect.connected()
-            registerCallback(service)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -236,8 +275,10 @@ object JancarBluetoothClient {
         override fun onBindingDied(name: ComponentName) {
             log("IBLUETOOTH_BINDING_DIED component=$name")
             clearConnection("bindingDied")
-            val context = appContext
-            bound = false
+            val context = synchronized(snapshotLock) {
+                bound = false
+                appContext
+            }
             context?.let { runCatching { it.unbindService(this) } }
             reconnect.schedule()
         }
@@ -245,16 +286,19 @@ object JancarBluetoothClient {
         override fun onNullBinding(name: ComponentName) {
             log("IBLUETOOTH_NULL_BINDING component=$name")
             clearConnection("nullBinding")
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
+            val context = synchronized(snapshotLock) {
+                bound = false
+                appContext
+            }
+            context?.let { runCatching { it.unbindService(this) } }
             reconnect.schedule()
         }
     }
 
-    fun start(context: Context) {
-        if (bound) return
+    fun start(context: Context) = synchronized(snapshotLock) {
         val contextApp = context.applicationContext
         appContext = contextApp
+        if (!powerAwake || bound) return@synchronized
         val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
         bound = runCatching {
             contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
@@ -265,20 +309,61 @@ object JancarBluetoothClient {
         if (!bound) reconnect.schedule()
     }
 
+    internal fun setPowerAwake(context: Context, awake: Boolean): Unit = synchronized(snapshotLock) {
+        if (powerAwake == awake) return@synchronized
+        powerAwake = awake
+        val revision = ++powerRevision
+        wakeProbe?.cancel()
+        wakeProbe = null
+        reconnect.setEnabled(awake)
+        if (!awake) {
+            registrationJob?.cancel()
+            registrationJob = null
+            update("powerSuspended") { it.clearedForServiceLoss() }
+            return@synchronized
+        }
+        reconnect.connected()
+        appContext ?: return@synchronized
+        val service = serviceBinder
+        if (service == null || !listenerReady) {
+            rebind(context.applicationContext, "powerResumedRebind")
+            return@synchronized
+        }
+        val generation = callbackGeneration
+        fun isCurrentWake() = powerAwake && powerRevision == revision &&
+            serviceBinder === service && callbackGeneration == generation
+        wakeProbe = scope.launch(wakeDispatcher) {
+            if (!synchronized(snapshotLock) { isCurrentWake() }) return@launch
+            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            synchronized(snapshotLock) {
+                if (!isCurrentWake()) return@launch
+                if (!alive) rebind(context.applicationContext, "powerResumedRebind")
+            }
+        }
+    }
+
+    private fun rebind(context: Context, event: String) {
+        val app = context.applicationContext
+        if (bound) runCatching { app.unbindService(connection) }
+        bound = false
+        clearConnection(event)
+        start(app)
+    }
+
     internal fun retryIfExhausted() {
         if (!isStartupReady) reconnect.retryIfExhausted()
     }
 
     private fun registerCallback(service: IBinder): Unit = synchronized(snapshotLock) {
-        if (serviceBinder !== service || registrationJob?.isActive == true) return
+        if (!powerAwake || serviceBinder !== service || registrationJob?.isActive == true) return
         val generation = callbackGeneration
         val listener = callback ?: return
         registrationJob = scope.launch {
             if (serviceBinder !== service) return@launch
-            val registered = registerListener(service, listener)
+            val registered = registerListener(service, listener, generation)
             withContext(DispatcherProvider.main) {
                 synchronized(snapshotLock) {
-                    if (!isActive || serviceBinder !== service || callbackGeneration != generation) return@withContext
+                    if (!isActive || !powerAwake || serviceBinder !== service || callbackGeneration != generation) return@withContext
                     listenerReady = registered
                     if (registered) reconnect.connected() else reconnect.schedule()
                 }
@@ -286,25 +371,25 @@ object JancarBluetoothClient {
         }
     }
 
-    private fun registerListener(service: IBinder, listener: IBinder): Boolean {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(IBLUETOOTH_DESCRIPTOR)
-            data.writeStrongBinder(listener)
-            if (!service.transact(TRANSACTION_REQUEST_LISTENER, data, reply, 0)) {
-                log("IBLUETOOTH_LISTENER_REJECTED")
-                return false
-            }
-            reply.readException()
-            log("IBLUETOOTH_LISTENER_REGISTERED")
-            return true
-        } catch (error: Exception) {
-            log("IBLUETOOTH_LISTENER_ERROR ${error.javaClass.simpleName}:${error.message}")
-            return false
-        } finally {
-            reply.recycle()
-            data.recycle()
+    private fun registerListener(service: IBinder, listener: IBinder, generation: Long): Boolean {
+        val accepted = service.transactParcel(
+            descriptor = IBLUETOOTH_DESCRIPTOR,
+            code = TRANSACTION_REQUEST_LISTENER,
+            onDeadObject = {
+                synchronized(snapshotLock) {
+                    if (serviceBinder === service && callbackGeneration == generation) {
+                        clearConnection("deadObject")
+                        reconnect.schedule()
+                    }
+                }
+            },
+            onError = { error -> log("IBLUETOOTH_LISTENER_ERROR ${error.javaClass.simpleName}:${error.message}") },
+            write = { it.writeStrongBinder(listener) },
+            read = { true }
+        )
+        return when (accepted) {
+            true -> { log("IBLUETOOTH_LISTENER_REGISTERED"); true }
+            else -> { log("IBLUETOOTH_LISTENER_REJECTED"); false }
         }
     }
 

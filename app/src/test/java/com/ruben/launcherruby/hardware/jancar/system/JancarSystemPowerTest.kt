@@ -12,6 +12,7 @@ import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectControl
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -31,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -151,6 +154,75 @@ class JancarSystemPowerTest {
         assertEquals(OemCaptureResult.REJECTED, capture.await())
         assertEquals(0, service.starts)
         assertEquals(0, service.stops)
+    }
+
+    @Test fun queuedStartExpiresBeforeItCanReachBinder() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val queued = queueBinderCalls()
+        val service = LogcatBinder()
+        client.start(context)
+        connection.onServiceConnected(component, service)
+        val capture = async { client.captureLogcat(0L, { "/slow.log" }) {} }
+        runCurrent()
+
+        advanceTimeBy(5_001L)
+        runCurrent()
+        assertEquals(OemCaptureResult.REJECTED, capture.await())
+
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(0, service.starts)
+        assertEquals(0, service.stops)
+    }
+
+    @Test fun cancelledQueuedStartCannotReachBinder() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val queued = queueBinderCalls()
+        val service = LogcatBinder()
+        client.start(context)
+        connection.onServiceConnected(component, service)
+        val capture = launch { client.captureLogcat(0L, { "/cancelled.log" }) {} }
+        runCurrent()
+
+        capture.cancel()
+        runCurrent()
+        assertTrue(capture.isCompleted)
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(0, service.starts)
+        assertEquals(0, service.stops)
+    }
+
+    @Test fun issuedStartWithLateReplyRetainsAdmissionAndStopsAfterAcceptance() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val queued = queueBinderCalls()
+        val service = LogcatBinder {
+            advanceTimeBy(5_001L)
+            runCurrent()
+            val other = async { client.captureLogcat(0L, { "/other.log" }) {} }
+            runCurrent()
+            assertEquals(OemCaptureResult.BUSY, other.getCompleted())
+        }
+        client.start(context)
+        connection.onServiceConnected(component, service)
+        val capture = async { client.captureLogcat(0L, { "/slow.log" }) {} }
+        runCurrent()
+
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        runCurrent()
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(OemCaptureResult.STOPPED, capture.await())
+        assertEquals(1, service.starts)
+        assertEquals(1, service.stops)
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.queueBinderCalls(): ArrayDeque<Runnable> {
+        val queued = ArrayDeque<Runnable>()
+        val dispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                queued.addLast(block)
+            }
+        }
+        setScope(CoroutineScope(backgroundScope.coroutineContext + dispatcher))
+        return queued
     }
 
     @Test fun cancelledLateStartStopsOnlyOnItsOriginalBinderAfterStr() = runTest {

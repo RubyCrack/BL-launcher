@@ -109,6 +109,9 @@ class BlackBirdApplication : Application() {
             JancarCarServiceClient.setPowerAwake(this, awake)
             JancarSystemClient.setPowerAwake(this, awake)
             JancarExternCanClient.setPowerAwake(awake)
+            JancarBluetoothClient.setPowerAwake(this, awake)
+            JancarRadioClient.setPowerAwake(this, awake)
+            JancarMediaSourceClient.setPowerAwake(this, awake)
             NotificationReceiver.onPowerChanged(awake)
             if (awake) retryDeferredClientsAfterOutage()
         }

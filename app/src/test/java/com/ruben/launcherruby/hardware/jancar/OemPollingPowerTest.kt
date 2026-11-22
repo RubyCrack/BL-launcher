@@ -35,6 +35,10 @@ class OemPollingPowerTest {
         val controller = JancarMediaConnectionController(backgroundScope, { true }, {}, { polls++ }, {})
         try {
             power.value = McuState()
+            val context = io.mockk.mockk<android.content.Context>()
+            io.mockk.every { context.applicationContext } returns context
+            io.mockk.every { context.bindService(any(), any(), any<Int>()) } returns true
+            controller.start(context)
             val connection = field(controller, "connection").get(controller) as ServiceConnection
             connection.onServiceConnected(ComponentName("test", "Media"), Binder())
             runCurrent()
@@ -78,15 +82,21 @@ class OemPollingPowerTest {
         val savedSource = source.value
         var reads = 0
         var seeks = 0
+        var metadataReads = 0
+        var sleepDuringFrequency = false
         val tuner = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 data.enforceInterface("com.jancar.services.radio.IRadio")
                 reply!!.writeNoException()
                 when (code) {
-                    4 -> { reads++; reply.writeInt(95_450) }
+                    4 -> {
+                        reads++
+                        if (sleepDuringFrequency) power.value = power.value.copy(powerAwake = false, powerRevision = 3L)
+                        reply.writeInt(95_450)
+                    }
                     8 -> seeks++
-                    6, 32 -> reply.writeInt(1)
-                    22 -> { data.readInt(); reply.writeString("Station") }
+                    6, 32 -> { metadataReads++; reply.writeInt(1) }
+                    22 -> { metadataReads++; data.readInt(); reply.writeString("Station") }
                     else -> error("Unexpected tuner transaction: $code")
                 }
                 return true
@@ -125,6 +135,12 @@ class OemPollingPowerTest {
             val inactiveReads = reads
             advanceTimeBy(60_000); runCurrent()
             assertEquals(inactiveReads, reads)
+
+            val metadataReadsBeforeSleep = metadataReads
+            sleepDuringFrequency = true
+            client.javaClass.getDeclaredMethod("readRadio").apply { isAccessible = true }.invoke(client)
+            assertEquals(inactiveReads + 1, reads)
+            assertEquals(metadataReadsBeforeSleep, metadataReads)
         } finally {
             (field(client, "pollJob").get(null) as? Job)?.cancel()
             field(client, "pollJob").set(null, null)

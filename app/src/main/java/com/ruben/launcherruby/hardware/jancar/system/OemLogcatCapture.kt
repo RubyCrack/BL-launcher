@@ -1,10 +1,13 @@
 package com.ruben.launcherruby.hardware.jancar.system
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,11 +31,20 @@ internal suspend fun captureOemLogcatFor(
         if (!start()) return OemCaptureResult.REJECTED
         var result = OemCaptureResult.STOP_FAILED
         try {
+            currentCoroutineContext().ensureActive()
             onStarted()
             delay(durationMs)
         } finally {
             withContext(NonCancellable) {
-                val stopping = stopScope.async { runCatching { stop() }.getOrDefault(OemCaptureResult.STOP_FAILED) }
+                val stopping = stopScope.async {
+                    try {
+                        stop()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        OemCaptureResult.STOP_FAILED
+                    }
+                }
                 pendingStop = stopping
                 result = withTimeoutOrNull(2_000L) { stopping.await() } ?: OemCaptureResult.STOP_FAILED
                 afterStop(result)

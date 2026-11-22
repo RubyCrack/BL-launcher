@@ -61,20 +61,41 @@ class OemLocalMusicIntegrationTest {
         } finally { f.close() }
     }
 
-    @Test fun binderLossAndReplacementRejectOldCallbacksAndRemovePreviousRegistration() = runBlocking {
+    @Test fun accSuspendAndResumeRetainsTheCurrentCallbackAndClearsOldMetadata() = runBlocking {
+        val f = fixture()
+        val context = instrumentation.targetContext
+        try {
+            val callback = f.binder.callback!!
+            f.media("Before sleep", null)
+            assertEquals("Before sleep", JancarMediaSourceClient.metadata.value.name)
+
+            onMain { JancarMediaSourceClient.setPowerAwake(context, false) }
+            f.media("During sleep", null)
+            assertEquals("", JancarMediaSourceClient.metadata.value.name)
+
+            onMain { JancarMediaSourceClient.setPowerAwake(context, true) }
+            f.media("After wake", null)
+            assertSame(callback, f.binder.callback)
+            assertEquals("After wake", JancarMediaSourceClient.metadata.value.name)
+        } finally {
+            onMain { JancarMediaSourceClient.setPowerAwake(context, true) }
+            f.close()
+        }
+    }
+
+    @Test fun binderLossAndReplacementRejectOldCallbacks() = runBlocking {
         val f = fixture()
         try {
             f.media("Old owner", pixels())
             val old = f.binder.callback!!
             onMain {
-                method(f.controller, "onBinderDied", IBinder::class.java).invoke(f.controller, f.binder)
+                f.binder.die()
                 (field(f.controller, "reconnect") as ServiceReconnectController).connected()
             }
             send(old, 2) { writeInt(0); writeInt(3); writeInt(1); writeInt(100) }
             assertEquals(-1, JancarMediaSourceClient.metadata.value.mediaType)
             val replacement = FakeMediaBinder()
             f.install(replacement)
-            assertEquals(1, f.binder.unregisters)
             f.source(0)
             send(old, 2) { writeInt(0); writeInt(3); writeInt(99); writeInt(100) }
             assertEquals(-1, JancarMediaSourceClient.metadata.value.mediaType)
@@ -180,7 +201,7 @@ class OemLocalMusicIntegrationTest {
         }
         fun close() = onMain {
             manager.liberar()
-            method(controller, "onBinderDied", IBinder::class.java).invoke(controller, field(controller, "binder"))
+            (field(controller, "binder") as? FakeMediaBinder)?.die()
             (field(controller, "reconnect") as ServiceReconnectController).connected()
             set(JancarMediaSourceClient, "registeredCallback", originalRegistration)
             (field(JancarMediaSourceClient, "_source") as MutableStateFlow<Int>).value = originalSource
@@ -191,10 +212,19 @@ class OemLocalMusicIntegrationTest {
     }
     private class FakeMediaBinder : Binder() {
         var callback: IBinder? = null
-        var unregisters = 0
+        private var recipient: IBinder.DeathRecipient? = null
+        override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) {
+            this.recipient = recipient
+        }
+        override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int): Boolean {
+            if (this.recipient !== recipient) return false
+            this.recipient = null
+            return true
+        }
+        fun die() { recipient?.binderDied() }
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             data.enforceInterface("com.jancar.services.media.IMedia")
-            when (code) { 5 -> callback = data.readStrongBinder(); 6 -> { data.readStrongBinder(); unregisters++ } }
+            when (code) { 5 -> callback = data.readStrongBinder(); 6 -> { if (data.readStrongBinder() === callback) callback = null } }
             reply!!.writeNoException()
             return true
         }

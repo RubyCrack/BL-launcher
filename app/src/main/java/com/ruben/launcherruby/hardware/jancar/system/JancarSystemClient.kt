@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.jancar.system
 
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.content.ComponentName
@@ -8,16 +9,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
-import android.os.Parcel
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Cliente para com.jancar.services.system.ISystem.
@@ -35,7 +41,7 @@ import kotlinx.coroutines.withContext
  */
 object JancarSystemClient {
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.oemSystemIpc)
 
     /** Paquete que el OEM resume al arrancar (getMemoryAppPackageName). null = sin leer aún. */
     private val _memoryAppPackage = MutableStateFlow<String?>(null)
@@ -52,11 +58,14 @@ object JancarSystemClient {
     @Volatile private var powerAwake = true
     private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
-        appContext?.let { context ->
-            if (bound) runCatching { context.unbindService(connection) }
+        val context = synchronized(bindingLock) {
+            if (!powerAwake) return@onMainThread
+            val ctx = appContext ?: return@onMainThread
+            if (bound) runCatching { ctx.unbindService(connection) }
             bound = false
-            start(context)
+            ctx
         }
+        start(context)
     }
 
 
@@ -106,26 +115,32 @@ object JancarSystemClient {
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_BINDING_DIED component=$name")
             clearConnection()
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
+            val context = synchronized(bindingLock) {
+                bound = false
+                appContext
+            }
+            context?.let { runCatching { it.unbindService(this) } }
             reconnect.schedule()
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("ISYSTEM_NULL_BINDING component=$name")
             clearConnection()
-            appContext?.let { context -> runCatching { context.unbindService(this) } }
-            bound = false
+            val context = synchronized(bindingLock) {
+                bound = false
+                appContext
+            }
+            context?.let { runCatching { it.unbindService(this) } }
             reconnect.schedule()
         }
     }
 
-    fun start(context: Context) {
+    fun start(context: Context) = synchronized(bindingLock) {
         val contextApp = context.applicationContext
         appContext = contextApp
-        if (!powerAwake) return
+        if (!powerAwake) return@synchronized
         if (bound) {
-            if (binder?.isBinderAlive != false) return
+            if (binder?.isBinderAlive != false) return@synchronized
             clearConnection()
             runCatching { contextApp.unbindService(connection) }
             bound = false
@@ -141,18 +156,21 @@ object JancarSystemClient {
     }
 
     internal fun setPowerAwake(context: Context, awake: Boolean) {
-        synchronized(bindingLock) {
+        val shouldBind = synchronized(bindingLock) {
             if (powerAwake == awake) return
             powerAwake = awake
+            reconnect.setEnabled(awake)
+            if (awake) {
+                reconnect.connected()
+                appContext != null
+            } else {
+                clearConnection()
+                if (bound) runCatching { context.applicationContext.unbindService(connection) }
+                bound = false
+                false
+            }
         }
-        reconnect.setEnabled(awake)
-        if (awake) {
-            if (appContext != null) start(context)
-        } else {
-            clearConnection()
-            if (bound) runCatching { context.applicationContext.unbindService(connection) }
-            bound = false
-        }
+        if (shouldBind) start(context)
     }
 
     /** Binder acceptance alone does not guarantee the OEM wrote a file. */
@@ -169,12 +187,7 @@ object JancarSystemClient {
             } ?: return@captureOemLogcatFor false
             val (service, generation) = connection
             val path = preparePath()
-            // Preserve an accepted START reply even when the caller closes during IPC.
-            val accepted = withContext(NonCancellable) {
-                scope.async {
-                    isCurrent(service, generation) && transactString(service, TRANSACTION_START_PRINT_LOGCAT, path)
-                }.await()
-            }
+            val accepted = startLogcat(service, generation, path)
             CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$path accepted=$accepted")
             if (accepted) startedConnection = connection
             accepted
@@ -188,6 +201,34 @@ object JancarSystemClient {
                 else -> OemCaptureResult.STOP_FAILED
             }
         }, onStarted = onStarted, afterStop = afterStop)
+    }
+
+    private suspend fun startLogcat(service: IBinder, generation: Long, path: String): Boolean {
+        val requester = currentCoroutineContext()
+        val deadline = SystemClock.elapsedRealtime() + START_LOGCAT_QUEUE_TIMEOUT_MS
+        val queued = AtomicBoolean(true)
+        val starting = scope.async {
+            isCurrent(service, generation) && requester.isActive && SystemClock.elapsedRealtime() < deadline &&
+                queued.compareAndSet(true, false) &&
+                transactString(service, TRANSACTION_START_PRINT_LOGCAT, path)
+        }
+
+        suspend fun settleStart(): Boolean {
+            if (queued.compareAndSet(true, false)) {
+                starting.cancel()
+                return false
+            }
+            // Once sent to Binder, keep the reply so the capture owner can pair START with STOP.
+            return withContext(NonCancellable) { starting.await() }
+        }
+
+        val reply = try {
+            withTimeoutOrNull(START_LOGCAT_QUEUE_TIMEOUT_MS) { starting.await() }
+        } catch (cancelled: CancellationException) {
+            if (!settleStart()) throw cancelled
+            true
+        }
+        return reply ?: settleStart()
     }
 
     private fun isCurrent(service: IBinder, generation: Long): Boolean = synchronized(bindingLock) {
@@ -228,47 +269,29 @@ object JancarSystemClient {
         withContext(DispatcherProvider.main) { callback() }
     }
 
-    private fun transactString(currentBinder: IBinder, code: Int, arg: String?): Boolean {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(SYSTEM_DESCRIPTOR)
-            if (arg != null) data.writeString(arg)
-            if (!currentBinder.transact(code, data, reply, 0)) return false
-            reply.readException()
-            true
-        } catch (error: Exception) {
-            CanBusDiagnosticLogger.log("ISYSTEM_TRANSACT_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
-            false
-        } finally {
-            reply.recycle()
-            data.recycle()
-        }
-    }
+    private fun transactString(currentBinder: IBinder, code: Int, arg: String?): Boolean =
+        currentBinder.transactParcel(
+            descriptor = SYSTEM_DESCRIPTOR,
+            code = code,
+            onError = { error -> CanBusDiagnosticLogger.log("ISYSTEM_TRANSACT_ERROR code=$code ${error.javaClass.simpleName}:${error.message}") },
+            write = { data -> if (arg != null) data.writeString(arg) },
+            read = { true }
+        ) == true
 
-    private fun readMemoryAppPackage(currentBinder: IBinder?): String? {
-        currentBinder ?: return null
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(SYSTEM_DESCRIPTOR)
-            if (!currentBinder.transact(TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME, data, reply, 0)) return null
-            reply.readException()
-            reply.readString()
-        } catch (error: Exception) {
-            CanBusDiagnosticLogger.log("ISYSTEM_READ_MEMORY_APP_ERROR ${error.javaClass.simpleName}:${error.message}")
-            null
-        } finally {
-            reply.recycle()
-            data.recycle()
-        }
-    }
+    private fun readMemoryAppPackage(currentBinder: IBinder?): String? =
+        currentBinder?.transactParcel(
+            descriptor = SYSTEM_DESCRIPTOR,
+            code = TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME,
+            onError = { error -> CanBusDiagnosticLogger.log("ISYSTEM_READ_MEMORY_APP_ERROR ${error.javaClass.simpleName}:${error.message}") },
+            read = { it.readString() }
+        )
 
     private const val SERVICE_PACKAGE = "com.jancar.services"
     private const val SERVICE_ACTION = "com.jancar.services.action.system"
     private const val SYSTEM_DESCRIPTOR = "com.jancar.services.system.ISystem"
 
     // Transacciones ISystem (verificadas en el stub decompilado, MUSICA export).
+    private const val START_LOGCAT_QUEUE_TIMEOUT_MS = 5_000L
     private const val TRANSACTION_START_PRINT_LOGCAT = 7
     private const val TRANSACTION_STOP_PRINT_LOGCAT = 8
     private const val TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME = 19

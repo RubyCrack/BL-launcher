@@ -39,8 +39,16 @@ class OemLogcatCaptureTest {
         lateinit var startReply: Continuation<Boolean>
         var startReplied = false
         var stops = 0
+        var startedNotified = false
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-            capture(60_000L, { suspendCoroutine { startReply = it } }, { stops++; true })
+            val stopScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+            captureOemLogcatFor(
+                stopScope = stopScope,
+                durationMs = 60_000L,
+                start = { suspendCoroutine { startReply = it } },
+                stop = { stops++; OemCaptureResult.STOPPED },
+                onStarted = { startedNotified = true }
+            )
         }
         try {
             job.cancel()
@@ -51,6 +59,7 @@ class OemLogcatCaptureTest {
             startReplied = true
             job.join()
             assertEquals(1, stops)
+            assertFalse(startedNotified)
         } finally {
             if (!startReplied) startReply.resume(false)
             job.cancelAndJoin()

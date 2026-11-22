@@ -61,9 +61,7 @@ class McuPowerLifecycleTest {
         val wasRequested = requested.getBoolean(application)
         val owners = listOf(requireNotNull(field(JancarMediaSourceClient, "connectionController").get(JancarMediaSourceClient)),
             JancarRadioClient, JancarBluetoothClient, JancarSystemClient)
-        val mediaGate = requireNotNull(field(owners.first(), "gate").get(owners.first()))
-        assumeFalse("Do not replace a real OEM connection", field(mediaGate, "bindingClaimed").getBoolean(mediaGate) ||
-            owners.drop(1).any { field(it, "bound").getBoolean(it) })
+        assumeFalse("Do not replace a real OEM connection", owners.any { field(it, "bound").getBoolean(it) })
         val saved = owners.map { owner -> Triple(owner, field(owner, "reconnect"), field(owner, "reconnect").get(owner)) }
         val pending = owners.map { ArrayDeque<Runnable>() }
         try {

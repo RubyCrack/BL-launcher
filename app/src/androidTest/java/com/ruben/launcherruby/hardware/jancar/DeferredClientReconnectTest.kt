@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Binder
+import android.os.DeadObjectException
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
@@ -42,7 +43,7 @@ class DeferredClientReconnectTest {
     }
 
     private inner class FakeServiceContext(val type: String, val bindFailures: Int = 1,
-        val callbackFailures: Int = 0) : ContextWrapper(instrumentation.targetContext) {
+        val callbackFailures: Int = 0, val failFirstCallbackAsDead: Boolean = false) : ContextWrapper(instrumentation.targetContext) {
         val attempts = AtomicInteger()
         val registrations = AtomicInteger()
         lateinit var connection: ServiceConnection
@@ -51,7 +52,10 @@ class DeferredClientReconnectTest {
         private val service = object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 if (type == "radio") return false
-                if (type == "bluetooth" && code == 38 && registrations.incrementAndGet() <= callbackFailures) return false
+                if (type == "bluetooth" && code == 38 && registrations.incrementAndGet() <= callbackFailures) {
+                    if (failFirstCallbackAsDead) throw DeadObjectException()
+                    return false
+                }
                 reply?.writeNoException()
                 if (type == "system") reply?.writeString(null)
                 return true
@@ -134,21 +138,29 @@ class DeferredClientReconnectTest {
         } finally { scope.cancel() }
     }
 
-    @Test fun bluetoothRetriesRejectedListenerWithoutRebindingTheService() {
+    @Test fun bluetoothRetriesRejectedListenerWithoutRebindingTheService() =
+        assertBluetoothRecoversRegistration(failAsDead = false)
+
+    @Test fun bluetoothRebindsAfterDeadObjectWithoutAPlatformDisconnect() =
+        assertBluetoothRecoversRegistration(failAsDead = true)
+
+    private fun assertBluetoothRecoversRegistration(failAsDead: Boolean) {
         val client = JancarBluetoothClient
         fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
         assumeFalse("Do not replace a real OEM connection", field("bound").getBoolean(client))
-        val saved = listOf("bound", "serviceBinder", "appContext", "listenerReady")
+        val saved = listOf("bound", "serviceBinder", "appContext", "listenerReady",
+            "deathRecipient", "callback", "registrationJob", "callbackGeneration")
             .associate { name -> field(name).let { it to it.get(client) } }
         val reconnect = field("reconnect").get(client) as ServiceReconnectController
-        val context = FakeServiceContext("bluetooth", bindFailures = 0, callbackFailures = 1)
+        val context = FakeServiceContext("bluetooth", bindFailures = 0, callbackFailures = 1,
+            failFirstCallbackAsDead = failAsDead)
         try {
             main { reconnect.connected(); client.start(context) }
             await { context.registrations.get() == 1 }
             assertFalse(client.isStartupReady)
             await { client.isStartupReady }
             assertEquals(2, context.registrations.get())
-            assertEquals(1, context.attempts.get())
+            assertEquals(if (failAsDead) 2 else 1, context.attempts.get())
         } finally {
             main { reconnect.connected(); saved.forEach { (field, value) -> field.set(client, value) } }
         }

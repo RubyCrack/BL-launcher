@@ -59,4 +59,15 @@ class JancarMediaSourceClientTest {
         assertEquals("BT_MUSIC", MediaSourceCatalog.sourceName(7))
         assertEquals("UNKNOWN", MediaSourceCatalog.sourceName(99))
     }
+
+    @Test fun metadataSnapshotUsesContentEqualityForArtPixels() {
+        val first = JancarMediaSourceClient.MediaMetadataSnapshot(
+            mediaType = 7, name = "Track", artPixels = byteArrayOf(1, 2, 3)
+        )
+        val second = JancarMediaSourceClient.MediaMetadataSnapshot(
+            mediaType = 7, name = "Track", artPixels = byteArrayOf(1, 2, 3)
+        )
+        assertEquals(first, second)
+        assertEquals(first.hashCode(), second.hashCode())
+    }
 }
