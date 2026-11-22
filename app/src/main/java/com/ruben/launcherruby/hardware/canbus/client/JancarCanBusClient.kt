@@ -6,6 +6,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.*
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfigReader
 import com.ruben.launcherruby.hardware.canbus.connection.JancarCanBusConnectionController
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import android.content.Context
 import android.os.Binder
 import android.os.IBinder
@@ -69,6 +70,8 @@ object JancarCanBusClient {
         // Observed value continuity only; an unchanged value can be a genuine new sample.
         val fuelValueChangedAtMs: Long = 0L,
         val repeatedFuelCallbacks: Int = 0,
+        val lastRangeAtMs: Long = 0L,
+        val rangePowerRevision: Long? = null,
         val lastSpeedAtMs: Long = 0L,
         val lastRpmAtMs: Long = 0L,
         val lastCoolantAtMs: Long = 0L,
@@ -137,7 +140,7 @@ object JancarCanBusClient {
 
     // Scope process-scoped, diseñado para vivir con la aplicación y manejar reconexiones.
     // Solo lanza coroutines de corta duración (captureSnapshot), por lo que no hay riesgo de leak.
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.canBusIpc)
     private val _state = MutableStateFlow(NativeCanState())
     val state: StateFlow<NativeCanState> = _state.asStateFlow()
     private val callbackCounts = ConcurrentHashMap<String, CanCallbackCounter>()
@@ -149,6 +152,8 @@ object JancarCanBusClient {
     private val unsupportedLogGates = ConcurrentHashMap<String, ChangedOrHeartbeatGate>()
     private val dashboardDiagnostics = AtomicReference(DashboardDiagnosticData())
     private val alarmResourceCache = ConcurrentHashMap<Int, String>()
+    @Volatile
+    private var cachedCanResources: android.content.res.Resources? = null
     private val lastAlarmDiagnostic = AtomicReference<String?>(null)
     @Volatile
     private var hvacSetpointCalibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
@@ -169,32 +174,37 @@ object JancarCanBusClient {
 
             return runCatching {
                 var handled = true
-                connectionController.runIfCurrent(generation) {
-                    data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
-                    when (code) {
-                        CALLBACK_HVAC -> logParcelable("HVAC", data, ::readHvac)
-                        CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
-                        CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
-                        CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
-                        CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
-                        CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data) {
-                            readDashboard(it, isCallback = true)
+                if (code == CALLBACK_ALARM) {
+                    val active = connectionController.activeConnection()
+                    if (active != null && active.second == generation) {
+                        data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
+                        val counter = countCallback("ALARM")
+                        if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data, counter)
+                    }
+                } else {
+                    connectionController.runIfCurrent(generation) {
+                        data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
+                        when (code) {
+                            CALLBACK_HVAC -> logParcelable("HVAC", data, ::readHvac)
+                            CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
+                            CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
+                            CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
+                            CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
+                            CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data) {
+                                readDashboard(it, isCallback = true)
+                            }
+                            CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
+                            CALLBACK_DTC -> logUnsupportedCallback("DTC", data)
+                            CALLBACK_BACK_VIEW -> logUnsupportedCallback("BACK_VIEW", data)
+                            CALLBACK_RIGHT_VIEW -> logUnsupportedCallback("RIGHT_VIEW", data)
+                            CALLBACK_PANORAMIC -> logUnsupportedCallback("PANORAMIC", data)
+                            CALLBACK_PARKING_ASSIST -> logUnsupportedCallback("PARKING_ASSIST", data)
+                            CALLBACK_AUDIO -> logUnsupportedCallback("AUDIO", data)
+                            CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
+                            CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
+                            CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
+                            else -> handled = super.onTransact(code, data, reply, flags)
                         }
-                        CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
-                        CALLBACK_DTC -> logUnsupportedCallback("DTC", data)
-                        CALLBACK_BACK_VIEW -> logUnsupportedCallback("BACK_VIEW", data)
-                        CALLBACK_RIGHT_VIEW -> logUnsupportedCallback("RIGHT_VIEW", data)
-                        CALLBACK_PANORAMIC -> logUnsupportedCallback("PANORAMIC", data)
-                        CALLBACK_PARKING_ASSIST -> logUnsupportedCallback("PARKING_ASSIST", data)
-                        CALLBACK_AUDIO -> logUnsupportedCallback("AUDIO", data)
-                        CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
-                        CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
-                        CALLBACK_ALARM -> {
-                            val counter = countCallback("ALARM")
-                            if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data, counter)
-                        }
-                        CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
-                        else -> handled = super.onTransact(code, data, reply, flags)
                     }
                 }
                 reply?.writeNoException()
@@ -214,7 +224,8 @@ object JancarCanBusClient {
         onBinderReady = ::onBinderReady,
         onConnectionChanged = ::publishConnection,
         onDiagnostic = CanBusDiagnosticLogger::log,
-        wakeContext = DispatcherProvider.io.limitedParallelism(1)
+        wakeContext = DispatcherProvider.io.limitedParallelism(1),
+        onBinderResumed = ::readInitialState
     )
 
     private fun onBinderReady(binder: IBinder, generation: Long) {
@@ -319,12 +330,16 @@ object JancarCanBusClient {
         CanBusDiagnosticLogger.log("LISTENER_REGISTERED")
     }
 
-    private fun readInitialState(binder: IBinder, generation: Long) {
-        readGetter(binder, generation, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)
-        readGetter(binder, generation, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
-        readGetter(binder, generation, "STEER", TRANSACTION_GET_STEER, ::readSteer)
-        readGetter(binder, generation, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
-        readGetter(binder, generation, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
+    private fun readInitialState(
+        binder: IBinder,
+        generation: Long,
+        powerRevision: Long = connectionController.powerRevision
+    ) {
+        readGetter(binder, generation, powerRevision, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)
+        readGetter(binder, generation, powerRevision, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
+        readGetter(binder, generation, powerRevision, "STEER", TRANSACTION_GET_STEER, ::readSteer)
+        readGetter(binder, generation, powerRevision, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
+        readGetter(binder, generation, powerRevision, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
             readDashboard(it, isCallback = false)
         }
     }
@@ -332,13 +347,14 @@ object JancarCanBusClient {
     private fun readGetter(
         binder: IBinder,
         generation: Long,
+        powerRevision: Long,
         name: String,
         code: Int,
         reader: (Parcel) -> Unit
     ) {
-        val powerRevision = connectionController.powerRevision
         runCatching {
-            if (!connectionController.runIfCurrent(generation) {}) return@runCatching
+            if (!connectionController.runIfCurrent(generation) {} ||
+                connectionController.powerRevision != powerRevision) return@runCatching
             val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: run {
                 CanBusDiagnosticLogger.log("INITIAL_${name}_UNSUPPORTED")
                 return@runCatching
@@ -465,6 +481,8 @@ object JancarCanBusClient {
         parcel.readInt() // throttle: unavailable for this PSA profile
 
         val now = SystemClock.elapsedRealtime()
+        val power = JancarMcuEventMonitor.state.value
+        val validRange = power.powerAwake && range in 0..MAX_RANGE_KM
         val coolantTelemetry = coolant.toTelemetryInt()
         val ambientTelemetry = ambient.toExteriorTemperatureInt()
         val observed = _state.updateAndGet {
@@ -472,22 +490,25 @@ object JancarCanBusClient {
                 (instFuel == it.instantFuelSample || (instFuel.isNaN() && it.instantFuelSample.isNaN()))
             it.copy(
                 connected = true,
-                rangeKm = range.validNonNegativeOr(it.rangeKm),
-                rpm = rpm.validNonNegativeOr(it.rpm),
-                speed = speed.validNonNegativeOr(it.speed),
-                lastSpeedAtMs = if (speed >= 0) now else it.lastSpeedAtMs,
-                lastRpmAtMs = if (rpm >= 0) now else it.lastRpmAtMs,
+                rangeKm = if (validRange) range else it.rangeKm,
+                lastRangeAtMs = if (validRange) now else it.lastRangeAtMs,
+                rangePowerRevision = if (validRange) power.powerRevision else it.rangePowerRevision,
+                // Getters return cached OEM DashboardInfo and must never stamp live drive freshness.
+                rpm = if (isCallback) rpm.validNonNegativeOr(it.rpm) else it.rpm,
+                speed = if (isCallback) speed.validNonNegativeOr(it.speed) else it.speed,
+                lastSpeedAtMs = if (isCallback && speed >= 0) now else it.lastSpeedAtMs,
+                lastRpmAtMs = if (isCallback && rpm >= 0) now else it.lastRpmAtMs,
                 lastCoolantAtMs = if (coolantTelemetry != UNKNOWN_INT) now else it.lastCoolantAtMs,
                 coolantTemp = coolantTelemetry.knownOr(it.coolantTemp),
                 ambientTemp = ambientTelemetry.knownOr(it.ambientTemp),
                 lastAmbientAtMs = if (ambientTelemetry != UNKNOWN_INT) now else it.lastAmbientAtMs,
-                lastDashboardAtMs = now,
+                lastDashboardAtMs = if (isCallback) now else it.lastDashboardAtMs,
                 instantFuelSample = if (isCallback) instFuel else it.instantFuelSample,
                 lastFuelSampleAtMs = if (isCallback) now else it.lastFuelSampleAtMs,
                 fuelValueChangedAtMs = if (isCallback && !repeatedFuel) now else it.fuelValueChangedAtMs,
                 repeatedFuelCallbacks = if (!isCallback) it.repeatedFuelCallbacks else if (repeatedFuel)
                     (it.repeatedFuelCallbacks.toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 0,
-                lastEvent = "dashboard"
+                lastEvent = if (isCallback) "dashboard" else it.lastEvent
             )
         }
 
@@ -573,14 +594,13 @@ object JancarCanBusClient {
         )
 
     private fun publishConnection(connected: Boolean, event: String) {
-        _state.update { if (event == "power_suspended") NativeCanState(fuelUnit = it.fuelUnit, lastEvent = event) else it.copy(
-            connected = connected,
-            instantFuelSample = if (connected) it.instantFuelSample else Float.NaN,
-            lastFuelSampleAtMs = if (connected) it.lastFuelSampleAtMs else 0L,
-            fuelValueChangedAtMs = if (connected) it.fuelValueChangedAtMs else 0L,
-            repeatedFuelCallbacks = if (connected) it.repeatedFuelCallbacks else 0,
-            lastEvent = event
-        ) }
+        if (!connected && event == "power_suspended") {
+            dashboardDiagnostics.set(DashboardDiagnosticData())
+        }
+        _state.update {
+            if (!connected) NativeCanState(fuelUnit = it.fuelUnit, lastEvent = event)
+            else it.copy(connected = true, lastEvent = event)
+        }
     }
 
     private fun Float.toTelemetryInt(): Int =
@@ -597,8 +617,8 @@ object JancarCanBusClient {
     }
 
     private fun readSteer(parcel: Parcel) {
-        val eps = parcel.readInt()
-        parcel.readInt() // omega is not populated by RePsaProtocol
+        val eps = parcel.readRequiredInt()
+        parcel.readRequiredInt() // omega is not populated by RePsaProtocol
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             val diagnostic = "angleDeg=${quantizeSteeringAngle(eps).asDiagnosticLogValue()}"
             val decision = steerLogGate.evaluate(
@@ -615,9 +635,9 @@ object JancarCanBusClient {
     }
 
     private fun readLight(parcel: Parcel) {
-        val left = parcel.readInt()
-        val right = parcel.readInt()
-        val emergency = parcel.readInt()
+        val left = parcel.readRequiredInt()
+        val right = parcel.readRequiredInt()
+        val emergency = parcel.readRequiredInt()
         publishLight(left, right, emergency)
     }
 
@@ -633,11 +653,9 @@ object JancarCanBusClient {
     }
 
     private fun readRadar(parcel: Parcel) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) {
-            // Avanzar el parcel descartando los datos
-            for (i in 0 until 28) parcel.readInt()
-            parcel.readFloat()
-            return
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+        require(parcel.dataAvail() >= 28 * Int.SIZE_BYTES + Float.SIZE_BYTES) {
+            "truncated RadarInfo: ${parcel.dataAvail()} bytes"
         }
 
         val values = IntArray(28) { parcel.readInt() }
@@ -758,14 +776,23 @@ object JancarCanBusClient {
 
     private fun resolveAlarmResource(resourceId: Int): String {
         if (resourceId == 0) return "--"
-        return alarmResourceCache.getOrPut(resourceId) {
-            runCatching {
+        alarmResourceCache[resourceId]?.let { return it }
+        val resolved = runCatching {
+            val resources = cachedCanResources ?: run {
                 val context = requireNotNull(appContext) { "application context unavailable" }
-                context.packageManager.getResourcesForApplication(CAN_PACKAGE).getString(resourceId)
-            }.getOrElse { "0x${resourceId.toUInt().toString(16)}" }
-                .replace('\n', ' ')
-                .replace('\r', ' ')
+                context.packageManager.getResourcesForApplication(CAN_PACKAGE).also {
+                    cachedCanResources = it
+                }
+            }
+            resources.getString(resourceId).replace('\n', ' ').replace('\r', ' ')
+        }.getOrNull()
+        if (resolved != null) {
+            if (alarmResourceCache.size < MAX_ALARM_RESOURCE_CACHE) {
+                alarmResourceCache.putIfAbsent(resourceId, resolved)
+            }
+            return resolved
         }
+        return "0x${resourceId.toUInt().toString(16)}"
     }
 
     private fun logDecodeError(source: String, error: Throwable) {
@@ -862,13 +889,11 @@ object JancarCanBusClient {
     private const val BYTE_MASK = 0xFF
     private const val HEX_SHIFT = 4
     private const val HEX_MASK = 0x0F
+    internal const val MAX_RANGE_KM = 2_000
     private const val UNKNOWN_INT = Int.MIN_VALUE
-    private val UNKNOWN_FLOAT = Float.NaN
+    private const val MAX_ALARM_RESOURCE_CACHE = 256
     private val HEX_CHARS = "0123456789ABCDEF".toCharArray()
 }
-
-private fun Int.asLogValue(): String =
-    if (this == Int.MIN_VALUE) "--" else toString()
 
 private fun Parcel.readOptionalInt(): Int =
     if (dataAvail() >= Int.SIZE_BYTES) readInt() else Int.MIN_VALUE

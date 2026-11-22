@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
 import com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory
@@ -16,6 +17,8 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
@@ -48,6 +51,74 @@ class CarTelemetryPowerTest {
             advanceTimeBy(40); runCurrent()
             assertNull(f.manager.resolvedSpeedSnapshot())
             assertNull(f.manager.state.value.speedKmh)
+        }
+    }
+
+    @Test fun getterOnlyRangeExpiresAndClearsOnDisconnectWithoutPublishingMotion() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar()
+            val sample = NativeCanState(
+                connected = true, rangeKm = 450, lastRangeAtMs = 10_000L,
+                rangePowerRevision = f.power.value.powerRevision, speed = 90, rpm = 2_000
+            )
+            val native = nativeStateFlow()
+            val saved = native.value
+            try {
+                native.value = sample
+                f.manager.onNativeCanState(sample)
+                advanceTimeBy(40); runCurrent()
+                f.manager.onWatchdogTick(10_040L)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(450, f.manager.state.value.rangeKm)
+                assertTrue(f.manager.state.value.canTimedOut)
+                assertNull(f.manager.resolvedSpeedSnapshot())
+                assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.canRpm)
+
+                advanceTimeBy(10_000L); runCurrent()
+                val now = 10_000L + testScheduler.currentTime
+                f.manager.onWatchdogTick(now)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.rangeKm)
+
+                f.manager.onNativeCanState(sample.copy(lastRangeAtMs = now))
+                advanceTimeBy(40); runCurrent()
+                assertEquals(450, f.manager.state.value.rangeKm)
+                f.manager.onNativeCanState(sample.copy(connected = false))
+                advanceTimeBy(40); runCurrent()
+                assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.rangeKm)
+            } finally {
+                native.value = saved
+            }
+        }
+    }
+
+    @Test fun returningHomeKeepsTheGetterRangeAlreadyReadInTheCurrentPowerSession() = runTest {
+        Fixture(this).use { f ->
+            val native = nativeStateFlow()
+            val saved = native.value
+            try {
+                f.manager.registrar()
+                f.manager.desregistrar()
+                f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1L)
+                f.power.value = f.power.value.copy(powerAwake = true)
+                advanceTimeBy(100)
+                val wakeSample = NativeCanState(connected = true, rangeKm = 450,
+                    lastRangeAtMs = 10_100L, rangePowerRevision = 1L)
+                native.value = wakeSample
+                advanceTimeBy(500)
+                f.replaceScope()
+                f.manager.registrar()
+
+                assertEquals(450, f.manager.state.value.rangeKm)
+                assertNull(f.manager.resolvedSpeedSnapshot())
+
+                native.value = wakeSample.copy(rangePowerRevision = 0L)
+                f.manager.onWatchdogTick(10_600L)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.rangeKm)
+            } finally {
+                native.value = saved
+            }
         }
     }
 
@@ -176,6 +247,31 @@ class CarTelemetryPowerTest {
         }
     }
 
+    @Test fun emptyBroadcastAndDisconnectedFallbackDoNotClearTimeoutOrInjectCoolant() = runTest {
+        Fixture(this).use { f ->
+            val native = nativeStateFlow()
+            val originalNative = native.value
+            try {
+                f.manager.registrar(); runCurrent()
+                f.manager.onCarIntent(android.content.Intent("com.jancar.canbus.common"))
+                advanceTimeBy(40); runCurrent()
+                assertTrue(f.manager.state.value.canTimedOut)
+
+                native.value = NativeCanState(connected = false, coolantTemp = 92, lastCoolantAtMs = 10_000L)
+                f.manager.onWatchdogTick(10_500L)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.coolantTemp)
+            } finally {
+                native.value = originalNative
+            }
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun nativeStateFlow(): MutableStateFlow<NativeCanState> =
+        JancarCanBusClient.javaClass.getDeclaredField("_state")
+            .apply { isAccessible = true }.get(null) as MutableStateFlow<NativeCanState>
+
     private class Fixture(val test: TestScope) : AutoCloseable {
         private val context = RuntimeEnvironment.getApplication()
         private val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
@@ -197,7 +293,8 @@ class CarTelemetryPowerTest {
         }
         fun replaceScope() {
             (field("scope") as CoroutineScope).cancel()
-            set("scope", CoroutineScope(test.backgroundScope.coroutineContext + StandardTestDispatcher(test.testScheduler)))
+            val parent = test.backgroundScope.coroutineContext
+            set("scope", CoroutineScope(parent + SupervisorJob(parent[Job]) + StandardTestDispatcher(test.testScheduler)))
         }
         fun acceptSpeed(speed: Int) {
             val now = 10_000 + test.testScheduler.currentTime

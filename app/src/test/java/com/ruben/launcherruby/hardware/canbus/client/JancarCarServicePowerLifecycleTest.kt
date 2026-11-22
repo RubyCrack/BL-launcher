@@ -77,6 +77,42 @@ class JancarCarServicePowerLifecycleTest {
         }
     }
 
+    @Test fun deadObjectDuringSnapshotAbortsClearsBinderAndSchedulesReconnect() = runTest {
+        Fixture(backgroundScope).use { f ->
+            var readsOnDead = 0
+            val service = object : Binder() {
+                override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                    data.enforceInterface("com.jancar.services.car.ICar")
+                    if (code == 3 || code == 5) {
+                        reply!!.writeNoException()
+                        return true
+                    }
+                    readsOnDead++
+                    if (readsOnDead > 22) throw android.os.DeadObjectException("car died")
+                    reply!!.writeNoException()
+                    when (code) {
+                        1, 40, 53, 63, 66 -> reply.writeString("")
+                        9, 26 -> { data.readInt(); reply.writeFloat(12f) }
+                        else -> reply.writeInt(1)
+                    }
+                    return true
+                }
+            }
+            f.connect(service)
+            runCurrent()
+            val sampleAt = client.state.value.lastSampleAtMs
+            assertTrue(sampleAt > 0L)
+            val beforeDeadReads = readsOnDead
+            client.captureSnapshot()
+            runCurrent()
+            assertEquals(beforeDeadReads + 1, readsOnDead)
+            assertNull(field("binder").get(client))
+            assertFalse(client.state.value.connected)
+            assertEquals("dead_object", client.state.value.lastEvent)
+            assertEquals(0L, client.state.value.lastSampleAtMs)
+        }
+    }
+
     @Test fun replacementOnTheSameBinderRejectsAStaleWakeProbe() = runTest {
         Fixture(backgroundScope).use { f ->
             val service = CarBinder()

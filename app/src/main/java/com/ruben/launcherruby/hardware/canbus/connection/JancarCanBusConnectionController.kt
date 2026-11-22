@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -23,7 +24,8 @@ internal class JancarCanBusConnectionController(
     private val onBinderReady: (IBinder, Long) -> Unit,
     private val onConnectionChanged: (Boolean, String) -> Unit,
     private val onDiagnostic: (String) -> Unit,
-    private val wakeContext: CoroutineContext = EmptyCoroutineContext
+    private val wakeContext: CoroutineContext = EmptyCoroutineContext,
+    private val onBinderResumed: (IBinder, Long, Long) -> Unit = { _, _, _ -> }
 ) {
     private val gate = JancarCanBusConnectionGate()
     private val binderLock = Any()
@@ -129,9 +131,14 @@ internal class JancarCanBusConnectionController(
         wakeProbe = scope.launch(wakeContext) {
             if (!synchronized(binderLock) { isCurrentWake() }) return@launch
             val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
-            synchronized(binderLock) {
+            val resumed = synchronized(binderLock) {
                 if (!isCurrentWake()) return@launch
                 if (alive) onConnectionChanged(true, "power_resumed") else rebind()
+                alive
+            }
+            if (resumed) withContext(scope.coroutineContext.minusKey(Job)) {
+                if (!synchronized(binderLock) { isCurrentWake() }) return@withContext
+                runCatching { onBinderResumed(service, token, revision) }
             }
         }
     }

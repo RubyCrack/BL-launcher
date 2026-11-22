@@ -69,4 +69,25 @@ class AverageConsumptionHistoryTest {
             assertEquals(6f, restored.reading!!.litersPer100Km, 0.001f)
         } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
     }
+
+    @Test fun pausePreventsIntegratingAcrossBriefAccOffGap() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit()
+        val sample = InstantConsumptionReading(8f, ConsumptionSource.RAISE_PSA)
+        try {
+            val history = AverageConsumptionHistory(context)
+            history.update(1_000, 10_000, sample, 60.0)
+            history.update(2_000, 11_000, sample, 60.0)
+            assertEquals(8f, history.reading!!.litersPer100Km, 0.001f)
+            val oldEpoch = history.sampleEpoch
+            history.pause()
+            assertEquals(0L, history.readingElapsedMs)
+            history.update(2_500, 11_500, sample, 60.0, oldEpoch)
+            history.update(3_000, 12_000, sample, 100.0)
+            assertTrue(history.reading!!.historical)
+            history.update(4_000, 13_000, sample, 100.0)
+            assertEquals(4_000L, history.readingElapsedMs)
+        } finally { prefs.edit().remove(Prefs.Key.FUEL_AVERAGE_HISTORY).commit() }
+    }
 }

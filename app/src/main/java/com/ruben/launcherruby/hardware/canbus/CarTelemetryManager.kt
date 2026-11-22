@@ -141,26 +141,46 @@ class CarTelemetryManager(
     }
     private var averageSampleJob: Job? = null
 
-    fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long): Unit = synchronized(stateLock) {
-        if (powerSuspended) return
-        if (averageSampleJob?.isActive == true) return
-        val instant = resolvedInstantConsumption(nowMs).reading
-        val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
-            ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
-        averageSampleJob = scope.launch(DispatcherProvider.io) {
-            averageHistory.update(nowMs, System.currentTimeMillis(), instant, speed)
+    fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long) {
+        val resolution = synchronized(stateLock) {
+            if (powerSuspended) return
+            if (averageSampleJob?.isActive == true) return
+            val instant = resolveInstantConsumptionLocked(nowMs)
+            val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
+                ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
+            val epoch = averageHistory.sampleEpoch
+            averageSampleJob = scope.launch(DispatcherProvider.io) {
+                averageHistory.update(nowMs, System.currentTimeMillis(), instant.reading, speed, epoch)
+            }
+            return@synchronized instant
         }
+        logConsumptionResolutionIfNeeded(resolution, nowMs)
     }
 
     private val consumptionLogGate = ChangedOrHeartbeatGate(10_000L)
 
     /** Direct Raise PSA units, still pending physical validation. */
     fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionResolution {
-        val source = telemetrySource
-        val result = InstantConsumptionPolicy.resolve(
+        val result = synchronized(stateLock) { resolveInstantConsumptionLocked(nowMs) }
+        logConsumptionResolutionIfNeeded(result, nowMs)
+        return result
+    }
+
+    private fun resolveInstantConsumptionLocked(nowMs: Long): InstantConsumptionResolution {
+        refreshTelemetrySourceIfStale()
+        val source = cachedTelemetrySource
+        val can = JancarCanBusClient.state.value
+        val gatedCan = if (can.lastFuelSampleAtMs in 1L until minimumSampleAtMs) {
+            can.copy(lastFuelSampleAtMs = 0L, instantFuelSample = Float.NaN)
+        } else can
+        return InstantConsumptionPolicy.resolve(
             nowMs,
-            source == SOURCE_AUTO || source == SOURCE_AUTOAI, JancarCanBusClient.state.value
+            !powerSuspended && (source == SOURCE_AUTO || source == SOURCE_AUTOAI),
+            gatedCan
         )
+    }
+
+    private fun logConsumptionResolutionIfNeeded(result: InstantConsumptionResolution, nowMs: Long) {
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             val signature = result.toDiagnosticLog()
             val decision = consumptionLogGate.evaluate("${CanBusDiagnosticLogger.activeSessionToken} $signature", nowMs)
@@ -169,7 +189,6 @@ class CarTelemetryManager(
                     "consumptionUnit=L/100km suppressed=${decision.suppressed}"
             )
         } else consumptionLogGate.reset()
-        return result
     }
 
     // FIX-MODO-BUSQUEDA: activable en campo sin recompilar via:
@@ -321,6 +340,7 @@ class CarTelemetryManager(
         if (telemetrySource != SOURCE_AUTO) return
         val now = elapsedRealtime()
         val extras = IntentCanTelemetryExtras(intent)
+        if (!CanBroadcastTelemetryReducer.hasCarInfoSignal(extras)) return
         val speed = CanBroadcastTelemetryReducer.speedSample(extras)
         val rpm = CanBroadcastTelemetryReducer.rpmSample(extras)
         updateState { old ->
@@ -338,6 +358,7 @@ class CarTelemetryManager(
         if (telemetrySource != SOURCE_AUTO) return
         val now = elapsedRealtime()
         val extras = IntentCanTelemetryExtras(intent)
+        if (!CanBroadcastTelemetryReducer.hasHvacSignal(extras)) return
         updateState { old ->
             if (now < minimumSampleAtMs || cachedTelemetrySource != SOURCE_AUTO) return@updateState old
             lastCanEventMs = now
@@ -396,6 +417,7 @@ class CarTelemetryManager(
 
     private fun clearTelemetryState() = synchronized(stateLock) {
         minimumSampleAtMs = elapsedRealtime()
+        averageHistory.pause()
         telemetrySourceRevision++
         lastCanEventMs = 0L
         lastCanSpeedEventMs = 0L
@@ -429,11 +451,14 @@ class CarTelemetryManager(
         }
     }
 
-    private fun applyTelemetryTimeouts(state: CarState, nowMs: Long): CarState = run {
+    private fun applyTelemetryTimeouts(
+        state: CarState,
+        nowMs: Long,
+        native: JancarCanBusClient.NativeCanState = JancarCanBusClient.state.value
+    ): CarState {
         val source = cachedTelemetrySource
-        val native = JancarCanBusClient.state.value
         val icar = JancarCarServiceClient.state.value
-        CarTelemetryStateReducer.applyTimeouts(
+        val reduced = CarTelemetryStateReducer.applyTimeouts(
             state = state,
             source = source,
             nowMs = nowMs,
@@ -445,11 +470,17 @@ class CarTelemetryManager(
             timeoutMs = SOURCE_TIMEOUT_MS,
             fallbacks = FallbackSensors(
                 canCoolant = native.coolantTemp,
-                canCoolantAtMs = native.lastCoolantAtMs,
+                canCoolantAtMs = if (native.connected && native.lastCoolantAtMs >= minimumSampleAtMs) native.lastCoolantAtMs else 0L,
                 icarBattery = icar.batteryVoltage,
-                icarBatteryAtMs = icar.lastBatteryAtMs
+                icarBatteryAtMs = if (icar.connected && icar.lastBatteryAtMs >= minimumSampleAtMs) icar.lastBatteryAtMs else 0L
             )
         )
+        val power = JancarMcuEventMonitor.state.value
+        val range = if ((source == SOURCE_AUTO || source == SOURCE_AUTOAI) && native.connected &&
+            power.powerAwake && native.rangePowerRevision == power.powerRevision &&
+            CarTelemetryStateReducer.isFreshSample(native.lastRangeAtMs, nowMs, SOURCE_TIMEOUT_MS)
+        ) NativeCanTelemetryReducer.rangeKm(native) else UNKNOWN_INT
+        return if (reduced.rangeKm == range) reduced else reduced.copy(rangeKm = range)
     }
 
     fun desregistrar() {
@@ -486,7 +517,9 @@ class CarTelemetryManager(
             val now = elapsedRealtime()
             nativeCanRecoveryPolicy.observeConnection(nativeState.connected, now)
             if (!nativeState.connected || nativeState.lastDashboardAtMs < minimumSampleAtMs ||
-                !CarTelemetryStateReducer.isFreshSample(nativeState.lastDashboardAtMs, now, SOURCE_TIMEOUT_MS)) return@updateState old
+                !CarTelemetryStateReducer.isFreshSample(nativeState.lastDashboardAtMs, now, SOURCE_TIMEOUT_MS)) {
+                return@updateState applyTelemetryTimeouts(old, now, nativeState)
+            }
             val speedAccepted = acceptsDriveSample(nativeState.speed, nativeState.lastSpeedAtMs, lastCanSpeedEventMs, now)
             val rpmAccepted = acceptsDriveSample(nativeState.rpm, nativeState.lastRpmAtMs, lastCanRpmEventMs, now)
             val reduction = NativeCanTelemetryReducer.reduce(
@@ -494,13 +527,14 @@ class CarTelemetryManager(
                 nativeState,
                 acceptSpeed = speedAccepted,
                 acceptRpm = rpmAccepted,
-                acceptAmbient = CarTelemetryStateReducer.isFreshSample(nativeState.lastAmbientAtMs, now, SOURCE_TIMEOUT_MS)
-            ) ?: return@updateState old
+                acceptAmbient = nativeState.lastAmbientAtMs >= minimumSampleAtMs &&
+                    CarTelemetryStateReducer.isFreshSample(nativeState.lastAmbientAtMs, now, SOURCE_TIMEOUT_MS)
+            ) ?: return@updateState applyTelemetryTimeouts(old, now, nativeState)
             nativeCanRecoveryPolicy.observeUsefulData(nativeState.lastDashboardAtMs)
             lastCanEventMs = maxOf(lastCanEventMs, nativeState.lastDashboardAtMs)
             if (speedAccepted) lastCanSpeedEventMs = nativeState.lastSpeedAtMs
             if (rpmAccepted) lastCanRpmEventMs = nativeState.lastRpmAtMs
-            applyTelemetryTimeouts(reduction.state, now)
+            applyTelemetryTimeouts(reduction.state, now, nativeState)
         }
     }
 

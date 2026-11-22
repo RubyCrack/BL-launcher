@@ -17,6 +17,19 @@ internal object CanBroadcastTelemetryReducer {
     fun hasRpmSample(extras: CanTelemetryExtras): Boolean =
         rpmSample(extras) != null
 
+    fun hasCarInfoSignal(extras: CanTelemetryExtras): Boolean =
+        speedSample(extras) != null ||
+            rpmSample(extras) != null ||
+            extras.firstBoolean(HEADLIGHT_KEYS) != null ||
+            extras.firstBoolean(HIGH_BEAM_KEYS) != null ||
+            extras.firstBoolean(BRAKE_KEYS) != null ||
+            extras.firstBoolean(DOOR_KEYS) != null ||
+            outsideTemperature(extras) != null
+
+    fun hasHvacSignal(extras: CanTelemetryExtras): Boolean =
+        outsideTemperature(extras) != null ||
+            extras.firstFloat(DRIVER_TEMP_KEYS)?.let { it > HVAC_TEMP_UNKNOWN_THRESHOLD } == true
+
     fun speedSample(extras: CanTelemetryExtras): Int? = extras.firstDriveSample(SPEED_KEYS)
 
     fun rpmSample(extras: CanTelemetryExtras): Int? = extras.firstDriveSample(RPM_KEYS)

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.hardware.canbus.state
 
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
+import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.MAX_RANGE_KM
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState
 
 internal object NativeCanTelemetryReducer {
@@ -19,7 +20,7 @@ internal object NativeCanTelemetryReducer {
         val hasDriveData = sample.rpm != CarTelemetryManager.UNKNOWN_INT ||
             sample.speed != CarTelemetryManager.UNKNOWN_INT
         val hasAnyData = hasDriveData ||
-            sample.rangeKm != CarTelemetryManager.UNKNOWN_INT ||
+            sample.rangeKm in 0..MAX_RANGE_KM ||
             sample.ambientTemp != CarTelemetryManager.UNKNOWN_INT ||
             sample.coolantTemp != CarTelemetryManager.UNKNOWN_INT
         if (!hasAnyData) return null
@@ -37,7 +38,6 @@ internal object NativeCanTelemetryReducer {
             state = state.copy(
                 canRpm = sample.rpm.takeIf { acceptRpm } ?: state.canRpm,
                 canSpeed = sample.speed.takeIf { acceptSpeed } ?: state.canSpeed,
-                rangeKm = sample.rangeKm.takeIf { it in RANGE_KM_MIN..RANGE_KM_MAX } ?: state.rangeKm,
                 temperaturaExterior = exterior,
                 nativeAmbientAtMs = if (!acceptAmbient) 0L else if (ambient != null)
                     sample.lastAmbientAtMs else state.nativeAmbientAtMs,
@@ -50,6 +50,9 @@ internal object NativeCanTelemetryReducer {
             )
         )
     }
+
+    fun rangeKm(sample: NativeCanState): Int =
+        sample.rangeKm.takeIf { it in 0..MAX_RANGE_KM } ?: CarTelemetryManager.UNKNOWN_INT
 
     private fun buildLightMask(sample: NativeCanState, fallback: Int): Int {
         if (
@@ -67,6 +70,4 @@ internal object NativeCanTelemetryReducer {
 
     private const val EXTERIOR_TEMP_MIN_C = -45
     private const val EXTERIOR_TEMP_MAX_C = 65
-    private const val RANGE_KM_MIN = 0
-    private const val RANGE_KM_MAX = 2_000
 }

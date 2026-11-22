@@ -69,19 +69,21 @@ internal object IcarTelemetryReducer {
 
         val high = (rawValue and JANCAR_TEMP_HIGH_MASK) shr JANCAR_TEMP_HIGH_SHIFT
         val low = rawValue and JANCAR_TEMP_LOW_MASK
-        val celsiusRaw = if ((low and JANCAR_TEMP_UNIT_F_FLAG) == 0) {
-            high - JANCAR_TEMP_SIGN_BASE_C.toFloat()
-        } else {
-            val fahrenheit = high - JANCAR_TEMP_SIGN_BASE_F.toFloat()
-            (fahrenheit - FAHRENHEIT_FREEZING_POINT) * CELSIUS_NUMERATOR / CELSIUS_DENOMINATOR
-        }
         val hasHalfDegree = (low and JANCAR_TEMP_HALF_FLAG) != 0
-        val offset = if (hasHalfDegree) {
-            if (celsiusRaw < 0f) -JANCAR_TEMP_HALF_OFFSET else JANCAR_TEMP_HALF_OFFSET
+        val celsius = if ((low and JANCAR_TEMP_UNIT_F_FLAG) == 0) {
+            val base = high - JANCAR_TEMP_SIGN_BASE_C.toFloat()
+            val offset = if (hasHalfDegree) {
+                if (base < 0f) -JANCAR_TEMP_HALF_OFFSET else JANCAR_TEMP_HALF_OFFSET
+            } else 0f
+            base + offset
         } else {
-            0f
+            val baseF = high - JANCAR_TEMP_SIGN_BASE_F.toFloat()
+            val offsetF = if (hasHalfDegree) {
+                if (baseF < 0f) -JANCAR_TEMP_HALF_OFFSET else JANCAR_TEMP_HALF_OFFSET
+            } else 0f
+            (baseF + offsetF - FAHRENHEIT_FREEZING_POINT) * CELSIUS_NUMERATOR / CELSIUS_DENOMINATOR
         }
-        return (celsiusRaw + offset).roundToInt()
+        return celsius.roundToInt()
             .takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
     }
 

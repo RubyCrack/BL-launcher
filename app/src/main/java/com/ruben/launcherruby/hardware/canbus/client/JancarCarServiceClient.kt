@@ -7,6 +7,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.JancarStatusDiagnostic
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asBatteryVoltageLogValue
 import com.ruben.launcherruby.hardware.canbus.policy.BinderReconnectGate
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
+import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -65,11 +67,14 @@ object JancarCarServiceClient {
         val lastEvent: String = "idle"
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
+    private class BinderDeadException : RuntimeException()
+
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.carServiceIpc)
     @OptIn(ExperimentalCoroutinesApi::class)
     private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
     private val _state = MutableStateFlow(CarServiceState())
     val state: StateFlow<CarServiceState> = _state.asStateFlow()
+    private val snapshotInFlight = AtomicBoolean(false)
 
     @Volatile
     private var bound = false
@@ -151,14 +156,17 @@ object JancarCarServiceClient {
                 scheduleReconnect("setup_error")
                 return
             }
-            publishConnection(true, "service_connected")
+            synchronized(bindingLock) {
+                if (!powerAwake || binder !== service) return
+                publishConnection(true, "service_connected")
+                startPolling()
+            }
             scope.launch {
                 val callback = synchronized(bindingLock) {
                     carCallback.takeIf { powerAwake && binder === service }
                 } ?: return@launch
                 registerCarCallbacks(service, callback)
             }
-            startPolling()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -207,7 +215,7 @@ object JancarCarServiceClient {
                 if (binder !== service || !generation.consumeIfCurrent(currentGeneration)) return@DeathRecipient
                 binder = null
                 deathRecipient = null
-                carCallback = null
+                invalidateBinderLocked()
                 CanBusDiagnosticLogger.log("ICAR_BINDER_DIED")
                 publishConnection(false, "binder_died")
                 scheduleReconnect("binder_died")
@@ -245,6 +253,20 @@ object JancarCarServiceClient {
         carCallback = null
         callbacksRegistered = false
         callbackRegistrationMask = 0
+        metadataBinder = null
+        metadataReadAtMs = 0L
+        pollJob?.cancel()
+        pollJob = null
+    }
+
+    private fun handleDeadBinder(service: IBinder) {
+        synchronized(bindingLock) {
+            if (binder !== service) return
+            generation.invalidate()
+            invalidateBinderLocked()
+            publishConnection(false, "dead_object")
+            scheduleReconnect("dead_object")
+        }
     }
 
     internal fun setPowerAwake(context: Context, awake: Boolean): Unit = synchronized(bindingLock) {
@@ -316,7 +338,16 @@ object JancarCarServiceClient {
     }
 
     fun captureSnapshot() {
-        scope.launch { readSnapshot() }
+        scope.launch { runSnapshotIfIdle() }
+    }
+
+    private fun runSnapshotIfIdle() {
+        if (!snapshotInFlight.compareAndSet(false, true)) return
+        try {
+            readSnapshot()
+        } finally {
+            snapshotInFlight.set(false)
+        }
     }
 
     internal fun resetDiagnosticLogGate() {
@@ -324,8 +355,8 @@ object JancarCarServiceClient {
         sampleLogGate.reset()
     }
 
-    private fun startPolling() {
-        if (!powerAwake || pollJob?.isActive == true) return
+    private fun startPolling() = synchronized(bindingLock) {
+        if (!powerAwake || binder == null || pollJob?.isActive == true) return
         pollJob = scope.launch {
             var sampledBinder: IBinder? = null
             while (isActive) {
@@ -339,7 +370,7 @@ object JancarCarServiceClient {
                     val current = binder
                     if (current != null && (current !== sampledBinder || _state.subscriptionCount.value > 0 ||
                             CanBusDiagnosticLogger.isAcceptingEvents)) {
-                        readSnapshot()
+                        runSnapshotIfIdle()
                         sampledBinder = current
                     }
                 } catch (error: Exception) {
@@ -358,148 +389,164 @@ object JancarCarServiceClient {
         synchronized(stateLock) { pushedSignals.clear() }
         val readMetadata = metadataBinder !== currentBinder ||
             startedAtMs - metadataReadAtMs >= METADATA_INTERVAL_MS
-        val rpm = readRealTimeInfo(currentBinder, REALTIME_RPM).toTelemetryInt()
-        val speed = readRealTimeInfo(currentBinder, REALTIME_SPEED).toTelemetryInt()
-        // Only the getter uses -1 for absence; a pushed -1 degree angle is valid.
-        val steer = readRealTimeInfo(currentBinder, REALTIME_STEERING).takeUnless { it == -1f }.toSteeringInt()
-        val doorMask = readInt(currentBinder, TRANSACTION_GET_DOOR_STATUS_MASK)
-        val lightMask = readInt(currentBinder, TRANSACTION_GET_LIGHT_STATUS_MASK)
-        val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
-        val outsideTemp = readInt(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
-        val previous = _state.value
-        val carId = if (readMetadata) {
-            readInt(currentBinder, TRANSACTION_GET_CAR_ID)
-        } else previous.carId
-        val carModelConfig = if (readMetadata) {
-            readInt(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG)
-        } else previous.carModelConfig
-        val powerStatus = readInt(currentBinder, TRANSACTION_GET_POWER_STATUS)
-        val accOn = readBoolean(currentBinder, TRANSACTION_IS_ACC_ON)
-        val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
-        val ccdStatus = readInt(currentBinder, TRANSACTION_GET_CCD_STATUS)
-        val handbrakeStatus = readInt(currentBinder, TRANSACTION_GET_HANDBRAKE_STATUS)
-        // getExtraState(0) = tensión de batería. El MCU la emite como raw/100 V
-        // (CIS_V2.processExtraCarState); sentinel de desconocido = -1.0f. Camino MCU,
-        // independiente del decode PSA sellado, así que puede venir poblada en el C4.
-        val batteryVoltage = readExtraState(currentBinder, EXTRA_STATE_BATTERY_VOLTAGE)
-            .toBatteryVoltage()
-        val maintenanceDays = if (readMetadata) {
-            readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS)
-        } else previous.maintenanceDays
-        val maintenanceMileage = if (readMetadata) {
-            readInt(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE)
-        } else previous.maintenanceMileage
-        val protocolMcuVersion = if (readMetadata) {
-            readString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION).orEmpty()
-        } else previous.protocolMcuVersion
-        val protocolCanVersion = if (readMetadata) {
-            readString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION).orEmpty()
-        } else previous.protocolCanVersion
-        val hardwareVersion = if (readMetadata) {
-            readString(currentBinder, TRANSACTION_GET_HARDWARE_VERSION_STRING).orEmpty()
-        } else previous.hardwareVersion
-        val clusterVersion = if (readMetadata) {
-            readString(currentBinder, TRANSACTION_GET_CLUSTER_VERSION).orEmpty()
-        } else previous.clusterVersion
-        val vin = if (readMetadata) {
-            readString(currentBinder, TRANSACTION_GET_CAR_VIN).orEmpty()
-        } else previous.vin
-        if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
-        if (readMetadata) {
-            metadataBinder = currentBinder
-            metadataReadAtMs = startedAtMs
-        }
-
-        val hasData = rpm != UNKNOWN_INT ||
-            speed != UNKNOWN_INT ||
-            doorMask != UNKNOWN_INT ||
-            lightMask != UNKNOWN_INT ||
-            outsideTemp != UNKNOWN_INT ||
-            carId != UNKNOWN_INT ||
-            carModelConfig != UNKNOWN_INT ||
-            powerStatus != UNKNOWN_INT ||
-            accOn != null ||
-            fastReverse != null ||
-            ccdStatus != UNKNOWN_INT ||
-            handbrakeStatus != UNKNOWN_INT ||
-            batteryVoltage.isFinite() ||
-            maintenanceDays != UNKNOWN_INT ||
-            maintenanceMileage != UNKNOWN_INT ||
-            protocolMcuVersion.isNotBlank() ||
-            protocolCanVersion.isNotBlank() ||
-            hardwareVersion.isNotBlank() ||
-            clusterVersion.isNotBlank() ||
-            vin.isNotBlank()
-        if (!hasData) return
-
-        val sampledAtMs = startedAtMs
-        val next = CarServiceState(
-            connected = true,
-            rpm = rpm,
-            speed = speed,
-            steeringAngle = steer,
-            doorMask = doorMask,
-            lightMask = lightMask,
-            headLightOn = headLight,
-            outsideTempRaw = outsideTemp,
-            carId = carId,
-            carModelConfig = carModelConfig,
-            powerStatus = powerStatus,
-            accOn = accOn,
-            fastReverse = fastReverse,
-            ccdStatus = ccdStatus,
-            handbrakeStatus = handbrakeStatus,
-            batteryVoltage = batteryVoltage,
-            maintenanceDays = maintenanceDays,
-            maintenanceMileage = maintenanceMileage,
-            protocolMcuVersion = protocolMcuVersion,
-            protocolCanVersion = protocolCanVersion,
-            hardwareVersion = hardwareVersion,
-            clusterVersion = clusterVersion,
-            vin = vin,
-            lastSampleAtMs = sampledAtMs,
-            lastSpeedAtMs = if (speed >= 0) sampledAtMs else previous.lastSpeedAtMs,
-            lastRpmAtMs = if (rpm >= 0) sampledAtMs else previous.lastRpmAtMs,
-            lastBatteryAtMs = if (batteryVoltage.isFinite()) sampledAtMs else previous.lastBatteryAtMs,
-            lastEvent = "sample"
-        )
-        val merged = synchronized(stateLock) {
+        try {
+            val rpmRaw = readRealTimeInfo(currentBinder, REALTIME_RPM)
+            val speedRaw = readRealTimeInfo(currentBinder, REALTIME_SPEED)
+            val steerRaw = readRealTimeInfo(currentBinder, REALTIME_STEERING)
+            val doorMaskRaw = readIntOrNull(currentBinder, TRANSACTION_GET_DOOR_STATUS_MASK)
+            val lightMaskRaw = readIntOrNull(currentBinder, TRANSACTION_GET_LIGHT_STATUS_MASK)
+            val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
+            val outsideTempRawValue = readIntOrNull(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
+            val previous = _state.value
+            val carIdRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_CAR_ID) else null
+            val carModelConfigRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG) else null
+            val powerStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_POWER_STATUS)
+            val accOn = readBoolean(currentBinder, TRANSACTION_IS_ACC_ON)
+            val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
+            val ccdStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_CCD_STATUS)
+            val handbrakeStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_HANDBRAKE_STATUS)
+            // getExtraState(0) = tensión de batería. El MCU la emite como raw/100 V
+            // (CIS_V2.processExtraCarState); sentinel de desconocido = -1.0f. Camino MCU,
+            // independiente del decode PSA sellado, así que puede venir poblada en el C4.
+            val batteryRaw = readExtraState(currentBinder, EXTRA_STATE_BATTERY_VOLTAGE)
+            val maintenanceDaysRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS) else null
+            val maintenanceMileageRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE) else null
+            val protocolMcuVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION) else null
+            val protocolCanVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION) else null
+            val hardwareVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_HARDWARE_VERSION_STRING) else null
+            val clusterVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_CLUSTER_VERSION) else null
+            val vinRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_CAR_VIN) else null
             if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
-            val current = _state.value
-            val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
-            val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
-            val keepBattery = Signal.BATTERY in pushedSignals || !next.batteryVoltage.isFinite()
-            next.copy(
-                speed = if (keepSpeed) current.speed else next.speed,
-                rpm = if (keepRpm) current.rpm else next.rpm,
-                steeringAngle = if (Signal.STEERING in pushedSignals) current.steeringAngle else next.steeringAngle,
-                batteryVoltage = if (keepBattery) current.batteryVoltage else next.batteryVoltage,
-                doorMask = if (Signal.DOOR in pushedSignals) current.doorMask else next.doorMask,
-                lightMask = if (Signal.LIGHT in pushedSignals) current.lightMask else next.lightMask,
-                headLightOn = if (Signal.HEADLIGHT in pushedSignals) current.headLightOn else next.headLightOn,
-                outsideTempRaw = if (Signal.OUTSIDE_TEMP in pushedSignals) current.outsideTempRaw else next.outsideTempRaw,
-                accOn = if (Signal.ACC in pushedSignals) current.accOn else next.accOn,
-                fastReverse = if (Signal.REVERSE in pushedSignals) current.fastReverse else next.fastReverse,
-                lastSampleAtMs = maxOf(current.lastSampleAtMs, sampledAtMs),
-                lastSpeedAtMs = if (keepSpeed) current.lastSpeedAtMs else next.lastSpeedAtMs,
-                lastRpmAtMs = if (keepRpm) current.lastRpmAtMs else next.lastRpmAtMs,
-                lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
-            ).also { _state.value = it }
-        }
-        if (CanBusDiagnosticLogger.state.value.active) {
-            logCanBoxInfoIfChanged(merged)
-            val sample = JancarStatusDiagnosticData(
-                powerStatus = merged.powerStatus,
-                accOn = merged.accOn,
-                fastReverse = merged.fastReverse,
-                ccdStatus = merged.ccdStatus,
-                handbrakeStatus = merged.handbrakeStatus
-            ).toStatusLog()
-            val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
-            val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
-            if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log("PSA_STATUS source=icar_cache validation=unvalidated $sample suppressed=${decision.suppressed}")
+
+            val anyLiveReply = rpmRaw != null || speedRaw != null || steerRaw != null ||
+                doorMaskRaw != null || lightMaskRaw != null || headLight != null ||
+                outsideTempRawValue != null || powerStatusRaw != null || accOn != null ||
+                fastReverse != null || ccdStatusRaw != null || handbrakeStatusRaw != null ||
+                batteryRaw != null || (readMetadata && (carIdRaw != null || carModelConfigRaw != null ||
+                maintenanceDaysRaw != null || maintenanceMileageRaw != null ||
+                protocolMcuVerRaw != null || protocolCanVerRaw != null ||
+                hardwareVerRaw != null || clusterVerRaw != null || vinRaw != null))
+            if (!anyLiveReply) return
+
+            val rpm = rpmRaw.toTelemetryInt()
+            val speed = speedRaw.toTelemetryInt()
+            // Only the getter uses -1 for absence; a pushed -1 degree angle is valid.
+            val steer = steerRaw.takeUnless { it == -1f }.toSteeringInt()
+            val doorMask = doorMaskRaw ?: UNKNOWN_INT
+            val lightMask = lightMaskRaw ?: UNKNOWN_INT
+            val outsideTemp = outsideTempRawValue ?: UNKNOWN_INT
+            val carId = carIdRaw ?: previous.carId
+            val carModelConfig = carModelConfigRaw ?: previous.carModelConfig
+            val powerStatus = powerStatusRaw ?: UNKNOWN_INT
+            val ccdStatus = ccdStatusRaw ?: UNKNOWN_INT
+            val handbrakeStatus = handbrakeStatusRaw ?: UNKNOWN_INT
+            val batteryVoltage = batteryRaw.toBatteryVoltage()
+            val maintenanceDays = maintenanceDaysRaw ?: previous.maintenanceDays
+            val maintenanceMileage = maintenanceMileageRaw ?: previous.maintenanceMileage
+            val protocolMcuVersion = protocolMcuVerRaw ?: previous.protocolMcuVersion
+            val protocolCanVersion = protocolCanVerRaw ?: previous.protocolCanVersion
+            val hardwareVersion = hardwareVerRaw ?: previous.hardwareVersion
+            val clusterVersion = clusterVerRaw ?: previous.clusterVersion
+            val vin = vinRaw ?: previous.vin
+
+            if (readMetadata) {
+                metadataBinder = currentBinder
+                metadataReadAtMs = startedAtMs
             }
+
+            val hasData = rpm != UNKNOWN_INT ||
+                speed != UNKNOWN_INT ||
+                doorMask != UNKNOWN_INT ||
+                lightMask != UNKNOWN_INT ||
+                outsideTemp != UNKNOWN_INT ||
+                carId != UNKNOWN_INT ||
+                carModelConfig != UNKNOWN_INT ||
+                powerStatus != UNKNOWN_INT ||
+                accOn != null ||
+                fastReverse != null ||
+                ccdStatus != UNKNOWN_INT ||
+                handbrakeStatus != UNKNOWN_INT ||
+                batteryVoltage.isFinite() ||
+                maintenanceDays != UNKNOWN_INT ||
+                maintenanceMileage != UNKNOWN_INT ||
+                protocolMcuVersion.isNotBlank() ||
+                protocolCanVersion.isNotBlank() ||
+                hardwareVersion.isNotBlank() ||
+                clusterVersion.isNotBlank() ||
+                vin.isNotBlank()
+            if (!hasData) return
+
+            val sampledAtMs = startedAtMs
+            val next = CarServiceState(
+                connected = true,
+                rpm = rpm,
+                speed = speed,
+                steeringAngle = steer,
+                doorMask = doorMask,
+                lightMask = lightMask,
+                headLightOn = headLight,
+                outsideTempRaw = outsideTemp,
+                carId = carId,
+                carModelConfig = carModelConfig,
+                powerStatus = powerStatus,
+                accOn = accOn,
+                fastReverse = fastReverse,
+                ccdStatus = ccdStatus,
+                handbrakeStatus = handbrakeStatus,
+                batteryVoltage = batteryVoltage,
+                maintenanceDays = maintenanceDays,
+                maintenanceMileage = maintenanceMileage,
+                protocolMcuVersion = protocolMcuVersion,
+                protocolCanVersion = protocolCanVersion,
+                hardwareVersion = hardwareVersion,
+                clusterVersion = clusterVersion,
+                vin = vin,
+                lastSampleAtMs = sampledAtMs,
+                lastSpeedAtMs = if (speed >= 0) sampledAtMs else previous.lastSpeedAtMs,
+                lastRpmAtMs = if (rpm >= 0) sampledAtMs else previous.lastRpmAtMs,
+                lastBatteryAtMs = if (batteryVoltage.isFinite()) sampledAtMs else previous.lastBatteryAtMs,
+                lastEvent = "sample"
+            )
+            val merged = synchronized(stateLock) {
+                if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
+                val current = _state.value
+                val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
+                val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
+                val keepBattery = Signal.BATTERY in pushedSignals || !next.batteryVoltage.isFinite()
+                next.copy(
+                    speed = if (keepSpeed) current.speed else next.speed,
+                    rpm = if (keepRpm) current.rpm else next.rpm,
+                    steeringAngle = if (Signal.STEERING in pushedSignals || next.steeringAngle == UNKNOWN_INT) current.steeringAngle else next.steeringAngle,
+                    batteryVoltage = if (keepBattery) current.batteryVoltage else next.batteryVoltage,
+                    doorMask = if (Signal.DOOR in pushedSignals || next.doorMask == UNKNOWN_INT) current.doorMask else next.doorMask,
+                    lightMask = if (Signal.LIGHT in pushedSignals || next.lightMask == UNKNOWN_INT) current.lightMask else next.lightMask,
+                    headLightOn = if (Signal.HEADLIGHT in pushedSignals || next.headLightOn == null) current.headLightOn else next.headLightOn,
+                    outsideTempRaw = if (Signal.OUTSIDE_TEMP in pushedSignals || next.outsideTempRaw == UNKNOWN_INT) current.outsideTempRaw else next.outsideTempRaw,
+                    accOn = if (Signal.ACC in pushedSignals || next.accOn == null) current.accOn else next.accOn,
+                    fastReverse = if (Signal.REVERSE in pushedSignals || next.fastReverse == null) current.fastReverse else next.fastReverse,
+                    lastSampleAtMs = maxOf(current.lastSampleAtMs, sampledAtMs),
+                    lastSpeedAtMs = if (keepSpeed) current.lastSpeedAtMs else next.lastSpeedAtMs,
+                    lastRpmAtMs = if (keepRpm) current.lastRpmAtMs else next.lastRpmAtMs,
+                    lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
+                ).also { _state.value = it }
+            }
+            if (CanBusDiagnosticLogger.state.value.active) {
+                logCanBoxInfoIfChanged(merged)
+                val sample = JancarStatusDiagnosticData(
+                    powerStatus = merged.powerStatus,
+                    accOn = merged.accOn,
+                    fastReverse = merged.fastReverse,
+                    ccdStatus = merged.ccdStatus,
+                    handbrakeStatus = merged.handbrakeStatus
+                ).toStatusLog()
+                val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
+                val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
+                if (decision.shouldLog) {
+                    CanBusDiagnosticLogger.log("PSA_STATUS source=icar_cache validation=unvalidated $sample suppressed=${decision.suppressed}")
+                }
+            }
+        } catch (_: BinderDeadException) {
+            return
         }
     }
 
@@ -524,17 +571,6 @@ object JancarCarServiceClient {
         CanBusDiagnosticLogger.log("ICAR_CANBOX_INFO $info")
     }
 
-    private fun readRealTimeInfo(service: IBinder, id: Int): Float? {
-        val reply = transact(service, TRANSACTION_GET_REAL_TIME_INFO) { data ->
-            data.writeInt(id)
-        } ?: return null
-        return try {
-            reply.readFloat()
-        } finally {
-            reply.recycle()
-        }
-    }
-
     private fun registerCarCallbacks(service: IBinder, callback: IBinder) {
         val revision = synchronized(bindingLock) {
             if (!powerAwake || binder !== service || carCallback !== callback || callbacksRegistered) return
@@ -550,12 +586,11 @@ object JancarCarServiceClient {
                 }
                 if (!missing) return@forEachIndexed
                 val code = if (index == 0) TRANSACTION_REGISTER_CALLBACK else TRANSACTION_REGISTER_REAL_TIME_INFO
-                val reply = transact(service, code) { data ->
+                val ok = callCar(service, code, write = { data ->
                     if (index != 0) data.writeInt(id)
                     data.writeStrongBinder(callback)
-                }
-                if (reply != null) {
-                    reply.recycle()
+                }) { Unit } != null
+                if (ok) {
                     synchronized(bindingLock) {
                         if (binder === service && carCallback === callback) callbackRegistrationMask = callbackRegistrationMask or bit
                     }
@@ -647,77 +682,49 @@ object JancarCarServiceClient {
         _state.update(transform)
     }
 
-    private fun readExtraState(service: IBinder, id: Int): Float? {
-        val reply = transact(service, TRANSACTION_GET_EXTRA_STATE) { data ->
-            data.writeInt(id)
-        } ?: return null
-        return try {
-            reply.readFloat()
-        } finally {
-            reply.recycle()
-        }
-    }
+    private fun readRealTimeInfo(service: IBinder, id: Int): Float? =
+        callCar(service, TRANSACTION_GET_REAL_TIME_INFO, write = { it.writeInt(id) }) { it.readFloat() }
 
-    private fun readInt(service: IBinder, code: Int): Int {
-        val reply = transact(service, code) ?: return UNKNOWN_INT
-        return try {
-            reply.readInt()
-        } finally {
-            reply.recycle()
-        }
-    }
+    private fun readExtraState(service: IBinder, id: Int): Float? =
+        callCar(service, TRANSACTION_GET_EXTRA_STATE, write = { it.writeInt(id) }) { it.readFloat() }
 
-    private fun readBoolean(service: IBinder, code: Int): Boolean? {
-        val reply = transact(service, code) ?: return null
-        return try {
-            reply.readInt() != 0
-        } finally {
-            reply.recycle()
-        }
-    }
+    private fun readIntOrNull(service: IBinder, code: Int): Int? =
+        callCar(service, code) { it.readInt() }
 
-    private fun readString(service: IBinder, code: Int): String? {
-        val reply = transact(service, code) ?: return null
-        return try {
-            reply.readString()
-        } finally {
-            reply.recycle()
-        }
-    }
+    private fun readBoolean(service: IBinder, code: Int): Boolean? =
+        callCar(service, code) { it.readInt() != 0 }
 
-    private fun transact(
+    private fun readString(service: IBinder, code: Int): String? =
+        callCar(service, code) { it.readString().orEmpty() }
+
+    private inline fun <T> callCar(
         service: IBinder,
         code: Int,
-        writeData: ((Parcel) -> Unit)? = null
-    ): Parcel? {
+        noinline write: (Parcel) -> Unit = {},
+        crossinline read: (Parcel) -> T
+    ): T? {
         if (!powerAwake) return null
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(CAR_DESCRIPTOR)
-            writeData?.invoke(data)
-            if (!service.transact(code, data, reply, 0)) {
-                reply.recycle()
-                null
-            } else {
-                reply.readException()
-                reply
-            }
-        } catch (error: Exception) {
-            reply.recycle()
-            CanBusDiagnosticLogger.log("ICAR_READ_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
-            null
-        } finally {
-            data.recycle()
-        }
+        return service.transactParcel(
+            descriptor = CAR_DESCRIPTOR,
+            code = code,
+            onDeadObject = {
+                handleDeadBinder(service)
+                throw BinderDeadException()
+            },
+            onError = { error ->
+                CanBusDiagnosticLogger.log("ICAR_READ_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
+            },
+            write = write,
+            read = read
+        )
     }
 
     private fun publishConnection(connected: Boolean, event: String) = synchronized(stateLock) {
         if (connected && !powerAwake) return@synchronized
-        _state.update { it.copy(
-            connected = connected,
-            lastEvent = event
-        ) }
+        _state.update {
+            if (!connected) CarServiceState(lastEvent = event)
+            else it.copy(connected = true, lastEvent = event)
+        }
     }
 
     private fun Float?.toTelemetryInt(): Int =

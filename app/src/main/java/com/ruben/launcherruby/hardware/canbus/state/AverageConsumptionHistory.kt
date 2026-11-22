@@ -43,6 +43,17 @@ internal class AverageConsumptionHistory(context: Context) {
         private set
     @Volatile var readingElapsedMs = 0L
         private set
+
+    private val sampleLock = Any()
+    @Volatile var sampleEpoch = 0L
+        private set
+
+    fun pause() = synchronized(sampleLock) {
+        sampleEpoch++
+        accumulator.pause()
+        readingElapsedMs = 0L
+    }
+
     private var loaded = false
     private var accumulator = FuelAverageAccumulator()
     private var previousSource: ConsumptionSource? = null
@@ -50,50 +61,65 @@ internal class AverageConsumptionHistory(context: Context) {
     private var lastSampleAt = 0L
     private val prefs get() = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
 
-    @Synchronized fun update(now: Long, wallTime: Long, instant: InstantConsumptionReading?, speed: Double?) {
-        if (!loaded) {
-            loaded = true
-            try {
-                val json = JSONObject(prefs.getString(Prefs.Key.FUEL_AVERAGE_HISTORY, "") ?: "")
-                val value = json.getDouble("value")
-                val distance = json.optDouble("distance", 0.0)
-                val liters = json.optDouble("liters", 0.0)
-                val source = ConsumptionSource.valueOf(json.getString("source"))
-                val at = json.getLong("at")
-                // Only histories written with a recognized source and unit are shown.
-                if (source == ConsumptionSource.RAISE_PSA && json.getString("unit") == "L/100km" && value.isFinite() && value in 0.0..6553.4 && at > 0 &&
-                    distance.isFinite() && distance >= 0 && liters.isFinite() && liters >= 0) {
-                    reading = AverageConsumptionReading(value.toFloat(), source, json.getBoolean("estimated"), true, at)
-                    accumulator = FuelAverageAccumulator(distance, liters)
-                    previousSource = source
-                }
-            } catch (_: org.json.JSONException) {
-                // Corrupt history must never become a live reading.
-            } catch (_: IllegalArgumentException) {
-                // A source from a newer build is not a supported reading.
+    @Synchronized fun update(
+        now: Long,
+        wallTime: Long,
+        instant: InstantConsumptionReading?,
+        speed: Double?,
+        epoch: Long = sampleEpoch
+    ) {
+        val stored = if (loaded) null else prefs.getString(Prefs.Key.FUEL_AVERAGE_HISTORY, null)
+        val checkpoint = synchronized(sampleLock) {
+            if (epoch != sampleEpoch || now <= lastSampleAt) return
+            if (!loaded) {
+                loaded = true
+                if (stored != null) restore(stored)
             }
-        }
-        if (now <= lastSampleAt) return
-        lastSampleAt = now
-        if (instant?.source != previousSource) accumulator.pause()
-        previousSource = instant?.source
-        val fresh = when {
-            instant?.source == ConsumptionSource.RAISE_PSA -> {
-                if (accumulator.sample(now, speed, instant.litersPer100Km.toDouble()))
-                    accumulator.average?.let { AverageConsumptionReading(it, ConsumptionSource.RAISE_PSA, true, false, wallTime) }
-                else null
+            lastSampleAt = now
+            if (instant?.source != previousSource) accumulator.pause()
+            previousSource = instant?.source
+            val fresh = if (instant?.source == ConsumptionSource.RAISE_PSA) {
+                if (accumulator.sample(now, speed, instant.litersPer100Km.toDouble())) {
+                    accumulator.average?.let { AverageConsumptionReading(it, instant.source, true, false, wallTime) }
+                } else null
+            } else {
+                accumulator.pause()
+                null
             }
-            else -> { accumulator.pause(); null }
-        }
-        readingElapsedMs = if (fresh != null) now else 0L
-        reading = fresh ?: reading?.copy(historical = true)
-        // shortcut: checkpoint at most every 30 s; abrupt power loss can lose the latest 30 s.
-        if (fresh != null && (lastSavedAt == 0L || now - lastSavedAt >= 30_000)) {
-            val value = JSONObject().put("value", fresh.litersPer100Km.toDouble()).put("unit", "L/100km")
+            readingElapsedMs = if (fresh != null) now else 0L
+            reading = fresh ?: reading?.copy(historical = true)
+            // shortcut: checkpoint at most every 30 s; abrupt power loss can lose the latest 30 s.
+            if (fresh == null || (lastSavedAt != 0L && now - lastSavedAt < 30_000)) return
+            JSONObject().put("value", fresh.litersPer100Km.toDouble()).put("unit", "L/100km")
                 .put("source", fresh.source.name).put("estimated", fresh.estimated).put("at", fresh.recordedAtMs)
                 .put("distance", accumulator.distanceKm).put("liters", accumulator.liters)
+                .toString()
+        }
+        if (prefs.edit().putString(Prefs.Key.FUEL_AVERAGE_HISTORY, checkpoint).commit()) {
             lastSavedAt = now
-            prefs.edit().putString(Prefs.Key.FUEL_AVERAGE_HISTORY, value.toString()).commit()
+        }
+    }
+
+    private fun restore(stored: String) {
+        try {
+            val json = JSONObject(stored)
+            val value = json.getDouble("value")
+            val distance = json.optDouble("distance", 0.0)
+            val liters = json.optDouble("liters", 0.0)
+            val source = ConsumptionSource.valueOf(json.getString("source"))
+            val at = json.getLong("at")
+            if (source == ConsumptionSource.RAISE_PSA && json.getString("unit") == "L/100km" &&
+                value.isFinite() && value in 0.0..6553.4 && at > 0 &&
+                distance.isFinite() && distance >= 0 && liters.isFinite() && liters >= 0
+            ) {
+                reading = AverageConsumptionReading(value.toFloat(), source, json.getBoolean("estimated"), true, at)
+                accumulator = FuelAverageAccumulator(distance, liters)
+                previousSource = source
+            }
+        } catch (_: org.json.JSONException) {
+            // Corrupt history must never become a live reading.
+        } catch (_: IllegalArgumentException) {
+            // A source from a newer build is not a supported reading.
         }
     }
 }

@@ -7,6 +7,7 @@ import android.os.IBinder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -18,6 +19,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
@@ -175,5 +177,137 @@ class JancarCanBusPowerLifecycleTest {
         runCurrent()
         assertNull(controller.activeBinder())
         assertEquals(0, registrations)
+    }
+
+    @Test fun wakeProbeWithLiveBinderInvokesOnBinderResumed() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
+        val service = mockk<IBinder>(relaxed = true)
+        every { service.isBinderAlive } returns true
+        every { service.pingBinder() } returns true
+        var resumedCount = 0
+        val controller = JancarCanBusConnectionController(
+            scope = backgroundScope,
+            resolveCanBusBinder = { it },
+            onBinderReady = { _, _ -> },
+            onConnectionChanged = { _, _ -> },
+            onDiagnostic = {},
+            onBinderResumed = { _, _, _ -> resumedCount++ }
+        )
+        val connection = controller.javaClass.getDeclaredField("connection")
+            .apply { isAccessible = true }.get(controller) as ServiceConnection
+        controller.start(context)
+        connection.onServiceConnected(mockk<ComponentName>(relaxed = true), service)
+        runCurrent()
+        controller.setPowerAwake(context, false)
+        controller.setPowerAwake(context, true)
+        runCurrent()
+        assertEquals(1, resumedCount)
+    }
+
+    @Test fun blockedWakeSnapshotDoesNotPreventTheNextLivenessProbe() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
+        val service = mockk<IBinder>(relaxed = true)
+        every { service.isBinderAlive } returns true
+        val connected = CountDownLatch(1)
+        val snapshotEntered = CountDownLatch(1)
+        val releaseSnapshot = CountDownLatch(1)
+        val secondProbe = CountDownLatch(1)
+        val probeCount = AtomicInteger()
+        every { service.pingBinder() } answers {
+            if (probeCount.incrementAndGet() == 2) secondProbe.countDown()
+            true
+        }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { ipc ->
+            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { wake ->
+                val controller = JancarCanBusConnectionController(
+                    scope = CoroutineScope(backgroundScope.coroutineContext + ipc),
+                    resolveCanBusBinder = { it },
+                    onBinderReady = { _, _ -> },
+                    onConnectionChanged = { _, event -> if (event == "service_connected") connected.countDown() },
+                    onDiagnostic = {},
+                    wakeContext = wake,
+                    onBinderResumed = { _, _, _ ->
+                        snapshotEntered.countDown()
+                        check(releaseSnapshot.await(5, SECONDS))
+                    }
+                )
+                val connection = controller.javaClass.getDeclaredField("connection")
+                    .apply { isAccessible = true }.get(controller) as ServiceConnection
+                try {
+                    controller.start(context)
+                    connection.onServiceConnected(ComponentName("test", "CAN"), service)
+                    assertTrue(connected.await(5, SECONDS))
+                    controller.setPowerAwake(context, false)
+                    controller.setPowerAwake(context, true)
+                    assertTrue(snapshotEntered.await(5, SECONDS))
+                    controller.setPowerAwake(context, false)
+                    controller.setPowerAwake(context, true)
+                    assertTrue(secondProbe.await(5, SECONDS))
+                } finally {
+                    controller.setPowerAwake(context, false)
+                    releaseSnapshot.countDown()
+                }
+            }
+        }
+    }
+
+    @Test fun getterDashboardDoesNotStampLiveSpeedOrRpmAndTruncatedParcelsThrow() {
+        val client = com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
+        val stateField = client.javaClass.getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val state = stateField.get(client) as kotlinx.coroutines.flow.MutableStateFlow<com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState>
+        val original = state.value
+        val readDashboard = client.javaClass.getDeclaredMethod(
+            "readDashboard",
+            android.os.Parcel::class.java,
+            Boolean::class.javaPrimitiveType
+        ).apply { isAccessible = true }
+        val readLight = client.javaClass.getDeclaredMethod("readLight", android.os.Parcel::class.java)
+            .apply { isAccessible = true }
+        val readSteer = client.javaClass.getDeclaredMethod("readSteer", android.os.Parcel::class.java)
+            .apply { isAccessible = true }
+        try {
+            state.value = com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState(connected = true)
+            fun readGetterDashboard(range: Int) {
+                val parcel = android.os.Parcel.obtain()
+                try {
+                    listOf(1, 100, range, 2_200, 88, 0, 0).forEach(parcel::writeInt)
+                    listOf(0f, 0f, 0f, 5.5f, 85f, 0f, 0f, 60f).forEach(parcel::writeFloat)
+                    repeat(3) { parcel.writeInt(0) }
+                    parcel.setDataPosition(0)
+                    readDashboard.invoke(client, parcel, false)
+                } finally { parcel.recycle() }
+            }
+            readGetterDashboard(620)
+            assertEquals(Int.MIN_VALUE, state.value.speed)
+            assertEquals(Int.MIN_VALUE, state.value.rpm)
+            assertEquals(0L, state.value.lastSpeedAtMs)
+            assertEquals(0L, state.value.lastRpmAtMs)
+            assertEquals(0L, state.value.lastDashboardAtMs)
+            assertEquals(85, state.value.coolantTemp)
+            assertEquals(20, state.value.ambientTemp)
+            assertEquals(620, state.value.rangeKm)
+            val firstRangeAt = state.value.lastRangeAtMs
+            assertTrue(firstRangeAt > 0L)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(1L, SECONDS)
+            readGetterDashboard(9_999)
+            assertEquals(620, state.value.rangeKm)
+            assertEquals(firstRangeAt, state.value.lastRangeAtMs)
+
+            val truncated = android.os.Parcel.obtain()
+            try {
+                truncated.writeInt(1)
+                truncated.setDataPosition(0)
+                val lightError = runCatching { readLight.invoke(client, truncated) }.exceptionOrNull()
+                assertTrue(lightError?.cause is IllegalArgumentException)
+                truncated.setDataPosition(0)
+                val steerError = runCatching { readSteer.invoke(client, truncated) }.exceptionOrNull()
+                assertTrue(steerError?.cause is IllegalArgumentException)
+            } finally { truncated.recycle() }
+        } finally { state.value = original }
     }
 }

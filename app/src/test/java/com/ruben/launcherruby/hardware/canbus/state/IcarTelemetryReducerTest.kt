@@ -72,4 +72,21 @@ class IcarTelemetryReducerTest {
         assertEquals(0, result.state.doorMask)
         assertEquals(18, result.state.temperaturaExterior)
     }
+
+    @Test
+    fun decodesFahrenheitHalfDegreesBeforeCelsiusConversion() {
+        // +10.5°F (high = 60 + 10 = 70 = 0x46, low = 0x40 | 0x01 = 0x41) -> -11.94°C -> -12°C
+        val positiveHalfF = IcarTelemetryReducer.reduce(
+            CarState(),
+            CarServiceState(outsideTempRaw = 0x4641, batteryVoltage = Float.NaN)
+        )!!
+        assertEquals(-12, positiveHalfF.state.temperaturaExterior)
+
+        // -5.5°F (high = 60 - 5 = 55 = 0x37, low = 0x41) -> -20.83°C -> -21°C
+        val negativeHalfF = IcarTelemetryReducer.reduce(
+            CarState(),
+            CarServiceState(outsideTempRaw = 0x3741, batteryVoltage = Float.NaN)
+        )!!
+        assertEquals(-21, negativeHalfF.state.temperaturaExterior)
+    }
 }

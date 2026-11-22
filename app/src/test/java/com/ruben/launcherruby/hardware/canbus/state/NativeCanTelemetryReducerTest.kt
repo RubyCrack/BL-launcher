@@ -31,25 +31,23 @@ class NativeCanTelemetryReducerTest {
     @Test
     fun mapsDriveAndBodyMetricsWithoutTreatingIndicatorsAsHeadlights() {
         val old = CarState(lucesEncendidas = 0, lightMask = 0)
-        val result = NativeCanTelemetryReducer.reduce(
-            state = old,
-            sample = NativeCanState(
-                connected = true,
-                rpm = 2_100,
-                speed = 82,
-                rangeKm = 640,
-                coolantTemp = 89,
-                ambientTemp = 24,
-                leftTurn = 1,
-                rightTurn = 0,
-                hazard = 1,
-                lastDashboardAtMs = 1L
-            )
-        )!!
+        val sample = NativeCanState(
+            connected = true,
+            rpm = 2_100,
+            speed = 82,
+            rangeKm = 640,
+            coolantTemp = 89,
+            ambientTemp = 24,
+            leftTurn = 1,
+            rightTurn = 0,
+            hazard = 1,
+            lastDashboardAtMs = 1L
+        )
+        val result = NativeCanTelemetryReducer.reduce(old, sample)!!
 
         assertEquals(2_100, result.state.canRpm)
         assertEquals(82, result.state.canSpeed)
-        assertEquals(640, result.state.rangeKm)
+        assertEquals(640, NativeCanTelemetryReducer.rangeKm(sample))
         assertEquals(24, result.state.temperaturaExterior)
         assertEquals(89, result.state.coolantTemp)
         assertEquals(0, result.state.lucesEncendidas)
