@@ -21,6 +21,7 @@ import com.ruben.launcherruby.features.music.artwork.AlbumArtSnapshotKey
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
 /**
  * HomeAlbumArtController — gestiona el ciclo de vida de la carátula musical.
@@ -48,13 +49,14 @@ class HomeAlbumArtController(
     private val fmTunerActive: () -> Boolean,
     private val isActivityDestroyed: () -> Boolean,
     private val onApplyTheme: () -> Unit,
-    onApplyCanvasMode: () -> Unit,
+    private val onApplyCanvasMode: () -> Unit,
     onApplyProgressColor: (Int) -> Unit,
     onSyncLeds: (Int?) -> Unit,
     accentColor: () -> Int,
     onArtworkThemeColorsChanged: (dominantColor: Int?, vibrantColor: Int?) -> Unit = { _, _ -> },
     private val decorativeEffectsAllowed: () -> Boolean = { true },
-    private val backdropTransitionAllowed: () -> Boolean = { true }
+    private val backdropTransitionAllowed: () -> Boolean = { true },
+    private val onRestoreGlobalBackground: () -> Unit = onApplyTheme
 ) {
     private val appContext = context.applicationContext
     private val asyncCoordinator = HomeAlbumArtAsyncCoordinator.create(
@@ -101,7 +103,8 @@ class HomeAlbumArtController(
         onArtworkThemeColorsChanged = onArtworkThemeColorsChanged,
         decorativeEffectsAllowed = decorativeEffectsAllowed,
         reapplyBackdrop = backdropController::reapplyPresentation,
-        backgroundStyle = { prefsCache.musicBackgroundStyle }
+        backgroundStyle = { prefsCache.musicBackgroundStyle },
+        onRestoreGlobalBackground = onRestoreGlobalBackground
     )
     private val presentationLifecycle = HomeMusicPresentationLifecycleState()
     private val backdropRefreshState = HomeMusicBackdropRefreshState()
@@ -133,6 +136,8 @@ class HomeAlbumArtController(
     private var observedBackdropHost: View? = null
     private var observedBackdropHostTree: ViewTreeObserver? = null
     private var lastBackdropHostShown = false
+    private var lastBackdropHostWidth = -1
+    private var lastBackdropHostHeight = -1
 
     init { ensureBackdropHostListener() }
 
@@ -149,6 +154,8 @@ class HomeAlbumArtController(
         removeBackdropHostGlobalLayoutListener()
         observedBackdropHost = host
         lastBackdropHostShown = false
+        lastBackdropHostWidth = -1
+        lastBackdropHostHeight = -1
         host.addOnAttachStateChangeListener(backdropHostAttachStateListener)
         if (host.isAttachedToWindow) {
             registerBackdropHostGlobalLayoutListener(host)
@@ -164,7 +171,9 @@ class HomeAlbumArtController(
     }
 
     private fun removeBackdropHostGlobalLayoutListener() {
-        observedBackdropHostTree?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
+        val tree = observedBackdropHostTree?.takeIf { it.isAlive }
+            ?: observedBackdropHost?.viewTreeObserver?.takeIf { it.isAlive }
+        tree?.removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
         observedBackdropHostTree = null
     }
 
@@ -174,7 +183,22 @@ class HomeAlbumArtController(
         val wasShown = lastBackdropHostShown
         lastBackdropHostShown = isShown
         if (!isShown) {
+            lastBackdropHostWidth = -1
+            lastBackdropHostHeight = -1
             if (wasShown) currentRealArtwork()?.let(backdropController::onArtwork)
+            return
+        }
+        val width = host.width
+        val height = host.height
+        if (wasShown && width == lastBackdropHostWidth && height == lastBackdropHostHeight) return
+        lastBackdropHostWidth = width
+        lastBackdropHostHeight = height
+        if (!MusicBackgroundStylePolicy.isArtworkEnabled(
+                prefsCache.animatedBgMode,
+                prefsCache.musicBackgroundStyle,
+                views.musicAlbumBackdrop != null
+            )
+        ) {
             return
         }
         if (presentationLifecycle.allowsDecorativeWork) {
@@ -241,7 +265,9 @@ class HomeAlbumArtController(
             hasRealArtwork = publication.artwork != null,
             renderSignature = renderSignature
         ) ?: return
-        if (!publication.state.esCaratulaParaPalette || publication.artwork == null) {
+        val artworkChanged = transition.keyChanged || transition.trackChanged
+        if (artworkChanged) visualEffectsController.cancelPalette()
+        if (artworkChanged || !publication.state.esCaratulaParaPalette || publication.artwork == null) {
             paletteController.clearArtworkThemeColors()
         }
         if (transition.isReplay) {
@@ -254,11 +280,6 @@ class HomeAlbumArtController(
 
         if (transition.trackChanged) {
             suppressedArtworkAccentIdentity = null
-        }
-        if (transition.keyChanged || transition.trackChanged) {
-            // Invalidate both pending work and queued cache deliveries from the previous track.
-            visualEffectsController.cancelPalette()
-            paletteController.clearArtworkThemeColors()
         }
         latestPublication = publication
         currentPublicationToken = transition.token
@@ -326,8 +347,8 @@ class HomeAlbumArtController(
     }
 
     fun onActiveProfileChanged() {
-        retirePreviousProfile()
         suppressArtworkThemeColorForCurrentArtwork()
+        retirePreviousProfile()
         onMusicPublication(musicManager.artworkPublicationFlow.value)
         refreshBackdropPresentation()
     }
@@ -433,6 +454,7 @@ class HomeAlbumArtController(
     }
 
     fun onResume() {
+        if (!JancarMcuEventMonitor.state.value.powerAwake) return
         ensureBackdropHostListener()
         presentationLifecycle.resume()
         fallbackLifecycle.resume()
@@ -464,6 +486,8 @@ class HomeAlbumArtController(
         observedBackdropHost?.removeOnAttachStateChangeListener(backdropHostAttachStateListener)
         removeBackdropHostGlobalLayoutListener()
         observedBackdropHost = null
+        lastBackdropHostWidth = -1
+        lastBackdropHostHeight = -1
         views.imgAlbum?.setImageDrawable(null)
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
@@ -484,6 +508,7 @@ class HomeAlbumArtController(
         paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()
+        onApplyCanvasMode()
     }
 
     fun onLowMemory() {
@@ -493,6 +518,7 @@ class HomeAlbumArtController(
         paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()
+        onApplyCanvasMode()
     }
 
     fun reevaluateBackdropTransition() {

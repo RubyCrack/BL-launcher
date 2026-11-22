@@ -687,6 +687,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun isTransitionMotionAllowed(): Boolean = !detached && activity != null && (output?.hostResumed?.invoke() == true) &&
+        JancarMcuEventMonitor.state.value.powerAwake &&
         HomeTransitionMotionPolicy.allowsTransition(
             startupMotionAllowed = isStartupMotionAllowed(),
             transitionsEnabled = prefsCache.motion.transitions,
@@ -714,7 +715,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         mapMotionEnabled = prefsCache.motion.map,
         thermalHot = (output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL) == ThermalLevel.HOT,
         suppressedBySpeed = (output?.motionSuppressedBySpeed?.invoke() == true),
-        reverseActive = JancarMcuEventMonitor.state.value.reverseActive
+        reverseActive = JancarMcuEventMonitor.state.value.reverseActive,
+        powerAwake = JancarMcuEventMonitor.state.value.powerAwake
     ).also {
         DiagnosticGraphicsContext.home.motion(host.diagnosticHomeToken, it.musicCanvasActive,
             it.musicPlaying, it.startupMotionAllowed, it.suppressedBySpeed)
@@ -756,7 +758,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             prefsCache.refresh()
             themeMotionController.applyTheme(prefsCache.uiTheme)
             applyThemeAccents()
-            aplicarWowModeEfectos()
+            applyGraphicsQualityPresentation(allowEntryFeedback = false)
         }
         val clock = clockFormatter.snapshot(prefsCache.formatoHora)
 

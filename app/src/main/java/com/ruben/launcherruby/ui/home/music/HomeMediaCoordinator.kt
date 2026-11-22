@@ -43,7 +43,8 @@ internal class HomeMediaCoordinator {
         val classicPresentation: () -> Boolean = { false },
         val artworkAccent: () -> Int? = { null },
         val thermalLevel: () -> ThermalLevel = { ThermalLevel.NORMAL },
-        val motionSuppressedBySpeed: () -> Boolean = { false }
+        val motionSuppressedBySpeed: () -> Boolean = { false },
+        val restoreGlobalBackground: (String) -> Unit = applyTheme
     )
 
     private var output: Output? = null
@@ -178,6 +179,16 @@ internal class HomeMediaCoordinator {
     fun onDrivingStateChanged() { spotifyLibraryControllerRef?.onDrivingStateChanged() }
     fun pauseLibrary() { spotifyLibraryControllerRef?.onPause() }
     internal fun pauseArtworkIfBound() { albumArtControllerRef?.onPause() }
+    internal fun resumeArtworkIfBound() {
+        val controller = albumArtControllerRef ?: return
+        controller.onResume()
+        controller.reaplicarFondoMusicalActual()
+    }
+    internal fun hideRadioWaveIfBound() { radioWaveControllerRef?.ocultar() }
+    internal fun pauseVinylIfBound() { vinylControllerRef?.onPause() }
+    internal fun resumeVinylIfBound() { vinylControllerRef?.onResume() }
+    internal fun stopProgressIfBound() { musicProgressControllerRef?.detener() }
+    internal fun syncProgressIfBound(state: MusicManager.MusicState) { musicProgressControllerRef?.actualizarProgreso(state) }
     fun destroyLibrary() {
         val library = spotifyLibraryControllerRef
         spotifyLibraryControllerRef = null
@@ -188,7 +199,7 @@ internal class HomeMediaCoordinator {
     fun dismissSelector() {
         val selector = musicAppSelectorControllerRef
         musicAppSelectorControllerRef = null
-        selector?.dismiss()
+        selector?.destroy()
     }
     fun refreshIconTheme(theme: String) {
         if (viewRefs != null) {
@@ -215,7 +226,7 @@ internal class HomeMediaCoordinator {
             progressStyle = { prefsCache.musicProgressStyle },
             currentState = { musicStateCoordinator.currentState },
             lastTimestamp = { musicStateCoordinator.lastTimestampMs },
-            isActivityGone = { isHostGone() }
+            isActivityGone = { isHostGone() || !JancarMcuEventMonitor.state.value.powerAwake }
         ).also { musicProgressControllerRef = it }
 
     val musicModeControlsController: HomeMusicModeControlsController
@@ -292,7 +303,8 @@ internal class HomeMediaCoordinator {
             accentColor         = { output?.accentColor?.invoke() ?: android.graphics.Color.WHITE },
             onArtworkThemeColorsChanged = { dominant, vibrant -> output?.onArtworkThemeColorsChanged?.invoke(dominant, vibrant) },
             decorativeEffectsAllowed = { output?.startupMotionAllowed?.invoke() == true },
-            backdropTransitionAllowed = { output?.transitionMotionAllowed?.invoke() == true }
+            backdropTransitionAllowed = { output?.transitionMotionAllowed?.invoke() == true },
+            onRestoreGlobalBackground = { output?.restoreGlobalBackground?.invoke(prefsCache.uiTheme) }
         ).also { albumArtControllerRef = it }
 
     val musicStateCoordinator: HomeMusicStateCoordinator
@@ -342,7 +354,8 @@ internal class HomeMediaCoordinator {
     private fun vinylMotionAllowed(): Boolean =
         (output?.startupMotionAllowed?.invoke() == true) &&
             !(output?.motionSuppressedBySpeed?.invoke() == true) &&
-            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive &&
+            com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake
 
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
@@ -393,14 +406,20 @@ internal class HomeMediaCoordinator {
 
     fun onMusicStateChanged(state: MusicManager.MusicState) {
         if (detached) return
+        val wasNativeRadio = nativeRadioPresentationControllerRef?.isActive ?: false
         spotifyLibraryControllerRef?.onEnvironmentChanged(profilePrefs.activeProfile, state.paqueteApp)
         musicStateCoordinator.onMusicStateChanged(
             state = state,
             timestampMs = SystemClock.elapsedRealtime(),
             allowRadioWave = (output?.startupMotionAllowed?.invoke() == true) &&
                 (output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL) != ThermalLevel.HOT &&
-                !(output?.motionSuppressedBySpeed?.invoke() == true)
+                !(output?.motionSuppressedBySpeed?.invoke() == true) &&
+                !JancarMcuEventMonitor.state.value.reverseActive &&
+                JancarMcuEventMonitor.state.value.powerAwake
         )
+        if (nativeRadioPresentationControllerRef?.isActive != wasNativeRadio) {
+            musicTextControllerRef?.onStop()
+        }
     }
 
     fun registrarPosicionControles(state: MusicManager.MusicState) {

@@ -177,6 +177,7 @@ class HomeMusicBackdropController(
     fun onTrimMemory() {
         backdropState.trimMemory()
         cancelBackdropWork()
+        if (isActivityDestroyed()) return
         if (backdropState.isShowing) collapseBackdropTransition() else showFallback()
     }
 

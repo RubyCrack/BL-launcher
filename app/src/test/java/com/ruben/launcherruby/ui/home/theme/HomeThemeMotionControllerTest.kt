@@ -329,6 +329,37 @@ class HomeThemeMotionControllerTest {
         assertEquals(0, environmentReads)
     }
 
+    @Test
+    fun powerAwakeFalseBlocksDecorativeAndMapMotionAndRestoreGlobalPreservesDynamicState() {
+        val port = FakePort()
+        var env = allowedEnvironment().copy(powerAwake = false)
+        val controller = controller(port) { env }
+
+        controller.onResume()
+        port.actions.clear()
+        controller.applyMotionPreference()
+
+        assertEquals(
+            listOf(
+                "reevaluateBackdrop",
+                "canvas:medium:true",
+                "pauseBackground",
+                "phoneMotion",
+                "hideRadioWave",
+                "mapMotion:false"
+            ),
+            port.actions
+        )
+
+        port.actions.clear()
+        controller.restoreGlobalBackground("Dark")
+        assertEquals(listOf("restoreGlobal:Dark"), port.actions)
+        controller.onDestroy()
+        port.actions.clear()
+        controller.restoreGlobalBackground("Light")
+        assertTrue(port.actions.isEmpty())
+    }
+
     private fun controller(
         port: HomeThemeMotionPort,
         environment: () -> HomeThemeMotionController.Environment = ::allowedEnvironment
@@ -362,6 +393,7 @@ class HomeThemeMotionControllerTest {
         }
 
         override fun clearDynamicPalette() { actions += "clearPalette" }
+        override fun restoreGlobalBackground(theme: String) { actions += "restoreGlobal:$theme" }
         override fun reevaluateBackdropTransition() { actions += "reevaluateBackdrop" }
         override fun applyCanvas(intensity: String, active: Boolean) {
             actions += "canvas:$intensity:$active"

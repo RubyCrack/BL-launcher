@@ -21,6 +21,8 @@ internal interface HomeThemeMotionPort {
         onlyIfChanged: Boolean
     ): Boolean
     fun clearDynamicPalette()
+    fun restoreGlobalBackground(theme: String) = Unit
+    fun onDestroy() = Unit
     fun reevaluateBackdropTransition()
     fun applyCanvas(intensity: String, active: Boolean)
     fun resumeAnimatedBackground()
@@ -52,7 +54,8 @@ internal class HomeThemeMotionController(
         val mapMotionEnabled: Boolean,
         val thermalHot: Boolean,
         val suppressedBySpeed: Boolean,
-        val reverseActive: Boolean
+        val reverseActive: Boolean,
+        val powerAwake: Boolean = true
     )
 
     fun applyTheme(
@@ -76,6 +79,11 @@ internal class HomeThemeMotionController(
     fun applyMotionPreference() {
         if (destroyed) return
         applyMotionPreference(environment())
+    }
+
+    fun restoreGlobalBackground(theme: String) {
+        if (destroyed) return
+        port.restoreGlobalBackground(theme)
     }
 
     /** Replays only the policy of a newly attached, deferred map. */
@@ -111,6 +119,7 @@ internal class HomeThemeMotionController(
         destroyed = true
         resumed = false
         port.pauseAnimatedBackground()
+        port.onDestroy()
     }
 
     private fun applyMotionPreference(snapshot: Environment) {
@@ -136,7 +145,7 @@ internal class HomeThemeMotionController(
     }
 
     private fun applyMapMotionPreference(snapshot: Environment) {
-        port.setMapDecorativeMotion(snapshot.startupMotionAllowed &&
+        port.setMapDecorativeMotion(isHostAlive() && snapshot.startupMotionAllowed &&
             snapshot.mapMotionEnabled && snapshot.decorativeMotionAllowed())
     }
 
@@ -160,7 +169,7 @@ internal class HomeThemeMotionController(
     }
 
     private fun Environment.decorativeMotionAllowed(): Boolean =
-        !thermalHot && !suppressedBySpeed && !reverseActive
+        powerAwake && !thermalHot && !suppressedBySpeed && !reverseActive
 }
 
 internal class AndroidHomeThemeMotionPort(
@@ -205,7 +214,9 @@ internal class AndroidHomeThemeMotionPort(
         val presentation = ThemePresentation(
             theme, profilePrefs.activeProfile, animatedBackgroundEnabled,
             profilePrefs.getInt(Prefs.Key.ANIMATED_BG_MODE, Prefs.Default.ANIMATED_BG_MODE),
-            profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE),
+            MusicBackgroundStylePolicy.normalize(
+                profilePrefs.getString(Prefs.Key.MUSIC_BACKGROUND_STYLE, Prefs.Default.MUSIC_BACKGROUND_STYLE)
+            ),
             profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND),
             LauncherBackgrounds.wallpaperKey(profilePrefs), coldShell, accentViews()
         )
@@ -260,6 +271,19 @@ internal class AndroidHomeThemeMotionPort(
     }
 
     override fun clearDynamicPalette() = clearDynamicPaletteAction()
+    override fun restoreGlobalBackground(theme: String) {
+        val wallpaperVisible = LauncherBackgrounds.isWallpaperActive(profilePrefs)
+        val globalAnimated = views.animatedBackground?.takeIf { it !== views.musicAnimatedBackground }
+        ThemeManager.applyTheme(
+            theme,
+            globalAnimated,
+            if (wallpaperVisible) null else views.backgroundGradient,
+            emptyList()
+        )
+    }
+    override fun onDestroy() {
+        lastPresentation = null
+    }
     override fun reevaluateBackdropTransition() = reevaluateBackdropAction()
     override fun applyCanvas(intensity: String, active: Boolean) {
         forEachDashboardGradient {

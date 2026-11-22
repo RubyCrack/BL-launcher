@@ -239,8 +239,13 @@ class HomeActivity : AppCompatActivity() {
             onPowerChanged = { awake ->
                 if (!awake) {
                     com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
-                        { dashboardCoordinator.needleSweepControllerRef?.cancelAndRestore() },
-                        { mediaCoordinator.radioWaveController.ocultar() },
+                        { dashboardCoordinator.cancelDecorativeTransitions() },
+                        { mediaCoordinator.pauseLibrary() },
+                        { mediaCoordinator.dismissSelector() },
+                        { mediaCoordinator.hideRadioWaveIfBound() },
+                        { mediaCoordinator.pauseVinylIfBound() },
+                        { mediaCoordinator.stopProgressIfBound() },
+                        { mediaCoordinator.pauseArtworkIfBound() },
                         { views.animatedBackground?.pausarAnimador() },
                         { views.musicAnimatedBackground?.pausarAnimador() },
                         { views.phoneAnimatedBackground?.pausarAnimador() },
@@ -249,15 +254,16 @@ class HomeActivity : AppCompatActivity() {
                         { views.activeSafeRouteView?.setMotionActive(false) },
                         { dashboardCoordinator.activeDashboard?.pause() }
                     )?.let { throw it }
-                } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && mediaCoordinator.hostResumed) {
                     // Same gate as onResume(): a DEFERRED resume must not restart dashboard motion.
-                    if (mediaCoordinator.hostResumed) {
-                        views.tachoViewCard?.setMotionActive(true)
-                        views.activeSafeRouteView?.setMotionActive(true)
-                        dashboardCoordinator.activeDashboard?.resume()
-                    }
+                    views.tachoViewCard?.setMotionActive(true)
+                    views.activeSafeRouteView?.setMotionActive(true)
+                    dashboardCoordinator.activeDashboard?.resume()
                     dashboardCoordinator.themeMotionController.applyMotionPreference()
                     mediaCoordinator.updateMiniEqualizerMotion()
+                    mediaCoordinator.resumeVinylIfBound()
+                    mediaCoordinator.resumeArtworkIfBound()
+                    mediaCoordinator.syncProgressIfBound(musicManager.state.value)
                     mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
                 }
             },
@@ -276,7 +282,8 @@ class HomeActivity : AppCompatActivity() {
             clearCruiseListener = { dashboardCoordinator.cruisePanel?.setMusicStripVisibilityListener(null) },
             updateAnimatedBackground = { dashboardCoordinator.themeMotionController.updateAnimatedBackground() },
             classicPresentation = { dashboardCoordinator.classicDashboard != null }, artworkAccent = { dashboardCoordinator.artworkMusicModeAccentColor },
-            thermalLevel = { telemetryCoordinator.thermalBudget.level }, motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed }))
+            thermalLevel = { telemetryCoordinator.thermalBudget.level }, motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed },
+            restoreGlobalBackground = { dashboardCoordinator.themeMotionController.restoreGlobalBackground(it) }))
         dashboardCoordinator.initViews()
         diagnosticHomeToken = DiagnosticGraphicsContext.home.register(dashboardCoordinator.dashboardActual ?: "classic")
         PerfProbe.attachFrames(this, "Home")

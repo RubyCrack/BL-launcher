@@ -19,7 +19,8 @@ internal class HomeArtworkPaletteController(
     private val onArtworkThemeColorsChanged: (Int?, Int?) -> Unit,
     private val decorativeEffectsAllowed: () -> Boolean,
     private val reapplyBackdrop: () -> Unit,
-    private val backgroundStyle: () -> String = { MusicBackgroundStylePolicy.GRADIENT }
+    private val backgroundStyle: () -> String = { MusicBackgroundStylePolicy.GRADIENT },
+    private val onRestoreGlobalBackground: () -> Unit = onApplyTheme
 ) {
     var dynamicMusicPaletteApplied = false
         private set
@@ -40,9 +41,14 @@ internal class HomeArtworkPaletteController(
         val musicAnimatedBackground = views.musicAnimatedBackground
         val isStaticPalette = MusicBackgroundStylePolicy.isStaticPaletteEnabled(mode, backgroundStyle())
         views.musicAnimatedBackground?.setStaticPresentation(isStaticPalette)
+        val usesArtworkBackdrop = MusicBackgroundStylePolicy.isArtworkEnabled(
+            animatedMode = mode,
+            style = backgroundStyle(),
+            hasBackdropView = views.musicAlbumBackdrop != null
+        )
         val gradientVisibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         globalAnimatedBackground?.visibility = gradientVisibility
-        musicAnimatedBackground?.visibility = gradientVisibility
+        if (!usesArtworkBackdrop) musicAnimatedBackground?.visibility = gradientVisibility
 
         if (mode == Prefs.BG_MODE_MUSIC) {
             dynamicMusicPaletteApplied = true
@@ -58,7 +64,7 @@ internal class HomeArtworkPaletteController(
                 }
             } else {
                 clearArtworkThemeColors()
-                onApplyTheme()
+                onRestoreGlobalBackground()
                 if (!wallpaperActive()) {
                     views.backgroundGradient?.clearColorFilter()
                 }

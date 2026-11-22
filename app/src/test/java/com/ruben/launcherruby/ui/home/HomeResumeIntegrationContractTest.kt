@@ -36,6 +36,47 @@ class HomeResumeIntegrationContractTest {
     }
 
     @Test
+    fun mcuWakeRestartsPaletteAfterResumingArtwork() {
+        val resumeCall = JavapBytecode.invocation("HomeAlbumArtController.onResume:")
+        JavapBytecode.assertInOrder(
+            JavapBytecode.methodContainingInvocation(
+                "com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator",
+                "resumeArtworkIfBound",
+                resumeCall
+            ),
+            resumeCall,
+            JavapBytecode.invocation("HomeAlbumArtController.reaplicarFondoMusicalActual:")
+        )
+    }
+
+    @Test
+    fun unchangedThemeStillRevalidatesWallpaper() {
+        val wallpaper = JavapBytecode.invocation("LauncherBackgrounds.renderWallpaper:")
+        val method = JavapBytecode.methodContainingInvocation(
+            "com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort",
+            "renderTheme(",
+            wallpaper
+        )
+        val instructions = JavapBytecode.instructions(method)
+        val render = instructions.indexOfFirst { it.operand.contains("LauncherBackgrounds.renderWallpaper:") }
+        val unchangedReturn = instructions.indexOfFirst { it.opcode == "ireturn" }
+        assertTrue(render in 0 until unchangedReturn)
+    }
+
+    @Test
+    fun artworkResumeSkipsWorkWhileMcuSleeps() {
+        val method = JavapBytecode.method(
+            "com.ruben.launcherruby.ui.home.music.HomeAlbumArtController",
+            "public final void onResume();"
+        )
+        val instructions = JavapBytecode.instructions(method)
+        val powerCheck = instructions.indexOfFirst { it.operand.contains("McuState.getPowerAwake:") }
+        val resume = instructions.indexOfFirst { it.operand.contains("HomeMusicPresentationLifecycleState.resume:") }
+        assertTrue(powerCheck in 0 until resume)
+        assertEquals("return", instructions[powerCheck + 2].opcode)
+    }
+
+    @Test
     fun registrationSynchronizesRetainedProfileBeforeReadingTelemetryPreferences() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method("com.ruben.launcherruby.ui.home.HomeViewModel", "public final void registrarTelemetria();"),
