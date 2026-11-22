@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.canbus.diagnostics
 
 import java.io.File
+import java.io.FileFilter
 import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,6 +113,29 @@ class DiagnosticAuxiliaryRetentionTest {
 
         assertTrue(error.message.orEmpty().contains("96 registros CAN pendientes"))
         assertTrue(pending.all { it.exists() })
+    }
+
+    @Test fun `unreadable CAN log remains protected across pruning and capacity check`() {
+        repeat(95) { index ->
+            createLog("canbus_pending_$index.txt", index.toLong()).writeText("SESSION_START\n")
+        }
+        val pending = temporaryFolder.root.listFiles()!!
+        val unreadable = object : File(temporaryFolder.root, "canbus_unreadable.txt") {
+            override fun isFile(): Boolean = true
+            override fun delete(): Boolean = error("Unreadable log must be preserved")
+        }
+        val dir = object : File(temporaryFolder.root.path) {
+            override fun listFiles(filter: FileFilter?): Array<File> =
+                (pending + unreadable).filter { filter?.accept(it) != false }.toTypedArray()
+
+            override fun getUsableSpace(): Long = 64L * MIB
+        }
+
+        val error = assertThrows(IllegalStateException::class.java) {
+            DiagnosticLogStorage.pruneAndEnsureCanCapacity(dir)
+        }
+
+        assertTrue(error.message.orEmpty().contains("96 registros CAN pendientes"))
     }
 
     @Test fun `completed logs and autosaves do not consume pending capacity`() {

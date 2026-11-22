@@ -9,23 +9,31 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import java.util.Locale
 
 /**
  * Location samples belong to the diagnostic session, not to Home or the map camera.
- * No coordinates are written. Registration and removal run on the main looper.
+ * No coordinates are written. Registration and removal run on a dedicated worker looper.
  */
 internal class DiagnosticGpsSampler(
     private val isSessionActive: (Long) -> Boolean,
     private val log: (String) -> Unit
 ) {
-    private val handler = Handler(Looper.getMainLooper())
+    private val looperThread by lazy {
+        HandlerThread("DiagnosticGpsSampler", Process.THREAD_PRIORITY_BACKGROUND).apply {
+            isDaemon = true
+            start()
+        }
+    }
+    private val handler by lazy { Handler(looperThread.looper) }
     private var appContext: Context? = null
-    private var sessionToken: Long? = null
+    @Volatile private var sessionToken: Long? = null
     private var manager: LocationManager? = null
     private var listener: SessionListener? = null
     private var selectedProvider: String? = null
@@ -39,30 +47,43 @@ internal class DiagnosticGpsSampler(
     }
 
     fun start(context: Context, token: Long) {
-        if (!isSessionActive(token)) return
-        handler.removeCallbacks(retry)
-        stopCurrent()
-        appContext = context.applicationContext
-        sessionToken = token
-        lastStatus = null
-        reconcile(token)
-        if (sessionToken == token) handler.postDelayed(retry, RETRY_INTERVAL_MS)
+        val app = context.applicationContext
+        handler.post {
+            if (!isSessionActive(token)) return@post
+            handler.removeCallbacks(retry)
+            stopCurrent()
+            appContext = app
+            sessionToken = token
+            lastStatus = null
+            reconcile(token)
+            if (sessionToken == token) handler.postDelayed(retry, RETRY_INTERVAL_MS)
+        }
     }
 
     fun stop(token: Long) {
-        if (sessionToken != token) return
-        sessionToken = null
-        handler.removeCallbacks(retry)
-        stopCurrent()
-        appContext = null
-        lastStatus = null
+        handler.post {
+            if (sessionToken != token) return@post
+            sessionToken = null
+            handler.removeCallbacks(retry)
+            stopCurrent()
+            appContext = null
+            lastStatus = null
+        }
     }
 
     @SuppressLint("MissingPermission")
     private fun reconcile(token: Long) {
         if (sessionToken != token) return
         if (!isSessionActive(token)) {
-            stop(token)
+            sessionToken = null
+            handler.removeCallbacks(retry)
+            stopCurrent()
+            appContext = null
+            lastStatus = null
+            return
+        }
+        if (!JancarMcuEventMonitor.state.value.powerAwake) {
+            stopCurrent()
             return
         }
         val appContext = appContext ?: return
@@ -112,7 +133,7 @@ internal class DiagnosticGpsSampler(
         listener = sessionListener
         val registered = runCatching {
             locationManager.requestLocationUpdates(
-                provider, REQUEST_INTERVAL_MS, 0f, sessionListener, Looper.getMainLooper()
+                provider, REQUEST_INTERVAL_MS, 0f, sessionListener, looperThread.looper
             )
         }.isSuccess
         if (registered) {
@@ -151,7 +172,7 @@ internal class DiagnosticGpsSampler(
         private var skippedCallbacks = 0
 
         override fun onLocationChanged(location: Location) {
-            if (!active || !isSessionActive(token)) return
+            if (!active || !JancarMcuEventMonitor.state.value.powerAwake || !isSessionActive(token)) return
             val nowMs = SystemClock.elapsedRealtime()
             val fixMs = location.elapsedRealtimeNanos.takeIf { it > 0L }?.div(1_000_000L)
             if (fixMs != null && fixMs == lastFixElapsedMs) {

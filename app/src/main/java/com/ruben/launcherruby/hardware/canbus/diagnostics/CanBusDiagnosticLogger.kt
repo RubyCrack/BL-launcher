@@ -182,8 +182,7 @@ object CanBusDiagnosticLogger {
         check((logDir.isDirectory || logDir.mkdirs()) && logDir.isDirectory) {
             "No se pudo crear el directorio interno de registros CAN"
         }
-        DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
-        DiagnosticLogStorage.ensureCanCapacity(logDir)
+        DiagnosticLogStorage.pruneAndEnsureCanCapacity(logDir)
         val file = DiagnosticLogStorage.allocatePinned(logDir, "canbus_${recording.id}")
         val newStream = try { java.io.FileOutputStream(file) } catch (error: Throwable) {
             DiagnosticLogStorage.unpin(file)
@@ -878,7 +877,12 @@ object CanBusDiagnosticLogger {
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun appendRecoveryEvent(file: File, event: String): Boolean = runCatching {
-        file.appendText("${LocalDateTime.now().format(LINE_DATE_FORMAT)} +recovery $event\n")
+        val line = "${LocalDateTime.now().format(LINE_DATE_FORMAT)} +recovery $event\n"
+        java.io.FileOutputStream(file, true).use { stream ->
+            stream.write(line.toByteArray(Charsets.UTF_8))
+            stream.flush()
+            runCatching { stream.fd.sync() }
+        }
         true
     }.getOrDefault(false)
 

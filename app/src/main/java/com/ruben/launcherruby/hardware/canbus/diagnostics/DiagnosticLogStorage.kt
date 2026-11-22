@@ -107,10 +107,18 @@ internal object DiagnosticLogStorage {
         }
     }
 
+    @WorkerThread
+    fun pruneAndEnsureCanCapacity(logDir: File) {
+        val protectedByFile = hashMapOf<String, Boolean>()
+        pruneOldLogs(logDir, protectInterrupted = true, protectionCache = protectedByFile)
+        ensureCanCapacity(logDir, protectionCache = protectedByFile)
+    }
+
     fun pruneOldLogs(
         logDir: File,
         protectInterrupted: Boolean = false,
-        preserveFileName: String? = null
+        preserveFileName: String? = null,
+        protectionCache: MutableMap<String, Boolean>? = null
     ) {
         val logs = logDir.listFiles { file ->
             file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt")
@@ -118,13 +126,9 @@ internal object DiagnosticLogStorage {
         val byName = logs.associateBy { it.name }
         selectDiagnosticFilesToDelete(
             files = logs.map { file ->
-                val protectFromPruning = file.name == preserveFileName || isPinned(file) ||
-                    (protectInterrupted && !file.name.endsWith("_autosave.txt") &&
-                    runCatching {
-                        file.useLines { lines ->
-                            classifyDiagnosticSession(lines).protectsLocalCopy
-                        }
-                    }.getOrDefault(false))
+                val sessionProtected = protectInterrupted && !file.name.endsWith("_autosave.txt") &&
+                    isProtectedCanLog(file, protectionCache)
+                val protectFromPruning = file.name == preserveFileName || isPinned(file) || sessionProtected
                 DiagnosticLogFile(file.name, file.lastModified(), protectFromPruning)
             },
             completedLimit = MAX_LOG_FILES,
@@ -153,12 +157,12 @@ internal object DiagnosticLogStorage {
     }
 
     @WorkerThread
-    fun ensureCanCapacity(logDir: File) {
+    fun ensureCanCapacity(logDir: File, protectionCache: MutableMap<String, Boolean>? = null) {
         val protectedCount = logDir.listFiles { file ->
             file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt") &&
                 !file.name.endsWith("_autosave.txt")
         }?.count { file ->
-            runCatching { file.useLines { classifyDiagnosticSession(it).protectsLocalCopy } }.getOrDefault(true)
+            isProtectedCanLog(file, protectionCache)
         } ?: 0
         check(protectedCount < MAX_LOG_FILES) {
             "Hay $protectedCount registros CAN pendientes de guardar; libera o exporta los registros antes de grabar"
@@ -167,6 +171,11 @@ internal object DiagnosticLogStorage {
             "Espacio interno insuficiente para grabar CAN; se necesitan al menos 16 MiB libres"
         }
     }
+
+    private fun isProtectedCanLog(file: File, cache: MutableMap<String, Boolean>?): Boolean =
+        cache?.get(file.name) ?: runCatching {
+            file.useLines { classifyDiagnosticSession(it).protectsLocalCopy }
+        }.onSuccess { cache?.put(file.name, it) }.getOrDefault(true)
 
     fun deleteCheckpointCopies(
         context: Context,
