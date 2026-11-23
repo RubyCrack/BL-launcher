@@ -151,7 +151,7 @@ object Prefs {
         const val BRILLO_MODO     = "manual"
         const val BRILLO_VALOR    = 70
         const val FORMATO_HORA    = "24"
-        // Por defecto Europe/Madrid (coche en España; ubicación por defecto "Madrid, ES"). La
+        // Por defecto Europe/Madrid (coordenadas neutras por defecto en Madrid, ES). La
         // tz de Java SÍ aplica el horario de verano (CEST UTC+2), corrigiendo la 1h del firmware.
         const val TIMEZONE        = "Europe/Madrid"
         const val UNIDAD_VEL      = "km"

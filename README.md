@@ -180,7 +180,19 @@ BlackBird Launcher aplica políticas estrictas de privacidad por diseño en ento
 
 ## Entorno de Desarrollo y Verificación
 
-El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante pruebas unitarias y de integración que superan las **2.780 pruebas automatizadas (2.790 pruebas unitarias)** más suites instrumentadas de ciclo de vida (43 pruebas en hardware API 28):
+El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante **3.239 pruebas unitarias** en JVM más **695 pruebas instrumentadas** en Android 9 (API 28).
+
+### Configuración local de claves (`local.properties`)
+
+El repositorio compila directamente sin credenciales embebidas. Para habilitar el mapa vectorial (Google Maps SDK) y la integración de cuenta de Spotify en compilaciones locales, añade tus propias claves al archivo `local.properties` en la raíz del proyecto (ignorado por Git):
+
+```properties
+sdk.dir=/ruta/a/tu/Android/sdk
+MAPS_API_KEY=tu_clave_de_google_maps
+SPOTIFY_CLIENT_ID=tu_client_id_de_spotify
+```
+
+Si se omiten `MAPS_API_KEY` o `SPOTIFY_CLIENT_ID`, el proyecto compila con cadenas vacías y ambas integraciones quedan deshabilitadas de forma segura en tiempo de ejecución.
 
 ```bash
 # Compilación de la variante de desarrollo
@@ -201,9 +213,6 @@ Para información detallada sobre la arquitectura interna, modelos de memoria, p
 * [Arquitectura y Guías Técnicas](docs/README.md)
 * [Notas Técnicas de la Versión v3.8.0 (Beta)](docs/release_notes_v3_8_0.md)
 * [Notas Técnicas de la Versión v3.7.7 (Oficial)](docs/release_notes_v3_7_7.md)
-* [Notas Técnicas de la Versión v3.7.6 "Jazz"](docs/release_notes_v3_7_6.md)
-* [Notas Técnicas de la Versión v3.7.5](docs/release_notes_v3_7_5.md)
-* [Notas Técnicas de la Versión v3.7.4](docs/release_notes_v3_7_4.md)
 
 ---
 
