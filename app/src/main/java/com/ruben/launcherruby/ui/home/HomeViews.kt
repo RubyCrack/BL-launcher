@@ -5,6 +5,7 @@ import android.view.ViewStub
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.ui.views.AngularTachoView
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
@@ -136,6 +137,11 @@ class HomeViews {
             btnMusic.setOnClickListener(null)
             btnMusic.animate().withEndAction(null).setListener(null).cancel()
             btnMusic.setImageDrawable(null)
+        }
+        listOfNotNull(musicProgressTouch, musicProgressRing).forEach { view ->
+            ViewCompat.setAccessibilityDelegate(view, null)
+            view.accessibilityDelegate = null
+            view.setOnTouchListener(null)
         }
         imgAlbum?.setImageDrawable(null)
         musicAlbumBackdrop?.setImageDrawable(null)

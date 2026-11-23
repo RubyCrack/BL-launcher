@@ -69,10 +69,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun musicPresentation(state: MusicManager.MusicState): MusicUiState {
-        val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
-            notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
-            hasActiveMedia = state.paqueteApp.isNotBlank() || state.playbackStatus != PlaybackStatus.IDLE
-        )
+        val hasActiveMedia = state.paqueteApp.isNotBlank() || state.playbackStatus != PlaybackStatus.IDLE
+        val showAccessGuidance = if (hasActiveMedia) {
+            false
+        } else {
+            MusicAccessPolicy.shouldShowGuidance(
+                notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
+                hasActiveMedia = false
+            )
+        }
         val tituloMostrable = if (showAccessGuidance) {
             getApplication<Application>().getString(R.string.music_access_required)
         } else {

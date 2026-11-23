@@ -408,4 +408,32 @@ class HomePerformanceDashboardLifecycleTest {
             owner.pause().stop().destroy()
         }
     }
+
+    @Test fun resumeWhileMcuSleepsPausesInsteadOfActivatingObdOrMotion() {
+        val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor::class.java
+            .getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val power = powerField.get(com.ruben.launcherruby.utils.JancarMcuEventMonitor)
+            as kotlinx.coroutines.flow.MutableStateFlow<com.ruben.launcherruby.utils.McuState>
+        val previous = power.value
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().visible()
+        val binding = ActivityHomePerformanceBinding.inflate(owner.get().layoutInflater)
+        val presentation = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        val motion = binding.tachoViewPerformance.javaClass.getDeclaredField("motionActive").apply { isAccessible = true }
+        try {
+            presentation.bindShell()
+            presentation.resume()
+            assertTrue(presentation.obdActiveState.value)
+            assertTrue(motion.getBoolean(binding.tachoViewPerformance))
+
+            power.value = previous.copy(powerAwake = false, accActive = false)
+            presentation.resume()
+            assertFalse(presentation.obdActiveState.value)
+            assertFalse(motion.getBoolean(binding.tachoViewPerformance))
+        } finally {
+            power.value = previous
+            presentation.destroy()
+            owner.pause().stop().destroy()
+        }
+    }
 }

@@ -137,6 +137,7 @@ internal class HomeStatusIconsController(
     }
 
     fun updateStatusIconsIfNeeded() {
+        if (!canUpdateStatusIcons()) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastStatusIconUpdate < STATUS_ICONS_REFRESH_MS) return
         lastStatusIconUpdate = now

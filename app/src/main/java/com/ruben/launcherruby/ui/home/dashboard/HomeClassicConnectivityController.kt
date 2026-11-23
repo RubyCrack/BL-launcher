@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.widget.ImageView
 import android.widget.TextView
@@ -106,20 +107,31 @@ class HomeClassicConnectivityController(
             }
 
             val connection = manager.connectionInfo
-            val connected = connection != null && connection.networkId != -1
+            val connected = (connection != null && connection.networkId != -1) ||
+                isWifiActiveNetworkConnected()
             val ssid = connection?.ssid.toDisplaySsid().takeIf { connected }
-            if (connected && ssid == null) {
-                return@sampleOrNeutral ClassicConnectivityRowPolicy.neutral(WIFI_TITLE)
-            }
             val rssi = connection?.rssi
-                ?.takeIf { connected && ssid != null && it in MIN_VALID_RSSI..MAX_VALID_RSSI }
+                ?.takeIf { connected && it in MIN_VALID_RSSI..MAX_VALID_RSSI }
             val level = ClassicConnectivityState.wifiLevel(rssi)
+            val detail = when {
+                ssid != null -> "$ssid$DETAIL_SEPARATOR${signalLabel(level)}"
+                connected -> "$CONNECTED_DETAIL$DETAIL_SEPARATOR${signalLabel(level)}"
+                else -> AVAILABLE_DETAIL
+            }
             ClassicConnectionRow(
                 title = WIFI_TITLE,
-                detail = ssid?.let { "$it$DETAIL_SEPARATOR${signalLabel(level)}" } ?: AVAILABLE_DETAIL,
+                detail = detail,
                 level = level
             )
         }
+
+    @Suppress("DEPRECATION")
+    private fun isWifiActiveNetworkConnected(): Boolean = runCatching {
+        val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        connectivity?.activeNetworkInfo?.let {
+            it.isConnected && it.type == ConnectivityManager.TYPE_WIFI
+        } == true
+    }.getOrDefault(false)
 
     private fun currentGpsRow(): ClassicConnectionRow = ClassicConnectivityState.gpsRow(
         gpsStatus, gnssSignal, LauncherEventBus.health.value.lastGpsAccuracyM
@@ -185,6 +197,7 @@ class HomeClassicConnectivityController(
         const val WIFI_TITLE = "Wi-Fi"
         const val OFF_DETAIL = "Apagado"
         const val AVAILABLE_DETAIL = "Disponible"
+        const val CONNECTED_DETAIL = "Conectado"
         const val DETAIL_SEPARATOR = " | "
         val SIGNAL_NONE_COLOR = "#6F7882".toColorInt()
         val SIGNAL_WEAK_COLOR = "#FFB020".toColorInt()

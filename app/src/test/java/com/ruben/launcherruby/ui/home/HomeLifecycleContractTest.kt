@@ -70,13 +70,16 @@ class HomeLifecycleContractTest {
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("AppCompatActivity.onTrimMemory:"),
-            JavapBytecode.invocation("MapManager.bajaMemoria:"),
             JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldReleaseUiResources:"),
             JavapBytecode.branch("ifeq"),
+            JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldTrimMapMemory:"),
+            JavapBytecode.invocation("MapManager.bajaMemoria:"),
             JavapBytecode.invocation("AppIconCache.trim:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onTrimMemory:")
+            JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldReleaseLowMemory:"),
+            JavapBytecode.invocation("HomeMediaCoordinator.trimArtworkMemoryIfInitialized\$app:")
         )
         assertFalse(method.contains("BlurUtils.release:"))
+        assertFalse(method.contains("HomeMediaCoordinator.getAlbumArtController:"))
     }
 
     @Test
@@ -94,6 +97,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("PerfProbe.cancelStartupMapTrace\$app:"),
             JavapBytecode.invocation("HomeMusicTextController.clear:"),
             JavapBytecode.invocation("HomeNavigationController.clear:"),
+            JavapBytecode.invocation("HomeDashboardCoordinator.detach:"),
             JavapBytecode.invocation("AppCompatActivity.onDestroy:"),
             JavapBytecode.invocation("HomeMediaCoordinator.releasePlaybackUi:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.detach:"),
@@ -165,13 +169,11 @@ class HomeLifecycleContractTest {
 
     @Test
     fun onLowMemory_releasesRegenerableResourcesAfterSuper() {
-        JavapBytecode.assertInOrder(
-            homeMethod("public void onLowMemory();"),
-            JavapBytecode.invocation("AppCompatActivity.onLowMemory:"),
-            JavapBytecode.invocation("MapManager.bajaMemoria:"),
-            JavapBytecode.invocation("AppIconCache.trim:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onLowMemory:")
-        )
+        val method = homeMethod("public void onLowMemory();")
+        JavapBytecode.assertInOrder(method, JavapBytecode.invocation("AppCompatActivity.onLowMemory:"),
+            JavapBytecode.invocation("MapManager.bajaMemoria:"), JavapBytecode.invocation("AppIconCache.trim:"),
+            JavapBytecode.invocation("HomeMediaCoordinator.trimArtworkMemoryIfInitialized\$app:"))
+        assertFalse(method.contains("HomeMediaCoordinator.getAlbumArtController:"))
     }
 
     @Test
@@ -639,7 +641,7 @@ internal object JavapBytecode {
             assertInOrder(entry, invocation("BestEffortCleanupRunner.run:"))
             val actions = linkedLambdas(HOME_ACTIVITY, entry)
             assertInOrder(actions.joinToString("\n"), invocation("prepareHomeDestroy:"),
-                invocation("AppCompatActivity.onDestroy:"), invocation("HomeDashboardCoordinator.detach:"))
+                invocation("HomeDashboardCoordinator.detach:"), invocation("AppCompatActivity.onDestroy:"))
             val prepare = method(HOME_ACTIVITY, "private final void prepareHomeDestroy();")
             val beforeSuper = linkedLambdas(HOME_ACTIVITY, prepare).joinToString("\n") { action ->
                 if (action.contains("HomeDashboardCoordinator.prepareDestroy")) {

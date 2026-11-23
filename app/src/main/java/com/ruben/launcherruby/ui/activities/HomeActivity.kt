@@ -178,7 +178,7 @@ class HomeActivity : AppCompatActivity() {
                     finish()
                     return true
                 }
-                if (!initialCreate) {
+                if (!initialCreate && !action.reuseHome) {
                     startupTasks.resume.markProfileRefreshPending()
                 }
             }
@@ -588,6 +588,7 @@ class HomeActivity : AppCompatActivity() {
         )
         navigationController.render(NavigationState.state.value)
         dashboardCoordinator.applyThemeAccents()
+        dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = false)
     }
     override fun onStart() {
         super.onStart()
@@ -618,8 +619,9 @@ class HomeActivity : AppCompatActivity() {
                 (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
                 mediaCoordinator.hostResumed = true
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
-                views.tachoViewCard?.setMotionActive(true)
-                views.activeSafeRouteView?.setMotionActive(JancarMcuEventMonitor.state.value.powerAwake)
+                val powerAwake = JancarMcuEventMonitor.state.value.powerAwake
+                views.tachoViewCard?.setMotionActive(powerAwake)
+                views.activeSafeRouteView?.setMotionActive(powerAwake)
                 startupTasks.refreshPreferenceSnapshot()
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.onResume()
@@ -689,15 +691,15 @@ class HomeActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!dashboardCoordinator.isAttached) return
-        mapManager?.bajaMemoria()
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
+            if (HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
+                mapManager?.bajaMemoria()
+            }
             AppIconCache.trim()
             SpotifyServices.trimArtworkMemoryIfInitialized()
-            if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-                mediaCoordinator.albumArtController.onLowMemory()
-            } else {
-                mediaCoordinator.albumArtController.onTrimMemory()
-            }
+            mediaCoordinator.trimArtworkMemoryIfInitialized(
+                HomeMemoryPressurePolicy.shouldReleaseLowMemory(level)
+            )
         }
     }
 
@@ -707,7 +709,7 @@ class HomeActivity : AppCompatActivity() {
         mapManager?.bajaMemoria()
         AppIconCache.trim()
         SpotifyServices.trimArtworkMemoryIfInitialized()
-        mediaCoordinator.albumArtController.onLowMemory()
+        mediaCoordinator.trimArtworkMemoryIfInitialized(lowMemory = true)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -764,6 +766,7 @@ class HomeActivity : AppCompatActivity() {
         if (runtimeDetached) return
         runtimeDetached = true
         try { BestEffortCleanupRunner.run(
+            { presentationScope?.cancel() },
             { mediaCoordinator.releasePlaybackUi() },
             { telemetryCoordinator.detach() },
             { mapPresentationController.detach() },
@@ -776,8 +779,7 @@ class HomeActivity : AppCompatActivity() {
             { periodicTasksControllerRef?.detach() },
             { navigationController.clear() },
             { profileSwitchControllerRef?.close() },
-            { dock.detach() },
-            { presentationScope?.cancel() }
+            { dock.detach() }
         )?.let { throw it } } finally {
             presentationScope = null
             observersJob = null
@@ -795,8 +797,8 @@ class HomeActivity : AppCompatActivity() {
             { if (isFinishing) DiagnosticRecordingTransitions.cancelIfAwaitingPermission() },
             { if (!dashboardCoordinator.isAttached) PerfProbe.cancelStartupMapTrace() },
             { prepareHomeDestroy() },
-            { super.onDestroy() },
-            { dashboardCoordinator.detach() }
+            { dashboardCoordinator.detach() },
+            { super.onDestroy() }
         )?.let { throw it }
     }
 

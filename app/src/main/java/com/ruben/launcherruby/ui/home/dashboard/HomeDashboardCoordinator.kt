@@ -269,9 +269,9 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 motionAmbientProvider = {
                     isStartupMotionAllowed() &&
                         prefsCache.motion.ambient &&
-                        !JancarMcuEventMonitor.state.value.reverseActive
+                        JancarMcuEventMonitor.state.value.let { !it.reverseActive && it.powerAwake }
                 },
-                thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel },
+                thermalLevelProvider = { output?.thermalLevel?.invoke() ?: host.telemetryCoordinator.thermalBudget.level },
                 motionSuppressedBySpeedProvider = {
                     (output?.motionSuppressedBySpeed?.invoke() == true)
                 },
@@ -604,7 +604,11 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             if (isStartupMotionAllowed()) {
                 output?.manageWave?.invoke()
             }
-            if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            if (
+                JancarMcuEventMonitor.state.value.powerAwake &&
+                output?.hostResumed?.invoke() == true &&
+                host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
                 host.mapManager?.reanudar()
             }
         }

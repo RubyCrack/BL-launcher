@@ -173,6 +173,50 @@ class HomeResumeIntegrationContractTest {
         assertTrue("Reverse=true must jump past MapView resume", requireNotNull(branch.branchTarget) > resume.offset)
     }
 
+    @Test
+    fun onResumeGatesCardTachoMotionOnMcuPowerAwake() {
+        val method = JavapBytecode.homePresentationMethod("protected void onResume();")
+        JavapBytecode.assertInOrder(
+            method,
+            JavapBytecode.invocation("JancarMcuEventMonitor.getState:"),
+            JavapBytecode.invocation("McuState.getPowerAwake:"),
+            JavapBytecode.invocation("AngularTachoView.setMotionActive:")
+        )
+    }
+
+    @Test
+    fun bindCardMapPanelReappliesGraphicsQualityPresentationAfterThemeAccents() {
+        val method = JavapBytecode.method(HOME, "public final void bindCardMapPanel\$app();")
+        JavapBytecode.assertInOrder(
+            method,
+            JavapBytecode.invocation("HomeDashboardCoordinator.applyThemeAccents\$app:"),
+            JavapBytecode.invocation("HomeDashboardCoordinator.applyGraphicsQualityPresentation\$app:")
+        )
+    }
+
+    @Test
+    fun detachHomeRuntimeCancelsPresentationScopeBeforeDockDetach() {
+        val actions = JavapBytecode.linkedLambdas(
+            HOME,
+            JavapBytecode.method(HOME, "public final void detachHomeRuntime\$app();")
+        ).joinToString("\n")
+        JavapBytecode.assertInOrder(
+            actions,
+            JavapBytecode.invocation("CoroutineScopeKt.cancel\$default:"),
+            JavapBytecode.invocation("HomeDockController.detach:")
+        )
+    }
+
+    @Test
+    fun routeSystemEntrySkipsProfileRefreshWhenReusingHomeForSameProfile() {
+        val method = JavapBytecode.method(HOME, "private final boolean routeSystemEntry(boolean);")
+        JavapBytecode.assertInOrder(
+            method,
+            JavapBytecode.invocation("LaunchProfile.getReuseHome:"),
+            JavapBytecode.invocation("HomeResumeCoordinator.markProfileRefreshPending:")
+        )
+    }
+
     private companion object {
         const val HOME = "com.ruben.launcherruby.ui.activities.HomeActivity"
         const val PORT = "com.ruben.launcherruby.ui.home.startup.HomeStartupTasks\$resume\$1"

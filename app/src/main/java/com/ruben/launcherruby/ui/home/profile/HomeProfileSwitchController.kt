@@ -1,10 +1,12 @@
 package com.ruben.launcherruby.ui.home.profile
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.view.View
 import android.widget.ImageView
 import android.widget.Toast
+import java.lang.ref.WeakReference
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -29,6 +31,8 @@ internal class HomeProfileSwitchController(
 ) {
     private var switchInProgress = false
     private var avatarJob: Job? = null
+    private var currentButtonRef: WeakReference<ImageView>? = null
+    private var defaultImageTintList: ColorStateList? = null
     private val drivingActionGuard = DrivingActionGuard(activity)
 
     fun bind(button: ImageView, tapTarget: View = button) {
@@ -41,6 +45,9 @@ internal class HomeProfileSwitchController(
     fun renderAvatar(button: ImageView) {
         avatarJob?.cancel()
         avatarJob = null
+        currentButtonRef = WeakReference(button)
+        ensureDefaultTintSaved(button)
+        val wasAttached = button.isAttachedToWindow
         val currentProfile = profilePrefs.activeProfile
         val papaPhoto = profilePrefs.getNullableString(Prefs.Key.FOTO_PAPA)
         val rubenPhoto = profilePrefs.getNullableString(Prefs.Key.FOTO_RUBEN)
@@ -59,6 +66,8 @@ internal class HomeProfileSwitchController(
                     decoded = ImageDecode.decodeForDisplay(photoPath, targetPx)
                 }
                 if (activity.isFinishing || activity.isDestroyed) return@launch
+                if (currentButtonRef?.get() !== button) return@launch
+                if (wasAttached && !button.isAttachedToWindow) return@launch
                 val bitmap = decoded
                 if (bitmap != null) {
                     button.setPadding(0, 0, 0, 0)
@@ -75,10 +84,18 @@ internal class HomeProfileSwitchController(
         }
     }
 
+    private fun ensureDefaultTintSaved(button: ImageView) {
+        if (button.imageTintList != null) {
+            defaultImageTintList = button.imageTintList
+        }
+    }
+
     private fun setFallbackIcon(button: ImageView) {
+        ensureDefaultTintSaved(button)
         val pad = (button.resources.displayMetrics.density * 14).toInt()
         button.setPadding(pad, pad, pad, pad)
         button.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        button.imageTintList = defaultImageTintList
         button.setImageResource(R.drawable.ic_sidebar_user)
     }
 
@@ -91,6 +108,8 @@ internal class HomeProfileSwitchController(
     fun close() {
         avatarJob?.cancel()
         avatarJob = null
+        currentButtonRef = null
+        defaultImageTintList = null
         drivingActionGuard.close()
     }
 
@@ -124,7 +143,7 @@ internal class HomeProfileSwitchController(
                 }
 
                 AlertUtils.show(
-                    activity,
+                    activity.applicationContext,
                     activity.getString(R.string.perfil_cambiado, name)
                 )
 

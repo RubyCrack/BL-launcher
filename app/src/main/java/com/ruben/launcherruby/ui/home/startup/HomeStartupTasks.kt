@@ -68,6 +68,8 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                     com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive.also {
                         activity.telemetryCoordinator.updateReverseSnapshot(it)
                     }
+                override fun isPowerAwake(): Boolean =
+                    com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake
                 override fun beginResume() {
                     activity.mediaCoordinator.musicStateCoordinator.invalidatePresentation()
                     activity.dashboardCoordinator.activeDashboard?.resume()

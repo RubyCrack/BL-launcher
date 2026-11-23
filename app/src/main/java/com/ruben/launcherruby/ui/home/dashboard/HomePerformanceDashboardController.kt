@@ -64,6 +64,10 @@ class HomePerformanceDashboardController(
     internal val obdActiveState: StateFlow<Boolean> = _obdActiveState.asStateFlow()
 
     override fun resume() {
+        if (!JancarMcuEventMonitor.state.value.powerAwake) {
+            pause()
+            return
+        }
         _obdActiveState.value = true
         setMotionActive(true)
     }

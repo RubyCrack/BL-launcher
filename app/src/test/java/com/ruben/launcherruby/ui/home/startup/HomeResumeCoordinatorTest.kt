@@ -193,6 +193,17 @@ class HomeResumeCoordinatorTest {
         assertEquals(1, port.calls.count { it == "cancel_partial_resume" })
     }
 
+    @Test
+    fun sleepingMcuSkipsMapResumeEvenWithoutReverse() {
+        val port = RecordingPort().apply {
+            reverse = false
+            powerAwake = false
+        }
+        assertEquals(HomeResumeResult.RESUMED, HomeResumeCoordinator(port).resume())
+        assertFalse(port.mapRunning)
+        assertFalse("map_resume" in port.calls)
+    }
+
     private class RecordingPort : HomeResumePort {
         val calls = mutableListOf<String>()
         val restoredProfiles = mutableListOf<String>()
@@ -208,6 +219,7 @@ class HomeResumeCoordinatorTest {
         var failures = 0
         var failSuppression = false
         var reverse = false
+        var powerAwake = true
         var mapRunning = false
         var navigation = NavigationState.State(active = true, instruction = "Calle Mayor")
         var navigationModel: HomeNavigationPresentation.Model? = null
@@ -223,6 +235,7 @@ class HomeResumeCoordinatorTest {
         override fun registerTelemetry() { synchronizeManagerProfile(); registeredProfile = managerProfile }
         override fun resumeMode() = mode
         override fun readReverseState(): Boolean { calls += "reverse_snapshot"; return reverse }
+        override fun isPowerAwake(): Boolean = powerAwake
         override fun beginResume() { calls += "begin" }
         override fun resumeMap() { calls += "map_resume"; mapRunning = true }
         override fun restoreEssentials() { calls += "essentials"; refreshPreferences(); restoredProfiles += managerProfile }

@@ -37,7 +37,9 @@ class HomeThermalProtectionContractTest {
             kotlinBlock(homeActivity, "internal val phoneCardController:")
         )
 
-        assertTrue(phoneCard.contains("thermalLevelProvider = { LauncherEventBus.health.value.thermalLevel }"))
+        assertTrue(phoneCard.contains(
+            "thermalLevelProvider = { output?.thermalLevel?.invoke() ?: host.telemetryCoordinator.thermalBudget.level }"
+        ))
         assertTrue(phoneCard.contains(
             "motionSuppressedBySpeedProvider = { (output?.motionSuppressedBySpeed?.invoke() == true) }"
         ))

@@ -53,7 +53,7 @@ internal class HomeTelemetryCoordinator {
     @Volatile
     private var activity: HomeActivity? = null
     private var detached = false
-    private var powerAwake = true
+    private var powerAwake = JancarMcuEventMonitor.state.value.powerAwake
     private var observedPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
     private var sensorsRequested = false
     private var fusionRequested = false

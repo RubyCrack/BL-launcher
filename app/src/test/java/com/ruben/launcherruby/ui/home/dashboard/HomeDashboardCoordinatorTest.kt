@@ -157,6 +157,89 @@ class HomeDashboardCoordinatorTest {
         assertDetached(coordinator)
     }
 
+    @Test fun phoneCardUsesPowerAwakeAndOutputThermalInsteadOfEventBus() {
+        val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor::class.java
+            .getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val power = powerField.get(com.ruben.launcherruby.utils.JancarMcuEventMonitor)
+            as MutableStateFlow<com.ruben.launcherruby.utils.McuState>
+        val previousPower = power.value
+        val previousHealth = LauncherEventBus.health.value
+        try {
+            val home = home()
+            every { home.prefsCache.motion } returns com.ruben.launcherruby.core.theme.MotionSettingsManager.presetConfig(
+                com.ruben.launcherruby.core.theme.MotionSettingsManager.MODE_HIGH
+            )
+            var currentThermal = ThermalLevel.HOT
+            val coordinator = HomeDashboardCoordinator()
+            coordinator.startupPresentationOwner = com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner.DECORATIVE
+            coordinator.attach(home, HomeDashboardCoordinator.Output(thermalLevel = { currentThermal }))
+            LauncherEventBus.updateThermal(ThermalLevel.NORMAL, 40)
+
+            val phoneController = coordinator.phoneCardController
+            @Suppress("UNCHECKED_CAST")
+            val motionProvider = field(phoneController, "motionAmbientProvider") as () -> Boolean
+            @Suppress("UNCHECKED_CAST")
+            val thermalProvider = field(phoneController, "thermalLevelProvider") as () -> ThermalLevel
+
+            power.value = previousPower.copy(powerAwake = true, accActive = true, reverseActive = false)
+            assertTrue(motionProvider())
+            assertEquals(ThermalLevel.HOT, thermalProvider())
+
+            power.value = previousPower.copy(powerAwake = false, accActive = false, reverseActive = false)
+            assertFalse(motionProvider())
+            currentThermal = ThermalLevel.WARM
+            assertEquals(ThermalLevel.WARM, thermalProvider())
+        } finally {
+            power.value = previousPower
+            LauncherEventBus.updateThermal(previousHealth.thermalLevel, previousHealth.thermalTempC)
+        }
+    }
+
+    @Test fun reverseExitResumesMapOnlyWhenPowerAwakeAndHostResumed() {
+        val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor::class.java
+            .getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val power = powerField.get(com.ruben.launcherruby.utils.JancarMcuEventMonitor)
+            as MutableStateFlow<com.ruben.launcherruby.utils.McuState>
+        val previous = power.value
+        try {
+            val home = home()
+            val manager = mockk<com.ruben.launcherruby.features.maps.MapManager>(relaxed = true)
+            every { home.mapManager } returns manager
+            var currentLifecycle = androidx.lifecycle.Lifecycle.State.STARTED
+            val lifecycle = mockk<androidx.lifecycle.Lifecycle>(relaxed = true) {
+                every { currentState } answers { currentLifecycle }
+            }
+            every { home.lifecycle } returns lifecycle
+            var hostResumed = false
+            val coordinator = HomeDashboardCoordinator()
+            coordinator.attach(home, HomeDashboardCoordinator.Output(hostResumed = { hostResumed }))
+
+            power.value = previous.copy(powerAwake = false, accActive = false)
+            currentLifecycle = androidx.lifecycle.Lifecycle.State.RESUMED
+            hostResumed = true
+            coordinator.aplicarEstadoMarchaAtras(false)
+            verify(exactly = 0) { manager.reanudar() }
+
+            power.value = previous.copy(powerAwake = true, accActive = true)
+            hostResumed = false
+            coordinator.aplicarEstadoMarchaAtras(false)
+            verify(exactly = 0) { manager.reanudar() }
+
+            hostResumed = true
+            currentLifecycle = androidx.lifecycle.Lifecycle.State.STARTED
+            coordinator.aplicarEstadoMarchaAtras(false)
+            verify(exactly = 0) { manager.reanudar() }
+
+            currentLifecycle = androidx.lifecycle.Lifecycle.State.RESUMED
+            coordinator.aplicarEstadoMarchaAtras(false)
+            verify(exactly = 1) { manager.reanudar() }
+        } finally {
+            power.value = previous
+        }
+    }
+
     private fun assertDetached(coordinator: HomeDashboardCoordinator) {
         (controllerFields() + listOf("activity", "viewRefs", "cruisePanel", "output", "activeDashboard")).forEach { assertNull(it, field(coordinator, it)) }
         assertTrue((field(coordinator, "accentViews") as List<*>).isEmpty())

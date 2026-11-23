@@ -313,6 +313,34 @@ class HomeTelemetryCoordinatorTest {
         assertEquals(1, created)
     }
 
+    @Test fun initialSleepingMcuStateIsCapturedBeforeAnyEmission() {
+        val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor::class.java
+            .getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val power = powerField.get(com.ruben.launcherruby.utils.JancarMcuEventMonitor)
+            as MutableStateFlow<McuState>
+        val previous = power.value
+        try {
+            power.value = previous.copy(powerAwake = false, accActive = false)
+            val coordinator = HomeTelemetryCoordinator()
+            assertFalse(field(coordinator, "powerAwake") as Boolean)
+            val received = mutableListOf<Boolean>()
+            val home = mockk<HomeActivity>(relaxed = true)
+            coordinator.attach(home, HomeTelemetryCoordinator.Output(onPowerChanged = { received += it }))
+
+            val method = coordinator.javaClass.getDeclaredMethod("onMcuStateChanged", McuState::class.java)
+                .apply { isAccessible = true }
+            method.invoke(coordinator, McuState(powerAwake = false, accActive = false))
+            assertTrue(received.isEmpty())
+
+            method.invoke(coordinator, McuState(powerAwake = true, accActive = true))
+            assertEquals(listOf(true), received)
+            coordinator.detach()
+        } finally {
+            power.value = previous
+        }
+    }
+
     private fun assertDetached(coordinator: HomeTelemetryCoordinator) {
         assertNull(field(coordinator, "activity"))
         assertNull(field(coordinator, "output"))

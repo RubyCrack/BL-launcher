@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -16,7 +17,8 @@ internal class HomePeriodicTasksController(
     private val owner: LifecycleOwner,
     private val port: Port,
     private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
-    private val waitForNextTick: suspend (Long) -> Unit = { delay(it) }
+    private val waitForNextTick: suspend (Long) -> Unit = { delay(it) },
+    private val isPowerAwake: () -> Boolean = { JancarMcuEventMonitor.state.value.powerAwake }
 ) {
     enum class Dashboard { CARD, CLASSIC, PERFORMANCE }
     interface Port {
@@ -51,7 +53,7 @@ internal class HomePeriodicTasksController(
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (isActive) {
                     waitForNextTick(WEATHER_INTERVAL_MS)
-                    port.refreshWeather()
+                    if (isPowerAwake()) port.refreshWeather()
                 }
             }
         }
@@ -63,7 +65,7 @@ internal class HomePeriodicTasksController(
         jobs += owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
-                    port.updateClockNightModeAndMap()
+                    if (isPowerAwake()) port.updateClockNightModeAndMap()
                     waitForNextTick(CLOCK_INTERVAL_MS)
                 }
             }
@@ -96,7 +98,7 @@ internal class HomePeriodicTasksController(
                     while (isActive) {
                         val now = nowMillis()
                         when (dashboard) {
-                            Dashboard.CLASSIC -> port.updateClassic(now)
+                            Dashboard.CLASSIC -> if (isPowerAwake()) port.updateClassic(now)
                             Dashboard.PERFORMANCE -> port.updatePerformanceTrip(now)
                             Dashboard.CARD -> Unit
                         }

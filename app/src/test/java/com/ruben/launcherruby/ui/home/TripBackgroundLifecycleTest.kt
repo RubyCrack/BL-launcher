@@ -55,4 +55,45 @@ class TripBackgroundLifecycleTest {
             pulses.close()
         }
     }
+
+    @Test fun sleepingMcuSkipsWeatherClockAndClassicPeriodicTicks() = runTest {
+        var nowMillis = 1000L
+        var awake = false
+        val weatherPulses = Channel<Unit>(Channel.UNLIMITED)
+        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        val port = mockk<HomePeriodicTasksController.Port>(relaxed = true)
+        val controller = HomePeriodicTasksController(
+            owner = owner,
+            port = port,
+            nowMillis = { nowMillis },
+            waitForNextTick = { weatherPulses.receive() },
+            isPowerAwake = { awake }
+        )
+        try {
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            controller.startClock()
+            controller.startWeather()
+            controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            weatherPulses.trySend(Unit); weatherPulses.trySend(Unit); weatherPulses.trySend(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 0) { port.updateClockNightModeAndMap() }
+            verify(exactly = 0) { port.refreshWeather() }
+            verify(exactly = 0) { port.updateClassic(any()) }
+
+            awake = true
+            nowMillis += 1000L
+            weatherPulses.trySend(Unit); weatherPulses.trySend(Unit); weatherPulses.trySend(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(atLeast = 1) { port.updateClockNightModeAndMap() }
+            verify(atLeast = 1) { port.refreshWeather() }
+            verify(atLeast = 1) { port.updateClassic(any()) }
+        } finally {
+            controller.detach()
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            shadowOf(Looper.getMainLooper()).idle()
+            weatherPulses.close()
+        }
+    }
 }

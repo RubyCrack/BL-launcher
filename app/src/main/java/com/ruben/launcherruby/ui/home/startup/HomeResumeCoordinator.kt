@@ -11,6 +11,7 @@ internal interface HomeResumePort {
     fun resumeMode(): HomeStartupResumeMode
     /** Samples the live MCU state and updates the presentation's reverse snapshot. */
     fun readReverseState(): Boolean
+    fun isPowerAwake(): Boolean = true
     fun beginResume()
     fun resumeMap()
     fun restoreEssentials()
@@ -61,9 +62,10 @@ internal class HomeResumeCoordinator(private val port: HomeResumePort) {
         // STARTED collectors may not emit again after a pause. Read the live signal before
         // restoring theme/motion and never briefly resume the map while reverse is active.
         val reverse = port.readReverseState()
+        val powerAwake = port.isPowerAwake()
         var result = try {
             port.beginResume()
-            if (!reverse) port.resumeMap()
+            if (!reverse && powerAwake) port.resumeMap()
             val mode = port.resumeMode()
             when (mode) {
                 HomeStartupResumeMode.INITIAL -> Unit
