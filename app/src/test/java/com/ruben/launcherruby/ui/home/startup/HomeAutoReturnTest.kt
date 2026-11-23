@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.ui.activities.HomeActivity
@@ -18,6 +19,9 @@ import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeOverlayService
 import com.ruben.launcherruby.utils.McuState
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -27,6 +31,10 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -80,7 +88,11 @@ class HomeAutoReturnTest {
     }
 
     @Test fun losingTheStartupOverlayPreservesTheOriginalReturnDeadline() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.io } returns dispatcher
+        every { DispatcherProvider.telemetry } returns dispatcher
         ShadowSettings.setCanDrawOverlays(true)
         try {
             Fixture { true }.use { fixture ->
@@ -98,6 +110,143 @@ class HomeAutoReturnTest {
                 assertEquals(returnStarted + 60_000L, testScheduler.currentTime)
             }
         } finally {
+            unmockkObject(DispatcherProvider)
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun duplicateScheduleReturnAfterAutoResumePreservesActiveStartupCountdownAndInFlightReturn() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.io } returns dispatcher
+        every { DispatcherProvider.telemetry } returns dispatcher
+        ShadowSettings.setCanDrawOverlays(true)
+        val telemetryGate = CompletableDeferred<Boolean?>()
+        try {
+            Fixture { telemetryGate.getCompleted() }.use { fixture ->
+                fixture.scheduleStartupReturn()
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                assertEquals(1, fixture.overlayStarts)
+
+                // A duplicate callback while startup countdown is active must not restart the overlay.
+                fixture.scheduleReturnOnly("test.player")
+                assertEquals(1, fixture.overlayStarts)
+                assertEquals(0, fixture.overlayStops)
+
+                // An in-flight returnToHome must not be aborted by a late scheduleReturnAfterAutoResume.
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                val inFlightJob = fixture.currentReturnJob()
+                assertTrue(requireNotNull(inFlightJob).isActive)
+                fixture.scheduleReturnOnly("test.player")
+                assertSame(inFlightJob, fixture.currentReturnJob())
+                assertTrue(inFlightJob.isActive)
+
+                telemetryGate.complete(true)
+                fixture.awaitReturn()
+                assertEquals(1, fixture.homeLaunches)
+            }
+        } finally {
+            unmockkObject(DispatcherProvider)
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun overlayResultReceiverUsesWeakReferenceAndClearsListenerOnDestroy() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        ShadowSettings.setCanDrawOverlays(true)
+        try {
+            Fixture { true }.use { fixture ->
+                fixture.schedule()
+                val receiver = fixture.currentOverlayReceiver()
+                assertFalse(
+                    receiver.javaClass.declaredFields.any {
+                        it.type == HomeAutoLaunchController::class.java
+                    }
+                )
+                fixture.destroyController()
+                assertNull(fixture.activeOverlayListener())
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                assertEquals(0, fixture.homeLaunches)
+            }
+        } finally {
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun lateScheduleReturnAfterCompletedOrCancelledStartupPlanDoesNotReplay() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.io } returns dispatcher
+        every { DispatcherProvider.telemetry } returns dispatcher
+        ShadowSettings.setCanDrawOverlays(true)
+        try {
+            // Case 1: Startup overlay finishes with RETURN and skips (unknown foreground).
+            Fixture { null }.use { fixture ->
+                fixture.scheduleStartupReturn()
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                assertEquals(1, fixture.overlayStarts)
+
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                fixture.awaitReturn()
+                assertNull(fixture.activeOverlayListener())
+                assertEquals(0, fixture.homeLaunches)
+
+                fixture.scheduleReturnOnly("test.player")
+                assertEquals(1, fixture.overlayStarts)
+                val returnJob = fixture.currentReturnJob()
+                assertTrue(returnJob == null || !returnJob.isActive)
+            }
+
+            // Case 2: Startup overlay is cancelled via Home button.
+            Fixture { true }.use { fixture ->
+                fixture.scheduleStartupReturn()
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                assertEquals(1, fixture.overlayStarts)
+
+                fixture.send(AutoResumeOverlayReturnController.Event.CANCELLED)
+                assertNull(fixture.activeOverlayListener())
+
+                fixture.scheduleReturnOnly("test.player")
+                assertEquals(1, fixture.overlayStarts)
+                assertNull(fixture.currentReturnJob())
+            }
+
+            // Case 3: Manual app open (plan == null) that skips return does not replay on late callback,
+            // AND cancelling a superseded in-flight returnToHome does not clear the replacement return target.
+            Fixture { null }.use { fixture ->
+                fixture.schedule()
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                fixture.awaitReturn()
+                assertEquals(0, fixture.homeLaunches)
+
+                fixture.scheduleReturnOnly("test.player")
+                assertEquals(1, fixture.overlayStarts)
+            }
+
+            Fixture { true }.use { fixture ->
+                fixture.schedule()
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                val cancelledJob = requireNotNull(fixture.currentReturnJob())
+                assertTrue(cancelledJob.isActive)
+
+                // Supersede with a fresh manual target before the suspended returnJob completes.
+                fixture.schedule()
+                assertTrue(cancelledJob.isCancelled)
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                fixture.awaitReturn()
+                assertEquals(1, fixture.homeLaunches)
+            }
+        } finally {
+            unmockkObject(DispatcherProvider)
             ShadowSettings.setCanDrawOverlays(false)
             Dispatchers.resetMain()
         }
@@ -113,6 +262,10 @@ class HomeAutoReturnTest {
             }
         }
         var homeLaunches = 0
+            private set
+        var overlayStarts = 0
+            private set
+        var overlayStops = 0
             private set
 
         private val owner = object : LifecycleOwner {
@@ -132,13 +285,26 @@ class HomeAutoReturnTest {
 
             @Suppress("DEPRECATION")
             override fun startService(service: Intent): ComponentName? {
+                overlayStarts++
                 overlay = service.getParcelableExtra(AutoResumeOverlayService.EXTRA_CALLBACK)
                 return service.component
             }
 
-            override fun stopService(name: Intent) = true
+            override fun stopService(name: Intent): Boolean {
+                overlayStops++
+                return true
+            }
         }
         private val prefs = ProfilePrefsManager(context)
+        private val executedProfiles = HomeAutoLaunchController::class.java
+            .getDeclaredField("autoLaunchExecutedProfiles")
+            .apply { isAccessible = true }
+            .get(null) as MutableSet<*>
+
+        init {
+            executedProfiles.clear()
+        }
+
         private val controller = HomeAutoLaunchController(context, prefs, owner.lifecycleScope,
             isActivityUnavailable = { false }, isPackagePlaybackActive = { false },
             isLauncherForeground = { homeForeground }, stayedInApp = { _, _ -> foreground() },
@@ -158,6 +324,22 @@ class HomeAutoReturnTest {
             controller.scheduleReturnAfterAutoResume("test.player")
         }
 
+        fun scheduleReturnOnly(packageName: String) {
+            controller.scheduleReturnAfterAutoResume(packageName)
+        }
+
+        fun currentReturnJob(): Job? =
+            controller.javaClass.getDeclaredField("returnJob").apply { isAccessible = true }.get(controller) as Job?
+
+        fun currentOverlayReceiver(): ResultReceiver = requireNotNull(overlay)
+
+        fun activeOverlayListener(): Any? =
+            controller.javaClass.getDeclaredField("activeOverlayListener").apply { isAccessible = true }.get(controller)
+
+        fun destroyController() {
+            controller.destroy()
+        }
+
         fun send(event: AutoResumeOverlayReturnController.Event) {
             requireNotNull(overlay).send(event.code, null)
             shadowOf(Looper.getMainLooper()).idle()
@@ -171,6 +353,7 @@ class HomeAutoReturnTest {
 
         override fun close() {
             controller.destroy()
+            executedProfiles.clear()
             owner.lifecycle.currentState = Lifecycle.State.DESTROYED
         }
     }

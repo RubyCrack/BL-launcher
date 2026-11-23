@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 
 class BlackBirdApplication : Application() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var deferredClientsRequested = false
     private val startupUpdates by lazy {
         com.ruben.launcherruby.core.updater.OtaStartupUpdates(
@@ -75,7 +76,8 @@ class BlackBirdApplication : Application() {
                     PerfProbe.startupMilestone(if (missing.isEmpty()) StartupMilestone.DEFERRED_CLIENTS_READY
                         else StartupMilestone.DEFERRED_CLIENTS_DEGRADED)
                 }
-            }
+            },
+            isPowerAwake = { JancarMcuEventMonitor.state.value.powerAwake }
         )
     }
 
@@ -113,7 +115,11 @@ class BlackBirdApplication : Application() {
             JancarRadioClient.setPowerAwake(this, awake)
             JancarMediaSourceClient.setPowerAwake(this, awake)
             NotificationReceiver.onPowerChanged(awake)
-            if (awake) retryDeferredClientsAfterOutage()
+            if (awake) {
+                retryDeferredClientsAfterOutage()
+            } else if (deferredClientsRequested) {
+                deferredClients.pause()
+            }
         }
         PerfProbe.mark("App.criticalClients.ready")
 
@@ -156,6 +162,7 @@ class BlackBirdApplication : Application() {
 
     fun retryDeferredClientsAfterOutage() {
         if (!deferredClientsRequested || !JancarMcuEventMonitor.state.value.powerAwake) return
+        deferredClients.resumeIfPending()
         JancarMediaSourceClient.retryIfExhausted()
         JancarRadioClient.retryIfExhausted()
         JancarBluetoothClient.retryIfExhausted()

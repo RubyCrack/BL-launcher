@@ -121,4 +121,111 @@ class DeferredClientStartupControllerTest {
         assertTrue(scheduled.isEmpty())
         assertFalse(completed)
     }
+
+    @Test
+    fun `pause on acc off stops pending steps and resumeIfPending continues`() {
+        val scheduled = ArrayDeque<Pair<Runnable, Long>>()
+        val executed = mutableListOf<DeferredClientStep>()
+        var awake = true
+        var completed = 0
+        val controller = DeferredClientStartupController(
+            schedule = { task, delay -> scheduled.addLast(task to delay) },
+            execute = executed::add,
+            onMark = { _, _ -> },
+            onCompleted = { completed++ },
+            isPowerAwake = { awake }
+        )
+
+        assertTrue(controller.start())
+        scheduled.removeFirst().first.run()
+        assertEquals(listOf(DeferredClientStep.APP_REGISTRY), executed)
+        assertEquals(1, scheduled.size)
+
+        // ACC_OFF pauses before the pending runnable runs; quick ACC_ON reschedules cleanly without duplicates.
+        awake = false
+        controller.pause()
+        val staleTask = scheduled.removeFirst().first
+        staleTask.run()
+        assertEquals(listOf(DeferredClientStep.APP_REGISTRY), executed)
+
+        awake = true
+        controller.resumeIfPending()
+        assertEquals(1, scheduled.size)
+        assertEquals(0L, scheduled.first().second)
+
+        // Even if the stale task runs after resume, generation check ignores it.
+        staleTask.run()
+        assertEquals(listOf(DeferredClientStep.APP_REGISTRY), executed)
+
+        while (scheduled.isNotEmpty()) {
+            scheduled.removeFirst().first.run()
+        }
+        assertEquals(DeferredClientStep.values().toList(), executed)
+        assertEquals(1, completed)
+    }
+
+    @Test
+    fun `start while power off stays paused and resumeIfPending retries failed steps`() {
+        val scheduled = ArrayDeque<Runnable>()
+        val executed = mutableListOf<DeferredClientStep>()
+        var awake = false
+        var failRadio = true
+        var completed = 0
+        val controller = DeferredClientStartupController(
+            schedule = { task, _ -> scheduled.addLast(task) },
+            execute = { step ->
+                executed += step
+                if (step == DeferredClientStep.RADIO && failRadio) error("binder unavailable")
+            },
+            onMark = { _, _ -> },
+            onCompleted = { completed++ },
+            isPowerAwake = { awake }
+        )
+
+        assertTrue(controller.start())
+        assertTrue(scheduled.isEmpty())
+
+        awake = true
+        controller.resumeIfPending()
+        while (scheduled.isNotEmpty()) scheduled.removeFirst().run()
+        assertEquals(DeferredClientStep.values().toList(), executed)
+        assertEquals(1, completed)
+
+        // Retry after outage runs only the failed RADIO step without repeating onCompleted.
+        failRadio = false
+        executed.clear()
+        controller.resumeIfPending()
+        while (scheduled.isNotEmpty()) scheduled.removeFirst().run()
+        assertEquals(listOf(DeferredClientStep.RADIO), executed)
+        assertEquals(1, completed)
+    }
+
+    @Test
+    fun `pause and resume during executing step neither duplicates nor skips steps`() {
+        val scheduled = ArrayDeque<Runnable>()
+        val executed = mutableListOf<DeferredClientStep>()
+        var awake = true
+        var completed = 0
+        lateinit var controller: DeferredClientStartupController
+        controller = DeferredClientStartupController(
+            schedule = { task, _ -> scheduled.addLast(task) },
+            execute = { step ->
+                executed += step
+                if (step == DeferredClientStep.APP_REGISTRY) {
+                    awake = false
+                    controller.pause()
+                    awake = true
+                    controller.resumeIfPending()
+                }
+            },
+            onMark = { _, _ -> },
+            onCompleted = { completed++ },
+            isPowerAwake = { awake }
+        )
+
+        assertTrue(controller.start())
+        while (scheduled.isNotEmpty()) scheduled.removeFirst().run()
+        assertEquals(DeferredClientStep.values().toList(), executed)
+        assertEquals(1, completed)
+    }
 }

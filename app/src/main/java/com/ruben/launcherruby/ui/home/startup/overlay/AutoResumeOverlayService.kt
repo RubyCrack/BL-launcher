@@ -24,6 +24,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 class AutoResumeOverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
+    private var viewAdded = false
     private var countDownTimer: CountDownTimer? = null
     private var callback: ResultReceiver? = null
     private var receiverRegistered = false
@@ -35,7 +36,9 @@ class AutoResumeOverlayService : Service() {
 
     private val homeButtonReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS) {
+            if (intent?.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS &&
+                intent.getStringExtra(SYSTEM_DIALOG_REASON_KEY) == SYSTEM_DIALOG_REASON_HOME_KEY
+            ) {
                 countdown.cancel()
                 stopSelf()
             }
@@ -108,6 +111,7 @@ class AutoResumeOverlayService : Service() {
             stopSelf()
         })
         windowManager.addView(view, layoutParams)
+        viewAdded = true
     }
 
     private fun startCountdown(session: Long, durationMs: Long) {
@@ -129,7 +133,10 @@ class AutoResumeOverlayService : Service() {
         countDownTimer = null
         if (receiverRegistered) runCatching { unregisterReceiver(homeButtonReceiver) }
         overlayView?.let { view ->
-            if (view.isAttachedToWindow) runCatching { windowManager.removeView(view) }
+            if (viewAdded) {
+                viewAdded = false
+                runCatching { windowManager.removeViewImmediate(view) }
+            }
         }
         overlayView = null
         presentation = null
@@ -140,5 +147,7 @@ class AutoResumeOverlayService : Service() {
     internal companion object {
         const val EXTRA_CALLBACK = "com.ruben.launcherruby.AUTO_RESUME_OVERLAY_CALLBACK"
         const val EXTRA_DURATION_MS = "com.ruben.launcherruby.AUTO_RESUME_OVERLAY_DURATION_MS"
+        private const val SYSTEM_DIALOG_REASON_KEY = "reason"
+        private const val SYSTEM_DIALOG_REASON_HOME_KEY = "homekey"
     }
 }

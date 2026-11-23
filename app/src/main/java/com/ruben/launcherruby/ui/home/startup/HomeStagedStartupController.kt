@@ -208,6 +208,7 @@ internal class HomeStagedStartupController(
 
             Pending.DECORATIVE -> {
                 runStage(stage, runDecorative)
+                if (destroyed) return
                 this.pending = Pending.COMPLETE
                 onCompleted()
             }

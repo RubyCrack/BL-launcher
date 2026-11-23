@@ -3,7 +3,11 @@ package com.ruben.launcherruby.ui.home.startup
 import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import kotlinx.coroutines.delay
 
-internal data class AutoLaunchTarget(val packageName: String, val openedAtMs: Long)
+internal data class AutoLaunchTarget(
+    val packageName: String,
+    val openedAtMs: Long,
+    val openedElapsedMs: Long? = null
+)
 
 /** One cancellable sequence owns both launches and their background-play confirmation. */
 internal class StartupAppSequence(
@@ -16,6 +20,7 @@ internal class StartupAppSequence(
     private val openPackage: (String) -> Boolean,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val epochMs: () -> Long = System::currentTimeMillis,
+    private val elapsedMs: () -> Long? = { null },
     private val wait: suspend (Long) -> Unit = { delay(it) }
 ) {
     suspend fun run(packages: List<String>, onCompleted: () -> Unit): AutoLaunchTarget? {
@@ -54,8 +59,9 @@ internal class StartupAppSequence(
                 }
             }
             val openedAt = epochMs()
+            val openedElapsed = elapsedMs()
             if (openPackage(pkg)) {
-                target = AutoLaunchTarget(pkg, openedAt)
+                target = AutoLaunchTarget(pkg, openedAt, openedElapsed)
                 onCompleted()
             }
         }

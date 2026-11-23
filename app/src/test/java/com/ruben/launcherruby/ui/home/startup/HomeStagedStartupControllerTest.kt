@@ -402,6 +402,36 @@ class HomeStagedStartupControllerTest {
         assertTrue(scheduler.isEmpty)
     }
 
+    @Test fun `destroy during decorative stage skips completion callback`() {
+        val scheduler = FakeHomeStartupScheduler()
+        val events = mutableListOf<String>()
+        lateinit var controller: HomeStagedStartupController
+        controller = HomeStagedStartupController(
+            scheduler = scheduler,
+            canRun = { true },
+            runEssentials = { events += "essentials" },
+            runSecondary = { events += "secondary:${it.reportName}" },
+            runPermissions = { events += "permissions" },
+            runDecorative = {
+                events += "decorative"
+                controller.onDestroyed()
+            },
+            onStageFailed = { _, _ -> },
+            onCompleted = { events += "complete" }
+        )
+
+        controller.onStarted()
+        controller.onMapSubmitted()
+        controller.onMapSignal(HomeSecondaryReleaseReason.MAP_CONFIGURED)
+        scheduler.runAll()
+
+        assertEquals(
+            listOf("essentials", "secondary:map_configured", "permissions", "decorative"),
+            events
+        )
+        assertFalse(controller.isSettled)
+    }
+
     private fun controller(
         scheduler: FakeHomeStartupScheduler,
         events: MutableList<String>,

@@ -29,6 +29,20 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import java.lang.ref.WeakReference
+
+private class OverlayResultReceiver(
+    handler: Handler,
+    listener: (AutoResumeOverlayReturnController.Event) -> Unit
+) : ResultReceiver(handler) {
+    private val listenerRef = WeakReference(listener)
+
+    override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+        val listener = listenerRef.get() ?: return
+        AutoResumeOverlayReturnController.Event.entries
+            .firstOrNull { it.code == resultCode }?.let(listener)
+    }
+}
 
 class HomeAutoLaunchController(
     private val appContext: Context,
@@ -50,9 +64,7 @@ class HomeAutoLaunchController(
     // True si los Ajustes del launcher están en primer plano al vencer el auto-retorno:
     // el usuario está haciendo cosas → el timer no debe devolverlo al dashboard.
     private val isUserBusyInSettings: () -> Boolean = { false },
-    private val stayedInApp: (String, Long) -> Boolean? = { pkg, since ->
-        AutoLaunchForegroundCheck.stayedInPackage(appContext, pkg, since)
-    },
+    private val stayedInApp: ((String, Long) -> Boolean?)? = null,
     private val isStartupUiReady: () -> Boolean = { true },
     private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state
 ) {
@@ -67,17 +79,14 @@ class HomeAutoLaunchController(
     private var returnJob: kotlinx.coroutines.Job? = null
     private var selectionTarget: AutoLaunchTarget? = null
     private var returnPlan: Plan? = null
+    private var activeOverlayListener: ((AutoResumeOverlayReturnController.Event) -> Unit)? = null
 
     private data class Plan(val profile: String, val first: String, val second: String, val returnMode: String)
 
     private val overlayReturnController = AutoResumeOverlayReturnController(
         showOverlay = { listener ->
-            val receiver = object : ResultReceiver(autoReturnHandler) {
-                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
-                    AutoResumeOverlayReturnController.Event.entries
-                        .firstOrNull { it.code == resultCode }?.let(listener)
-                }
-            }
+            activeOverlayListener = listener
+            val receiver = OverlayResultReceiver(autoReturnHandler, listener)
             val intent = Intent(appContext, AutoResumeOverlayService::class.java)
                 .putExtra(AutoResumeOverlayService.EXTRA_CALLBACK, receiver)
                 .putExtra(AutoResumeOverlayService.EXTRA_DURATION_MS,
@@ -89,14 +98,20 @@ class HomeAutoLaunchController(
             }
         },
         stopOverlay = {
+            activeOverlayListener = null
             runCatching { appContext.stopService(Intent(appContext, AutoResumeOverlayService::class.java)) }
         },
         canReturnHome = { hostAvailable() },
         returnHome = { manual ->
             selectionTarget?.let { target ->
                 val plan = returnPlan
+                returnJob?.cancel()
                 returnJob = lifecycleScope.launch { returnToHome(target, "auto_resume_overlay", manual, plan) }
             }
+        },
+        onCancel = {
+            selectionTarget = null
+            returnPlan = null
         }
     )
 
@@ -137,13 +152,17 @@ class HomeAutoLaunchController(
             if (!hostAvailable() || !isLauncherForeground() || !isStartupUiReady() || !autoLaunchEnabled() ||
                 profilePrefs.activeProfile != activeProfile) return@launch
             val plan = readPlan()
-            val packages = listOf(plan.first, plan.second).distinct().mapNotNull(::resolveLaunchablePackage)
-            if (packages.isEmpty()) return@launch
+            val packages = withContext(DispatcherProvider.io) {
+                listOf(plan.first, plan.second).distinct().mapNotNull(::resolveLaunchablePackage)
+            }
+            if (packages.isEmpty() || !hostAvailable() || !isLauncherForeground() || !isStartupUiReady() || !isCurrent(plan)) {
+                return@launch
+            }
             val sequence = StartupAppSequence(
                 canRun = { hostAvailable() && isCurrent(plan) },
                 isHomeForeground = { isLauncherForeground() && isStartupUiReady() },
                 stillInApp = { target ->
-                    withContext(DispatcherProvider.telemetry) { stayedInApp(target.packageName, target.openedAtMs) }
+                    withContext(DispatcherProvider.telemetry) { checkStayedInApp(target) }
                 },
                 isAlreadyPlaying = isAlreadyPlaying,
                 tryResumeInBackground = tryResumeInBackground,
@@ -152,7 +171,8 @@ class HomeAutoLaunchController(
                     JancarAppCatalog.launch(appContext, pkg, Intent.FLAG_ACTIVITY_NEW_TASK).also { launched ->
                         if (launched) onPackageLaunched(pkg)
                     }
-                }
+                },
+                elapsedMs = SystemClock::elapsedRealtime
             )
             val target = sequence.run(packages) { marcarLanzadoEnEsteArranque(plan.profile) }
             val delayMs = AutoResumeReturnPolicy.delayMs(plan.returnMode)
@@ -178,12 +198,13 @@ class HomeAutoLaunchController(
     fun onMusicAppOpening(packageName: String) {
         if (destroyed) return
         onHomeResumed()
-        selectionTarget = AutoLaunchTarget(packageName, System.currentTimeMillis())
+        selectionTarget = AutoLaunchTarget(packageName, System.currentTimeMillis(), SystemClock.elapsedRealtime())
     }
 
     private fun cancelPendingReturn() {
         returnJob?.cancel()
         returnJob = null
+        activeOverlayListener = null
         overlayReturnController.cancel()
     }
 
@@ -238,6 +259,7 @@ class HomeAutoLaunchController(
         if (destroyed) return
         val target = selectionTarget?.takeIf { it.packageName == packageName } ?: return
         if (overlayReturnController.isManual || !hostAvailable()) return
+        if (returnPlan != null && (overlayReturnController.isActive || returnJob?.isActive == true)) return
         cancelPendingReturn()
         val plan = returnPlan
         val startupDelayMs = plan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
@@ -260,6 +282,7 @@ class HomeAutoLaunchController(
     private fun scheduleReturnAfterDelay(delayMs: Long, target: AutoLaunchTarget, reason: String, plan: Plan? = null) {
         if (!hostAvailable() || overlayReturnController.isManual) return
         cancelPendingReturn()
+        returnJob?.cancel()
         returnJob = lifecycleScope.launch {
             CanBusDiagnosticLogger.log("AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs")
             delay(delayMs)
@@ -268,14 +291,21 @@ class HomeAutoLaunchController(
     }
 
     private suspend fun returnToHome(target: AutoLaunchTarget, reason: String, manual: Boolean = false, plan: Plan? = null) {
-        if (!hostAvailable() || isLauncherForeground()) return
+        if (!hostAvailable() || isLauncherForeground()) {
+            clearReturnTarget(target)
+            return
+        }
         if (!manual) {
             val unchanged = withContext(DispatcherProvider.telemetry) {
-                stayedInApp(target.packageName, target.openedAtMs)
+                checkStayedInApp(target)
             }
-            if (!hostAvailable() || isLauncherForeground() || (plan != null && !isCurrent(plan))) return
+            if (!hostAvailable() || isLauncherForeground() || (plan != null && !isCurrent(plan))) {
+                clearReturnTarget(target)
+                return
+            }
             if (unchanged != true) {
                 CanBusDiagnosticLogger.log("AUTO_RETURN_SKIP reason=$reason foreground=${if (unchanged == null) "unknown" else "changed"}")
+                clearReturnTarget(target)
                 return
             }
         }
@@ -284,7 +314,27 @@ class HomeAutoLaunchController(
         }
         val launched = runCatching { appContext.startActivity(intent) }.isSuccess
         CanBusDiagnosticLogger.log("AUTO_RETURN_FIRE reason=$reason launched=$launched elapsedMs=${SystemClock.elapsedRealtime()}")
+        clearReturnTarget(target)
     }
+
+    private fun clearReturnTarget(target: AutoLaunchTarget) {
+        if (target === selectionTarget) {
+            selectionTarget = null
+            returnPlan = null
+        }
+    }
+
+    private fun checkStayedInApp(target: AutoLaunchTarget): Boolean? =
+        if (stayedInApp != null) {
+            stayedInApp.invoke(target.packageName, target.openedAtMs)
+        } else {
+            AutoLaunchForegroundCheck.stayedInPackage(
+                appContext,
+                target.packageName,
+                target.openedAtMs,
+                target.openedElapsedMs
+            )
+        }
 
     private companion object {
         private const val AUTO_LAUNCH_INITIAL_DELAY_MS = 4_500L

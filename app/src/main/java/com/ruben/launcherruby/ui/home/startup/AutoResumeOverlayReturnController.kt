@@ -5,7 +5,8 @@ internal class AutoResumeOverlayReturnController(
     private val showOverlay: ((Event) -> Unit) -> Boolean,
     private val stopOverlay: () -> Unit,
     private val canReturnHome: () -> Boolean,
-    private val returnHome: (manual: Boolean) -> Unit
+    private val returnHome: (manual: Boolean) -> Unit,
+    private val onCancel: () -> Unit = {}
 ) {
     enum class Event(val code: Int) { RETURN(1), MANUAL(2), UNAVAILABLE(3), CANCELLED(4) }
     var isActive = false
@@ -38,7 +39,10 @@ internal class AutoResumeOverlayReturnController(
     private fun handle(event: Event, fallback: () -> Unit) {
         when (event) {
             Event.MANUAL -> isManual = true
-            Event.CANCELLED -> cancel()
+            Event.CANCELLED -> {
+                cancel()
+                onCancel()
+            }
             Event.RETURN -> {
                 val manual = isManual
                 cancel()

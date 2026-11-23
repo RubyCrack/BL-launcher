@@ -108,15 +108,18 @@ class StartupAppSequenceTest {
         val waiting = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val opened = mutableListOf<String>()
+        var completed = 0
         val sequence = StartupAppSequence(
             { true }, { true }, { true }, { false }, { false }, { false },
             { opened += it; true }, wait = { waiting.complete(Unit); release.await() }
         )
-        val job = async { sequence.run(listOf("music", "maps")) {} }
+        val job = async { sequence.run(listOf("music", "maps")) { completed++ } }
         waiting.await()
+        assertEquals(1, completed)
         job.cancel()
         job.join()
         assertEquals(listOf("music"), opened)
+        assertEquals(1, completed)
         assertTrue(job.isCancelled)
     }
 }
