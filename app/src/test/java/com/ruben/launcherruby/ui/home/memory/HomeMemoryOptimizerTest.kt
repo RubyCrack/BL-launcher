@@ -304,6 +304,41 @@ class HomeMemoryOptimizerTest {
         }
     }
 
+    @Test fun notificationOrRecentUsageAfterFirstRequestProtectsNextCandidate() = runTest {
+        for (recentUse in listOf(false, true)) {
+            val backend = staleLimitedBackend("com.example.first", "com.example.second")
+            backend.afterRequest = {
+                if (recentUse) {
+                    backend.lastUsed = mapOf("com.example.first" to 1_000L, "com.example.second" to NOW)
+                } else {
+                    backend.notificationPackages = setOf("com.example.second")
+                }
+            }
+            val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+            assertEquals(HomeMemoryOptimizationStatus.COMPLETED, result.status)
+            assertEquals(listOf("com.example.first"), backend.requestedPackages)
+        }
+    }
+
+    @Test fun strictModeKeepsStrictProtectionAndSkipsUnverifiedCandidatesWhenForeignProcessesVanish() = runTest {
+        val pkg = "com.example.old"
+        for (notificationAccess in listOf(true, false)) {
+            val backend = FakeMemoryOptimizationBackend(
+                processReads = mutableListOf(
+                    listOf(ProcessSnapshot(listOf(pkg), 400)),
+                    listOf(ProcessSnapshot(listOf(LAUNCHER_PACKAGE), 100))
+                ),
+                applications = mapOf(pkg to application(pkg)),
+                lastUsed = mapOf(pkg to 1_000L),
+                hasNotificationAccess = notificationAccess
+            )
+            val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
+            assertEquals(MemoryDiscoveryMode.STRICT_PROCESS, result.mode)
+            assertEquals(HomeMemoryOptimizationStatus.COMPLETED, result.status)
+            assertEquals(emptyList<String>(), backend.requestedPackages)
+        }
+    }
+
     @Test fun invalidClockInitiallyOrBetweenRequestsStopsCleanup() = runTest {
         for (initially in listOf(true, false)) {
             val backend = staleLimitedBackend("com.example.first", "com.example.second")

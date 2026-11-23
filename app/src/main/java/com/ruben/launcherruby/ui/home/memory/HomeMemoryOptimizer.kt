@@ -102,7 +102,8 @@ internal class HomeMemoryOptimizer(
         }
 
         val evaluation = HomeMemoryOptimizationPolicy.evaluate(context.copy(protectedPackages = protectedPackages()))
-        logEvaluationDecision(context, evaluation)
+        val exclusionCounts = evaluation.exclusions.values.groupingBy { it }.eachCount()
+        logEvaluationDecision(context, evaluation, exclusionCounts)
 
         val cleanup = executeCleanupRequests(
             candidates = evaluation.candidates,
@@ -118,6 +119,7 @@ internal class HomeMemoryOptimizer(
             cleanup = cleanup,
             context = context,
             evaluation = evaluation,
+            exclusionCounts = exclusionCounts,
             memoryBefore = memoryBefore,
             memoryAfter = memoryAfter,
             reclaimedBytes = reclaimedBytes
@@ -130,37 +132,142 @@ internal class HomeMemoryOptimizer(
     suspend fun optimize(protectedPackages: Set<String>): HomeMemoryOptimizationResult =
         optimize({ protectedPackages }, HomeMemoryInactivityPolicy.DEFAULT_ID)
 
-    private suspend fun prepareDiscovery(inactivityOptionId: String): DiscoveryState {
+    private suspend fun prepareDiscovery(inactivityOptionId: String): DiscoveryState =
+        sampleRuntimeSnapshot(
+            threshold = HomeMemoryInactivityPolicy.durationMs(inactivityOptionId),
+            checkNotificationAccessBeforeUsage = true,
+            resolveApplications = ::loadApplications
+        )
+
+    private suspend fun loadApplications(
+        mode: MemoryDiscoveryMode,
+        processes: List<ProcessSnapshot>
+    ): Map<String, ApplicationSnapshot>? = when (mode) {
+        MemoryDiscoveryMode.STRICT_PROCESS -> processes
+            .flatMapTo(linkedSetOf()) { it.packageNames }
+            .mapNotNull { packageName ->
+                memoryOperation { backend.application(packageName.trim()) }.getOrNull()
+            }
+            .associateBy(ApplicationSnapshot::packageName)
+        MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> memoryOperation {
+            backend.installedApplications().associateBy(ApplicationSnapshot::packageName)
+        }.getOrNull()
+    }
+
+    private fun logEvaluationDecision(
+        context: MemoryEvaluationContext,
+        evaluation: MemoryEvaluationResult,
+        exclusionCounts: Map<MemoryExclusionReason, Int>
+    ) {
+        val protectedCount = exclusionCounts[MemoryExclusionReason.PROTECTED] ?: 0
+        val activeNotificationCount = exclusionCounts[MemoryExclusionReason.ACTIVE_NOTIFICATION] ?: 0
+        val vendorSystemCount = exclusionCounts[MemoryExclusionReason.VENDOR_OR_SYSTEM] ?: 0
+        val recentlyUsedCount = exclusionCounts[MemoryExclusionReason.RECENTLY_USED] ?: 0
+
+        backend.logDecision(
+            "mode=${context.mode} total=${evaluation.totalAnalyzed} candidates=${evaluation.candidates.size} " +
+                "protected=$protectedCount notifying=$activeNotificationCount vendor=$vendorSystemCount " +
+                "recent=$recentlyUsedCount api=${backend.apiLevel} patch=${backend.securityPatch}"
+        )
+    }
+
+    private suspend fun executeCleanupRequests(
+        candidates: Set<String>,
+        context: MemoryEvaluationContext,
+        protectedPackages: () -> Set<String>
+    ): CleanupExecution {
+        var accepted = 0
+        var failed = 0
+        var status = HomeMemoryOptimizationStatus.COMPLETED
+
+        for (packageName in candidates) {
+            currentCoroutineContext().ensureActive()
+            val revalidatedContext = when (
+                val snapshot = sampleRuntimeSnapshot(
+                    threshold = context.inactivityThresholdMs,
+                    checkNotificationAccessBeforeUsage = false,
+                    initialMode = context.mode,
+                    resolveApplications = { _, _ -> context.applications }
+                )
+            ) {
+                is DiscoveryState.Failed -> {
+                    status = snapshot.status
+                    break
+                }
+                is DiscoveryState.Ready -> snapshot.context
+            }
+            val reason = HomeMemoryOptimizationPolicy.exclusionReason(
+                packageName,
+                revalidatedContext.copy(protectedPackages = protectedPackages())
+            )
+            if (reason != null) continue
+
+            val ageMs = revalidatedContext.lastUsedByPackage[packageName]?.let { revalidatedContext.nowEpochMs - it }
+            backend.logDecision("request=$packageName age=${ageBucket(ageMs, revalidatedContext.inactivityThresholdMs)} mode=${revalidatedContext.mode}")
+            val unsafe = usageSafetyFailure()
+            if (unsafe != null) {
+                status = unsafe
+                break
+            }
+            currentCoroutineContext().ensureActive()
+            if (memoryOperation { backend.requestCleanup(packageName) }.isSuccess) {
+                accepted += 1
+            } else {
+                failed += 1
+            }
+        }
+        return CleanupExecution(accepted, failed, status)
+    }
+
+    private suspend fun sampleRuntimeSnapshot(
+        threshold: Long,
+        checkNotificationAccessBeforeUsage: Boolean,
+        initialMode: MemoryDiscoveryMode? = null,
+        resolveApplications: suspend (MemoryDiscoveryMode, List<ProcessSnapshot>) -> Map<String, ApplicationSnapshot>?
+    ): DiscoveryState {
         if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
         }
-
-        val processes = memoryOperation(backend::runningProcesses).getOrDefault(emptyList())
-        val mode = if (hasForeignProcess(processes)) {
+        val processes = memoryOperation(backend::runningProcesses).getOrElse {
+            return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED)
+        }
+        val mode = if (initialMode == MemoryDiscoveryMode.STRICT_PROCESS || hasForeignProcess(processes)) {
             MemoryDiscoveryMode.STRICT_PROCESS
         } else {
             MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
-        val notificationAccess = memoryOperation(backend::hasNotificationAccess).getOrElse {
-            return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+        suspend fun readNotificationAccessOrFail(): Boolean? {
+            val access = memoryOperation(backend::hasNotificationAccess).getOrElse { return null }
+            return access
         }
-        if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
-            return DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
+        var notificationAccess = false
+        if (checkNotificationAccessBeforeUsage) {
+            notificationAccess = readNotificationAccessOrFail()
+                ?: return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+            if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
+                return DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
+            }
         }
 
         val now = memoryOperation(backend::nowEpochMs).getOrElse {
             return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         }
         if (ClockSanity.isImplausible(now)) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-        val threshold = HomeMemoryInactivityPolicy.durationMs(inactivityOptionId)
-        val applications = loadApplications(mode, processes) ?: run {
-            return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-        }
+        val applications = resolveApplications(mode, processes)
+            ?: return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
         val lastUsed = memoryOperation {
             backend.lastUsedByPackage(now - threshold, now)
         }.getOrNull()
         usageSafetyFailure()?.let { return DiscoveryState.Failed(it, mode) }
         if (lastUsed.isNullOrEmpty()) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+
+        if (!checkNotificationAccessBeforeUsage) {
+            notificationAccess = readNotificationAccessOrFail()
+                ?: return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
+            if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
+                return DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
+            }
+        }
         val notifying = if (notificationAccess) {
             memoryOperation(backend::activeNotificationPackages).getOrElse {
                 return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
@@ -181,132 +288,6 @@ internal class HomeMemoryOptimizer(
         ))
     }
 
-    private suspend fun loadApplications(
-        mode: MemoryDiscoveryMode,
-        processes: List<ProcessSnapshot>
-    ): Map<String, ApplicationSnapshot>? = when (mode) {
-        MemoryDiscoveryMode.STRICT_PROCESS -> processes
-            .flatMapTo(linkedSetOf()) { it.packageNames }
-            .mapNotNull { packageName ->
-                memoryOperation { backend.application(packageName.trim()) }.getOrNull()
-            }
-            .associateBy(ApplicationSnapshot::packageName)
-        MemoryDiscoveryMode.LIMITED_COMPATIBILITY -> memoryOperation {
-            backend.installedApplications().associateBy(ApplicationSnapshot::packageName)
-        }.getOrNull()
-    }
-
-    private fun logEvaluationDecision(
-        context: MemoryEvaluationContext,
-        evaluation: MemoryEvaluationResult
-    ) {
-        val protectedCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.PROTECTED }
-        val activeNotificationCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.ACTIVE_NOTIFICATION }
-        val vendorSystemCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.VENDOR_OR_SYSTEM }
-        val recentlyUsedCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.RECENTLY_USED }
-
-        backend.logDecision(
-            "mode=${context.mode} total=${evaluation.totalAnalyzed} candidates=${evaluation.candidates.size} " +
-                "protected=$protectedCount notifying=$activeNotificationCount vendor=$vendorSystemCount " +
-                "recent=$recentlyUsedCount api=${backend.apiLevel} patch=${backend.securityPatch}"
-        )
-    }
-
-    private suspend fun executeCleanupRequests(
-        candidates: Set<String>,
-        context: MemoryEvaluationContext,
-        protectedPackages: () -> Set<String>
-    ): CleanupExecution {
-        var accepted = 0
-        var failed = 0
-        var status = HomeMemoryOptimizationStatus.COMPLETED
-
-        for (packageName in candidates) {
-            currentCoroutineContext().ensureActive()
-            val eligible = checkCandidateEligibility(packageName, context, protectedPackages)
-            when (eligible) {
-                EligibilityResult.INELIGIBLE -> continue
-                is EligibilityResult.Error -> {
-                    status = eligible.status
-                    break
-                }
-                EligibilityResult.ELIGIBLE -> {
-                    val ageMs = context.lastUsedByPackage[packageName]?.let { context.nowEpochMs - it }
-                    backend.logDecision("request=$packageName age=${ageBucket(ageMs, context.inactivityThresholdMs)} mode=${context.mode}")
-                    val unsafe = usageSafetyFailure()
-                    if (unsafe != null) {
-                        status = unsafe
-                        break
-                    }
-                    currentCoroutineContext().ensureActive()
-                    if (memoryOperation { backend.requestCleanup(packageName) }.isSuccess) {
-                        accepted += 1
-                    } else {
-                        failed += 1
-                    }
-                }
-            }
-        }
-        return CleanupExecution(accepted, failed, status)
-    }
-
-    private sealed interface EligibilityResult {
-        data object ELIGIBLE : EligibilityResult
-        data object INELIGIBLE : EligibilityResult
-        data class Error(val status: HomeMemoryOptimizationStatus) : EligibilityResult
-    }
-
-    private suspend fun checkCandidateEligibility(
-        packageName: String,
-        context: MemoryEvaluationContext,
-        protectedPackages: () -> Set<String>
-    ): EligibilityResult {
-        if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) {
-            return EligibilityResult.Error(HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED)
-        }
-        val currentNow = memoryOperation(backend::nowEpochMs).getOrNull()
-            ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
-        if (ClockSanity.isImplausible(currentNow)) return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
-        val currentUsage = memoryOperation { backend.lastUsedByPackage(currentNow - context.inactivityThresholdMs, currentNow) }.getOrNull()
-        usageSafetyFailure()?.let { return EligibilityResult.Error(it) }
-        if (currentUsage.isNullOrEmpty()) return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
-
-        val notificationAccess = memoryOperation(backend::hasNotificationAccess).getOrNull()
-            ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
-
-        if (!notificationAccess && context.mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY) {
-            return EligibilityResult.Error(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED)
-        }
-        val notifications = if (notificationAccess) {
-            memoryOperation(backend::activeNotificationPackages).getOrNull()
-                ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
-        } else {
-            emptySet()
-        }
-        val processes = memoryOperation(backend::runningProcesses).getOrNull()
-            ?: return EligibilityResult.Error(HomeMemoryOptimizationStatus.UNSUPPORTED)
-        val currentMode = if (context.mode == MemoryDiscoveryMode.STRICT_PROCESS || hasForeignProcess(processes)) {
-            MemoryDiscoveryMode.STRICT_PROCESS
-        } else {
-            MemoryDiscoveryMode.LIMITED_COMPATIBILITY
-        }
-
-        val reason = HomeMemoryOptimizationPolicy.exclusionReason(
-            packageName,
-            context.copy(
-                processes = processes,
-                lastUsedByPackage = currentUsage,
-                protectedPackages = protectedPackages(),
-                activeNotificationPackages = notifications,
-                cachedImportanceThreshold = backend.cachedImportanceThreshold,
-                nowEpochMs = currentNow,
-                mode = currentMode
-            )
-        )
-
-        return if (reason == null) EligibilityResult.ELIGIBLE else EligibilityResult.INELIGIBLE
-    }
-
     private suspend fun usageSafetyFailure(): HomeMemoryOptimizationStatus? {
         if (!memoryOperation(backend::hasUsageAccess).getOrDefault(false)) return HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED
         val now = memoryOperation(backend::nowEpochMs).getOrNull()
@@ -320,6 +301,7 @@ internal class HomeMemoryOptimizer(
         cleanup: CleanupExecution,
         context: MemoryEvaluationContext,
         evaluation: MemoryEvaluationResult,
+        exclusionCounts: Map<MemoryExclusionReason, Int>,
         memoryBefore: Long,
         memoryAfter: Long,
         reclaimedBytes: Long
@@ -331,10 +313,10 @@ internal class HomeMemoryOptimizer(
         mode = context.mode,
         totalAnalyzedCount = evaluation.totalAnalyzed,
         candidateCount = evaluation.candidates.size,
-        protectedCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.PROTECTED },
-        activeNotificationCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.ACTIVE_NOTIFICATION },
-        recentlyUsedCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.RECENTLY_USED },
-        vendorSystemCount = evaluation.exclusions.count { it.value == MemoryExclusionReason.VENDOR_OR_SYSTEM },
+        protectedCount = exclusionCounts[MemoryExclusionReason.PROTECTED] ?: 0,
+        activeNotificationCount = exclusionCounts[MemoryExclusionReason.ACTIVE_NOTIFICATION] ?: 0,
+        recentlyUsedCount = exclusionCounts[MemoryExclusionReason.RECENTLY_USED] ?: 0,
+        vendorSystemCount = exclusionCounts[MemoryExclusionReason.VENDOR_OR_SYSTEM] ?: 0,
         memoryBeforeBytes = memoryBefore,
         memoryAfterBytes = memoryAfter,
         exclusionBreakdown = evaluation.exclusions.mapValues { it.value.name }
