@@ -340,22 +340,17 @@ class SettingsDisplayDelegationContractTest {
         assertEquals(1, KotlinSourceContract.occurrences(switchToggled, "applyMotionSettings()"))
         assertOrdered(
             switchToggled,
-            "profilePrefs.putBoolean(key, checked)",
-            "profilePrefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_CUSTOM)",
+            "MotionSettingsManager.switchToCustom(profilePrefs, key, checked)",
             "highlight(MotionSettingsManager.MODE_CUSTOM)",
             "applyMotionSettings()"
         )
     }
 
     @Test
-    fun customMotionSeedsExactlyFiveSwitchesAndSuppressesRenderSideEffects() {
+    fun customMotionDelegatesToMotionSettingsManagerAndSuppressesRenderSideEffects() {
         val motionSetup = KotlinSourceContract.methodBody(themeMotionController, "bindMotion")
         val render = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun renderSwitches")
         val switchToggled = KotlinSourceContract.lambdaBodyAfter(motionSetup, "fun onSwitchToggled")
-        val seedBranch = KotlinSourceContract.lambdaBodyAfter(
-            switchToggled,
-            "if (current != MotionSettingsManager.MODE_CUSTOM)"
-        )
 
         val switchBindings = listOf(
             "binding.switchMotionTouch" to "Prefs.Key.MOTION_CUSTOM_TOUCH",
@@ -366,9 +361,8 @@ class SettingsDisplayDelegationContractTest {
         )
         switchBindings.forEach { (view, key) ->
             assertContainsOnce(motionSetup, "$view to $key")
-            assertContainsOnce(seedBranch, "profilePrefs.putBoolean($key, seed.")
         }
-        assertEquals(5, KotlinSourceContract.occurrences(seedBranch, "profilePrefs.putBoolean("))
+        assertContainsOnce(switchToggled, "MotionSettingsManager.switchToCustom(profilePrefs, key, checked)")
         assertOrdered(
             render,
             "suppress = true",
@@ -400,11 +394,11 @@ class SettingsDisplayDelegationContractTest {
         assertContainsOnce(directSetup, "renderSwitches(MotionSettingsManager.config(profilePrefs))")
         assertContainsOnce(
             directSetup,
-            "profilePrefs.getBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING)"
+            "MotionSettingsManager.reduceWhileDriving(profilePrefs)"
         )
         assertContainsOnce(
             reduceListener,
-            "profilePrefs.putBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, isChecked)"
+            "MotionSettingsManager.setReduceWhileDriving(profilePrefs, isChecked)"
         )
         assertEquals(0, KotlinSourceContract.occurrences(directSetup, "profilePrefs.put"))
         assertEquals(0, KotlinSourceContract.occurrences(directSetup, "applyMotionSettings()"))
@@ -612,8 +606,7 @@ class SettingsDisplayDelegationContractTest {
             "Prefs.Key.MOTION_CUSTOM_TRANSITIONS",
             "Prefs.Key.MOTION_CUSTOM_AMBIENT",
             "Prefs.Key.MOTION_CUSTOM_CANVAS",
-            "Prefs.Key.MOTION_CUSTOM_MAP",
-            "Prefs.Key.REDUCE_MOTION_WHILE_DRIVING"
+            "Prefs.Key.MOTION_CUSTOM_MAP"
         )
         val brightnessPreferenceKeys = setOf(
             "Prefs.Key.BRILLO_MODO",

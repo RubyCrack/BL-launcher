@@ -594,4 +594,8 @@
     <string name="ota_paused_message">Puedes reanudarla desde Actualizaciones.</string>
     <string name="ota_error_title">Actualización pendiente</string>
     <string name="ota_error_message">La descarga no se ha completado. Abre Actualizaciones para reintentar.</string>
+    <string name="legal_notice_title">Antes de empezar</string>
+    <string name="legal_notice_subtitle">Seguridad vial y privacidad</string>
+    <string name="legal_notice_close">Cerrar</string>
+    <string name="legal_notice_acknowledge">Entendido</string>
 </resources>

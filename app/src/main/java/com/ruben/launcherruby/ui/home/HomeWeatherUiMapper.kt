@@ -1,7 +1,7 @@
 package com.ruben.launcherruby.ui.home
 
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.features.weather.WeatherFormat
-import com.ruben.launcherruby.features.weather.WeatherIconResolver
 import com.ruben.launcherruby.features.weather.WeatherManager
 
 /** Projects weather data for all dashboards; owns no context, jobs or mutable state. */
@@ -9,13 +9,23 @@ object HomeWeatherUiMapper {
     fun map(state: WeatherManager.WeatherState): WeatherUiState {
         val celsius = state.tempCelsius
         val hasReading = celsius != null
+        val condition = if (hasReading && state.weathercode >= 0) {
+            WeatherFormat.condicionDeWeathercode(state.weathercode)
+        } else {
+            null
+        }
+        val desc = condition?.descripcion ?: "Sin datos del tiempo"
         return WeatherUiState(
             tempStr = if (hasReading) "${state.temperatura}°" else "--°",
             emoji = state.emoji,
-            iconRes = WeatherIconResolver.iconResDeWeathercode(if (hasReading) state.weathercode else -1),
+            iconRes = condition?.iconRes ?: R.drawable.ic_weather_cloudy,
             staleAlpha = if (state.stale) 0.62f else 1f,
             textoCorto = state.textoCorto,
-            weatherDesc = if (hasReading) resolveWeatherDesc(state.weathercode, state.stale) else "Sin datos",
+            weatherDesc = when {
+                !hasReading -> "Sin datos"
+                state.stale -> "$desc · guardado"
+                else -> desc
+            },
             sourceLabel = if (hasReading) resolveSourceLabel(state) else "--",
             sourceColor = resolveSourceColor(state),
             backgroundColor = celsius?.let(::resolveBackgroundColor) ?: COLOR_WEATHER_BG_NORMAL,
@@ -23,16 +33,10 @@ object HomeWeatherUiMapper {
         )
     }
 
-    private fun resolveWeatherDesc(weathercode: Int, stale: Boolean): String {
-        // Fuente única de verdad del mapeo weathercode→descripción (compartida con el emoji).
-        val desc = if (weathercode < 0) "Sin datos del tiempo" else WeatherFormat.condicionDeWeathercode(weathercode).descripcion
-        return if (stale) "$desc · guardado" else desc
-    }
-
     private fun resolveSourceLabel(state: WeatherManager.WeatherState): String {
         return when {
-            state.fuenteCanbus -> "Vehículo"
             state.stale || state.fromCache -> "Último dato"
+            state.fuenteCanbus -> "Vehículo"
             else -> "Tiempo"
         }
     }

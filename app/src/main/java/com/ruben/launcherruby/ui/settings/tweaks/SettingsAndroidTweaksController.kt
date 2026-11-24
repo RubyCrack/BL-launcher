@@ -1,27 +1,45 @@
 package com.ruben.launcherruby.ui.settings.tweaks
 
-import com.ruben.launcherruby.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
 import android.provider.Settings
 import android.view.View
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.databinding.TabAdvancedAndroidTweaksBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
-import java.lang.ref.WeakReference
 
 class SettingsAndroidTweaksController(
     private val activity: Activity,
     private val prefs: SharedPreferences,
     private val showInfo: (title: String, message: String) -> Unit
 ) {
-    private var rootRef: WeakReference<View>? = null
+    private var binding: TabAdvancedAndroidTweaksBinding? = null
+    private var attachListener: View.OnAttachStateChangeListener? = null
     private var progress = loadProgress()
 
     fun bind(binding: TabAdvancedAndroidTweaksBinding) {
-        rootRef = WeakReference(binding.root)
+        unbind()
+        this.binding = binding
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                if (this@SettingsAndroidTweaksController.binding !== binding) {
+                    this@SettingsAndroidTweaksController.binding = binding
+                    refresh()
+                }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                if (this@SettingsAndroidTweaksController.binding === binding) {
+                    this@SettingsAndroidTweaksController.binding = null
+                }
+            }
+        }
+        attachListener = listener
+        binding.root.addOnAttachStateChangeListener(listener)
+
         binding.btnPreviousTweak.setOnClickListener { updateProgress(progress.previous()) }
         binding.btnCompleteTweak.setOnClickListener { updateProgress(progress.reviewCurrent()) }
         binding.btnUnavailableTweak.setOnClickListener { updateProgress(progress.skipCurrent()) }
@@ -33,35 +51,49 @@ class SettingsAndroidTweaksController(
         refresh()
     }
 
+    fun unbind() {
+        attachListener?.let { listener -> binding?.root?.removeOnAttachStateChangeListener(listener) }
+        attachListener = null
+        binding = null
+    }
+
     fun refresh() {
-        val binding = rootRef?.get()?.let(TabAdvancedAndroidTweaksBinding::bind) ?: return
+        val currentBinding = binding ?: return
         progress = loadProgress()
         val step = AndroidTweaksGuidePolicy.stepAt(progress.currentIndex)
         val developerOptionsEnabled = developerOptionsEnabled()
 
-        binding.txtTweakDeveloperState.text = if (developerOptionsEnabled) {
+        currentBinding.txtTweakDeveloperState.text = if (developerOptionsEnabled) {
             "Opciones de desarrollador activadas"
         } else {
             "Opciones de desarrollador desactivadas: primero pulsa 7 veces sobre Número de compilación o Versión"
         }
-        binding.txtTweakProgress.text = "Paso ${progress.currentIndex + 1} de ${AndroidTweaksGuidePolicy.steps.size}"
-        binding.txtTweakTitle.text = step.title
-        binding.txtTweakSettingName.text = "Ajuste: ${step.settingName}"
-        binding.txtTweakRecommendedValue.text = "Recomendado: ${step.recommendedValue}"
-        binding.txtTweakBenefit.text = step.benefit
-        binding.txtTweakWarning.text = step.warning
-        binding.txtTweakDetected.visibility = if (step.id == "animations") View.VISIBLE else View.GONE
-        if (step.id == "animations") binding.txtTweakDetected.text = readAnimationScaleStatus()
+        val stepProgress = "Paso ${progress.currentIndex + 1} de ${AndroidTweaksGuidePolicy.steps.size}"
+        currentBinding.txtTweakProgress.text = when (step.id) {
+            in progress.skippedStepIds -> "$stepProgress · Omitido"
+            else -> stepProgress
+        }
+        currentBinding.txtTweakTitle.text = step.title
+        currentBinding.txtTweakSettingName.text = "Ajuste: ${step.settingName}"
+        currentBinding.txtTweakRecommendedValue.text = "Recomendado: ${step.recommendedValue}"
+        currentBinding.txtTweakBenefit.text = step.benefit
+        currentBinding.txtTweakWarning.text = step.warning
+        currentBinding.txtTweakDetected.visibility = if (step.id == "animations") View.VISIBLE else View.GONE
+        if (step.id == "animations") currentBinding.txtTweakDetected.text = readAnimationScaleStatus()
 
-        binding.btnOpenAndroidSettings.text = if (!developerOptionsEnabled) {
+        currentBinding.btnOpenAndroidSettings.text = if (!developerOptionsEnabled) {
             activity.getString(R.string.settings_android_tweaks_open_device_info)
         } else {
             activity.getString(R.string.settings_android_tweaks_open_developer_options)
         }
-        binding.btnPreviousTweak.isEnabled = progress.currentIndex > 0
-        binding.btnPreviousTweak.alpha = if (progress.currentIndex > 0) 1f else DISABLED_ALPHA
-        binding.btnUnavailableTweak.visibility = if (step.optional) View.VISIBLE else View.GONE
-        binding.btnCompleteTweak.text = if (step.id in progress.reviewedStepIds) activity.getString(R.string.settings_android_tweaks_reviewed) else activity.getString(R.string.settings_android_tweaks_mark_reviewed)
+        currentBinding.btnPreviousTweak.isEnabled = progress.currentIndex > 0
+        currentBinding.btnPreviousTweak.alpha = if (progress.currentIndex > 0) 1f else DISABLED_ALPHA
+        currentBinding.btnUnavailableTweak.visibility = if (step.optional) View.VISIBLE else View.GONE
+        currentBinding.btnCompleteTweak.text = if (step.id in progress.reviewedStepIds) {
+            activity.getString(R.string.settings_android_tweaks_reviewed)
+        } else {
+            activity.getString(R.string.settings_android_tweaks_mark_reviewed)
+        }
     }
 
     private fun updateProgress(updated: AndroidTweaksProgress) {
@@ -69,13 +101,15 @@ class SettingsAndroidTweaksController(
         prefs.edit()
             .putInt(Prefs.Key.ANDROID_TWEAKS_STEP, progress.currentIndex)
             .putStringSet(Prefs.Key.ANDROID_TWEAKS_REVIEWED, progress.reviewedStepIds.toSet())
+            .putStringSet(Prefs.Key.ANDROID_TWEAKS_SKIPPED, progress.skippedStepIds.toSet())
             .apply()
         refresh()
     }
 
     private fun loadProgress(): AndroidTweaksProgress = AndroidTweaksProgress(
         currentIndex = prefs.getInt(Prefs.Key.ANDROID_TWEAKS_STEP, 0),
-        reviewedStepIds = prefs.getStringSet(Prefs.Key.ANDROID_TWEAKS_REVIEWED, emptySet())?.toSet().orEmpty()
+        reviewedStepIds = prefs.getStringSet(Prefs.Key.ANDROID_TWEAKS_REVIEWED, emptySet())?.toSet().orEmpty(),
+        skippedStepIds = prefs.getStringSet(Prefs.Key.ANDROID_TWEAKS_SKIPPED, emptySet())?.toSet().orEmpty()
     ).normalized()
 
     private fun developerOptionsEnabled(): Boolean = runCatching {
@@ -87,8 +121,9 @@ class SettingsAndroidTweaksController(
     }.getOrDefault(false)
 
     private fun readAnimationScaleStatus(): String {
+        val resolver = activity.contentResolver
         fun scale(key: String): Float? = runCatching {
-            Settings.Global.getFloat(activity.contentResolver, key)
+            Settings.Global.getFloat(resolver, key)
         }.getOrNull()
         return AndroidTweaksGuidePolicy.animationScaleStatus(
             scale(Settings.Global.WINDOW_ANIMATION_SCALE),
@@ -98,14 +133,20 @@ class SettingsAndroidTweaksController(
     }
 
     private fun openRecommendedSettings() {
-        val action = if (!developerOptionsEnabled()) {
+        val devEnabled = developerOptionsEnabled()
+        val action = if (!devEnabled) {
             Settings.ACTION_DEVICE_INFO_SETTINGS
         } else {
             Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
         }
         if (startSettings(action)) return
         if (startSettings(Settings.ACTION_SETTINGS)) {
-            AlertUtils.show(activity, "Busca Opciones de desarrollador en Ajustes")
+            val hint = if (!devEnabled) {
+                "Busca Información del dispositivo en Ajustes"
+            } else {
+                "Busca Opciones de desarrollador en Ajustes"
+            }
+            AlertUtils.show(activity, hint)
         } else {
             AlertUtils.show(activity, "No se pudieron abrir los ajustes de Android")
         }

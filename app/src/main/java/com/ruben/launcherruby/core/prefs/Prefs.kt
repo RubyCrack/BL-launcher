@@ -130,6 +130,7 @@ object Prefs {
         const val AUTO_START_CAN_LOG = "auto_start_can_log"
         const val ANDROID_TWEAKS_STEP = "android_tweaks_step"
         const val ANDROID_TWEAKS_REVIEWED = "android_tweaks_reviewed"
+        const val ANDROID_TWEAKS_SKIPPED = "android_tweaks_skipped"
         const val MEMORY_INACTIVITY = "memory_inactivity"
         const val OTA_CHANNEL = "ota_channel"
         const val OTA_PREPARE_ON_START = "ota_prepare_on_start"

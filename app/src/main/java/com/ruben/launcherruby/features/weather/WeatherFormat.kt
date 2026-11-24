@@ -1,13 +1,11 @@
 package com.ruben.launcherruby.features.weather
 
+import androidx.annotation.DrawableRes
+import com.ruben.launcherruby.R
+
 /**
  * Lógica PURA de formato del clima (sin Android, sin estado, sin IO): conversión de unidad,
- * texto corto y mapeo de weathercode a emoji.
- *
- * Se extrae de [WeatherManager] para poder testearla en la JVM. La conversión C↔F y la
- * back-conversión F→C de la caché legacy son aritmética entera con pérdida — exactamente el
- * tipo de cosa que rompía en silencio (colores de fondo por unidad mal convertida, audit
- * FIX-OFFLINE-PARSE) y que un test fija de una vez. Comportamiento idéntico al anterior.
+ * texto corto y mapeo de weathercode a emoji/descripción/icono.
  */
 object WeatherFormat {
 
@@ -24,21 +22,25 @@ object WeatherFormat {
     /** Texto corto del widget, p.ej. "23°C". */
     fun textoCorto(displayTemp: Int, unidad: String): String = "$displayTemp$unidad"
 
-    /** Emoji + descripción de un weathercode. Fuente ÚNICA: antes el emoji vivía aquí y la
-     *  descripción en HomeViewModel, dos `when` paralelos que ya divergían en el bucketing. */
-    data class Condicion(val emoji: String, val descripcion: String)
+    /** Emoji + descripción + icono de un weathercode. Fuente ÚNICA de verdad. */
+    data class Condicion(
+        val emoji: String,
+        val descripcion: String,
+        @param:DrawableRes val iconRes: Int = R.drawable.ic_weather_cloudy
+    )
 
     /** Condición para el weathercode de open-meteo (WMO). Códigos desconocidos → nube/"Tiempo". */
     fun condicionDeWeathercode(code: Int): Condicion = when (code) {
-        0            -> Condicion("☀️", "Soleado")
-        1, 2, 3      -> Condicion("🌤️", "Nubes")
-        45, 48       -> Condicion("🌫️", "Niebla")
-        51, 53, 55   -> Condicion("🌦️", "Lluvia ligera")
-        61, 63, 65   -> Condicion("🌧️", "Lluvia")
-        71, 73, 75   -> Condicion("❄️", "Nieve")
-        80, 81, 82   -> Condicion("🌦️", "Lluvia ligera")
-        95, 96, 99   -> Condicion("⛈️", "Tormenta")
-        else         -> Condicion("☁️", "Tiempo")
+        0                      -> Condicion("☀️", "Soleado", R.drawable.ic_weather_sunny)
+        1, 2, 3                -> Condicion("🌤️", "Nubes", R.drawable.ic_weather_partly_cloudy)
+        45, 48                 -> Condicion("🌫️", "Niebla", R.drawable.ic_weather_fog)
+        51, 53, 55             -> Condicion("🌦️", "Lluvia ligera", R.drawable.ic_weather_rain)
+        56, 57, 66, 67         -> Condicion("🌧️", "Lluvia helada", R.drawable.ic_weather_rain)
+        61, 63, 65             -> Condicion("🌧️", "Lluvia", R.drawable.ic_weather_rain)
+        71, 73, 75, 77, 85, 86 -> Condicion("❄️", "Nieve", R.drawable.ic_weather_snow)
+        80, 81, 82             -> Condicion("🌦️", "Lluvia ligera", R.drawable.ic_weather_rain)
+        95, 96, 99             -> Condicion("⛈️", "Tormenta", R.drawable.ic_weather_thunderstorm)
+        else                   -> Condicion("☁️", "Tiempo", R.drawable.ic_weather_cloudy)
     }
 
     /** Emoji para el weathercode. Se mantiene por compatibilidad; deriva de [condicionDeWeathercode]. */

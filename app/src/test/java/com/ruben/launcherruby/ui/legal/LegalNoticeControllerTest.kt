@@ -4,20 +4,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LegalNoticePolicyTest {
+class LegalNoticeControllerTest {
     @Test fun freshInstallWithoutAcknowledgementShowsNotice() {
-        assertTrue(LegalNoticePolicy.shouldShow(false, 100L, 100L))
+        assertTrue(LegalNoticeController.shouldShow(false, 100L, 100L))
     }
 
     @Test fun acknowledgementSurvivesLaterLaunches() {
-        assertFalse(LegalNoticePolicy.shouldShow(true, 100L, 100L))
+        assertFalse(LegalNoticeController.shouldShow(true, 100L, 100L))
     }
 
     @Test fun existingInstallDoesNotAcquireDialogAfterUpgrade() {
-        assertFalse(LegalNoticePolicy.shouldShow(false, 100L, 200L))
+        assertFalse(LegalNoticeController.shouldShow(false, 100L, 200L))
     }
 
     @Test fun unknownInstallHistoryDoesNotInterruptStartup() {
-        assertFalse(LegalNoticePolicy.shouldShow(false, 0L, 0L))
+        assertFalse(LegalNoticeController.shouldShow(false, 0L, 0L))
     }
 }

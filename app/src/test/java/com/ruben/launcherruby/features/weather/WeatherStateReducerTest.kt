@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.weather
 import com.ruben.launcherruby.features.weather.WeatherManager.WeatherState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -11,6 +12,7 @@ class WeatherStateReducerTest {
     @Test fun lostCanWithoutApiRetainsOnlyAStaleReadingAndConvertsItsUnit() {
         val can = reduce(WeatherStateReducer.State(), WeatherStateReducer.Event.CanbusUpdate(25))
         val lost = reduce(can, WeatherStateReducer.Event.CanbusUpdate(null))
+        assertFalse(lost.visibleState.fuenteCanbus)
         assertTrue(lost.visibleState.stale)
         assertTrue(lost.visibleState.fromCache)
         assertEquals(null, lost.apiState)
@@ -229,6 +231,33 @@ class WeatherStateReducerTest {
         assertSame(empty, reduce(empty, WeatherStateReducer.Event.CanbusUpdate(null)))
         val api = reduce(empty, WeatherStateReducer.Event.ApiUpdate(apiState(20, "Madrid")))
         assertSame(api, reduce(api, WeatherStateReducer.Event.CanbusUpdate(null)))
+    }
+
+    @Test fun missingTempCelsiusInApiOrInitialCacheEventsIsIgnoredWithoutCrashing() {
+        val initial = reduce(
+            WeatherStateReducer.State(),
+            WeatherStateReducer.Event.ApiUpdate(apiState(20, "Madrid"))
+        )
+        assertSame(initial, reduce(initial, WeatherStateReducer.Event.ApiUpdate(WeatherState())))
+        val empty = WeatherStateReducer.State()
+        assertSame(empty, reduce(empty, WeatherStateReducer.Event.InitialCacheRestored(WeatherState())))
+    }
+
+    @Test fun profileChangedReplacesApiBaselineWhileKeepingActiveCanbus() {
+        val api = reduce(
+            WeatherStateReducer.State(),
+            WeatherStateReducer.Event.ApiUpdate(apiState(20, "Madrid"))
+        )
+        val withCan = reduce(api, WeatherStateReducer.Event.CanbusUpdate(25))
+        val switched = reduce(
+            withCan,
+            WeatherStateReducer.Event.ProfileChanged(fahrenheit = true, cachedState = null)
+        )
+        assertNull(switched.apiState)
+        assertEquals(25, switched.canbusTemperatureCelsius)
+        assertEquals("--", switched.visibleState.cityName)
+        assertEquals("77°F", switched.visibleState.textoCorto)
+        assertTrue(switched.visibleState.fuenteCanbus)
     }
 
     private fun reduce(

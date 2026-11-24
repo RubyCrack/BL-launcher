@@ -84,6 +84,7 @@ class WeatherManager internal constructor(
     private val weatherReducerLock = Any()
     private val usarFahrenheit: Boolean
         get() = weatherReducerState.fahrenheit
+    @Volatile private var activeProfileId: String = ProfilePrefsManager.PROFILE_PAPA
     @Volatile private var ultimaConsultaOkMs = 0L
     @Volatile private var ultimoIntentoMs = 0L
     @Volatile private var ultimoIntentoElapsedMs = 0L
@@ -200,19 +201,23 @@ class WeatherManager internal constructor(
         val current = weatherReducerState
         if (current.visibleState.tempCelsius != null &&
             (current.visibleState.stale || !isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs))) return
-        val cached = if (current.visibleState.tempCelsius == null) cacheStore.load() else null
+        val cached = if (current.visibleState.tempCelsius == null) {
+            cacheStore.load(expectedProfile = activeProfileId)
+        } else {
+            null
+        }
         if (current.visibleState.tempCelsius == null && cached == null) return
         scope.launch(mainDispatcher) {
             synchronized(weatherReducerLock) {
-                val current = weatherReducerState
-                if (current.visibleState.tempCelsius == null) {
+                val latest = weatherReducerState
+                if (latest.visibleState.tempCelsius == null) {
                     cached?.let {
                         reducirEstado(WeatherStateReducer.Event.OfflineCacheRestored(
                             WeatherStateFactory.fromCache(it, usarFahrenheit, stale = true)
                         ))
                     }
-                } else if (!current.visibleState.stale &&
-                    isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs)) {
+                } else if (!latest.visibleState.stale &&
+                    isTimestampStale(latest.apiState?.updatedAtMs ?: ultimaConsultaOkMs)) {
                     reducirEstado(WeatherStateReducer.Event.MarkStale)
                 }
                 publicarEstadoActual()
@@ -229,18 +234,22 @@ class WeatherManager internal constructor(
             }
 
             // I/O de prefs en ioDispatcher, fuera del UI thread.
-            val lat = profilePrefs.getCoordinate(
-                Prefs.Key.LAT_DEFAULT,
-                Prefs.Key.LAT_DEFAULT_STR,
-                Prefs.Default.LAT_DEFAULT
-            )
-            val lon = profilePrefs.getCoordinate(
-                Prefs.Key.LON_DEFAULT,
-                Prefs.Key.LON_DEFAULT_STR,
-                Prefs.Default.LON_DEFAULT
-            )
-            RequestTarget(WeatherLocationPolicy.Coordinates(lat, lon), LocationSource.CONFIGURED)
+            RequestTarget(configuredCoordinates(), LocationSource.CONFIGURED)
         }
+    }
+
+    private fun configuredCoordinates(): WeatherLocationPolicy.Coordinates {
+        val lat = profilePrefs.getCoordinate(
+            Prefs.Key.LAT_DEFAULT,
+            Prefs.Key.LAT_DEFAULT_STR,
+            Prefs.Default.LAT_DEFAULT
+        )
+        val lon = profilePrefs.getCoordinate(
+            Prefs.Key.LON_DEFAULT,
+            Prefs.Key.LON_DEFAULT_STR,
+            Prefs.Default.LON_DEFAULT
+        )
+        return WeatherLocationPolicy.Coordinates(lat, lon)
     }
 
     private fun gpsEnabled(): Boolean = appPrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
@@ -287,6 +296,7 @@ class WeatherManager internal constructor(
                             throttleMs, ignorarThrottle ||
                                 (configured && lastAttemptCoordinates != coordinates))) return@withLock
 
+                    val requestProfile = activeProfileId
                     val job = scope.launch(start = CoroutineStart.LAZY) request@ {
                         val power = JancarMcuEventMonitor.state.value
                         if (!power.powerAwake || !networkAvailable() || (requiresGps && !gpsEnabled())) return@request
@@ -295,8 +305,8 @@ class WeatherManager internal constructor(
                             this@request.cancel()
                         }
                         try {
-                            registrarIntento(coordinates)
-                            realizarConsultaApi(coordinates.latitude, coordinates.longitude, power.powerRevision)
+                            registrarIntento(coordinates, requestProfile)
+                            realizarConsultaApi(coordinates.latitude, coordinates.longitude, power.powerRevision, requestProfile)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -331,9 +341,27 @@ class WeatherManager internal constructor(
 
     private suspend fun refrescarPreferenciasInterno() {
         val generation = synchronized(weatherReducerLock) { ++unitRefreshGeneration }
+        val currentProfile = profilePrefs.activeProfile
         val nuevaUnidadFahrenheit =
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        if (nuevaUnidadFahrenheit == usarFahrenheit) return
+        val profileChanged = currentProfile != activeProfileId
+        if (!profileChanged && nuevaUnidadFahrenheit == usarFahrenheit) return
+
+        if (profileChanged) {
+            requestMutex.withLock {
+                activeRequest?.takeUnless { it.job.isCompleted }?.job?.cancelAndJoin()
+                activeRequest = null
+            }
+            val cached = restoreProfileCacheState(currentProfile, nuevaUnidadFahrenheit)
+            withContext(mainDispatcher) {
+                synchronized(weatherReducerLock) {
+                    if (generation != unitRefreshGeneration) return@synchronized
+                    reducirEstado(WeatherStateReducer.Event.ProfileChanged(nuevaUnidadFahrenheit, cached))
+                    publicarEstadoActual()
+                }
+            }
+            return
+        }
 
         withContext(mainDispatcher) {
             synchronized(weatherReducerLock) {
@@ -344,19 +372,27 @@ class WeatherManager internal constructor(
         }
     }
 
-    private suspend fun realizarConsultaApi(lat: Double, lon: Double, powerRevision: Long) {
-        fun ensureCurrentPower() {
+    private suspend fun realizarConsultaApi(
+        lat: Double,
+        lon: Double,
+        powerRevision: Long,
+        requestProfile: String
+    ) {
+        fun ensureCurrentSession() {
             if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != powerRevision })
                 throw CancellationException("Weather power session ended")
+            if (activeProfileId != requestProfile)
+                throw CancellationException("Weather profile changed")
         }
-        ensureCurrentPower()
+        ensureCurrentSession()
         // La lectura se obtiene antes de geocodificar; un fallo de red evita esa consulta.
         val rawData = apiClient.fetch(lat, lon).getOrThrow()
         currentCoroutineContext().ensureActive()
-        ensureCurrentPower()
+        ensureCurrentSession()
         failureCount = 0
         retryAfterElapsedMs = 0L
-        lastFetchCoordinates = WeatherLocationPolicy.Coordinates(lat, lon)
+        val coordinates = WeatherLocationPolicy.Coordinates(lat, lon)
+        lastFetchCoordinates = coordinates
 
         val newState = WeatherStateFactory.fromApi(
             tempCelsius = rawData.tempCelsius,
@@ -368,29 +404,29 @@ class WeatherManager internal constructor(
         )
 
         val generation = withContext(mainDispatcher) {
-            ensureCurrentPower()
+            ensureCurrentSession()
             aplicarNuevoEstadoApi(newState)
         }
         currentCoroutineContext().ensureActive()
-        ensureCurrentPower()
-        guardarEnCache(newState, WeatherLocationPolicy.Coordinates(lat, lon))
+        ensureCurrentSession()
+        guardarEnCache(newState, coordinates, requestProfile)
 
         // The request remains active while resolving: no overlapping API/cache writers.
         // The reading is already visible and survives a failed or canceled geocoder.
-        ensureCurrentPower()
+        ensureCurrentSession()
         val city = cityResolver.resolve(lat, lon)
         currentCoroutineContext().ensureActive()
         if (city == "--" || city == newState.cityName) return
         val accepted = withContext(mainDispatcher) {
-            ensureCurrentPower()
+            ensureCurrentSession()
             val previous = weatherReducerState
             val next = reducirEstado(WeatherStateReducer.Event.CityResolved(generation, city))
             publicarEstadoActual()
             next != previous && next.apiGeneration == generation
         }
         currentCoroutineContext().ensureActive()
-        ensureCurrentPower()
-        if (accepted) cacheStore.saveCity(city)
+        ensureCurrentSession()
+        if (accepted) cacheStore.saveCity(city, coordinates, requestProfile)
     }
 
     private fun aplicarNuevoEstadoApi(newState: WeatherState): Long {
@@ -399,20 +435,27 @@ class WeatherManager internal constructor(
         return next.apiGeneration
     }
 
-    private fun registrarIntento(coordinates: WeatherLocationPolicy.Coordinates) {
+    private fun registrarIntento(
+        coordinates: WeatherLocationPolicy.Coordinates,
+        profileId: String
+    ) {
         val now = nowMs()
         ultimoIntentoMs = now
         ultimoIntentoElapsedMs = elapsedNowMs()
         lastAttemptCoordinates = coordinates
-        cacheStore.recordAttempt(now, coordinates)
+        cacheStore.recordAttempt(now, coordinates, profileId)
     }
 
-    private fun guardarEnCache(newState: WeatherState, coordinates: WeatherLocationPolicy.Coordinates) {
+    private fun guardarEnCache(
+        newState: WeatherState,
+        coordinates: WeatherLocationPolicy.Coordinates,
+        profileId: String
+    ) {
         val now = newState.updatedAtMs
         ultimaConsultaOkMs = now
         ultimoIntentoMs = now
         ultimoIntentoElapsedMs = elapsedNowMs()
-        cacheStore.saveSuccess(newState, coordinates)
+        cacheStore.saveSuccess(newState, coordinates, profileId)
     }
 
     /**
@@ -426,23 +469,10 @@ class WeatherManager internal constructor(
     }
 
     private suspend fun cargarPreferenciasIniciales() {
+        val profile = profilePrefs.activeProfile
         val fahrenheit =
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
-        val record = cacheStore.load()
-        ultimaConsultaOkMs = record?.lastFetchMs ?: 0L
-        ultimoIntentoMs = cacheStore.lastAttemptMs()
-        val wallNow = nowMs()
-        val activityMs = listOf(ultimaConsultaOkMs, ultimoIntentoMs).filter {
-            it > 0L && it - wallNow <= ClockSanity.DEFAULT_TOLERANCE_MS
-        }.maxOrNull()
-        ultimoIntentoElapsedMs = activityMs?.let { elapsedNowMs() - (wallNow - it) }?.coerceAtLeast(0L) ?: 0L
-        lastFetchCoordinates = record?.coordinates
-        // Legacy successful caches have no separate attempt coordinates.
-        lastAttemptCoordinates = cacheStore.lastAttemptCoordinates() ?: record?.coordinates
-        record?.coordinates?.let { cityResolver.restore(it.latitude, it.longitude, record.cityName) }
-        val cached = record?.let {
-            WeatherStateFactory.fromCache(it, fahrenheit, isTimestampStale(it.lastFetchMs))
-        }
+        val cached = restoreProfileCacheState(profile, fahrenheit)
 
         withContext(mainDispatcher) {
             reducirEstado(WeatherStateReducer.Event.UnitChanged(fahrenheit))
@@ -452,6 +482,33 @@ class WeatherManager internal constructor(
                 )
             }
             publicarEstadoActual()
+        }
+    }
+
+    private fun restoreProfileCacheState(profile: String, fahrenheit: Boolean): WeatherState? {
+        activeProfileId = profile
+        val record = cacheStore.load(expectedProfile = profile)
+        ultimaConsultaOkMs = record?.lastFetchMs ?: 0L
+        ultimoIntentoMs = cacheStore.lastAttemptMs(expectedProfile = profile)
+        val wallNow = nowMs()
+        val activityMs = listOf(ultimaConsultaOkMs, ultimoIntentoMs).filter {
+            it > 0L && it - wallNow <= ClockSanity.DEFAULT_TOLERANCE_MS
+        }.maxOrNull()
+        ultimoIntentoElapsedMs = activityMs?.let { elapsedNowMs() - (wallNow - it) }?.coerceAtLeast(0L) ?: 0L
+        retryAfterElapsedMs = 0L
+        failureCount = 0
+        lastFetchCoordinates = record?.coordinates
+        // Legacy successful caches have no separate attempt coordinates.
+        lastAttemptCoordinates = cacheStore.lastAttemptCoordinates(expectedProfile = profile) ?: record?.coordinates
+        record?.coordinates?.let { cityResolver.restore(it.latitude, it.longitude, record.cityName) }
+        return record?.let {
+            val configuredMismatch = it.coordinates != null && !gpsEnabled() &&
+                it.coordinates != configuredCoordinates()
+            WeatherStateFactory.fromCache(
+                it,
+                fahrenheit,
+                configuredMismatch || isTimestampStale(it.lastFetchMs)
+            )
         }
     }
 

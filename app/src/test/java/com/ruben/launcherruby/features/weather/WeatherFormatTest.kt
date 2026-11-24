@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.weather
 
+import com.ruben.launcherruby.R
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -66,16 +67,32 @@ class WeatherFormatTest {
         assertEquals("Nubes", WeatherFormat.condicionDeWeathercode(3).descripcion)
         assertEquals("Niebla", WeatherFormat.condicionDeWeathercode(48).descripcion)
         assertEquals("Lluvia ligera", WeatherFormat.condicionDeWeathercode(53).descripcion)
+        assertEquals("Lluvia helada", WeatherFormat.condicionDeWeathercode(56).descripcion)
+        assertEquals("Lluvia helada", WeatherFormat.condicionDeWeathercode(67).descripcion)
         assertEquals("Lluvia", WeatherFormat.condicionDeWeathercode(63).descripcion)
         assertEquals("Nieve", WeatherFormat.condicionDeWeathercode(75).descripcion)
+        assertEquals("Nieve", WeatherFormat.condicionDeWeathercode(77).descripcion)
+        assertEquals("Nieve", WeatherFormat.condicionDeWeathercode(86).descripcion)
         assertEquals("Lluvia ligera", WeatherFormat.condicionDeWeathercode(81).descripcion)
         assertEquals("Tormenta", WeatherFormat.condicionDeWeathercode(99).descripcion)
         assertEquals("Tiempo", WeatherFormat.condicionDeWeathercode(1234).descripcion)
     }
 
+    @Test fun condicion_incluyeIconoDrawableDeWeathercode() {
+        assertEquals(R.drawable.ic_weather_sunny, WeatherFormat.condicionDeWeathercode(0).iconRes)
+        assertEquals(R.drawable.ic_weather_partly_cloudy, WeatherFormat.condicionDeWeathercode(2).iconRes)
+        assertEquals(R.drawable.ic_weather_fog, WeatherFormat.condicionDeWeathercode(45).iconRes)
+        assertEquals(R.drawable.ic_weather_rain, WeatherFormat.condicionDeWeathercode(57).iconRes)
+        assertEquals(R.drawable.ic_weather_rain, WeatherFormat.condicionDeWeathercode(66).iconRes)
+        assertEquals(R.drawable.ic_weather_snow, WeatherFormat.condicionDeWeathercode(77).iconRes)
+        assertEquals(R.drawable.ic_weather_snow, WeatherFormat.condicionDeWeathercode(85).iconRes)
+        assertEquals(R.drawable.ic_weather_thunderstorm, WeatherFormat.condicionDeWeathercode(95).iconRes)
+        assertEquals(R.drawable.ic_weather_cloudy, WeatherFormat.condicionDeWeathercode(-1).iconRes)
+    }
+
     @Test fun condicion_emojiCoincideConEmojiDeWeathercode() {
         // El emoji deriva de la condición: no pueden divergir.
-        listOf(0, 2, 48, 53, 63, 75, 81, 99, 1234).forEach { code ->
+        listOf(0, 2, 48, 53, 56, 63, 66, 75, 77, 81, 85, 99, 1234).forEach { code ->
             assertEquals(WeatherFormat.emojiDeWeathercode(code), WeatherFormat.condicionDeWeathercode(code).emoji)
         }
     }

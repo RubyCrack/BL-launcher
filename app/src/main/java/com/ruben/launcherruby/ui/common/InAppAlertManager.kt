@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -21,6 +22,7 @@ import java.lang.ref.WeakReference
  * after pause/destroy; callers without visible UI keep the native Toast fallback in AlertUtils.
  */
 object InAppAlertManager : Application.ActivityLifecycleCallbacks {
+    private const val TAG = "InAppAlertManager"
     private const val DISPLAY_DURATION_MS = 3_000L
     private const val ENTER_DURATION_MS = 280L
     private const val EXIT_DURATION_MS = 240L
@@ -29,6 +31,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var resumedActivity = WeakReference<Activity>(null)
     private var banner: View? = null
+    private var exitingBanner: View? = null
     private var activePriority: InAppAlertPriority? = null
     private var dismissTask: Runnable? = null
     private var pendingStartupAlert: PendingStartupAlert? = null
@@ -50,7 +53,11 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         iconRes: Int = 0,
         priority: InAppAlertPriority = InAppAlertPriority.INFO
     ): Boolean {
-        check(Looper.myLooper() == Looper.getMainLooper()) { "Must run on the main thread" }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            Log.w(TAG, "show() called off main thread; dispatching to main looper")
+            mainHandler.post { show(message, iconRes, priority) }
+            return false
+        }
         if (!InAppAlertPolicy.shouldReplace(activePriority, priority)) return true
 
         val activity = resumedActivity.get()?.takeUnless { it.isFinishing || it.isDestroyed }
@@ -62,7 +69,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         val classicHome = activity.findViewById<View>(R.id.classicMainSurface) != null
         view.findViewById<TextView>(R.id.txtInAppAlertMessage).text = message
 
-        val iconStyle = InAppAlertIconStyleResolver.resolve(iconRes, priority)
+        val iconStyle = InAppAlertPolicy.resolveIconStyle(iconRes, priority)
 
         (view as? com.google.android.material.card.MaterialCardView)?.strokeColor = iconStyle.strokeTint
 
@@ -106,11 +113,15 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         iconRes: Int = 0,
         priority: InAppAlertPriority = InAppAlertPriority.WARNING
     ) {
-        check(Looper.myLooper() == Looper.getMainLooper()) { "Must run on the main thread" }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            Log.w(TAG, "showStartup() called off main thread; dispatching to main looper")
+            mainHandler.post { showStartup(message, iconRes, priority) }
+            return
+        }
         if (show(message, iconRes, priority)) return
 
         val pending = pendingStartupAlert
-        if (!StartupAlertQueuePolicy.shouldReplace(pending?.priority, priority)) return
+        if (!InAppAlertPolicy.shouldReplace(pending?.priority, priority)) return
 
         pendingStartupAlert = PendingStartupAlert(message, iconRes, priority)
         schedulePendingStartupExpiry()
@@ -149,8 +160,9 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
 
     private fun deliverPendingStartupAlert() {
         val pending = pendingStartupAlert ?: return
-        clearPendingStartupAlert()
-        show(pending.message, pending.iconRes, pending.priority)
+        if (show(pending.message, pending.iconRes, pending.priority)) {
+            clearPendingStartupAlert()
+        }
     }
 
     private fun schedulePendingStartupExpiry() {
@@ -176,13 +188,18 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         dismissTask = null
         banner = null
         activePriority = null
+        clearExitingBanner()
+        exitingBanner = view
         view.animate().cancel()
         view.animate()
             .alpha(0f)
             .translationY(-view.context.dp(24).toFloat())
             .setDuration(EXIT_DURATION_MS)
             .setInterpolator(DecelerateInterpolator())
-            .withEndAction { (view.parent as? ViewGroup)?.removeView(view) }
+            .withEndAction {
+                if (exitingBanner === view) exitingBanner = null
+                (view.parent as? ViewGroup)?.removeView(view)
+            }
             .start()
     }
 
@@ -195,6 +212,15 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
         }
         banner = null
         activePriority = null
+        clearExitingBanner()
+    }
+
+    private fun clearExitingBanner() {
+        exitingBanner?.let { view ->
+            view.animate().cancel()
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+        exitingBanner = null
     }
 
     private fun android.content.Context.dp(value: Int): Int =

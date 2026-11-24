@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.weather
 
 import android.util.JsonReader
 import android.util.JsonToken
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -9,14 +10,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToLong
 
 /** Client-side BigDataCloud lookup; callers supply only a recent device GPS fix. */
 internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT) {
     suspend fun resolve(latitude: Double, longitude: Double): String? {
         require(WeatherLocationPolicy.Coordinates(latitude, longitude).isValid())
+        val coarseLat = roundToCell(latitude)
+        val coarseLon = roundToCell(longitude)
         val url = ENDPOINT.toHttpUrl().newBuilder()
-            .addQueryParameter("latitude", latitude.toString())
-            .addQueryParameter("longitude", longitude.toString())
+            .addQueryParameter("latitude", coarseLat.toString())
+            .addQueryParameter("longitude", coarseLon.toString())
             .addQueryParameter("localityLanguage", Locale.getDefault().language)
             .build()
         val request = Request.Builder().url(url)
@@ -43,7 +47,8 @@ internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT)
             }
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            Log.w(TAG, "Reverse geocoding failed (${error.javaClass.simpleName})")
             null
         }
     }
@@ -53,10 +58,19 @@ internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT)
         return nextString().trim().takeIf { it.isNotEmpty() }
     }
 
+    private fun roundToCell(value: Double): Double {
+        val rounded = (value * 100.0).roundToLong() / 100.0
+        return if (rounded == 0.0) 0.0 else rounded
+    }
+
     companion object {
+        private const val TAG = "WeatherWebGeocoder"
         private const val ENDPOINT = "https://api.bigdatacloud.net/data/reverse-geocode-client"
-        private val HTTP_CLIENT = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS)
-            .connectTimeout(3, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false).build()
+        private val HTTP_CLIENT: OkHttpClient = WeatherApiClient.sharedHttpClient().newBuilder()
+            .callTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
     }
 }

@@ -108,9 +108,7 @@ class HomePrefsCache(
             profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
         )
         motion = MotionSettingsManager.config(profilePrefs)
-        reduceMotionWhileDriving = profilePrefs.getBoolean(
-            Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
-        )
+        reduceMotionWhileDriving = MotionSettingsManager.reduceWhileDriving(profilePrefs)
         showMusicWidget = profilePrefs.getBoolean(Prefs.Key.SHOW_MUSIC_WIDGET, true)
         vinylEffect = profilePrefs.getBoolean(Prefs.Key.VINYL_EFFECT, Prefs.Default.VINYL_EFFECT)
         formatoHora = profilePrefs.getString(Prefs.Key.FORMATO_HORA, Prefs.Default.FORMATO_HORA)

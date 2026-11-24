@@ -43,7 +43,7 @@ class HomeWeatherUiMapperTest {
             WeatherUiState(
                 tempStr = "59°", emoji = "custom", iconRes = R.drawable.ic_weather_fog,
                 staleAlpha = 0.62f, textoCorto = "59°F", weatherDesc = "Niebla · guardado",
-                sourceLabel = "Vehículo", sourceColor = 0xFFFFAB40.toInt(),
+                sourceLabel = "Último dato", sourceColor = 0xFFFFAB40.toInt(),
                 backgroundColor = 0xCC121212.toInt(), cityName = "Madrid"
             ),
             HomeWeatherUiMapper.map(state)
@@ -58,9 +58,9 @@ class HomeWeatherUiMapperTest {
             SourceCase(false, true, false, "Último dato", 0xFFFFAB40.toInt()),
             SourceCase(false, true, true, "Último dato", 0xFFFFAB40.toInt()),
             SourceCase(true, false, false, "Vehículo", 0xFF4CAF50.toInt()),
-            SourceCase(true, false, true, "Vehículo", 0xFFFFAB40.toInt()),
-            SourceCase(true, true, false, "Vehículo", 0xFFFFAB40.toInt()),
-            SourceCase(true, true, true, "Vehículo", 0xFFFFAB40.toInt())
+            SourceCase(true, false, true, "Último dato", 0xFFFFAB40.toInt()),
+            SourceCase(true, true, false, "Último dato", 0xFFFFAB40.toInt()),
+            SourceCase(true, true, true, "Último dato", 0xFFFFAB40.toInt())
         )
         cases.forEach { case ->
             val ui = HomeWeatherUiMapper.map(WeatherState(
@@ -104,8 +104,9 @@ class HomeWeatherUiMapperTest {
             Triple(listOf(1, 2, 3), "Nubes", R.drawable.ic_weather_partly_cloudy),
             Triple(listOf(45, 48), "Niebla", R.drawable.ic_weather_fog),
             Triple(listOf(51, 53, 55, 80, 81, 82), "Lluvia ligera", R.drawable.ic_weather_rain),
+            Triple(listOf(56, 57, 66, 67), "Lluvia helada", R.drawable.ic_weather_rain),
             Triple(listOf(61, 63, 65), "Lluvia", R.drawable.ic_weather_rain),
-            Triple(listOf(71, 73, 75), "Nieve", R.drawable.ic_weather_snow),
+            Triple(listOf(71, 73, 75, 77, 85, 86), "Nieve", R.drawable.ic_weather_snow),
             Triple(listOf(95, 96, 99), "Tormenta", R.drawable.ic_weather_thunderstorm),
             Triple(listOf(-1), "Sin datos del tiempo", R.drawable.ic_weather_cloudy),
             Triple(listOf(1234), "Tiempo", R.drawable.ic_weather_cloudy)
@@ -125,7 +126,10 @@ class HomeWeatherUiMapperTest {
         val first = HomeWeatherUiMapper.map(live)
         val cached = HomeWeatherUiMapper.map(live.copy(fromCache = true))
 
-        assertEquals(first.copy(sourceColor = 0xFFFFAB40.toInt()), cached)
+        assertEquals(
+            first.copy(sourceLabel = "Último dato", sourceColor = 0xFFFFAB40.toInt()),
+            cached
+        )
         assertNotEquals(first, cached)
         assertEquals(first, HomeWeatherUiMapper.map(live))
     }

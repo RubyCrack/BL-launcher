@@ -69,6 +69,8 @@ object AndroidTweaksGuidePolicy {
         )
     )
 
+    val validStepIds: Set<String> = steps.mapTo(LinkedHashSet(steps.size)) { it.id }
+
     const val restoreSummary =
         "Escalas a 0.5x · Límite de procesos estándar · No conservar actividades desactivado · " +
             "4x MSAA desactivado · Superposiciones HW activas · Renderizado GPU sin forzar"

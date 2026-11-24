@@ -62,4 +62,31 @@ object MotionSettingsManager {
         )
     }
 
+    fun reduceWhileDriving(profilePrefs: ProfilePrefsManager): Boolean =
+        profilePrefs.getBoolean(
+            Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
+            Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
+        )
+
+    fun setReduceWhileDriving(profilePrefs: ProfilePrefsManager, enabled: Boolean) {
+        profilePrefs.putBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, enabled)
+    }
+
+    /**
+     * Transitions from any preset to [MODE_CUSTOM] by seeding all 5 custom toggles from the
+     * current effective config, then applies [key] = [checked] and stores [MODE_CUSTOM].
+     */
+    fun switchToCustom(profilePrefs: ProfilePrefsManager, key: String, checked: Boolean) {
+        val current = normalize(profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE))
+        if (current != MODE_CUSTOM) {
+            val seed = config(profilePrefs)
+            profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TOUCH, seed.touch)
+            profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TRANSITIONS, seed.transitions)
+            profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_AMBIENT, seed.ambient)
+            profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_CANVAS, seed.canvas)
+            profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_MAP, seed.map)
+        }
+        profilePrefs.putBoolean(key, checked)
+        profilePrefs.putString(Prefs.Key.MOTION_MODE, MODE_CUSTOM)
+    }
 }

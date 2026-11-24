@@ -66,19 +66,7 @@ internal class SettingsThemeMotionController(
         }
 
         fun onSwitchToggled(key: String, checked: Boolean) {
-            val current = MotionSettingsManager.normalize(
-                profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)
-            )
-            if (current != MotionSettingsManager.MODE_CUSTOM) {
-                val seed = MotionSettingsManager.config(profilePrefs)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TOUCH, seed.touch)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_TRANSITIONS, seed.transitions)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_AMBIENT, seed.ambient)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_CANVAS, seed.canvas)
-                profilePrefs.putBoolean(Prefs.Key.MOTION_CUSTOM_MAP, seed.map)
-            }
-            profilePrefs.putBoolean(key, checked)
-            profilePrefs.putString(Prefs.Key.MOTION_MODE, MotionSettingsManager.MODE_CUSTOM)
+            MotionSettingsManager.switchToCustom(profilePrefs, key, checked)
             highlight(MotionSettingsManager.MODE_CUSTOM)
             applyMotionSettings()
         }
@@ -106,12 +94,9 @@ internal class SettingsThemeMotionController(
         )
         renderSwitches(MotionSettingsManager.config(profilePrefs))
 
-        binding.switchReduceMotionDriving.isChecked = profilePrefs.getBoolean(
-            Prefs.Key.REDUCE_MOTION_WHILE_DRIVING,
-            Prefs.Default.REDUCE_MOTION_WHILE_DRIVING
-        )
+        binding.switchReduceMotionDriving.isChecked = MotionSettingsManager.reduceWhileDriving(profilePrefs)
         binding.switchReduceMotionDriving.setOnCheckedChangeListener { _, isChecked ->
-            profilePrefs.putBoolean(Prefs.Key.REDUCE_MOTION_WHILE_DRIVING, isChecked)
+            MotionSettingsManager.setReduceWhileDriving(profilePrefs, isChecked)
         }
 
         configureMotionInfoButtons(binding)

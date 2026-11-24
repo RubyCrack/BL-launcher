@@ -137,7 +137,8 @@ object PrefsScope {
         Prefs.Key.OTA_CHANNEL,
         Prefs.Key.OTA_PREPARE_ON_START,
         Prefs.Key.ANDROID_TWEAKS_STEP,
-        Prefs.Key.ANDROID_TWEAKS_REVIEWED
+        Prefs.Key.ANDROID_TWEAKS_REVIEWED,
+        Prefs.Key.ANDROID_TWEAKS_SKIPPED
     )
 
     /** ¿La clave guarda un valor distinto por perfil? Equivale al antiguo `key in PROFILE_KEYS`. */

@@ -5,6 +5,7 @@ internal object WeatherCacheKeys {
     const val LAST_ATTEMPT = "last_weather_attempt"
     const val ATTEMPT_LATITUDE = "last_weather_attempt_latitude"
     const val ATTEMPT_LONGITUDE = "last_weather_attempt_longitude"
+    const val ATTEMPT_PROFILE = "last_weather_attempt_profile"
     const val TEMP_DISPLAY = "weather_cache_temp"
     const val TEMP_CELSIUS = "weather_cache_temp_celsius"
     const val EMOJI = "weather_cache_emoji"
@@ -13,6 +14,7 @@ internal object WeatherCacheKeys {
     const val CITY = "weather_cache_city"
     const val LATITUDE = "weather_cache_latitude"
     const val LONGITUDE = "weather_cache_longitude"
+    const val PROFILE = "weather_cache_profile"
 }
 
 internal interface WeatherCacheValues {

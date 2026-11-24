@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.weather
 
+import com.ruben.launcherruby.core.net.withClockTolerantTls
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,6 +27,9 @@ internal class WeatherApiClient(private val callFactory: Call.Factory = HTTP_CLI
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .withClockTolerantTls()
             .build()
+
+        internal fun sharedHttpClient(): OkHttpClient = HTTP_CLIENT
     }
 }
