@@ -46,4 +46,18 @@ class MusicModeControlsPolicyTest {
             MusicModeControlsPolicy.resolve("com.spotify.music", true, true, true)
         )
     }
+
+    @Test
+    fun nonClassicSpotifyFollowsPublishedCapabilitiesWithoutReservingSlots() {
+        assertEquals(
+            MusicModeControlsPolicy.Presentation(false, false, false, false),
+            MusicModeControlsPolicy.resolve(
+                packageName = "com.spotify.music",
+                isRadio = false,
+                supportsShuffle = false,
+                supportsRepeat = false,
+                useClassicPresentation = false
+            )
+        )
+    }
 }

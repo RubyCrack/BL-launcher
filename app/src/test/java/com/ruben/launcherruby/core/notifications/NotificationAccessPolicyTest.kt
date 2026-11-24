@@ -1,4 +1,4 @@
-package com.ruben.launcherruby.features.music.policy
+package com.ruben.launcherruby.core.notifications
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
@@ -18,7 +17,6 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.MapDiagnostics
-import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -520,17 +518,7 @@ object LauncherDiagnostics {
         packageName.isNotBlank() && runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
 
     private fun isNotificationListenerEnabled(context: Context): Boolean =
-        runCatching {
-            val enabled = Settings.Secure.getString(
-                context.contentResolver,
-                "enabled_notification_listeners"
-            ).orEmpty()
-            NotificationAccessPolicy.isComponentEnabled(
-                enabledListeners = enabled,
-                packageName = context.packageName,
-                listenerClass = NotificationReceiver::class.java.name
-            )
-        }.getOrDefault(false)
+        NotificationReceiver.isAccessGranted(context)
 
     private fun ageMs(timestampMs: Long): String =
         if (timestampMs > 0L) {

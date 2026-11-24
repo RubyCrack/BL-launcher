@@ -21,7 +21,6 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
-import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 
 class SettingsPermissionsController(
     private val activity: AppCompatActivity,
@@ -218,18 +217,8 @@ class SettingsPermissionsController(
     private fun isGranted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun hasNotificationListenerPermission(): Boolean {
-        val enabledListeners = Settings.Secure.getString(
-            activity.contentResolver,
-            "enabled_notification_listeners"
-        ) ?: return false
-
-        return NotificationAccessPolicy.isComponentEnabled(
-            enabledListeners = enabledListeners,
-            packageName = activity.packageName,
-            listenerClass = NotificationReceiver::class.java.name
-        )
-    }
+    private fun hasNotificationListenerPermission(): Boolean =
+        NotificationReceiver.isAccessGranted(activity)
 
     private fun openNotificationListenerSettings() {
         openPermissionSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

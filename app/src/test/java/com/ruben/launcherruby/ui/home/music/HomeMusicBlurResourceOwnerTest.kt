@@ -1,11 +1,14 @@
 package com.ruben.launcherruby.ui.home.music
 
-import com.ruben.launcherruby.ui.views.BlurOperationDispatcher
 import java.util.ArrayDeque
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -70,8 +73,8 @@ class HomeMusicBlurResourceOwnerTest {
         val events = mutableListOf<String>()
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        val operations = BlurOperationDispatcher(dispatcher)
-        val runningBackdrop = operations.submit(onFailure = { throw it }) {
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val runningBackdrop = scope.launch {
             events += "backdrop-start"
             withContext(NonCancellable) {
                 started.complete(Unit)
@@ -81,7 +84,7 @@ class HomeMusicBlurResourceOwnerTest {
         }
         dispatcher.runNext()
         started.await()
-        val queuedAura = operations.submit(onFailure = { throw it }) {
+        val queuedAura = scope.launch {
             events += "queued-aura-mutation"
         }
         val owner = HomeMusicBlurResourceOwner(
@@ -106,6 +109,7 @@ class HomeMusicBlurResourceOwnerTest {
 
         finish.complete(Unit)
         dispatcher.runAll()
+        scope.cancel()
 
         assertEquals(
             listOf(

@@ -19,9 +19,9 @@ class HomeMusicModeControlsControllerTest {
             accent = ACCENT
         )
 
-        assertEquals(ShuffleRender(false, false, DISABLED_ALPHA, DIM), views.shuffle)
+        assertEquals(ShuffleRender(false, false, false, DISABLED_ALPHA, DIM), views.shuffle)
         assertEquals(
-            RepeatRender(false, false, DISABLED_ALPHA, R.drawable.ic_classic_repeat, DIM),
+            RepeatRender(false, false, false, R.drawable.ic_classic_repeat, DIM),
             views.repeat
         )
     }
@@ -35,9 +35,9 @@ class HomeMusicModeControlsControllerTest {
             accent = ACCENT
         )
 
-        assertEquals(ShuffleRender(true, false, DISABLED_ALPHA, DIM), views.shuffle)
+        assertEquals(ShuffleRender(true, false, false, DISABLED_ALPHA, DIM), views.shuffle)
         assertEquals(
-            RepeatRender(true, false, DISABLED_ALPHA, R.drawable.ic_classic_repeat, DIM),
+            RepeatRender(true, false, false, R.drawable.ic_classic_repeat, DIM),
             views.repeat
         )
     }
@@ -56,7 +56,7 @@ class HomeMusicModeControlsControllerTest {
         )
 
         assertEquals(
-            RepeatRender(true, true, 1f, R.drawable.ic_classic_repeat_one, SAFE_ACCENT),
+            RepeatRender(true, true, true, R.drawable.ic_classic_repeat_one, SAFE_ACCENT),
             views.repeat
         )
     }
@@ -75,9 +75,9 @@ class HomeMusicModeControlsControllerTest {
             accent = ACCENT
         )
 
-        assertEquals(ShuffleRender(true, true, 1f, SAFE_ACCENT), views.shuffle)
+        assertEquals(ShuffleRender(true, true, true, 1f, SAFE_ACCENT), views.shuffle)
         assertEquals(
-            RepeatRender(false, false, DISABLED_ALPHA, R.drawable.ic_repeat, DIM),
+            RepeatRender(false, false, false, R.drawable.ic_repeat, DIM),
             views.repeat
         )
     }
@@ -96,7 +96,7 @@ class HomeMusicModeControlsControllerTest {
         )
 
         assertEquals(
-            RepeatRender(true, true, 1f, R.drawable.ic_repeat, SAFE_ACCENT),
+            RepeatRender(true, true, true, R.drawable.ic_repeat, SAFE_ACCENT),
             views.repeat
         )
     }
@@ -195,24 +195,29 @@ class HomeMusicModeControlsControllerTest {
         var shuffle: ShuffleRender? = null
         var repeat: RepeatRender? = null
         var progressColors: ProgressColors? = null
-        var selectedModes: Pair<Boolean, Boolean>? = null
+        val selectedModes: Pair<Boolean, Boolean>?
+            get() = shuffle?.let { s -> repeat?.let { r -> s.selected to r.selected } }
 
-        override fun renderModeState(shuffleSelected: Boolean, repeatSelected: Boolean, repeatMode: Int) {
-            selectedModes = shuffleSelected to repeatSelected
-        }
-
-        override fun renderShuffle(visible: Boolean, enabled: Boolean, alpha: Float, tintColor: Int) {
-            shuffle = ShuffleRender(visible, enabled, alpha, tintColor)
+        override fun renderShuffle(
+            visible: Boolean,
+            enabled: Boolean,
+            selected: Boolean,
+            alpha: Float,
+            tintColor: Int
+        ) {
+            shuffle = ShuffleRender(visible, enabled, selected, alpha, tintColor)
         }
 
         override fun renderRepeat(
             visible: Boolean,
             enabled: Boolean,
+            selected: Boolean,
+            repeatMode: Int,
             alpha: Float,
             iconRes: Int,
             tintColor: Int
         ) {
-            repeat = RepeatRender(visible, enabled, alpha, iconRes, tintColor)
+            repeat = RepeatRender(visible, enabled, selected, iconRes, tintColor)
         }
 
         override fun applyProgressColors(progressColor: Int, trackColor: Int) {
@@ -223,6 +228,7 @@ class HomeMusicModeControlsControllerTest {
     private data class ShuffleRender(
         val visible: Boolean,
         val enabled: Boolean,
+        val selected: Boolean,
         val alpha: Float,
         val tintColor: Int
     )
@@ -230,7 +236,7 @@ class HomeMusicModeControlsControllerTest {
     private data class RepeatRender(
         val visible: Boolean,
         val enabled: Boolean,
-        val alpha: Float,
+        val selected: Boolean,
         val iconRes: Int,
         val tintColor: Int
     )

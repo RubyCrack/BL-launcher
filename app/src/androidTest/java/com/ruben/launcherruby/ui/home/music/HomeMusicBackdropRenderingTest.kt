@@ -12,7 +12,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
-import com.ruben.launcherruby.ui.views.BlurOperationHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -121,7 +120,7 @@ class HomeMusicBackdropRenderingTest {
         val pending = state.begin(requestKey(ArtworkIdentity(123, 1)))!!
         val pendingJob = Job()
         HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
-            .apply { isAccessible = true }.set(f.controller, BlurOperationHandle(pendingJob))
+            .apply { isAccessible = true }.set(f.controller, pendingJob)
         f.style = MusicBackgroundStylePolicy.GRADIENT
         f.controller.reapplyPresentation()
         assertFalse(state.hasCurrent(requestKey(identity)))
@@ -182,10 +181,7 @@ class HomeMusicBackdropRenderingTest {
         } finally { instrumentation.runOnMainSync { f.cleanup() } }
     }
 
-    private fun operationJob(controller: HomeMusicBackdropController): Job {
-        val handle = HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
-            .apply { isAccessible = true }.get(controller) as BlurOperationHandle
-        return BlurOperationHandle::class.java.getDeclaredField("job")
-            .apply { isAccessible = true }.get(handle) as Job
-    }
+    private fun operationJob(controller: HomeMusicBackdropController): Job =
+        HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
+            .apply { isAccessible = true }.get(controller) as Job
 }

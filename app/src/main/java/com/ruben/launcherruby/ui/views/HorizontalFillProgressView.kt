@@ -1,14 +1,15 @@
 package com.ruben.launcherruby.ui.views
 
-import com.ruben.launcherruby.core.theme.ThemeManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
+import com.ruben.launcherruby.core.theme.ThemeManager
 
 class HorizontalFillProgressView @JvmOverloads constructor(
     context: Context,
@@ -34,26 +35,27 @@ class HorizontalFillProgressView @JvmOverloads constructor(
     private val bounds = RectF()
     private val progressBounds = RectF()
     private val shineBounds = RectF()
+    private val trackPath = Path()
 
-    private var maxValue = 100f
-    private var progressValue = 0f
+    private var maxValue = 100
+    private var progressValue = 0
     private var radius = 0f
     private var baseColor = DEFAULT_PROGRESS_COLOR
 
     var max: Int
-        get() = maxValue.toInt()
+        get() = maxValue
         set(value) {
-            val next = value.toFloat().coerceAtLeast(1f)
+            val next = value.coerceAtLeast(1)
             if (maxValue == next) return
             maxValue = next
-            progressValue = progressValue.coerceIn(0f, maxValue)
+            progressValue = progressValue.coerceIn(0, maxValue)
             invalidate()
         }
 
     var progress: Int
-        get() = progressValue.toInt()
+        get() = progressValue
         set(value) {
-            val next = value.toFloat().coerceIn(0f, maxValue)
+            val next = value.coerceIn(0, maxValue)
             if (progressValue == next) return
             progressValue = next
             invalidate()
@@ -75,9 +77,27 @@ class HorizontalFillProgressView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) {
+            bounds.setEmpty()
+            trackPath.rewind()
+            radius = 0f
+            return
+        }
         val inset = resources.displayMetrics.density
-        bounds.set(inset, inset, w - inset, h - inset)
+        val left = paddingLeft + inset
+        val top = paddingTop + inset
+        val right = w - paddingRight - inset
+        val bottom = h - paddingBottom - inset
+        if (right <= left || bottom <= top) {
+            bounds.setEmpty()
+            trackPath.rewind()
+            radius = 0f
+            return
+        }
+        bounds.set(left, top, right, bottom)
         radius = bounds.height() / 2f
+        trackPath.rewind()
+        trackPath.addRoundRect(bounds, radius, radius, Path.Direction.CW)
         rebuildShader()
     }
 
@@ -98,11 +118,14 @@ class HorizontalFillProgressView @JvmOverloads constructor(
 
         canvas.drawRoundRect(bounds, radius, radius, trackPaint)
 
-        val fraction = (progressValue / maxValue).coerceIn(0f, 1f)
+        val fraction = (progressValue.toFloat() / maxValue.toFloat()).coerceIn(0f, 1f)
         if (fraction <= 0f) return
 
         progressBounds.set(bounds)
         progressBounds.right = bounds.left + bounds.width() * fraction
+
+        val saveCount = canvas.save()
+        canvas.clipPath(trackPath)
         canvas.drawRoundRect(progressBounds, radius, radius, progressPaint)
 
         if (progressBounds.width() > radius * 2f) {
@@ -114,6 +137,7 @@ class HorizontalFillProgressView @JvmOverloads constructor(
             )
             canvas.drawRoundRect(shineBounds, shineBounds.height() / 2f, shineBounds.height() / 2f, shinePaint)
         }
+        canvas.restoreToCount(saveCount)
     }
 
     companion object {

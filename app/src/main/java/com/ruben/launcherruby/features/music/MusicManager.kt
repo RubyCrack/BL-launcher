@@ -9,10 +9,10 @@ import com.ruben.launcherruby.features.music.artwork.SessionArtworkLoader
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageBackend
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageTaskRunner
 import com.ruben.launcherruby.features.music.packageinfo.MusicPackageMetadataResolver
+import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
 import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
-import com.ruben.launcherruby.features.music.policy.NotificationAccessPolicy
 import com.ruben.launcherruby.features.music.playback.MusicOptimisticPlaybackCoordinator
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.policy.SmartLaunchDecision
@@ -23,7 +23,6 @@ import com.ruben.launcherruby.features.music.queue.QueueTrack
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeController
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeWaitController
-import com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeSession
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
@@ -304,11 +303,9 @@ class MusicManager(
     var onMusicAppOpening: ((String) -> Unit)? = null
     private var pendingAutoResumeReturnPackage: String? = null
     private val autoResumeController = MusicAutoResumeController(
-        coordinator = MusicAutoResumeCoordinator(
-            windowMs = AUTO_RESUME_LAUNCH_WINDOW_MS,
-            retryIntervalMs = AUTO_RESUME_RETRY_INTERVAL_MS,
-            maxAttempts = AUTO_RESUME_MAX_ATTEMPTS
-        ),
+        windowMs = AUTO_RESUME_LAUNCH_WINDOW_MS,
+        retryIntervalMs = AUTO_RESUME_RETRY_INTERVAL_MS,
+        maxAttempts = AUTO_RESUME_MAX_ATTEMPTS,
         nowMs = SystemClock::elapsedRealtime,
         diagnosticSessionToken = {
             if (CanBusDiagnosticLogger.isAcceptingEvents) {
@@ -319,7 +316,15 @@ class MusicManager(
         },
         onReady = ::consumeAutoResumeReturn,
         onDiagnostic = CanBusDiagnosticLogger::log,
-        diagnosticHeartbeatMs = MUSIC_DIAGNOSTIC_HEARTBEAT_MS
+        diagnosticHeartbeatMs = MUSIC_DIAGNOSTIC_HEARTBEAT_MS,
+        onPlayError = { pkg, error ->
+            Log.w("MusicManager", "Auto-resume play() failed for $pkg", error)
+            if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                CanBusDiagnosticLogger.log(
+                    "MUSIC_AUTORESUME_PLAY_ERROR pkg=$pkg type=${error.javaClass.simpleName}"
+                )
+            }
+        }
     )
     private val autoResumeWaitController = MusicAutoResumeWaitController(
         controller = autoResumeController,
@@ -514,6 +519,8 @@ class MusicManager(
         nativeSourceCoordinator.recordNativeRadioLaunch(packageName, nowMs)
         val handledByRadioReturn = armAutoReturn && nativeSourceCoordinator.armNativeRadioAutoReturn(packageName, nowMs)
         if (!handledByRadioReturn && (armAutoReturn || !JancarAppCatalog.isNativeRadioPackage(packageName))) {
+            val autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)
+            if (!armAutoReturn && !autoResumeEnabled) return
             autoResumeController.mark(packageName)
             autoResumeWaitController.ensureRunning()
             autoResumeController.evaluate(autoResumeSession(controladorActivo))
@@ -620,13 +627,7 @@ class MusicManager(
 
     fun tienePermisoNotificaciones(): Boolean =
         // Un grant al paquete con una clase antigua no autoriza el componente actual.
-        NotificationAccessPolicy.isComponentEnabled(
-            android.provider.Settings.Secure.getString(
-                context.contentResolver, "enabled_notification_listeners"
-            ),
-            context.packageName,
-            NOTIFICATION_RECEIVER_CLASS
-        )
+        NotificationReceiver.isAccessGranted(context)
 
     // shortcut: sesión global 0 en Android 9/10; usar sesión real al soportar Android 11+.
     fun getAudioSessionId(): Int = 0

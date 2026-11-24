@@ -30,19 +30,21 @@ package com.ruben.launcherruby.features.music
  */
 class AudioEnergyFilter {
 
-    // ── Parámetros configurables ──────────────────────────────────────────
+    // ── Parámetros de filtrado ────────────────────────────────────────────
 
-    /** Energía mínima (RMS² suavizado) para considerar que hay audio. */
-    var silenceThreshold: Float = 0.005f
+    private companion object {
+        /** Energía mínima (RMS² suavizado) para considerar que hay audio. */
+        const val SILENCE_THRESHOLD = 0.005f
 
-    /** Ratio mínimo de energía en graves+medios respecto al total musical. */
-    var bassRatioMin: Float = 0.15f
+        /** Ratio mínimo de energía en graves+medios respecto al total musical. */
+        const val BASS_RATIO_MIN = 0.15f
 
-    /** Frames a mantener activo tras detectar silencio antes de congelar. */
-    var holdFrames: Int = 15
+        /** Frames a mantener activo tras detectar silencio antes de congelar. */
+        const val HOLD_FRAMES = 15
 
-    /** Factor de suavizado exponencial para el RMS. */
-    var smoothingFactor: Float = 0.25f
+        /** Factor de suavizado exponencial para el RMS. */
+        const val SMOOTHING_FACTOR = 0.25f
+    }
 
     // ── Estado interno ────────────────────────────────────────────────────
     //
@@ -164,18 +166,18 @@ class AudioEnergyFilter {
 
         // ── 3. RMS² normalizado y smoothing ──────────────────────────────
         val rawEnergy  = (eMusicCore / 128f) * (eMusicCore / 128f)
-        smoothedEnergy = smoothingFactor * rawEnergy + (1f - smoothingFactor) * smoothedEnergy
+        smoothedEnergy = SMOOTHING_FACTOR * rawEnergy + (1f - SMOOTHING_FACTOR) * smoothedEnergy
 
         // ── 4. Decisión ───────────────────────────────────────────────────
-        val esSonidoDeSistema = bassRatio < bassRatioMin && eSystem > eBass * 2f
-        val esSilencio        = smoothedEnergy < silenceThreshold
+        val esSonidoDeSistema = bassRatio < BASS_RATIO_MIN && eSystem > eBass * 2f
+        val esSilencio        = smoothedEnergy < SILENCE_THRESHOLD
 
         return updateHoldState(!esSonidoDeSistema && !esSilencio)
     }
 
     private fun updateHoldState(active: Boolean): Boolean {
         return if (active) {
-            holdCounter = holdFrames
+            holdCounter = HOLD_FRAMES
             true
         } else {
             if (holdCounter > 0) {
@@ -193,7 +195,6 @@ class AudioEnergyFilter {
      */
     fun reset() {
         pendingReset = true
-        cal          = cal.copy(captureSize = 0, sampleRate = 0)
     }
 
     // ── Calibración ───────────────────────────────────────────────────────

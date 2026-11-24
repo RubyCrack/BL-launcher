@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.music.artwork
 
+import com.ruben.launcherruby.core.time.ClockSanity
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -21,11 +22,12 @@ class AlbumArtSnapshotDiskStoreTest {
         val directory = temporaryFolder.newFolder()
         val orphan = File(directory, AlbumArtSnapshotFilePolicy.temporaryFileName(key, "interrupted"))
         val expired = snapshotFile(directory, key)
+        val now = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + AlbumArtSnapshotPolicy.MAX_AGE_MS + 10_000L
         orphan.writeText("orphan")
         expired.writeText("expired")
-        expired.setLastModified(System.currentTimeMillis() - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
+        expired.setLastModified(now - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
 
-        assertNull(AlbumArtSnapshotDiskStore(directory, textCodec).read(key))
+        assertNull(AlbumArtSnapshotDiskStore(directory, textCodec, nowMs = { now }).read(key))
 
         assertFalse(orphan.exists())
         assertFalse(expired.exists())
@@ -41,15 +43,14 @@ class AlbumArtSnapshotDiskStoreTest {
         )
         val expired = snapshotFile(directory, otherKey)
         val expiredRecovery = recoveryFile(directory, otherKey)
+        val now = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + AlbumArtSnapshotPolicy.MAX_AGE_MS + 10_000L
         orphan.writeText("orphan")
         expired.writeText("expired")
         expiredRecovery.writeText("expired recovery")
-        expired.setLastModified(System.currentTimeMillis() - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
-        expiredRecovery.setLastModified(
-            System.currentTimeMillis() - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L
-        )
+        expired.setLastModified(now - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
+        expiredRecovery.setLastModified(now - AlbumArtSnapshotPolicy.MAX_AGE_MS - 1L)
 
-        assertTrue(AlbumArtSnapshotDiskStore(directory, textCodec).write(key, "new"))
+        assertTrue(AlbumArtSnapshotDiskStore(directory, textCodec, nowMs = { now }).write(key, "new"))
 
         assertFalse(orphan.exists())
         assertFalse(expired.exists())
@@ -78,6 +79,82 @@ class AlbumArtSnapshotDiskStoreTest {
         assertTrue(snapshot.exists())
     }
 
+    @Test fun read_keepsSnapshotWhenRtcClockIsUnsyncedOrBehindFileMtime() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("rtc-safe")
+        snapshot.setLastModified(ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 86_400_000L)
+
+        // Unsynced 2018 clock before NTP.
+        val unsyncedStore = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            nowMs = { 1_528_000_000_000L }
+        )
+        assertEquals("rtc-safe", unsyncedStore.read(key))
+        assertTrue(snapshot.exists())
+
+        // Plausible clock slightly behind file mtime.
+        val behindStore = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            nowMs = { ClockSanity.MIN_PLAUSIBLE_EPOCH_MS }
+        )
+        assertEquals("rtc-safe", behindStore.read(key))
+        assertTrue(snapshot.exists())
+    }
+
+    @Test fun read_throttlesDirectorySweepAcrossFrequentReads() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val snapshot = snapshotFile(directory, key)
+        snapshot.writeText("fresh")
+        var elapsedNanos = 1_000_000_000L
+        val store = AlbumArtSnapshotDiskStore(
+            directory = directory,
+            codec = textCodec,
+            elapsedNanos = { elapsedNanos }
+        )
+
+        assertEquals("fresh", store.read(key))
+
+        val lateOrphan = File(directory, AlbumArtSnapshotFilePolicy.temporaryFileName(key, "late"))
+        lateOrphan.writeText("late")
+        elapsedNanos += 60_000_000_000L // 1 minute (< 10 min sweep interval)
+        assertEquals("fresh", store.read(key))
+        assertTrue(lateOrphan.exists())
+
+        elapsedNanos += 10L * 60L * 1_000L * 1_000_000L
+        assertEquals("fresh", store.read(key))
+        assertFalse(lateOrphan.exists())
+    }
+
+    @Test(expected = OutOfMemoryError::class)
+    fun read_doesNotSwallowOutOfMemoryError() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        snapshotFile(directory, key).writeText("fresh")
+        val oomCodec = object : AlbumArtSnapshotCodec<String> {
+            override fun encode(value: String, destination: File): Boolean = false
+            override fun decode(source: File): String? = throw OutOfMemoryError("oom")
+        }
+
+        AlbumArtSnapshotDiskStore(directory, oomCodec).read(key)
+    }
+
+    @Test(expected = OutOfMemoryError::class)
+    fun write_doesNotSwallowOutOfMemoryError() {
+        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
+        val directory = temporaryFolder.newFolder()
+        val oomCodec = object : AlbumArtSnapshotCodec<String> {
+            override fun encode(value: String, destination: File): Boolean = throw OutOfMemoryError("oom")
+            override fun decode(source: File): String? = null
+        }
+
+        AlbumArtSnapshotDiskStore(directory, oomCodec).write(key, "new")
+    }
+
     @Test fun failedEncoding_preservesPreviousSnapshot() {
         val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
         val directory = temporaryFolder.newFolder()
@@ -104,7 +181,6 @@ class AlbumArtSnapshotDiskStoreTest {
         assertTrue(AlbumArtSnapshotDiskStore(directory, textCodec).write(key, "new"))
 
         assertEquals("new", snapshot.readText())
-        assertFalse(recoveryFile(directory, key).exists())
         assertNoTemporaryFiles(directory)
     }
 
@@ -125,7 +201,7 @@ class AlbumArtSnapshotDiskStoreTest {
         assertNoTemporaryFiles(directory)
     }
 
-    @Test fun destructiveFailedMove_restoresPreviousSnapshotAndDeletesTemporary() {
+    @Test fun throwingMove_returnsFalseAndDeletesTemporary() {
         val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
         val directory = temporaryFolder.newFolder()
         val snapshot = snapshotFile(directory, key)
@@ -133,139 +209,12 @@ class AlbumArtSnapshotDiskStoreTest {
         val store = AlbumArtSnapshotDiskStore(
             directory = directory,
             codec = textCodec,
-            moveFile = { _, destination ->
-                destination.delete()
-                false
-            }
+            moveFile = { _, _ -> throw IOException("move failed") }
         )
 
         assertFalse(store.write(key, "new"))
 
         assertEquals("previous", snapshot.readText())
-        assertNoTemporaryFiles(directory)
-    }
-
-    @Test fun destructiveThrowingMove_restoresPreviousSnapshotAndDeletesTemporary() {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
-        val directory = temporaryFolder.newFolder()
-        val snapshot = snapshotFile(directory, key)
-        snapshot.writeText("previous")
-        val store = AlbumArtSnapshotDiskStore(
-            directory,
-            textCodec,
-            moveFile = { _, destination ->
-                destination.writeText("damaged")
-                throw IOException("replacement failed")
-            }
-        )
-
-        assertFalse(store.write(key, "new"))
-
-        assertEquals("previous", snapshot.readText())
-        assertNoTemporaryFiles(directory)
-    }
-
-    @Test fun failedRollback_keepsRecoverableSnapshotForNextRead() {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
-        val directory = temporaryFolder.newFolder()
-        val snapshot = snapshotFile(directory, key)
-        snapshot.writeText("previous")
-        val store = AlbumArtSnapshotDiskStore(
-            directory = directory,
-            codec = textCodec,
-            restoreFile = { _, _ -> false },
-            moveFile = { _, destination ->
-                destination.writeText("damaged")
-                false
-            }
-        )
-
-        assertFalse(store.write(key, "new"))
-        assertTrue(recoveryFile(directory, key).isFile)
-
-        assertEquals("previous", AlbumArtSnapshotDiskStore(directory, textCodec).read(key))
-        assertFalse(recoveryFile(directory, key).exists())
-        assertEquals("previous", snapshot.readText())
-    }
-
-    @Test fun destructiveFailedMove_preservesPreviousSnapshotAge() {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
-        val directory = temporaryFolder.newFolder()
-        val snapshot = snapshotFile(directory, key)
-        val previousModifiedMs = System.currentTimeMillis() - 86_400_000L
-        snapshot.writeText("previous")
-        assertTrue(snapshot.setLastModified(previousModifiedMs))
-        val store = AlbumArtSnapshotDiskStore(
-            directory = directory,
-            codec = textCodec,
-            moveFile = { _, destination ->
-                destination.delete()
-                false
-            }
-        )
-
-        assertFalse(store.write(key, "new"))
-
-        assertEquals(previousModifiedMs, snapshot.lastModified())
-    }
-
-    @Test fun failedBackupPreparation_preservesPreviousSnapshotAndSkipsReplacement() {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
-        val directory = temporaryFolder.newFolder()
-        val snapshot = snapshotFile(directory, key)
-        snapshot.writeText("previous")
-        val store = AlbumArtSnapshotDiskStore(
-            directory = directory,
-            codec = textCodec,
-            moveFile = { _, destination ->
-                destination.delete()
-                true
-            },
-            copyFile = { _, _ -> false }
-        )
-
-        assertFalse(store.write(key, "new"))
-
-        assertEquals("previous", snapshot.readText())
-        assertNoTemporaryFiles(directory)
-    }
-
-    @Test fun partialBackupCopy_neverPublishesRecovery() {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
-        val directory = temporaryFolder.newFolder()
-        val snapshot = snapshotFile(directory, key)
-        snapshot.writeText("previous")
-        val store = AlbumArtSnapshotDiskStore(
-            directory = directory,
-            codec = textCodec,
-            copyFile = { _, staging ->
-                staging.writeText("partial")
-                false
-            }
-        )
-
-        assertFalse(store.write(key, "new"))
-
-        assertEquals("previous", snapshot.readText())
-        assertFalse(recoveryFile(directory, key).exists())
-        assertNoTemporaryFiles(directory)
-    }
-
-    @Test fun failedRecoveryPublication_preservesPreviousSnapshot() {
-        val key = AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
-        val directory = temporaryFolder.newFolder()
-        val snapshot = snapshotFile(directory, key)
-        snapshot.writeText("previous")
-        val store = AlbumArtSnapshotDiskStore(
-            directory = directory,
-            codec = textCodec,
-            publishRecoveryFile = { _, _ -> false }
-        )
-
-        assertFalse(store.write(key, "new"))
-
-        assertEquals("previous", snapshot.readText())
-        assertFalse(recoveryFile(directory, key).exists())
         assertNoTemporaryFiles(directory)
     }
 

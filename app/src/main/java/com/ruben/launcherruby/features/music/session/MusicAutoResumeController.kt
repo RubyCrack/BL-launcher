@@ -11,73 +11,137 @@ internal data class MusicAutoResumeSession(
 )
 
 internal class MusicAutoResumeController(
-    private val coordinator: MusicAutoResumeCoordinator,
+    private val windowMs: Long,
+    private val retryIntervalMs: Long,
+    private val maxAttempts: Int,
     private val nowMs: () -> Long,
     private val diagnosticSessionToken: () -> Long?,
     private val onReady: (String) -> Unit,
     private val onDiagnostic: (String) -> Unit,
-    diagnosticHeartbeatMs: Long
+    diagnosticHeartbeatMs: Long,
+    private val onPlayError: (String, Throwable) -> Unit = { _, _ -> }
 ) {
+    init {
+        require(windowMs > 0L)
+        require(retryIntervalMs > 0L)
+        require(maxAttempts > 0)
+    }
+
+    private enum class Action {
+        WAIT,
+        REQUEST_PLAY,
+        READY,
+        EXPIRED
+    }
+
+    private data class Request(
+        val markedAtMs: Long,
+        val lastAttemptAtMs: Long? = null,
+        val attempts: Int = 0
+    )
+
+    private val requests = mutableMapOf<String, Request>()
     private val logGate = ChangedOrHeartbeatGate(diagnosticHeartbeatMs)
 
     fun mark(packageName: String) {
-        coordinator.mark(packageName, nowMs())
+        if (packageName.isBlank()) return
+        requests[packageName] = Request(markedAtMs = nowMs())
     }
 
-    fun discard(packageName: String): Boolean = coordinator.cancel(packageName)
+    fun discard(packageName: String): Boolean = requests.remove(packageName) != null
 
     fun evaluate(session: MusicAutoResumeSession?) {
         session ?: return
+        val pkg = session.packageName.takeIf { it.isNotBlank() } ?: return
+        val request = requests[pkg] ?: return
         val now = nowMs()
-        val decision = coordinator.evaluate(
-            packageName = session.packageName,
-            playingOrBuffering = session.playingOrBuffering,
-            playAllowed = session.playAllowed,
-            nowMs = now
-        )
-        logDecision(session, decision, now)
-        when (decision.action) {
-            MusicAutoResumeCoordinator.Action.READY -> onReady(session.packageName)
-            MusicAutoResumeCoordinator.Action.REQUEST_PLAY -> {
-                coordinator.recordPlayDispatched(session.packageName, now)
-                runCatching { session.requestPlay() }
+        val ageMs = (now - request.markedAtMs).coerceAtLeast(0L)
+
+        val action: Action
+        val attempt: Int
+        when {
+            ageMs >= windowMs -> {
+                requests.remove(pkg)
+                action = Action.EXPIRED
+                attempt = request.attempts
             }
-            MusicAutoResumeCoordinator.Action.WAIT,
-            MusicAutoResumeCoordinator.Action.EXPIRED -> Unit
+            session.playingOrBuffering -> {
+                requests.remove(pkg)
+                action = Action.READY
+                attempt = request.attempts
+            }
+            !session.playAllowed || request.attempts >= maxAttempts -> {
+                action = Action.WAIT
+                attempt = request.attempts
+            }
+            request.lastAttemptAtMs?.let { now - it >= retryIntervalMs } ?: true -> {
+                attempt = request.attempts + 1
+                requests[pkg] = request.copy(lastAttemptAtMs = now, attempts = attempt)
+                action = Action.REQUEST_PLAY
+            }
+            else -> {
+                action = Action.WAIT
+                attempt = request.attempts
+            }
+        }
+
+        logDecision(session, action, attempt, ageMs, now)
+        when (action) {
+            Action.READY -> onReady(pkg)
+            Action.REQUEST_PLAY -> try {
+                session.requestPlay()
+            } catch (error: Exception) {
+                onPlayError(pkg, error)
+            }
+            Action.WAIT,
+            Action.EXPIRED -> Unit
         }
     }
 
     fun expire(): List<String> {
         val now = nowMs()
-        return coordinator.expire(now).onEach { packageName ->
-            onDiagnostic(
-                "MUSIC_AUTORESUME_END pkg=$packageName reason=expired elapsedMs=$now"
-            )
+        val expired = mutableListOf<String>()
+        val hasDiagnosticSession = diagnosticSessionToken() != null
+        val iterator = requests.entries.iterator()
+        while (iterator.hasNext()) {
+            val (packageName, request) = iterator.next()
+            val ageMs = now - request.markedAtMs
+            if (ageMs >= windowMs) {
+                iterator.remove()
+                expired.add(packageName)
+                if (hasDiagnosticSession) {
+                    onDiagnostic("MUSIC_AUTORESUME_END pkg=$packageName reason=expired ageMs=$ageMs")
+                }
+            }
         }
+        return expired
     }
 
     fun cancel(packageName: String, reason: String): Boolean {
-        if (!coordinator.cancel(packageName)) return false
-        onDiagnostic(
-            "MUSIC_AUTORESUME_END pkg=$packageName reason=$reason elapsedMs=${nowMs()}"
-        )
+        val removed = requests.remove(packageName) ?: return false
+        if (diagnosticSessionToken() != null) {
+            val ageMs = (nowMs() - removed.markedAtMs).coerceAtLeast(0L)
+            onDiagnostic("MUSIC_AUTORESUME_END pkg=$packageName reason=$reason ageMs=$ageMs")
+        }
         return true
     }
 
-    fun hasPendingRequests(): Boolean = coordinator.hasPendingRequests()
+    fun hasPendingRequests(): Boolean = requests.isNotEmpty()
 
     fun clear() {
-        coordinator.clear()
+        requests.clear()
     }
 
     private fun logDecision(
         session: MusicAutoResumeSession,
-        decision: MusicAutoResumeCoordinator.Decision,
+        action: Action,
+        attempt: Int,
+        ageMs: Long,
         now: Long
     ) {
         val token = diagnosticSessionToken() ?: return
-        val diagnostic = "pkg=${session.packageName} decision=${decision.action} " +
-            "attempt=${decision.attempt} ageMs=${decision.ageMs} " +
+        val diagnostic = "pkg=${session.packageName} decision=$action " +
+            "attempt=$attempt ageMs=$ageMs " +
             "isPlayingOrBuffering=${session.playingOrBuffering} " +
             "esRadioActiva=${session.radioActive}"
         val logDecision = logGate.evaluate("$token|$diagnostic", now)

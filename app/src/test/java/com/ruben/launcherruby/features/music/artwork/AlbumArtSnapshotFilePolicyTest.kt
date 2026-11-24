@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.music.artwork
 
+import com.ruben.launcherruby.core.time.ClockSanity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -51,7 +52,7 @@ class AlbumArtSnapshotFilePolicyTest {
     }
 
     @Test fun expiryBoundary_keepsThirtyDaySnapshotAndRejectsOlderOne() {
-        val writtenAt = 1_000L
+        val writtenAt = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS
 
         assertTrue(
             AlbumArtSnapshotPolicy.isFresh(
@@ -68,7 +69,7 @@ class AlbumArtSnapshotFilePolicyTest {
     }
 
     @Test fun cleanup_deletesExpiredSnapshotAndKeepsFreshSnapshot() {
-        val nowMs = 50_000L + AlbumArtSnapshotPolicy.MAX_AGE_MS
+        val nowMs = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + AlbumArtSnapshotPolicy.MAX_AGE_MS
         val snapshotName = "${AlbumArtSnapshotFilePolicy.fileStem(
             AlbumArtSnapshotKey("RUBEN", "com.spotify.music")
         )}.jpg"

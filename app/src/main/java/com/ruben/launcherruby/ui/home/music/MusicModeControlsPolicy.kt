@@ -12,15 +12,16 @@ object MusicModeControlsPolicy {
         packageName: String,
         isRadio: Boolean,
         supportsShuffle: Boolean,
-        supportsRepeat: Boolean
+        supportsRepeat: Boolean,
+        useClassicPresentation: Boolean = true
     ): Presentation {
         if (isRadio) return Presentation(false, false, false, false)
 
-        val isSpotify = packageName == SPOTIFY_PACKAGE
+        val reserveSpotifySlot = useClassicPresentation && packageName == SPOTIFY_PACKAGE
         return Presentation(
-            showShuffle = isSpotify || supportsShuffle,
+            showShuffle = reserveSpotifySlot || supportsShuffle,
             enableShuffle = supportsShuffle,
-            showRepeat = isSpotify || supportsRepeat,
+            showRepeat = reserveSpotifySlot || supportsRepeat,
             enableRepeat = supportsRepeat
         )
     }

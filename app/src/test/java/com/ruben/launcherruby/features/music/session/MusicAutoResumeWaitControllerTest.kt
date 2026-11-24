@@ -35,8 +35,9 @@ class MusicAutoResumeWaitControllerTest {
         val diagnostics = mutableListOf<String>()
         val delays = mutableListOf<Long>()
         val pulse = Channel<Unit>(Channel.UNLIMITED)
+        var diagnosticToken: Long? = 1L
         val decisions = MusicAutoResumeController(
-            MusicAutoResumeCoordinator(30_000L, 3_000L, 5), { now }, { null }, ready::add,
+            30_000L, 3_000L, 5, { now }, { diagnosticToken }, ready::add,
             diagnostics::add, 60_000L
         )
         val wait = MusicAutoResumeWaitController(decisions, { scope }, {
@@ -85,13 +86,12 @@ class MusicAutoResumeWaitControllerTest {
         val f = Fixture()
         f.mark()
         f.dispatcher.drain()
-        f.wait.cancel(SPOTIFY, "manual_cancel")
+        f.wait.discard(SPOTIFY)
         f.playing = true
         f.tick(1_000L)
         assertTrue(f.ready.isEmpty())
         assertEquals(1, f.evaluations)
         assertEquals(1, f.plays)
-        assertTrue(f.diagnostics.single().contains("reason=manual_cancel"))
         f.scope.cancel()
     }
 
@@ -100,7 +100,7 @@ class MusicAutoResumeWaitControllerTest {
         f.mark()
         f.mark(RADIO)
         f.dispatcher.drain()
-        f.wait.cancel(SPOTIFY, "manual_cancel")
+        f.wait.discard(SPOTIFY)
         f.selectedPackage = RADIO
         f.playing = true
         f.tick(1_000L)

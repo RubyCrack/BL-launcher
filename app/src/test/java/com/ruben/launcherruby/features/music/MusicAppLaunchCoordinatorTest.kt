@@ -28,14 +28,17 @@ class MusicAppLaunchCoordinatorTest {
 
     @Test fun manualChoiceCancelsOldRequestsBeforeSelectionEvenIfLaunchFails() {
         for (success in listOf(true, false)) {
-            val pending = com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator(30_000, 3_000, 5)
-            pending.mark("A", 1L)
+            var nowMs = 1L
+            val pending = com.ruben.launcherruby.features.music.session.MusicAutoResumeController(
+                30_000L, 3_000L, 5, { nowMs }, { null }, {}, {}, 60_000L
+            )
+            pending.mark("A")
             val launch = MusicAppLaunchCoordinator(
                 selectPackage = { assertFalse(pending.hasPendingRequests()) },
                 launchPackage = { success }, armAutoResume = {}, cancelAutoResume = { pending.clear() })
             assertEquals(success, launch.launch("B", MusicAppLaunchMode.MANUAL_OPEN))
-            assertEquals(com.ruben.launcherruby.features.music.session.MusicAutoResumeCoordinator.Action.WAIT,
-                pending.evaluate("A", false, true, 3_000).action)
+            nowMs = 3_000L
+            assertFalse(pending.hasPendingRequests())
         }
     }
 

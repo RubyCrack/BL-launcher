@@ -25,7 +25,7 @@ class MusicPowerSessionTest {
         var sessionAvailable = false
         var plays = 0
         var invalidations = 0
-        val decisions = MusicAutoResumeController(MusicAutoResumeCoordinator(30_000L, 3_000L, 5),
+        val decisions = MusicAutoResumeController(30_000L, 3_000L, 5,
             { testScheduler.currentTime }, { null }, {}, {}, 60_000L)
         val wait = MusicAutoResumeWaitController(decisions, { backgroundScope }, {
             if (sessionAvailable) MusicAutoResumeSession("spotify", false, true, false) { plays++ } else null

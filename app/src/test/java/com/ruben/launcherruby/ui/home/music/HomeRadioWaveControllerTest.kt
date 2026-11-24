@@ -216,10 +216,44 @@ class HomeRadioWaveControllerTest {
 
         port.events.clear()
         controller.setThermalLevel(ThermalLevel.WARM)
-        controller.gestionar(playingState())
 
         assertEquals(listOf("show", "start:simulated"), port.events)
         assertEquals(50L, port.lastFrameIntervalMs)
+
+        port.events.clear()
+        controller.setThermalLevel(ThermalLevel.HOT)
+        assertEquals(listOf("stop", "hide"), port.events)
+
+        port.events.clear()
+        controller.setThermalLevel(ThermalLevel.NORMAL)
+        assertEquals(listOf("show", "start:simulated"), port.events)
+        assertEquals(33L, port.lastFrameIntervalMs)
+    }
+
+    @Test
+    fun thermalRecoveryWhilePausedDoesNotStartWave() {
+        val port = FakePort().apply { currentState = playingState() }
+        val controller = HomeRadioWaveController(port) { port.environment }
+
+        controller.setThermalLevel(ThermalLevel.HOT)
+        controller.setThermalLevel(ThermalLevel.NORMAL)
+
+        assertFalse(port.started)
+        assertEquals(listOf("stop", "hide"), port.events)
+    }
+
+    @Test
+    fun disabledSystemAnimatorsHideInsteadOfShowingFrozenView() {
+        val port = FakePort().apply {
+            currentState = playingState()
+            animatorsEnabled = false
+        }
+        val controller = HomeRadioWaveController(port) { port.environment }
+
+        controller.onResume()
+
+        assertFalse(port.started)
+        assertEquals(listOf("stop", "hide"), port.events)
     }
 
     @Test
@@ -365,6 +399,7 @@ class HomeRadioWaveControllerTest {
         var radioActive = true
         var nativeRadioSourceActive = false
         var waveMode = "simulated"
+        var animatorsEnabled = true
         var permissionGranted = false
         var sessionId = 7
         var permissionChecks = 0
@@ -406,6 +441,7 @@ class HomeRadioWaveControllerTest {
         override fun setFrameIntervalMs(intervalMs: Long) {
             lastFrameIntervalMs = intervalMs
         }
+        override fun areAnimatorsEnabled(): Boolean = animatorsEnabled
         override fun startSimulated() {
             events += "start:simulated"
             started = true

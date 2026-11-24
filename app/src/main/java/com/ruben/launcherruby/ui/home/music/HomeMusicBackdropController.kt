@@ -10,9 +10,14 @@ import android.widget.ImageView
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
-import com.ruben.launcherruby.ui.views.BlurOperationHandle
 import com.ruben.launcherruby.ui.views.BlurUtils
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class HomeMusicBackdropController(
@@ -20,11 +25,15 @@ class HomeMusicBackdropController(
     private val animatedBackgroundMode: () -> Int,
     private val backgroundStyle: () -> String,
     private val isActivityDestroyed: () -> Boolean,
-    private val transitionAllowed: () -> Boolean = { true }
+    private val transitionAllowed: () -> Boolean = { true },
+    scope: CoroutineScope? = null
 ) {
     private val backdropState = HomeMusicBackdropState(initiallyActive = false)
+    private val ownedScope: CoroutineScope? =
+        if (scope == null) CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate) else null
+    private val renderScope: CoroutineScope = scope ?: checkNotNull(ownedScope)
 
-    private var backdropOperation: BlurOperationHandle? = null
+    private var backdropOperation: Job? = null
     private var displayedBackdrop: Bitmap? = null
     private var activeTransition: TransitionDrawable? = null
     private var transitionRunnable: Runnable? = null
@@ -86,38 +95,36 @@ class HomeMusicBackdropController(
         if (token == null) return
 
         backdropOperation?.cancel()
-        backdropOperation = BlurUtils.operationDispatcher.submit(onFailure = { error ->
-            Log.w("HomeMusicBackdrop", "Music artwork backdrop failed", error)
-            withContext(DispatcherProvider.mainImmediate) {
-                if (backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
-            }
-        }) {
-            val processed = BlurUtils.createMusicBackdrop(
-                bitmap,
-                requestKey.geometry
-            )
+        backdropOperation = renderScope.launch(DispatcherProvider.mainImmediate) {
+            var processed: Bitmap? = null
             var published = false
             try {
-                ensureActive()
-                withContext(DispatcherProvider.mainImmediate) {
-                    if (
-                        !isActive ||
-                        !backdropState.isPending(token) ||
-                        isActivityDestroyed() ||
-                        !isArtworkPresentationEnabled() ||
-                        !isBackdropHostVisible()
-                    ) {
-                        return@withContext
-                    }
-                    if (processed == null) {
-                        backdropState.clear()
-                        showFallback()
-                        return@withContext
-                    }
-                    showBackdrop(processed, allowCrossfade = !geometryChanged)
-                    backdropState.complete(token)
-                    published = true
+                processed = withContext(DispatcherProvider.artwork) {
+                    ensureActive()
+                    BlurUtils.createMusicBackdrop(bitmap, requestKey.geometry)
                 }
+                ensureActive()
+                if (
+                    !backdropState.isPending(token) ||
+                    isActivityDestroyed() ||
+                    !isArtworkPresentationEnabled() ||
+                    !isBackdropHostVisible()
+                ) {
+                    return@launch
+                }
+                if (processed == null) {
+                    backdropState.clear()
+                    showFallback()
+                    return@launch
+                }
+                showBackdrop(processed, allowCrossfade = !geometryChanged)
+                backdropState.complete(token)
+                published = true
+            } catch (_: CancellationException) {
+                // Superseded or paused/destroyed.
+            } catch (error: Throwable) {
+                Log.w("HomeMusicBackdrop", "Music artwork backdrop failed", error)
+                if (backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
             } finally {
                 if (!published && processed != null && !processed.isRecycled) {
                     processed.recycle()
@@ -165,6 +172,7 @@ class HomeMusicBackdropController(
     fun onDestroy() {
         backdropOperation?.cancel()
         backdropOperation = null
+        ownedScope?.cancel()
         cancelBackdropTransition()
         backdropState.clear()
         displayedBackdrop = null

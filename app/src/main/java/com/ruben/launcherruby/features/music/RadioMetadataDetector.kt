@@ -30,6 +30,11 @@ class RadioMetadataDetector {
         RegexOption.IGNORE_CASE
     )
 
+    private val regexFrecuenciaConUnidad = Regex(
+        """\b\d{2,3}[.,]\d\s*(FM|AM|MHz|KHz)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     /** Extrae una frecuencia tipo "101.5" del texto, normalizando coma a punto. */
     fun extraerFrecuencia(texto: String): String? =
         regexFrecuencia.find(texto)?.groups?.get(1)?.value?.replace(',', '.')
@@ -37,7 +42,7 @@ class RadioMetadataDetector {
     /**
      * Heurística: ¿la metadata corresponde a una emisión de radio genérica?
      * Sin duración, en estado playing/buffering, y con título/artista que parece
-     * frecuencia o "Emisora - Canción" (o vacío).
+     * frecuencia con unidad explícita (FM/AM/MHz/KHz) o "Emisora - Canción".
      */
     fun esRadioGenerica(meta: MediaMetadata?, playbackState: PlaybackState?): Boolean {
         val duracion = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1L
@@ -58,9 +63,8 @@ class RadioMetadataDetector {
         }
 
         val result = when {
-            extraerFrecuencia(titulo) != null                       -> true
+            regexFrecuenciaConUnidad.containsMatchIn(titulo)       -> true
             artista.contains(" - ") || titulo.contains(" - ")       -> true
-            titulo.isEmpty() && artista.isEmpty()                     -> true
             else                                                     -> false
         }
 

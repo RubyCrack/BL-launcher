@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.music.artwork
 
+import com.ruben.launcherruby.core.time.ClockSanity
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,11 +18,24 @@ class AlbumArtSnapshotPolicyTest {
     }
 
     @Test fun snapshotWithinThirtyDays_isFresh() {
-        assertTrue(AlbumArtSnapshotPolicy.isFresh(1_000L, 1_000L + AlbumArtSnapshotPolicy.MAX_AGE_MS))
+        val writtenAt = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS
+        assertTrue(AlbumArtSnapshotPolicy.isFresh(writtenAt, writtenAt + AlbumArtSnapshotPolicy.MAX_AGE_MS))
     }
 
     @Test fun snapshotOlderThanThirtyDays_isStale() {
-        assertFalse(AlbumArtSnapshotPolicy.isFresh(1_000L, 1_001L + AlbumArtSnapshotPolicy.MAX_AGE_MS))
+        val writtenAt = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS
+        assertFalse(AlbumArtSnapshotPolicy.isFresh(writtenAt, writtenAt + 1L + AlbumArtSnapshotPolicy.MAX_AGE_MS))
+    }
+
+    @Test fun unsyncedOrFutureFileClock_doesNotExpireSnapshot() {
+        assertTrue(AlbumArtSnapshotPolicy.isFresh(1_000L, ClockSanity.MIN_PLAUSIBLE_EPOCH_MS - 1L))
+        assertTrue(
+            AlbumArtSnapshotPolicy.isFresh(
+                ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 10_000L,
+                ClockSanity.MIN_PLAUSIBLE_EPOCH_MS
+            )
+        )
+        assertFalse(AlbumArtSnapshotPolicy.isFresh(0L, ClockSanity.MIN_PLAUSIBLE_EPOCH_MS))
     }
 
     @Test fun profileOrPackageChange_rejectsSnapshot() {

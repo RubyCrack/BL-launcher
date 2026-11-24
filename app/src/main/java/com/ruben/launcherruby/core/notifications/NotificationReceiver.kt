@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.ruben.launcherruby.features.maps.navigation.NavigationMalformedMetadata
@@ -68,6 +69,18 @@ class NotificationReceiver : NotificationListenerService() {
         private var activeReceiver: WeakReference<NotificationReceiver>? = null
 
         fun notificationSnapshot(): NotificationListenerSnapshot = listenerState.snapshot()
+
+        fun isAccessGranted(context: Context): Boolean = runCatching {
+            val enabledListeners = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            )
+            NotificationAccessPolicy.isComponentEnabled(
+                enabledListeners = enabledListeners,
+                packageName = context.packageName,
+                listenerClass = NotificationReceiver::class.java.name
+            )
+        }.getOrDefault(false)
 
         fun onPowerChanged(awake: Boolean) {
             synchronized(navigationStateLock) {

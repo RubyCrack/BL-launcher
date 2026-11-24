@@ -10,17 +10,13 @@ import android.graphics.Matrix
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.util.Log
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropGeometry
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropRenderingPolicy
 import kotlin.math.roundToInt
 
-/** Bounded, one-shot music artwork rendering serialized with the existing backdrop FIFO. */
+/** Bounded, one-shot music artwork backdrop rendering. */
 object BlurUtils {
     private val copyImmutableOutput: (Bitmap) -> Bitmap? = { it.copy(Bitmap.Config.ARGB_8888, false) }
-    internal val operationDispatcher = BlurOperationDispatcher(
-        dispatcher = DispatcherProvider.artwork
-    )
 
     internal fun createMusicBackdrop(
         original: Bitmap,

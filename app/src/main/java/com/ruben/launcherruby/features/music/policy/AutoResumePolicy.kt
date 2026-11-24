@@ -13,9 +13,4 @@ internal object AutoResumePolicy {
         if (isPlayingOrBuffering || isNativeRadio) return false
         return !packageName.isNullOrBlank()
     }
-
-    fun shouldClearLaunchRequest(
-        launchRequested: Boolean,
-        isPlayingOrBuffering: Boolean
-    ): Boolean = launchRequested && isPlayingOrBuffering
 }

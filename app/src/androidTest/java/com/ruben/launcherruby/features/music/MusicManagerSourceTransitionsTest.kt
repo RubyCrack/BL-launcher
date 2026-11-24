@@ -239,25 +239,32 @@ class MusicManagerSourceTransitionsTest {
     }
 
     @Test fun openingDrawerCancelsOldPlaybackRequestsAndLateReadiness() = onMain {
-        val ready = mutableListOf<String>()
-        var plays = 0
-        manager.onAutoResumeReady = { ready += it }
-        manager.markStartupAutoLaunch("player")
-        val controller = field(manager, "autoResumeController") as com.ruben.launcherruby.features.music.session.MusicAutoResumeController
-        assertTrue(controller.hasPendingRequests())
-        val preferred = manager.paquetePreferido
+        val prefs = ProfilePrefsManager(instrumentation.targetContext)
+        val hadAutoResume = prefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)
+        prefs.putBoolean(Prefs.Key.AUTO_RESUME, true)
+        try {
+            val ready = mutableListOf<String>()
+            var plays = 0
+            manager.onAutoResumeReady = { ready += it }
+            manager.markStartupAutoLaunch("player")
+            val controller = field(manager, "autoResumeController") as com.ruben.launcherruby.features.music.session.MusicAutoResumeController
+            assertTrue(controller.hasPendingRequests())
+            val preferred = manager.paquetePreferido
 
-        manager.cancelPendingAutoResume()
-        controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
-            "player", false, true, false, { plays++ }
-        ))
-        controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
-            "player", true, false, false, {}
-        ))
-        assertEquals(0, plays)
-        assertTrue(ready.isEmpty())
-        assertFalse(controller.hasPendingRequests())
-        assertEquals(preferred, manager.paquetePreferido)
+            manager.cancelPendingAutoResume()
+            controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
+                "player", false, true, false, { plays++ }
+            ))
+            controller.evaluate(com.ruben.launcherruby.features.music.session.MusicAutoResumeSession(
+                "player", true, false, false, {}
+            ))
+            assertEquals(0, plays)
+            assertTrue(ready.isEmpty())
+            assertFalse(controller.hasPendingRequests())
+            assertEquals(preferred, manager.paquetePreferido)
+        } finally {
+            prefs.putBoolean(Prefs.Key.AUTO_RESUME, hadAutoResume)
+        }
     }
 
     @Test fun nativeStartupDoesNotArmReturnButExplicitSelectionStillDoes() = onMain {

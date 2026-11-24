@@ -29,10 +29,6 @@ internal class MusicAutoResumeWaitController(
         }
     }
 
-    fun cancel(packageName: String, reason: String) {
-        if (controller.cancel(packageName, reason)) stopIfIdle()
-    }
-
     fun discard(packageName: String) {
         if (controller.discard(packageName)) stopIfIdle()
     }

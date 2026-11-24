@@ -41,7 +41,7 @@ class MusicAutoResumeWaitControllerTest {
             mediaSession.setPlaybackState(state(PlaybackState.STATE_PAUSED))
             mediaSession.isActive = true
             mediaController = MediaController(instrumentation.targetContext, mediaSession.sessionToken)
-            decisions = MusicAutoResumeController(MusicAutoResumeCoordinator(30_000L, 3_000L, 5),
+            decisions = MusicAutoResumeController(30_000L, 3_000L, 5,
                 SystemClock::elapsedRealtime, { null }, ready::add, {}, 60_000L)
             wait = MusicAutoResumeWaitController(decisions, { scope }, {
                 assertSame(Looper.getMainLooper(), Looper.myLooper())

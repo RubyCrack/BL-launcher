@@ -5,7 +5,6 @@ import android.util.TypedValue
 import android.view.View
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.HomeViews
-import com.ruben.launcherruby.ui.views.AutoResizeTextView
 
 interface HomeNativeRadioPresentationViewPort {
     fun cacheDefaults()
@@ -77,7 +76,6 @@ private class AndroidHomeNativeRadioPresentationViewPort(
 
     private fun restoreTextDefaults() {
         val song = views.txtSongName ?: return
-        (song as? AutoResizeTextView)?.autoResizeEnabled = true
         song.setTypeface(songTextNormalTypeface, Typeface.BOLD)
         if (songTextNormalSizePx > 0f) {
             song.setTextSize(TypedValue.COMPLEX_UNIT_PX, songTextNormalSizePx)

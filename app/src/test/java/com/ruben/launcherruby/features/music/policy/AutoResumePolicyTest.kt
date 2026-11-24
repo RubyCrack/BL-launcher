@@ -77,22 +77,4 @@ class AutoResumePolicyTest {
             )
         )
     }
-
-    @Test fun pendingLaunchForAlreadyActiveSession_isCleared() {
-        assertTrue(
-            AutoResumePolicy.shouldClearLaunchRequest(
-                launchRequested = true,
-                isPlayingOrBuffering = true
-            )
-        )
-    }
-
-    @Test fun pendingLaunchForPausedSession_isKeptForResume() {
-        assertFalse(
-            AutoResumePolicy.shouldClearLaunchRequest(
-                launchRequested = true,
-                isPlayingOrBuffering = false
-            )
-        )
-    }
 }

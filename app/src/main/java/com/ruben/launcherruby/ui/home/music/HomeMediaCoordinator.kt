@@ -471,7 +471,7 @@ internal class HomeMediaCoordinator {
         val useClassicPresentation = output?.classicPresentation?.invoke() == true
         musicModeControlsController.render(
             state = state,
-            isRadio = musicManager.esRadioActiva(),
+            isRadio = state.esRadio,
             useClassicPresentation = useClassicPresentation,
             accent = output?.artworkAccent?.invoke() ?: output?.accentColor?.invoke() ?: android.graphics.Color.WHITE
         )

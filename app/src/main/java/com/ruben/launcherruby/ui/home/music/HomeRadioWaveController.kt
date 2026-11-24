@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.music
 
+import android.animation.ValueAnimator
 import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.core.thermal.ThermalLevel
@@ -25,6 +26,7 @@ interface HomeRadioWavePort {
     fun hide()
     fun stop()
     fun setFrameIntervalMs(intervalMs: Long)
+    fun areAnimatorsEnabled(): Boolean = true
     fun startSimulated()
     fun startVisualizer(audioSessionId: Int)
     fun scheduleDelayedStop(delayMs: Long, onExpired: () -> Unit)
@@ -77,7 +79,7 @@ class HomeRadioWaveController(
     }
 
     fun gestionar(state: MusicManager.MusicState) {
-        if (!allowsWave()) {
+        if (!allowsWave() || !port.areAnimatorsEnabled()) {
             ocultar()
             return
         }
@@ -123,7 +125,11 @@ class HomeRadioWaveController(
     fun setThermalLevel(level: ThermalLevel) {
         if (thermalLevel == level) return
         thermalLevel = level
-        if (level == ThermalLevel.HOT) ocultar()
+        if (level == ThermalLevel.HOT) {
+            ocultar()
+        } else if (resumed) {
+            gestionar(port.currentMusicState())
+        }
     }
 
     /** Close eligibility before cleanup: late STARTED collectors must not restart it. */
@@ -192,6 +198,7 @@ private class AndroidHomeRadioWavePort(
     override fun setFrameIntervalMs(intervalMs: Long) {
         views.radioWaveView?.setFrameIntervalMs(intervalMs)
     }
+    override fun areAnimatorsEnabled(): Boolean = ValueAnimator.areAnimatorsEnabled()
     override fun startSimulated() { views.radioWaveView?.iniciar() }
     override fun startVisualizer(audioSessionId: Int) {
         views.radioWaveView?.iniciarConVisualizer(audioSessionId)

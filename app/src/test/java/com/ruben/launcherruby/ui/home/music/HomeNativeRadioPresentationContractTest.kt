@@ -36,7 +36,6 @@ class HomeNativeRadioPresentationContractTest {
         listOf(
             "views.albumCard?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }",
             "views.imgAlbum?.apply { animate().cancel(); visibility = View.VISIBLE; alpha = 1f }",
-            "(song as? AutoResizeTextView)?.autoResizeEnabled = true",
             "song.setTypeface(songTextNormalTypeface, Typeface.BOLD)",
             "FM_WAVE_CARD_HEIGHT_DP = 52f",
             "FM_WAVE_HEIGHT_DP = 52f",
@@ -45,6 +44,7 @@ class HomeNativeRadioPresentationContractTest {
         ).forEach { expected ->
             assertTrue("Missing native radio presentation: $expected", controller.contains(expected))
         }
+        assertFalse(controller.contains("AutoResizeTextView"))
         val subtitleBlock=controller.substringAfter("views.txtArtistAndAlbum?.apply {").substringBefore("}")
         assertFalse("The measured layouts own subtitle visibility",subtitleBlock.contains("visibility"))
         assertTrue(File("src/main/java/com/ruben/launcherruby/ui/home/music/ClassicMusicPanelLayout.kt").readText().contains("artist.text.isNotBlank()"))
