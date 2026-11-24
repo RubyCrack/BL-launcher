@@ -6,11 +6,6 @@ internal enum class SettingsPermissionAction {
     CAPTURE_OEM_LOGCAT
 }
 
-internal data class SettingsPermissionCompletion(
-    val action: SettingsPermissionAction,
-    val granted: Boolean
-)
-
 internal class SettingsPermissionCoordinator {
     private var pending: SettingsPermissionAction? = null
 
@@ -22,10 +17,10 @@ internal class SettingsPermissionCoordinator {
 
     fun pendingAction(): SettingsPermissionAction? = pending
 
-    fun complete(granted: Boolean): SettingsPermissionCompletion? {
+    fun complete(): SettingsPermissionAction? {
         val action = pending ?: return null
         pending = null
-        return SettingsPermissionCompletion(action, granted)
+        return action
     }
 
     fun restore(serialized: String?) {

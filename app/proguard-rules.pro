@@ -4,10 +4,6 @@
 -keep class com.google.android.gms.location.** { *; }
 -dontwarn com.google.android.gms.**
 
-# ── osmdroid ──────────────────────────────────────────────────
--keep class org.osmdroid.** { *; }
--dontwarn org.osmdroid.**
-
 # ── Coroutines ────────────────────────────────────────────────
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
@@ -25,10 +21,6 @@
 -keep class com.ruben.launcherruby.utils.** { *; }
 -keep class com.ruben.launcherruby.models.** { *; }
 
-# ── Blurry ────────────────────────────────────────────────────
--keep class jp.wasabeef.blurry.** { *; }
--dontwarn jp.wasabeef.**
-
 # ── AndroidX Media (MediaSession) ─────────────────────────────
 -keep class androidx.media.** { *; }
 -dontwarn androidx.media.**
@@ -36,8 +28,10 @@
 # ── Palette ───────────────────────────────────────────────────
 -keep class androidx.palette.** { *; }
 
-# ── JSON (org.json — incluido en Android, no tocar) ───────────
--keep class org.json.** { *; }
+# ── TLS TrustManager (X509TrustManagerExtensions reflection) ──
+-keepclassmembers class com.ruben.launcherruby.core.net.ClockTolerantTrustManager {
+    java.util.List checkServerTrusted(java.security.cert.X509Certificate[], java.lang.String, java.lang.String);
+}
 
 # ── NotificationListenerService ───────────────────────────────
 -keep class com.ruben.launcherruby.core.notifications.NotificationReceiver { *; }

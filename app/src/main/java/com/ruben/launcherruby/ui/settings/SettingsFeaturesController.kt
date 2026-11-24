@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
+import com.ruben.launcherruby.core.prefs.AutoReturnPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
@@ -35,12 +36,12 @@ class SettingsFeaturesController(
         val swThermal = binding.switchThermalWatchdog
 
         val returnButtons = listOf(
-            binding.btnReturnNever to AutoReturnSettingPolicy.NEVER,
-            binding.btnReturn30s to AutoReturnSettingPolicy.THIRTY_SECONDS,
-            binding.btnReturn1m to AutoReturnSettingPolicy.ONE_MINUTE
+            binding.btnReturnNever to AutoReturnPolicy.NEVER,
+            binding.btnReturn30s to AutoReturnPolicy.THIRTY_SECONDS,
+            binding.btnReturn1m to AutoReturnPolicy.ONE_MINUTE
         )
         fun selectReturnMode(value: String, persist: Boolean) {
-            val normalized = AutoReturnSettingPolicy.normalize(value)
+            val normalized = AutoReturnPolicy.normalize(value)
             if (persist) profilePrefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, normalized)
             returnButtons.forEach { (button, mode) ->
                 actualizarEstadoBoton(button, mode == normalized)

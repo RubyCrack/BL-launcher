@@ -21,10 +21,10 @@ class SettingsPermissionCoordinatorTest {
         coordinator.begin(SettingsPermissionAction.CAPTURE_OEM_LOGCAT)
 
         assertEquals(
-            SettingsPermissionCompletion(SettingsPermissionAction.CAPTURE_OEM_LOGCAT, granted = true),
-            coordinator.complete(granted = true)
+            SettingsPermissionAction.CAPTURE_OEM_LOGCAT,
+            coordinator.complete()
         )
-        assertNull(coordinator.complete(granted = true))
+        assertNull(coordinator.complete())
     }
 
     @Test fun pendingActionCanBeRestoredAfterRecreation() {

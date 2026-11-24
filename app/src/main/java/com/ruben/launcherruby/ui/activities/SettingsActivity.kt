@@ -735,7 +735,10 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun detenerRegistroCanConPermiso() {
-        if (permissionCoordinator.pendingAction() != null) return
+        if (permissionCoordinator.pendingAction() != null) {
+            AlertUtils.show(this, "Ya hay una solicitud de permiso en curso")
+            return
+        }
         lifecycleScope.launch {
             when (com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.request(
                 applicationContext, com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator.Target.STOP_ALL
@@ -752,6 +755,7 @@ class SettingsActivity : AppCompatActivity() {
             if (action == SettingsPermissionAction.STOP_LOGS) {
                 com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.cancelIfAwaitingPermission()
             }
+            AlertUtils.show(this, "Ya hay una solicitud de permiso en curso")
             return
         }
         requestPermissions(
@@ -884,16 +888,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         if (rc == REQ_CAN_LOG_WRITE_STORAGE) {
             val granted = gr.firstOrNull() == PackageManager.PERMISSION_GRANTED
-            val completion = permissionCoordinator.complete(granted) ?: return
-            if (completion.action == SettingsPermissionAction.STOP_LOGS) {
-                com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.permissionResult(completion.granted)
+            val action = permissionCoordinator.complete() ?: return
+            if (action == SettingsPermissionAction.STOP_LOGS) {
+                com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions.permissionResult(granted)
                 return
             }
-            if (!completion.granted) {
+            if (!granted) {
                 AlertUtils.show(this, "Permiso denegado. Usa Elegir carpeta para guardar el log.")
                 return
             }
-            when (completion.action) {
+            when (action) {
                 SettingsPermissionAction.STOP_LOGS -> Unit
                 SettingsPermissionAction.EXPORT_DIAGNOSTICS -> settingsCanLogController.exportDiagnostics()
                 SettingsPermissionAction.CAPTURE_OEM_LOGCAT -> settingsCanLogController.captureOemLogcat()

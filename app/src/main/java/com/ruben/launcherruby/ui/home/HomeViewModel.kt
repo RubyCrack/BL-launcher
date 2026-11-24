@@ -8,7 +8,6 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.features.music.MusicManager
-import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.R
@@ -70,14 +69,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun musicPresentation(state: MusicManager.MusicState): MusicUiState {
         val hasActiveMedia = state.paqueteApp.isNotBlank() || state.playbackStatus != PlaybackStatus.IDLE
-        val showAccessGuidance = if (hasActiveMedia) {
-            false
-        } else {
-            MusicAccessPolicy.shouldShowGuidance(
-                notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
-                hasActiveMedia = false
-            )
-        }
+        val showAccessGuidance = !hasActiveMedia && !musicManager.tienePermisoNotificaciones()
         val tituloMostrable = if (showAccessGuidance) {
             getApplication<Application>().getString(R.string.music_access_required)
         } else {

@@ -217,4 +217,54 @@ class SettingsSpotifyViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test fun browserLaunchArmsReturnAndCancelOrResumeClearsIt() = runBlocking {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val owner = ViewModelStore()
+        var model: SettingsSpotifyViewModel? = null
+        try {
+            coEvery { store.read(any()) } returns null
+            val accounts = SpotifyAccountRepository(store, gateway)
+            model = SettingsSpotifyViewModel(
+                accounts,
+                sessionFactory = { SpotifyAuthSession(nowElapsedMs = { 1L }) },
+                serverFactory = { session -> SpotifyLoopbackCallbackServer(session, port = 0) }
+            )
+            owner.put("spotify", model)
+            assertFalse(SpotifyReturnActivity.consumePendingReturn())
+
+            model.connect("PAPA")
+            withTimeout(3000) {
+                while (model.state.value !is SpotifyConnectionState.AwaitingConsent) {
+                    dispatcher.scheduler.runCurrent(); delay(5)
+                }
+            }
+            val awaiting = model.state.value as SpotifyConnectionState.AwaitingConsent
+            model.browserLaunchResult(awaiting.request.generation, true)
+            assertTrue(SpotifyReturnActivity.consumePendingReturn())
+
+            SpotifyReturnActivity.armPendingReturn()
+            model.onSettingsResumed()
+            assertFalse(SpotifyReturnActivity.consumePendingReturn())
+
+            SpotifyReturnActivity.armPendingReturn()
+            model.cancelAuthorization()
+            assertFalse(SpotifyReturnActivity.consumePendingReturn())
+        } finally {
+            owner.clear()
+            SpotifyReturnActivity.clearPendingReturn()
+            val scopeJob = model?.viewModelScope?.coroutineContext?.get(Job)
+            if (scopeJob != null) {
+                withTimeoutOrNull(3000) {
+                    while (!scopeJob.isCompleted) {
+                        dispatcher.scheduler.runCurrent()
+                        delay(5)
+                    }
+                }
+            }
+            dispatcher.scheduler.runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
 }

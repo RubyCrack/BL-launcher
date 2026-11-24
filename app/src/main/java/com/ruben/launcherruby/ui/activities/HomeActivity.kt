@@ -43,7 +43,6 @@ import com.ruben.launcherruby.ui.home.profile.HomeProfileSwitchController
 import com.ruben.launcherruby.ui.home.HomeMemoryPressurePolicy
 import com.ruben.launcherruby.ui.home.startup.HomeResumeResult
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPermissionsController
-import com.ruben.launcherruby.ui.home.startup.StartupPermissionResultPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
@@ -295,7 +294,7 @@ class HomeActivity : AppCompatActivity() {
             inflateCardMap = { dashboardCoordinator.cardDashboardForMap?.inflateMapContent() == true },
             onPanelBound = ::bindCardMapPanel,
             onMapSubmitted = startupTasks.stages::onMapSubmitted,
-            onPhase = startupTasks::publishStartupMapPhase,
+            onPhase = { phase, _ -> startupTasks.publishStartupMapPhase(phase) },
             onInitialized = { if (mapManager != null) dashboardCoordinator.nightModeController.reapplyAfterMapInflation(); dashboardCoordinator.publishFrameMetricsSection() },
             motionAllowed = { dashboardCoordinator.isStartupMotionAllowed() && prefsCache.motion.transitions },
             thermalLevel = { telemetryCoordinator.thermalBudget.level },
@@ -425,13 +424,12 @@ class HomeActivity : AppCompatActivity() {
                 telemetryCoordinator.startSensors()
                 telemetryCoordinator.updateStatusIcons()
                 startupPermissionFollowUpGate.onPermissionResult(result)
-                val allowsFollowUp = StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
                 if (dashboardCoordinator.isStartupMotionAllowed()) {
                     mediaCoordinator.radioWaveController.gestionar(dashboardCoordinator.musicManager.state.value)
                 } else {
                     mediaCoordinator.radioWaveController.ocultar()
                 }
-                if (allowsFollowUp) {
+                if (result != com.ruben.launcherruby.ui.home.startup.StartupPermissionResult.SKIPPED) {
                     solicitarPermisoSiNecesario()
                 }
             }, onPromptStateChanged = ::refreshStartupAutoLaunchFocus)

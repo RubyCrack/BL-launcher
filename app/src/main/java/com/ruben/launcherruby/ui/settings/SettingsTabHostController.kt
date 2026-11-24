@@ -21,13 +21,24 @@ internal class SettingsTabHostController(
     private val context: Context,
     private val profilePrefs: ProfilePrefsManager,
     private val styler: SettingsUiStyler,
-    cacheCapacity: Int = DEFAULT_CACHE_CAPACITY
+    private val cacheCapacity: Int = DEFAULT_CACHE_CAPACITY
 ) {
-    private val policy = SettingsTabCachePolicy(cacheCapacity)
-    private val views = mutableMapOf<String, View>()
-    private val hosts = mutableMapOf<String, View>()
+    private data class CachedTab(val content: View, val host: View)
+
+    private val tabs = object : LinkedHashMap<String, CachedTab>(cacheCapacity, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedTab>): Boolean {
+            if (size <= cacheCapacity) return false
+            evictEntry(eldest.value)
+            return true
+        }
+    }
     private val activeJobOwner = SettingsTabJobOwner()
+    private var jobGeneration = 0L
     private var styledTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+
+    init {
+        require(cacheCapacity > 0) { "capacity must be positive" }
+    }
 
     fun show(
         container: FrameLayout,
@@ -37,21 +48,29 @@ internal class SettingsTabHostController(
         init: (View) -> Unit
     ) {
         refreshThemeIfChanged()
-        val view = views[cacheKey] ?: LayoutInflater.from(context)
+        val entry = tabs[cacheKey] ?: LayoutInflater.from(context)
             .inflate(layoutRes, container, false)
-            .also {
-                styler.applyCommonTabStyle(it)
-                init(it)
-                views[cacheKey] = it
+            .let { view ->
+                styler.applyCommonTabStyle(view)
+                init(view)
+                CachedTab(view, createHost(view))
             }
+            .also { tabs[cacheKey] = it }
 
-        policy.recordAccess(cacheKey)?.let(::evict)
         activeJobOwner.clear()
-        val job = onShow(view)
-        if (job != null) activeJobOwner.replace(job)
+        val generationBeforeShow = jobGeneration
+        val job = onShow(entry.content)
+        if (job != null) {
+            if (jobGeneration == generationBeforeShow) {
+                jobGeneration++
+                activeJobOwner.replace(job)
+            } else {
+                job.cancel()
+            }
+        }
         // A parent may show a cached child from onShow; retain the visible parent after that touch.
-        policy.recordAccess(cacheKey)?.let(::evict)
-        val host = hosts[cacheKey] ?: createHost(view).also { hosts[cacheKey] = it }
+        if (!tabs.containsKey(cacheKey)) tabs[cacheKey] = entry else tabs[cacheKey]
+        val host = entry.host
         if (host.parent !== container) {
             (host.parent as? ViewGroup)?.removeView(host)
             container.removeAllViews()
@@ -66,11 +85,11 @@ internal class SettingsTabHostController(
         val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (theme == styledTheme) return
         if (styledTheme == LIGHT_THEME_NAME && theme != LIGHT_THEME_NAME) {
-            hosts.values.forEach(::restoreManagedLightText)
+            tabs.values.forEach { restoreManagedLightText(it.host) }
         }
-        hosts.values.forEach { host ->
-            styler.applyLightThemeContrast(host)
-            refreshSectionTabs(host)
+        tabs.values.forEach { entry ->
+            styler.applyLightThemeContrast(entry.host)
+            refreshSectionTabs(entry.host)
         }
         styledTheme = theme
     }
@@ -119,8 +138,7 @@ internal class SettingsTabHostController(
             Color.blue(first) == Color.blue(second)
 
     fun invalidate(cacheKey: String) {
-        policy.remove(cacheKey)
-        evict(cacheKey)
+        tabs.remove(cacheKey)?.let(::evictEntry)
     }
 
     fun cancelActiveJob() {
@@ -129,15 +147,13 @@ internal class SettingsTabHostController(
 
     fun clear() {
         activeJobOwner.clear()
-        hosts.values.forEach(::detach)
-        hosts.clear()
-        views.clear()
-        policy.clear()
+        tabs.values.forEach(::evictEntry)
+        tabs.clear()
     }
 
-    private fun evict(cacheKey: String) {
-        hosts.remove(cacheKey)?.let(::detach)
-        views.remove(cacheKey)?.let(::detach)
+    private fun evictEntry(entry: CachedTab) {
+        detach(entry.host)
+        detach(entry.content)
     }
 
     private fun detach(view: View) {

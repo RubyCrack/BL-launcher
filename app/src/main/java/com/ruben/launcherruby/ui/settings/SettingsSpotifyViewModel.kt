@@ -91,11 +91,17 @@ internal class SettingsSpotifyViewModel(
     fun browserLaunchResult(generation: Long, launched: Boolean) {
         val awaiting = state.value as? SpotifyConnectionState.AwaitingConsent ?: return
         if (awaiting.request.generation != generation) return
-        if (launched) mutableState.value = SpotifyConnectionState.Authorizing
-        else { cancelPending(); mutableState.value = SpotifyConnectionState.Failed(SpotifyFailure.NO_BROWSER) }
+        if (launched) {
+            SpotifyReturnActivity.armPendingReturn()
+            mutableState.value = SpotifyConnectionState.Authorizing
+        } else {
+            cancelPending()
+            mutableState.value = SpotifyConnectionState.Failed(SpotifyFailure.NO_BROWSER)
+        }
     }
     fun onSettingsResumed() {
         automaticReturn?.cancel(); automaticReturn = null
+        SpotifyReturnActivity.clearPendingReturn()
     }
     fun cancelAuthorization() {
         val selected = profile ?: return
