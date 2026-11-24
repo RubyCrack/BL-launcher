@@ -67,7 +67,6 @@
         android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
-        android:persistent="true"
         android:theme="@style/Theme.LauncherRuby">
 
         <uses-library
@@ -95,7 +94,6 @@
         <activity
             android:name=".ui.activities.MainActivity"
             android:exported="false"
-            android:stateNotNeeded="true"
             android:theme="@style/Theme.LauncherRuby.Launch"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
@@ -116,7 +114,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter android:priority="1">
+            <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
