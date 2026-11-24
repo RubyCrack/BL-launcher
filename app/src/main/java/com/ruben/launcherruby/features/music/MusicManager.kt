@@ -10,8 +10,6 @@ import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageBack
 import com.ruben.launcherruby.features.music.packageinfo.AndroidMusicPackageTaskRunner
 import com.ruben.launcherruby.features.music.packageinfo.MusicPackageMetadataResolver
 import com.ruben.launcherruby.core.notifications.NotificationReceiver
-import com.ruben.launcherruby.features.music.policy.AutoResumePolicy
-import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.playback.MusicOptimisticPlaybackCoordinator
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
@@ -26,8 +24,6 @@ import com.ruben.launcherruby.features.music.session.MusicAutoResumeWaitControll
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeSession
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
-import com.ruben.launcherruby.features.music.session.MusicSessionStartGuard
-import com.ruben.launcherruby.features.music.session.MusicSessionStartResult
 import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -403,27 +399,33 @@ class MusicManager(
         val startObservers = publicationJob?.isActive != true
         val generation = if (startObservers) lifecycleGeneration.incrementAndGet() else lifecycleGeneration.get()
 
-        val result = MusicSessionStartGuard.run(sessionConnectionController::start)
+        val startFailure = try {
+            sessionConnectionController.start()
+            null
+        } catch (failure: RuntimeException) {
+            failure
+        }
         // Las fuentes OEM son pasivas e independientes del permiso MediaSession.
         // Mantener sus snapshots y el publicador activos también sin Notification Listener.
         if (startObservers) {
             startPublication(generation)
             nativeSourceCoordinator.start(generation)
         }
-        when (result) {
-            MusicSessionStartResult.Started -> Unit
-            is MusicSessionStartResult.PermissionDenied -> {
+        when (startFailure) {
+            null -> Unit
+            is SecurityException -> {
                 // Grant de notification-listener ausente o apuntando a un componente viejo.
-                Log.e("MusicManager", "Sin permiso: ${result.message}")
+                Log.e("MusicManager", "Sin permiso: ${startFailure.message}")
                 CanBusDiagnosticLogger.log(
                     "MUSIC_LISTENER_DENIED component=$NOTIFICATION_RECEIVER_CLASS " +
-                        "grantOk=${tienePermisoNotificaciones()} msg=${result.message}"
+                        "grantOk=${tienePermisoNotificaciones()} msg=${startFailure.message}"
                 )
             }
-            is MusicSessionStartResult.Unavailable -> {
-                Log.e("MusicManager", "Servicio multimedia no disponible: ${result.failureType}")
+            else -> {
+                val failureType = startFailure.javaClass.simpleName.ifBlank { "RuntimeException" }
+                Log.e("MusicManager", "Servicio multimedia no disponible: $failureType")
                 CanBusDiagnosticLogger.log(
-                    "MUSIC_SESSION_UNAVAILABLE type=${result.failureType}"
+                    "MUSIC_SESSION_UNAVAILABLE type=$failureType"
                 )
             }
         }
@@ -557,7 +559,7 @@ class MusicManager(
         if (ctrl.packageName != packageName) return false
         if (isSesionActiva(ctrl)) return true
         val actions = sessionConnectionController.snapshot.playback?.actions ?: return false
-        if (!BackgroundMusicResumePolicy.allowsPlayAction(actions)) return false
+        if (actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE) == 0L) return false
         return runCatching {
             if (nativeSourceCoordinator.automaticPlaybackBlocked() || nativeSourceCoordinator.powerSessionRevision() != powerRevision) return false
             ctrl.transportControls.play()
@@ -570,7 +572,7 @@ class MusicManager(
         controladorActivo?.let { it.packageName == packageName && isSesionActiva(it) } == true
 
     fun isPackagePlayingOrActive(packageName: String, isAudioActive: Boolean): Boolean {
-        if (packageName.startsWith("com.jancar.") && JancarAppCatalog.isNativeRadioPackage(packageName)) {
+        if (JancarAppCatalog.isNativeRadioPackage(packageName)) {
             val power = JancarMcuEventMonitor.state.value
             if (power.powerAwake && JancarMediaSourceClient.snapshot.value.isCurrentRadio(
                     SystemClock.elapsedRealtime(), power.powerRevision
@@ -601,10 +603,11 @@ class MusicManager(
 
     fun estaReproduciendo(): Boolean {
         if (_state.value.metadataOrigin == MetadataOrigin.OEM_LOCAL) return _state.value.reproduciendo
-        val ctrl   = controladorActivo ?: return esRadioFmNativaOem()
-        val estado = sessionConnectionController.playbackFor(ctrl)?.state ?: return false
+        val ctrl = controladorActivo ?: return _state.value.reproduciendo || esRadioFmNativaOem()
+        val estado = sessionConnectionController.playbackFor(ctrl)?.state ?: return esRadioFmNativaOem()
         val perfil = perfilActual()
-        return perfil?.estadosReproduciendo?.contains(estado) ?: (estado == PlaybackState.STATE_PLAYING)
+        return estado == PlaybackState.STATE_BUFFERING ||
+            (perfil?.estadosReproduciendo?.contains(estado) ?: (estado == PlaybackState.STATE_PLAYING))
     }
 
     fun esRadioActiva(): Boolean = activeSource().radio
@@ -704,13 +707,9 @@ class MusicManager(
         val isPlayingOrBuffering = isSesionActiva(ctrl)
         val isNativeRadio = fuenteEsRadioNativa(ctrl.packageName) ||
             JancarAppCatalog.isNativeRadioPackage(ctrl.packageName)
-        val playAllowed = AutoResumePolicy.shouldResume(
-            autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME),
-            launchRequested = true,
-            packageName = ctrl.packageName,
-            isPlayingOrBuffering = isPlayingOrBuffering,
-            isNativeRadio = isNativeRadio
-        )
+        val autoResumeEnabled = profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)
+        val playAllowed = autoResumeEnabled && !isPlayingOrBuffering && !isNativeRadio &&
+            ctrl.packageName.isNotBlank()
         return MusicAutoResumeSession(
             packageName = ctrl.packageName,
             playingOrBuffering = isPlayingOrBuffering,

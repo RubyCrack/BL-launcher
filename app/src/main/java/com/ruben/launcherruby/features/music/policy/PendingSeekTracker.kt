@@ -18,8 +18,8 @@ class PendingSeekTracker(
     fun displayOverride(actualPositionMs: Long, nowMs: Long): Long? {
         val target = targetMs ?: return null
         val confirmed = abs(actualPositionMs - target) <= toleranceMs
-        val expired = nowMs - startedAtMs >= timeoutMs
-        if (confirmed || expired) {
+        val withinTimeout = (nowMs - startedAtMs) in 0L until timeoutMs
+        if (confirmed || !withinTimeout) {
             reset()
             return null
         }

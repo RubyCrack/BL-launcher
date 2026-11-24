@@ -4,7 +4,7 @@ package com.ruben.launcherruby.features.music.policy
  * Feedback optimista del botón play/pause de la music card.
  *
  * En el AC8257 el toggle tarda un round-trip Binder (MediaSession/OEM) en confirmarse;
- * hasta entonces el icono no cambiaba y el usuario re-tocaba (motivo de ActionThrottleGate).
+ * hasta entonces el icono no cambiaba y el usuario re-tocaba (motivo del throttle de acciones).
  * Esta política registra la expectativa del toque y la muestra durante una ventana
  * acotada: si la sesión confirma, se limpia; si vence sin confirmación, se revierte en
  * silencio al estado real. Nunca miente más de [WINDOW_MS].

@@ -10,6 +10,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -100,6 +103,20 @@ class NativeRadioContinuityLifecycleTest {
         } finally {
             NativeRadioContinuityProcess.clear()
             power.value = original
+        }
+    }
+
+    @Test fun onlySuccessfulNativeLaunchArmsAndAnotherAppCancelsProcessContinuity() {
+        try {
+            assertFalse(NativeRadioContinuityProcess.recordLaunch("com.jancar.radio", launched = false, route = "test", nowMs = 1_000L))
+            assertFalse(NativeRadioContinuityProcess.recordLaunch("com.spotify.music", launched = true, route = "test", nowMs = 2_000L))
+
+            assertTrue(NativeRadioContinuityProcess.recordLaunch("com.jancar.radio", launched = true, route = "test", nowMs = 3_000L))
+            assertNull(NativeRadioContinuityProcess.evaluate(false, true, false, 4_000L))
+            assertFalse(NativeRadioContinuityProcess.recordLaunch("com.spotify.music", launched = true, route = "test", nowMs = 4_500L))
+            assertNull(NativeRadioContinuityProcess.evaluate(true, false, true, 5_000L))
+        } finally {
+            NativeRadioContinuityProcess.clear()
         }
     }
 

@@ -26,4 +26,12 @@ class RadioSeekTrackerTest {
 
         assertFalse(tracker.update(100300, nowMs = 4_000L))
     }
+
+    @Test fun negativeClockDelta_resetsSeek() {
+        val tracker = RadioSeekTracker(timeoutMs = 3_000L)
+        tracker.start(100300, nowMs = 5_000L)
+
+        assertFalse(tracker.update(100300, nowMs = 4_999L))
+        assertFalse(tracker.update(100300, nowMs = 5_100L))
+    }
 }

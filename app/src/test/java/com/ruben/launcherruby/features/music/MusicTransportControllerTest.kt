@@ -26,9 +26,27 @@ class MusicTransportControllerTest {
         controller.next(isRadioActive = true, isNativeRadio = true, radioUsesSkip = false)
         nowMs = 1_001L
         controller.next(isRadioActive = true, isNativeRadio = true, radioUsesSkip = false)
+        nowMs = 1_250L
+        controller.next(isRadioActive = true, isNativeRadio = true, radioUsesSkip = false)
 
-        assertEquals(listOf(true), backend.nativeRadioSeeks)
+        assertEquals(listOf(true, true), backend.nativeRadioSeeks)
         assertEquals(0, backend.nextCalls)
+    }
+
+    @Test
+    fun negativeClockDelta_resetsActionThrottle() {
+        val backend = FakeBackend()
+        var nowMs = 5_000L
+        val controller = controller(backend) { nowMs }
+
+        controller.next(isRadioActive = false, isNativeRadio = false, radioUsesSkip = false)
+        nowMs = 4_999L
+        controller.previous(isRadioActive = false, isNativeRadio = false, radioUsesSkip = false)
+        nowMs = 5_100L
+        controller.next(isRadioActive = false, isNativeRadio = false, radioUsesSkip = false)
+
+        assertEquals(1, backend.nextCalls)
+        assertEquals(1, backend.previousCalls)
     }
 
     @Test

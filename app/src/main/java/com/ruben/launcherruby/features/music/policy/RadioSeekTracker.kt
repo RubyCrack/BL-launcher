@@ -18,8 +18,8 @@ class RadioSeekTracker(
     fun update(frequency: Int, nowMs: Long): Boolean {
         if (!active) return false
         val frequencyChanged = frequency != unknownFrequency && frequency != initialFrequency
-        val expired = nowMs - startedAtMs >= timeoutMs
-        if (frequencyChanged || expired) active = false
+        val withinTimeout = (nowMs - startedAtMs) in 0L until timeoutMs
+        if (frequencyChanged || !withinTimeout) reset()
         return active
     }
 

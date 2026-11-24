@@ -58,5 +58,18 @@ class BluetoothMetadataContinuityTest {
         )
     }
 
+    @Test fun negativeClockDelta_expiresAndResetsCachedMetadata() {
+        continuity.resolve(true, track("Song"), TrackMetadata(), 5_000L)
+
+        assertEquals(
+            ResolvedTrackMetadata(),
+            continuity.resolve(true, TrackMetadata(), TrackMetadata(), 4_999L)
+        )
+        assertEquals(
+            ResolvedTrackMetadata(),
+            continuity.resolve(true, TrackMetadata(), TrackMetadata(), 5_100L)
+        )
+    }
+
     private fun track(title: String) = TrackMetadata(title = title, artist = "Artist")
 }

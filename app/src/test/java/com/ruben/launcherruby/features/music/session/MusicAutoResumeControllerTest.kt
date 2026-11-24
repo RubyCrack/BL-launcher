@@ -157,6 +157,24 @@ class MusicAutoResumeControllerTest {
         assertEquals(listOf(SPOTIFY to failure), playErrors)
     }
 
+    @Test
+    fun `negative clock delta expires pending request in expire and evaluate`() {
+        nowMs = 5_000L
+        val controller = controller(diagnosticToken = 9L)
+        controller.mark(SPOTIFY)
+        nowMs = 4_999L
+
+        assertEquals(listOf(SPOTIFY), controller.expire())
+        assertFalse(controller.hasPendingRequests())
+
+        nowMs = 5_000L
+        controller.mark(SPOTIFY)
+        nowMs = 4_999L
+        controller.evaluate(session())
+        assertFalse(controller.hasPendingRequests())
+        assertEquals(0, playRequests)
+    }
+
     private fun controller(diagnosticToken: Long? = null) = MusicAutoResumeController(
         windowMs = 30_000L,
         retryIntervalMs = 3_000L,

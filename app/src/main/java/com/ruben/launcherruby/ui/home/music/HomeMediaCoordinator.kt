@@ -12,7 +12,6 @@ import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
-import com.ruben.launcherruby.features.music.policy.MusicAccessPolicy
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.activities.HomeActivity
@@ -161,11 +160,9 @@ internal class HomeMediaCoordinator {
         // parte de la tarjeta no debe enviar pause() a la sesión activa.
         views.musicWidget?.setOnClickListener {
             val musicState = musicManager.state.value
-            val showAccessGuidance = MusicAccessPolicy.shouldShowGuidance(
-                notificationAccessEnabled = musicManager.tienePermisoNotificaciones(),
-                hasActiveMedia = musicState.paqueteApp.isNotBlank() ||
-                    musicState.playbackStatus != PlaybackStatus.IDLE
-            )
+            val hasActiveMedia = musicState.paqueteApp.isNotBlank() ||
+                musicState.playbackStatus != PlaybackStatus.IDLE
+            val showAccessGuidance = !hasActiveMedia && !musicManager.tienePermisoNotificaciones()
             if (showAccessGuidance) {
                 runCatching {
                     host.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))

@@ -37,4 +37,31 @@ class PlaybackPositionEstimatorTest {
             )
         )
     }
+
+    @Test fun nonPositiveAnchor_doesNotExtrapolateUptime() {
+        assertEquals(
+            10_000L,
+            PlaybackPositionEstimator.estimate(
+                positionMs = 10_000L,
+                durationMs = 60_000L,
+                status = PlaybackStatus.PLAYING,
+                playbackSpeed = 1f,
+                positionUpdatedAtMs = 0L,
+                fallbackUpdatedAtMs = 0L,
+                nowMs = 50_000L
+            )
+        )
+        assertEquals(
+            60_000L,
+            PlaybackPositionEstimator.estimate(
+                positionMs = 90_000L,
+                durationMs = 60_000L,
+                status = PlaybackStatus.PLAYING,
+                playbackSpeed = 1f,
+                positionUpdatedAtMs = -5L,
+                fallbackUpdatedAtMs = -1L,
+                nowMs = 50_000L
+            )
+        )
+    }
 }

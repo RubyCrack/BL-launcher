@@ -75,6 +75,45 @@ class MusicPlaybackSnapshotResolverTest {
         assertEquals(3_000L, snapshot.positionUpdatedAtMs)
     }
 
+    @Test
+    fun disconnectedNativeBluetoothPackage_reportsDisconnectedWithoutActiveSource() {
+        val snapshot = resolver.resolve(
+            input(
+                sourceInput = MediaSourceResolver.Input(
+                    radioSourceActive = false,
+                    bluetoothSourceActive = false,
+                    nativeRadioPackage = false,
+                    nativeBluetoothPackage = true,
+                    oemProxyPackage = false
+                ),
+                hasController = false,
+                bluetoothConnected = false
+            )
+        )
+
+        assertEquals(PlaybackStatus.DISCONNECTED, snapshot.playbackStatus)
+        assertFalse(snapshot.playing)
+    }
+
+    @Test
+    fun nativeRadioProxy_isPlayingDespiteEmptyProxyState() {
+        val snapshot = resolver.resolve(
+            input(
+                sourceInput = MediaSourceResolver.Input(
+                    radioSourceActive = true,
+                    bluetoothSourceActive = false,
+                    nativeRadioPackage = false,
+                    nativeBluetoothPackage = false,
+                    oemProxyPackage = true
+                ),
+                hasController = false
+            )
+        )
+
+        assertEquals(PlaybackStatus.PLAYING, snapshot.playbackStatus)
+        assertTrue(snapshot.playing)
+    }
+
     private fun input(
         sourceInput: MediaSourceResolver.Input = source(),
         hasController: Boolean = true,

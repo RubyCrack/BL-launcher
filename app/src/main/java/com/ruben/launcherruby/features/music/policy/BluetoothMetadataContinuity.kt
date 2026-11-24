@@ -48,11 +48,12 @@ class BluetoothMetadataContinuity(private val ttlMs: Long) {
             return candidate
         }
         val cached = lastValid.takeIf {
-            it.hasDisplayText && nowMs - lastValidAtMs < ttlMs
+            it.hasDisplayText && (nowMs - lastValidAtMs) in 0L until ttlMs
         }
         return if (cached != null) {
             ResolvedTrackMetadata(cached, MetadataOrigin.CACHE)
         } else {
+            reset()
             ResolvedTrackMetadata()
         }
     }

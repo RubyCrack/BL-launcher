@@ -5,15 +5,19 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
+import io.mockk.verify
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.*
 import org.junit.Test
@@ -160,6 +164,40 @@ class HomeMediaCoordinatorTest {
         io.mockk.verify(exactly = 1) { albumArt.onLowMemory() }
         coordinator.detach()
         fixture.managerScope.cancel()
+    }
+
+    @Test fun widgetClickShortCircuitsNotificationPermissionWhenMediaIsActive() {
+        val context = RuntimeEnvironment.getApplication()
+        val views = HomeViews().apply { musicWidget = android.view.View(context) }
+        val spiedManager = spyk(MusicManager(context, ProfilePrefsManager(context)))
+        val state = MutableStateFlow(
+            MusicManager.MusicState(
+                paqueteApp = "com.spotify.music",
+                playbackStatus = PlaybackStatus.PLAYING
+            )
+        )
+        every { spiedManager.state } returns state
+        every { spiedManager.tienePermisoNotificaciones() } returns false
+        every { spiedManager.esRadioActiva() } returns false
+        val model = mockk<HomeViewModel>(relaxed = true) {
+            every { musicManager } returns spiedManager
+        }
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { this@mockk.views } returns views
+            every { viewModel } returns model
+        }
+        val coordinator = HomeMediaCoordinator().apply { attach(home); bindWidgetAccess() }
+        try {
+            views.musicWidget!!.performClick()
+            verify(exactly = 0) { spiedManager.tienePermisoNotificaciones() }
+
+            state.value = MusicManager.MusicState()
+            views.musicWidget!!.performClick()
+            verify(exactly = 1) { spiedManager.tienePermisoNotificaciones() }
+        } finally {
+            coordinator.detach()
+            spiedManager.liberar()
+        }
     }
 
     private fun assertDetached(coordinator: HomeMediaCoordinator) {

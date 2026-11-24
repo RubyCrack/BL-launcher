@@ -20,4 +20,12 @@ class PendingSeekTrackerTest {
 
         assertNull(tracker.displayOverride(actualPositionMs = 10_000L, nowMs = 3_500L))
     }
+
+    @Test fun negativeClockDelta_resetsTarget() {
+        val tracker = PendingSeekTracker(timeoutMs = 2_500L, toleranceMs = 1_500L)
+        tracker.start(targetMs = 30_000L, nowMs = 5_000L)
+
+        assertNull(tracker.displayOverride(actualPositionMs = 10_000L, nowMs = 4_999L))
+        assertNull(tracker.displayOverride(actualPositionMs = 10_000L, nowMs = 5_100L))
+    }
 }

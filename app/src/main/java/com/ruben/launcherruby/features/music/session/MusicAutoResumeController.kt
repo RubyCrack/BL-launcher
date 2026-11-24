@@ -55,12 +55,13 @@ internal class MusicAutoResumeController(
         val pkg = session.packageName.takeIf { it.isNotBlank() } ?: return
         val request = requests[pkg] ?: return
         val now = nowMs()
-        val ageMs = (now - request.markedAtMs).coerceAtLeast(0L)
+        val rawAgeMs = now - request.markedAtMs
+        val ageMs = rawAgeMs.coerceAtLeast(0L)
 
         val action: Action
         val attempt: Int
         when {
-            ageMs >= windowMs -> {
+            rawAgeMs !in 0L until windowMs -> {
                 requests.remove(pkg)
                 action = Action.EXPIRED
                 attempt = request.attempts
@@ -74,7 +75,7 @@ internal class MusicAutoResumeController(
                 action = Action.WAIT
                 attempt = request.attempts
             }
-            request.lastAttemptAtMs?.let { now - it >= retryIntervalMs } ?: true -> {
+            request.lastAttemptAtMs?.let { (now - it) !in 0L until retryIntervalMs } ?: true -> {
                 attempt = request.attempts + 1
                 requests[pkg] = request.copy(lastAttemptAtMs = now, attempts = attempt)
                 action = Action.REQUEST_PLAY
@@ -106,7 +107,7 @@ internal class MusicAutoResumeController(
         while (iterator.hasNext()) {
             val (packageName, request) = iterator.next()
             val ageMs = now - request.markedAtMs
-            if (ageMs >= windowMs) {
+            if (ageMs !in 0L until windowMs) {
                 iterator.remove()
                 expired.add(packageName)
                 if (hasDiagnosticSession) {

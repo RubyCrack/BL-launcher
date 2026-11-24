@@ -95,13 +95,13 @@ class HomeMusicUiController {
         }
         (btnSelectorMusica as? MiniEqualizerView)?.setPlaying(playing, animate = !isRadio)
 
-        val showControls = MusicControlsVisibilityPolicy.shouldShow(
+        val showControls = HomeMusicPresentationPolicy.shouldShowControls(
             isRadio = isRadio,
             isNativeRadioWithoutArtwork = isNativeRadioWithoutArtwork,
             usesSkip = usesSkip
         )
         controlsLayout?.visibility = if (showControls) View.VISIBLE else View.GONE
-        updatePreviousNextButtons(isRadio, usesSkip, isNativeRadioWithoutArtwork)
+        updatePreviousNextButtons(showControls)
         updateStationButtonsEnabled(isRadio && radioSeeking)
         adjustRadioControls(isRadio)
     }
@@ -146,18 +146,10 @@ class HomeMusicUiController {
         albumCard?.layoutParams = params
     }
 
-    private fun updatePreviousNextButtons(
-        isRadio: Boolean,
-        usesSkip: Boolean,
-        isNativeRadioWithoutArtwork: Boolean
-    ) {
-        if (MusicControlsVisibilityPolicy.shouldShow(isRadio, isNativeRadioWithoutArtwork, usesSkip)) {
-            btnPrev?.visibility = View.VISIBLE
-            btnNext?.visibility = View.VISIBLE
-        } else {
-            btnPrev?.visibility = View.GONE
-            btnNext?.visibility = View.GONE
-        }
+    private fun updatePreviousNextButtons(showControls: Boolean) {
+        val visibility = if (showControls) View.VISIBLE else View.GONE
+        btnPrev?.visibility = visibility
+        btnNext?.visibility = visibility
     }
 
     private fun updateStationButtonsEnabled(seeking: Boolean) {

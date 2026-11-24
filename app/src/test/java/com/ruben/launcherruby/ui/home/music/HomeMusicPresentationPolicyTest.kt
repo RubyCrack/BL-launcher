@@ -122,4 +122,29 @@ class HomeMusicPresentationPolicyTest {
             )
         )
     }
+
+    @Test
+    fun controlsVisibilityShowsNormalMusicAndSkippableOrNativeRadio() {
+        assertTrue(
+            HomeMusicPresentationPolicy.shouldShowControls(
+                isRadio = false,
+                isNativeRadioWithoutArtwork = false,
+                usesSkip = false
+            )
+        )
+        assertTrue(
+            HomeMusicPresentationPolicy.shouldShowControls(
+                isRadio = true,
+                isNativeRadioWithoutArtwork = true,
+                usesSkip = true
+            )
+        )
+        assertFalse(
+            HomeMusicPresentationPolicy.shouldShowControls(
+                isRadio = true,
+                isNativeRadioWithoutArtwork = false,
+                usesSkip = false
+            )
+        )
+    }
 }

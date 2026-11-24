@@ -7,9 +7,13 @@ import android.media.session.PlaybackState
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.features.music.policy.MetadataOrigin
+import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.spyk
@@ -148,6 +152,57 @@ class MusicManagerLifecycleContractTest {
             assertEquals(controller.packageName, prefs.getNullableString(key))
         } finally {
             session.release()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun estaReproduciendoMatchesOemBluetoothAndBufferingAndSupportsAllNativeRadioPackages() {
+        val prefs = ProfilePrefsManager(context)
+        val musicManager = MusicManager(context, prefs).also { manager = it }
+        val stateFlow = field(musicManager, "_state") as MutableStateFlow<MusicManager.MusicState>
+        stateFlow.value = MusicManager.MusicState(
+            reproduciendo = true,
+            metadataOrigin = MetadataOrigin.OEM_BLUETOOTH,
+            playbackStatus = PlaybackStatus.PLAYING
+        )
+        assertTrue(musicManager.estaReproduciendo())
+
+        val session = MediaSession(context, "buffering-check")
+        val connection = field(musicManager, "sessionConnectionController\$delegate")
+            .let { (it as Lazy<*>).value as MusicSessionConnectionController }
+        try {
+            val controller = spyk(MediaController(context, session.sessionToken))
+            every { controller.packageName } returns "com.spotify.music"
+            setField(connection, "activeController", controller)
+            connection.snapshot.playback =
+                PlaybackState.Builder().setState(PlaybackState.STATE_BUFFERING, 0L, 1f).build()
+            assertTrue(musicManager.estaReproduciendo())
+        } finally {
+            setField(connection, "activeController", null)
+            connection.snapshot.playback = null
+            session.release()
+        }
+
+        val powerFlow = field(JancarMcuEventMonitor, "_state") as MutableStateFlow<McuState>
+        val snapshotFlow = field(JancarMediaSourceClient, "_snapshot") as
+            MutableStateFlow<JancarMediaSourceClient.MediaSourceSnapshot>
+        val originalPower = powerFlow.value
+        val originalSnapshot = snapshotFlow.value
+        try {
+            if (android.os.SystemClock.elapsedRealtime() <= 0L) {
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1_000L))
+            }
+            powerFlow.value = McuState(powerAwake = true, powerRevision = 7L)
+            snapshotFlow.value = JancarMediaSourceClient.MediaSourceSnapshot(
+                source = MediaSourceCatalog.SOURCE_RADIO,
+                lastSampleAtMs = android.os.SystemClock.elapsedRealtime(),
+                powerRevision = 7L
+            )
+            assertTrue(musicManager.isPackagePlayingOrActive("com.android.car.radio", isAudioActive = false))
+        } finally {
+            powerFlow.value = originalPower
+            snapshotFlow.value = originalSnapshot
         }
     }
 

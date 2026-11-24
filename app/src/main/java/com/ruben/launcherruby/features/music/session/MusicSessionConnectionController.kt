@@ -12,8 +12,11 @@ import android.os.Looper
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.util.Log
 import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,7 +49,7 @@ internal class MusicSessionConnectionController(
     private val context: Context = context.applicationContext
     private var mediaSessionManager: MediaSessionManager? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
-    private val callbackGate = MusicSessionCallbackGate()
+    private var callbackGeneration = 0L
     private val callbackLeaseGate = MusicSessionCallbackLeaseGate<MediaSession.Token>()
     private val reads = CoroutineScope(SupervisorJob() + DispatcherProvider.main)
     private var discoveryJob: Job? = null
@@ -78,7 +81,10 @@ internal class MusicSessionConnectionController(
     private val playback = mutableMapOf<MediaSession.Token, PlaybackState?>()
     private val warmedTokens = hashSetOf<MediaSession.Token>()
     private val selectionRefresh = Runnable {
-        if (isStarted) selectFromCandidates()
+        if (isStarted) selectFromCandidates(countCallbackRetry = true)
+    }
+    private val explicitSelectionRefresh = Runnable {
+        if (isStarted) refreshCandidates()
     }
 
     fun playbackFor(controller: MediaController): PlaybackState? =
@@ -89,21 +95,21 @@ internal class MusicSessionConnectionController(
         if (Looper.myLooper() == mainHandler.looper) {
             if (isStarted) refreshCandidates()
         } else {
-            mainHandler.removeCallbacks(selectionRefresh)
-            mainHandler.post(selectionRefresh)
+            mainHandler.removeCallbacks(explicitSelectionRefresh)
+            mainHandler.post(explicitSelectionRefresh)
         }
     }
 
     fun start() {
         if (isStarted) return
-        val generation = callbackGate.start()
+        val generation = ++callbackGeneration
 
         val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         mediaSessionManager = manager
 
         val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             mainHandler.post {
-                if (isStarted && callbackGate.isCurrent(generation)) {
+                if (isStarted && generation == callbackGeneration) {
                     discoveryJob?.cancel()
                     connect(controllers ?: emptyList())
                 }
@@ -115,8 +121,8 @@ internal class MusicSessionConnectionController(
             manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent, mainHandler)
             isStarted = true
             discoveryJob = reads.launch {
-                val initial = read { manager.getActiveSessions(notificationListenerComponent) }
-                if (callbackGate.isCurrent(generation) && initial != null) connect(initial)
+                val initial = readActiveSessions(manager)
+                if (generation == callbackGeneration && initial != null) connect(initial)
             }
         } catch (e: SecurityException) {
             stop()
@@ -129,7 +135,7 @@ internal class MusicSessionConnectionController(
 
     fun stop() {
         seekRevision++
-        callbackGate.stop()
+        ++callbackGeneration
         callbackLeaseGate.release()
         discoveryJob?.cancel()
         candidateRead?.cancel()
@@ -143,12 +149,13 @@ internal class MusicSessionConnectionController(
         playback.clear()
         warmedTokens.clear()
         mainHandler.removeCallbacks(selectionRefresh)
+        mainHandler.removeCallbacks(explicitSelectionRefresh)
         callbackRetries = 0
         val retiredCandidates = candidateCallbacks.values.toList()
         candidateCallbacks.clear()
         candidates = emptyList()
         retiredCandidates.forEach { observed ->
-            BestEffortCleanup.runAll({ observed.controller.unregisterCallback(observed) })
+            BestEffortCleanupRunner.run({ observed.controller.unregisterCallback(observed) })
         }
         val currentController = activeController
         val currentMediaCallback = mediaCallback
@@ -157,7 +164,7 @@ internal class MusicSessionConnectionController(
         val currentSessionListener = sessionListener
         val currentSessionManager = mediaSessionManager
 
-        BestEffortCleanup.runAll(
+        BestEffortCleanupRunner.run(
             { currentMediaCallback?.let { currentController?.unregisterCallback(it) } },
             { currentCompatCallback?.let { currentCompatController?.unregisterCallback(it) } },
             { currentSessionListener?.let { currentSessionManager?.removeOnActiveSessionsChangedListener(it) } }
@@ -234,21 +241,24 @@ internal class MusicSessionConnectionController(
         if (activeController == null) selectFromCandidates(whileWarming = true)
     }
 
-    private fun selectFromCandidates(whileWarming: Boolean = false) {
+    private fun selectFromCandidates(
+        whileWarming: Boolean = false,
+        countCallbackRetry: Boolean = false
+    ) {
         if (!whileWarming && candidateRead?.isActive == true) return
         val usable = if (warmedTokens.size == candidates.size) candidates
         else candidates.filter { it.sessionToken in warmedTokens }
-        select(selectController(usable))
+        select(selectController(usable), countCallbackRetry = countCallbackRetry)
     }
 
     private class InitialPlayback(val state: PlaybackState?)
 
-    private fun select(next: MediaController?) {
-        if (!SessionTokenChangePolicy.didChange(activeController?.sessionToken, next?.sessionToken)) {
+    private fun select(next: MediaController?, countCallbackRetry: Boolean = false) {
+        if (activeController?.sessionToken == next?.sessionToken) {
             activeController?.let { controller ->
                 val nativeMissing = mediaCallback == null
                 val compatMissing = compatCallback == null
-                registerSelectedCallbacks(controller)
+                registerSelectedCallbacks(controller, countRetry = countCallbackRetry)
                 if ((nativeMissing && mediaCallback != null) || (compatMissing && compatCallback != null)) {
                     seedSnapshot(controller)
                 }
@@ -262,7 +272,7 @@ internal class MusicSessionConnectionController(
         snapshotRead?.cancel()
         mainHandler.removeCallbacks(selectionRefresh)
         callbackRetries = 0
-        BestEffortCleanup.runAll(
+        BestEffortCleanupRunner.run(
             { mediaCallback?.let { callback -> activeController?.unregisterCallback(callback) } },
             { compatCallback?.let { callback -> compatController?.unregisterCallback(callback) } }
         )
@@ -275,7 +285,7 @@ internal class MusicSessionConnectionController(
         compatController = null
         next?.let { controller ->
             callbackLeaseGate.claim(controller.sessionToken)
-            registerSelectedCallbacks(controller)
+            registerSelectedCallbacks(controller, countRetry = true)
             seedSnapshot(controller)
         }
         onControllerChanged(next)
@@ -314,6 +324,22 @@ internal class MusicSessionConnectionController(
     private fun MediaMetadata.artistForSeek(): CharSequence? =
         getText(MediaMetadata.METADATA_KEY_ARTIST) ?: getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
 
+    private suspend fun readActiveSessions(manager: MediaSessionManager): List<MediaController>? = try {
+        blockingReads.run(READ_TIMEOUT_MS) {
+            manager.getActiveSessions(notificationListenerComponent)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (security: SecurityException) {
+        Log.w(TAG, "getActiveSessions denied", security)
+        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+            CanBusDiagnosticLogger.log("MUSIC_DISCOVERY_DENIED msg=${security.message}")
+        }
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
+
     suspend fun <T> read(block: () -> T): T? = try {
         blockingReads.run(READ_TIMEOUT_MS, block = block)
     } catch (cancelled: CancellationException) {
@@ -322,7 +348,7 @@ internal class MusicSessionConnectionController(
         null
     }
 
-    private fun registerSelectedCallbacks(controller: MediaController) {
+    private fun registerSelectedCallbacks(controller: MediaController, countRetry: Boolean) {
         val lease = callbackLeaseGate.leaseFor(controller.sessionToken) ?: return
         if (mediaCallback == null) {
             val callback = mediaCallback(controller, lease)
@@ -340,14 +366,15 @@ internal class MusicSessionConnectionController(
                 registerCompat(compat, callback)
                 compatCallback = callback
             } catch (_: RuntimeException) {
-                BestEffortCleanup.runAll({ compat.unregisterCallback(callback) })
+                BestEffortCleanupRunner.run({ compat.unregisterCallback(callback) })
             }
         }
-        mainHandler.removeCallbacks(selectionRefresh)
         if (mediaCallback != null && compatCallback != null) {
             callbackRetries = 0
-        } else if (callbackRetries < MAX_CALLBACK_RETRIES) {
+            mainHandler.removeCallbacks(selectionRefresh)
+        } else if (countRetry && callbackRetries < MAX_CALLBACK_RETRIES) {
             callbackRetries++
+            mainHandler.removeCallbacks(selectionRefresh)
             mainHandler.postDelayed(selectionRefresh, CALLBACK_REGISTRATION_RETRY_MS)
         }
     }
@@ -358,7 +385,7 @@ internal class MusicSessionConnectionController(
             true
         } catch (_: RuntimeException) {
             // An OEM may throw after partially attaching the callback.
-            BestEffortCleanup.runAll({ controller.unregisterCallback(callback) })
+            BestEffortCleanupRunner.run({ controller.unregisterCallback(callback) })
             false
         }
     }
@@ -367,7 +394,7 @@ internal class MusicSessionConnectionController(
         val retired = candidateCallbacks.keys.filter { it !in retainedTokens }
         retired.forEach { token ->
             candidateCallbacks.remove(token)?.let { observed ->
-                BestEffortCleanup.runAll({ observed.controller.unregisterCallback(observed) })
+                BestEffortCleanupRunner.run({ observed.controller.unregisterCallback(observed) })
             }
         }
     }
@@ -409,7 +436,7 @@ internal class MusicSessionConnectionController(
     private var diagnosticEvents = 0
 
     private fun recordCallback(event: String, metadata: MediaMetadata? = null, queueSize: Int? = null) {
-        val logger = com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+        val logger = CanBusDiagnosticLogger
         if (!logger.isAcceptingEvents) return
         if (diagnosticToken != logger.activeSessionToken) {
             diagnosticToken = logger.activeSessionToken
@@ -498,6 +525,7 @@ internal class MusicSessionConnectionController(
     }
 
     companion object {
+        private const val TAG = "MusicSessionConnCtrl"
         private const val READ_WORKERS = 2
         private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = READ_WORKERS)
         private const val READ_TIMEOUT_MS = 1_000L

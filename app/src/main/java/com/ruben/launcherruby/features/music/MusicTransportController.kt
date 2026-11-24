@@ -1,11 +1,10 @@
 package com.ruben.launcherruby.features.music
 
 import android.support.v4.media.session.PlaybackStateCompat
-import com.ruben.launcherruby.features.music.policy.ActionThrottleGate
 
 internal class MusicTransportController(
     private val backend: Backend,
-    actionMinIntervalMs: Long,
+    private val actionMinIntervalMs: Long,
     private val nowMs: () -> Long
 ) {
     interface Backend {
@@ -23,7 +22,15 @@ internal class MusicTransportController(
         fun requestRefresh()
     }
 
-    private val actionGate = ActionThrottleGate(actionMinIntervalMs)
+    private var lastActionAtMs: Long? = null
+
+    private fun acquireActionSlot(): Boolean {
+        val now = nowMs()
+        val previous = lastActionAtMs
+        if (previous != null && (now - previous) in 0L until actionMinIntervalMs) return false
+        lastActionAtMs = now
+        return true
+    }
 
     fun togglePlayPause(targetPlaying: () -> Boolean): Boolean {
         return backend.togglePlayPause(targetPlaying)
@@ -63,12 +70,12 @@ internal class MusicTransportController(
     }
 
     fun next(isRadioActive: Boolean, isNativeRadio: Boolean, radioUsesSkip: Boolean) {
-        if (!actionGate.tryAcquire(nowMs())) return
+        if (!acquireActionSlot()) return
         if (isRadioActive) routeNext(isNativeRadio, radioUsesSkip) else backend.skipToNext()
     }
 
     fun previous(isRadioActive: Boolean, isNativeRadio: Boolean, radioUsesSkip: Boolean) {
-        if (!actionGate.tryAcquire(nowMs())) return
+        if (!acquireActionSlot()) return
         if (isRadioActive) routePrevious(isNativeRadio, radioUsesSkip) else backend.skipToPrevious()
     }
 

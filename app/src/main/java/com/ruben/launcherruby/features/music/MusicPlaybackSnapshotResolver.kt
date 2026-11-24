@@ -1,11 +1,12 @@
 package com.ruben.launcherruby.features.music
 
 import android.support.v4.media.session.PlaybackStateCompat
+import com.ruben.launcherruby.features.music.policy.BluetoothMetadataContinuity
 import com.ruben.launcherruby.features.music.policy.MetadataOrigin
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.features.music.policy.PlaybackStatusResolver
 import com.ruben.launcherruby.features.music.policy.TrackMetadata
 import com.ruben.launcherruby.features.music.session.MediaSourceResolver
-import com.ruben.launcherruby.features.music.session.MusicSessionStateResolver
 
 internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
     data class Input(
@@ -43,23 +44,31 @@ internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
         val supportsSeek: Boolean
     )
 
-    private val sessionResolver = MusicSessionStateResolver(bluetoothMetadataTtlMs)
+    private val bluetoothMetadata = BluetoothMetadataContinuity(bluetoothMetadataTtlMs)
 
     fun resolve(input: Input): Snapshot {
-        val resolved = sessionResolver.resolve(
-            MusicSessionStateResolver.Input(
-                sourceInput = input.sourceInput,
+        val source = MediaSourceResolver.resolve(input.sourceInput)
+        val resolvedMetadata = bluetoothMetadata.resolve(
+            bluetoothActive = source == MediaSourceResolver.Source.NATIVE_BLUETOOTH,
+            mediaSession = input.mediaSessionMetadata,
+            oem = input.oemBluetoothMetadata,
+            nowMs = input.nowMs
+        )
+        val bluetoothContext = source == MediaSourceResolver.Source.NATIVE_BLUETOOTH ||
+            (input.sourceInput.nativeBluetoothPackage && input.bluetoothConnected == false)
+        val playbackStatus = PlaybackStatusResolver.resolve(
+            PlaybackStatusResolver.Input(
                 hasController = input.hasController,
                 playbackState = input.playbackState,
+                nativeRadioActive = source == MediaSourceResolver.Source.NATIVE_RADIO,
+                nativeBluetoothActive = bluetoothContext,
                 bluetoothConnected = input.bluetoothConnected,
-                mediaSessionMetadata = input.mediaSessionMetadata,
-                oemBluetoothMetadata = input.oemBluetoothMetadata,
-                nowMs = input.nowMs
+                hasMetadata = resolvedMetadata.metadata.hasDisplayText
             )
         )
-        val metadata = resolved.metadata
-        val playing = resolved.playbackStatus == PlaybackStatus.PLAYING ||
-            resolved.playbackStatus == PlaybackStatus.BUFFERING
+        val metadata = resolvedMetadata.metadata
+        val playing = playbackStatus == PlaybackStatus.PLAYING ||
+            playbackStatus == PlaybackStatus.BUFFERING
         val shuffleOn = input.shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_ALL ||
             input.shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_GROUP
 
@@ -68,8 +77,8 @@ internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
             artistRaw = metadata.artist.ifBlank { input.originalArtistRaw },
             artist = metadata.artist.ifBlank { input.fallbackArtist },
             playing = playing,
-            playbackStatus = resolved.playbackStatus,
-            metadataOrigin = resolved.metadataOrigin,
+            playbackStatus = playbackStatus,
+            metadataOrigin = resolvedMetadata.origin,
             position = input.position,
             playbackSpeed = input.playbackSpeed,
             positionUpdatedAtMs = input.positionUpdatedAtMs,
@@ -81,5 +90,5 @@ internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
         )
     }
 
-    fun reset() = sessionResolver.reset()
+    fun reset() = bluetoothMetadata.reset()
 }

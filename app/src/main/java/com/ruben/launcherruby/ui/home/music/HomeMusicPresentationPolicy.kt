@@ -25,6 +25,12 @@ internal object HomeMusicPresentationPolicy {
     fun shouldToggleSurface(isRadio: Boolean, isPlaying: Boolean): Boolean =
         !isRadio || !isPlaying
 
+    fun shouldShowControls(
+        isRadio: Boolean,
+        isNativeRadioWithoutArtwork: Boolean,
+        usesSkip: Boolean
+    ): Boolean = !isRadio || usesSkip || isNativeRadioWithoutArtwork
+
     fun canSeek(
         isRadio: Boolean,
         supportsSeek: Boolean,
