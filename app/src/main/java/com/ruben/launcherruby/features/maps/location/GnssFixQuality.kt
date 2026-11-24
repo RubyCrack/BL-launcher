@@ -28,7 +28,9 @@ object GnssFixQualityResolver {
 
     fun resolve(satellitesUsedInFix: Int, maxCn0DbHz: Float): GnssFixQuality = when {
         satellitesUsedInFix < MIN_SATS_FOR_FIX -> GnssFixQuality.SEARCHING
-        satellitesUsedInFix >= LOCKED_MIN_SATS && maxCn0DbHz >= LOCKED_MIN_CN0 -> GnssFixQuality.LOCKED
+        satellitesUsedInFix >= LOCKED_MIN_SATS &&
+            maxCn0DbHz.isFinite() &&
+            maxCn0DbHz >= LOCKED_MIN_CN0 -> GnssFixQuality.LOCKED
         else -> GnssFixQuality.WEAK
     }
 }

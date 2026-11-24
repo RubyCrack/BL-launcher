@@ -83,4 +83,26 @@ class MapGpsUpdateCoordinatorTest {
         assertEquals(2, attempts)
         assertEquals(listOf(2), delivered)
     }
+
+    @Test
+    fun releaseDuringDeliveryPreventsReschedulingSubsequentSubmit() {
+        val scheduled = mutableListOf<Runnable>()
+        val delivered = mutableListOf<Int>()
+        lateinit var coordinator: MapGpsUpdateCoordinator<Int>
+        coordinator = MapGpsUpdateCoordinator(
+            schedule = { runnable -> scheduled.add(runnable) },
+            deliver = { value ->
+                delivered.add(value)
+                coordinator.release()
+                coordinator.submit(2)
+            }
+        )
+
+        coordinator.submit(1)
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).run()
+
+        assertEquals(listOf(1), delivered)
+        assertTrue(scheduled.isEmpty())
+    }
 }

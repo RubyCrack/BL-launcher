@@ -27,6 +27,7 @@ import com.ruben.launcherruby.features.maps.location.GnssFixQualityResolver
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import java.util.Locale
 import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
 import kotlinx.coroutines.CancellationException
@@ -120,6 +121,8 @@ class HomeLocationStatusController(
     private var gpsFixExpiryRunnable: Runnable? = null
     private var lastGnssSignal = GnssSignalSnapshot()
     private var lastHomeGpsStatus = HomeGpsStatus.INACTIVE
+    private var lastAgpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
+    private var agpsNeedsRefresh = false
 
     internal val gnssQuality: GnssFixQuality? get() = lastGnssSignal.quality
 
@@ -166,7 +169,14 @@ class HomeLocationStatusController(
     @SuppressLint("MissingPermission")
     private fun inyectarAyudaAGpsSiArranqueFrio(manager: LocationManager, provider: String) {
         if (provider != LocationManager.GPS_PROVIDER) return
-        if (LauncherEventBus.health.value.lastGpsFixAtMs != 0L) return
+        val powerRevision = JancarMcuEventMonitor.state.value.powerRevision
+        val powerWokeSinceLastCheck = powerRevision != lastAgpsPowerRevision
+        if (LauncherEventBus.health.value.lastGpsFixAtMs != 0L &&
+            !agpsNeedsRefresh &&
+            !powerWokeSinceLastCheck
+        ) return
+        lastAgpsPowerRevision = powerRevision
+        agpsNeedsRefresh = false
         agpsJob?.cancel()
         val sendCommand = sendAgpsCommand
         agpsJob = gpsIoScope.launch {
@@ -365,10 +375,14 @@ class HomeLocationStatusController(
             gpsIoScope.launch { runCatching { release(manager, listener, callback) } }
         }
         publishGpsSpeed(null)
+        clearGnssSignal()
+        onFixExpired()
+    }
+
+    private fun clearGnssSignal() {
         updateGnssQuality(null)
         lastGnssSignal = GnssSignalSnapshot()
         updateGnssSignal(lastGnssSignal)
-        onFixExpired()
     }
 
     private fun publishHomeGpsStatus(status: HomeGpsStatus) {
@@ -383,6 +397,8 @@ class HomeLocationStatusController(
     }
 
     private fun onFreshLocationFix(sampledAtMs: Long) {
+        agpsNeedsRefresh = false
+        lastAgpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
         cancelGpsFixExpiry()
 
@@ -394,7 +410,9 @@ class HomeLocationStatusController(
     // Hoisted to avoid per-fix Runnable allocation; kept adjacent to onFreshLocationFix for source-contract stability.
     private val reusableGpsFixExpiryRunnable: Runnable = Runnable {
         gpsFixExpiryRunnable = null
+        agpsNeedsRefresh = true
         publishGpsSpeed(null)
+        clearGnssSignal()
         onFixExpired()
         if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
             publishHomeGpsStatus(HomeGpsStatus.STALE)

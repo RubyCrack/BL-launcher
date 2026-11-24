@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps.location
 
+import com.ruben.launcherruby.core.time.ClockSanity
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.acos
@@ -13,6 +14,7 @@ import kotlin.math.tan
 object SolarDaylightCalculator {
 
     fun isNight(latitude: Double, longitude: Double, nowMillis: Long = System.currentTimeMillis()): Boolean? {
+        if (ClockSanity.isImplausible(nowMillis)) return null
         if (latitude !in LATITUDE_MIN..LATITUDE_MAX || longitude !in LONGITUDE_MIN..LONGITUDE_MAX) return null
 
         val timeZone = TimeZone.getDefault()

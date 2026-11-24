@@ -131,16 +131,14 @@ internal class MapCameraController(
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
         schedule = uiHandler::post,
         deliver = { snapshot ->
-            if (!released.get()) {
-                procesarTickGpsEnMain(
-                    snapshot.lat,
-                    snapshot.lng,
-                    snapshot.tieneBearing,
-                    snapshot.bearingGps,
-                    snapshot.speedMps,
-                    snapshot.ahoraMs
-                )
-            }
+            procesarTickGpsEnMain(
+                snapshot.lat,
+                snapshot.lng,
+                snapshot.tieneBearing,
+                snapshot.bearingGps,
+                snapshot.speedMps,
+                snapshot.ahoraMs
+            )
         }
     )
 

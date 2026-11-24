@@ -30,10 +30,10 @@ object NavigationState {
     val state: StateFlow<State> = _state.asStateFlow()
 
     fun publish(state: State) {
-        if (_state.value != state) _state.value = state
+        _state.value = state
     }
 
     fun clear() {
-        if (_state.value.active) _state.value = State()
+        _state.value = State()
     }
 }

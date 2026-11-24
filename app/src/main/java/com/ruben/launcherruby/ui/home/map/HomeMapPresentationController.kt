@@ -173,15 +173,11 @@ class HomeMapPresentationController(
 
     fun initializeIfSafe(): Boolean {
         val host = activity ?: return false
-        if (detached || mapWorkCancelled ||
-            (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled) && !JancarMcuEventMonitor.state.value.powerAwake) ||
-            !HomeMapStartupGate.canInitialize(
-                firstFrameReached = firstFrameReached,
-                lifecycleStarted = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
-                finishing = host.isFinishing,
-                destroyed = host.isDestroyed,
-                alreadyInitialized = manager != null || !initializationPending,
-            )) return false
+        if (detached || mapWorkCancelled || !firstFrameReached || !initializationPending || manager != null ||
+            !host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+            host.isFinishing || host.isDestroyed ||
+            (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled) && !JancarMcuEventMonitor.state.value.powerAwake)
+        ) return false
         initializationPending = false
         if (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)) {
             MapDiagnostics.beginMapAttempt()

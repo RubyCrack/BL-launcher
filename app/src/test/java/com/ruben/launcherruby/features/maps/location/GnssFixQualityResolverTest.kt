@@ -83,4 +83,15 @@ class GnssFixQualityResolverTest {
             GnssFixQualityResolver.resolve(satellitesUsedInFix = -1, maxCn0DbHz = -1f)
         )
     }
+
+    @Test fun nonFiniteCn0NeverProducesLocked() {
+        assertEquals(
+            GnssFixQuality.WEAK,
+            GnssFixQualityResolver.resolve(satellitesUsedInFix = 8, maxCn0DbHz = Float.POSITIVE_INFINITY)
+        )
+        assertEquals(
+            GnssFixQuality.WEAK,
+            GnssFixQualityResolver.resolve(satellitesUsedInFix = 8, maxCn0DbHz = Float.NaN)
+        )
+    }
 }

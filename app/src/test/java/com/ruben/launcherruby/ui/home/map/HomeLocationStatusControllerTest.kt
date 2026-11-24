@@ -1,0 +1,198 @@
+package com.ruben.launcherruby.ui.home.map
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import android.os.SystemClock
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.features.maps.location.GnssFixQuality
+import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+class HomeLocationStatusControllerTest {
+
+    @Test
+    fun fixExpiryClearsGnssQualityAndLastGnssSignal() {
+        val context = RuntimeEnvironment.getApplication()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
+        val health = healthFlow()
+        val savedHealth = health.value
+        health.value = savedHealth.copy(lastGpsFixAtMs = 0L)
+        val qualities = mutableListOf<GnssFixQuality?>()
+        val signals = mutableListOf<GnssSignalSnapshot>()
+        val controller = HomeLocationStatusController(
+            context = context,
+            prefs = context.getSharedPreferences("loc-expiry-${UUID.randomUUID()}", Context.MODE_PRIVATE),
+            isActivityDestroyed = { false },
+            updateGpsSpeed = {},
+            updateMapPosition = {},
+            updateWeatherPosition = {},
+            updateGnssQuality = { qualities += it },
+            onFixExpired = {},
+            updateGnssSignal = { signals += it },
+            registerGnss = { _, _, _ -> false },
+            sendAgpsCommand = { _, _ -> }
+        )
+        try {
+            val listener = Class.forName("${HomeLocationStatusController::class.java.name}\$SafeLocationListener")
+                .getDeclaredConstructor(HomeLocationStatusController::class.java)
+                .apply { isAccessible = true }
+                .newInstance(controller) as LocationListener
+            HomeLocationStatusController::class.java.getDeclaredField("locationListener")
+                .apply { isAccessible = true }.set(controller, listener)
+            HomeLocationStatusController::class.java.getDeclaredField("lastGnssSignal")
+                .apply { isAccessible = true }
+                .set(controller, GnssSignalSnapshot(GnssFixQuality.LOCKED, satellitesUsedInFix = 8, maxCn0DbHz = 38f))
+
+            listener.onLocationChanged(Location(LocationManager.GPS_PROVIDER).apply {
+                latitude = 40.4
+                longitude = -3.7
+                accuracy = 5f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtime() * 1_000_000L
+            })
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
+
+            assertNull(controller.gnssQuality)
+            assertEquals(listOf<GnssFixQuality?>(null), qualities)
+            assertEquals(GnssSignalSnapshot(), signals.last())
+        } finally {
+            controller.detach()
+            health.value = savedHealth
+        }
+    }
+
+    @Test
+    fun agpsReinjectsAfterStrWakeAndAfterStaleExpiryWhileSuppressingSameSessionDuplicates() {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        shadowOf(locationManager).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
+
+        val health = healthFlow()
+        val savedHealth = health.value
+        health.value = savedHealth.copy(lastGpsFixAtMs = 0L)
+
+        val mcuState = mcuStateFlow()
+        val savedMcu = mcuState.value
+        mcuState.value = McuState(accActive = true, powerAwake = true, powerRevision = 1L)
+
+        val commands = CopyOnWriteArrayList<String>()
+        var injectionLatch = CountDownLatch(2)
+        val controller = HomeLocationStatusController(
+            context = context,
+            prefs = context.getSharedPreferences("loc-agps-${UUID.randomUUID()}", Context.MODE_PRIVATE),
+            isActivityDestroyed = { false },
+            updateGpsSpeed = {},
+            updateMapPosition = {},
+            updateWeatherPosition = {},
+            updateGnssQuality = {},
+            onFixExpired = {},
+            registerGnss = { _, _, _ -> false },
+            sendAgpsCommand = { _, cmd ->
+                commands += cmd
+                injectionLatch.countDown()
+            }
+        )
+        val agpsJobField = HomeLocationStatusController::class.java.getDeclaredField("agpsJob")
+            .apply { isAccessible = true }
+        val listenerField = HomeLocationStatusController::class.java.getDeclaredField("locationListener")
+            .apply { isAccessible = true }
+
+        try {
+            // 1. Cold start (lastGpsFixAtMs == 0L) injects A-GPS once.
+            controller.startGps()
+            assertTrue(injectionLatch.await(3, TimeUnit.SECONDS))
+            assertEquals(listOf("force_xtra_injection", "force_time_injection"), commands)
+
+            // 2. Receive a live fix and resume without sleep/expiry -> must NOT launch new injection.
+            val listener = listenerField.get(controller) as LocationListener
+            listener.onLocationChanged(Location(LocationManager.GPS_PROVIDER).apply {
+                latitude = 40.4
+                longitude = -3.7
+                accuracy = 5f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtime() * 1_000_000L
+            })
+            commands.clear()
+            controller.stopGpsForScreenStop()
+            val clearedJob = agpsJobField.get(controller)
+            controller.startGps()
+            assertSame(clearedJob, agpsJobField.get(controller))
+            assertEquals(emptyList<String>(), commands)
+
+            // 3. STR ACC_OFF -> ACC_ON increments powerRevision -> must re-inject on startGps.
+            mcuState.value = JancarMcuEventMonitor.reduceMcuIntent(
+                mcuState.value,
+                Intent("com.jancar.services.action.acc").putExtra("acc", 0)
+            ).state
+            mcuState.value = JancarMcuEventMonitor.reduceMcuIntent(
+                mcuState.value,
+                Intent("com.jancar.services.action.acc").putExtra("acc", 1)
+            ).state
+            injectionLatch = CountDownLatch(2)
+            controller.stopGpsForScreenStop()
+            controller.startGps()
+            assertTrue(injectionLatch.await(3, TimeUnit.SECONDS))
+            assertEquals(listOf("force_xtra_injection", "force_time_injection"), commands)
+
+            // 4. Fix expiry marks session stale -> next startGps re-injects.
+            commands.clear()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            val activeListener = listenerField.get(controller) as LocationListener
+            activeListener.onLocationChanged(Location(LocationManager.GPS_PROVIDER).apply {
+                latitude = 40.4
+                longitude = -3.7
+                accuracy = 5f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtime() * 1_000_000L
+            })
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
+            injectionLatch = CountDownLatch(2)
+            controller.stopGpsForScreenStop()
+            controller.startGps()
+            assertTrue(injectionLatch.await(3, TimeUnit.SECONDS))
+            assertEquals(listOf("force_xtra_injection", "force_time_injection"), commands)
+        } finally {
+            controller.detach()
+            health.value = savedHealth
+            mcuState.value = savedMcu
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun healthFlow(): MutableStateFlow<LauncherEventBus.HealthState> =
+        LauncherEventBus.javaClass.getDeclaredField("_health")
+            .apply { isAccessible = true }.get(LauncherEventBus) as MutableStateFlow<LauncherEventBus.HealthState>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mcuStateFlow(): MutableStateFlow<McuState> =
+        JancarMcuEventMonitor.javaClass.getDeclaredField("_state")
+            .apply { isAccessible = true }.get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+}
