@@ -94,7 +94,11 @@ class BlackBirdApplication : Application() {
         // Umbral bajado a 1800ms (antes 5000ms = paridad ANR): el congelado real visto en los logs
         // de campo fue de 2261ms y se colaba por debajo del umbral ANR sin dejar traza. 1800ms captura
         // esos parones sub-ANR (p.ej. el pico de carga del mapa) sin dispararse en jank normal.
-        MainThreadWatchdog.install(this, stallThresholdMs = 1800L)
+        MainThreadWatchdog.install(
+            this,
+            stallThresholdMs = 1800L,
+            isPowerAwake = { JancarMcuEventMonitor.state.value.powerAwake }
+        )
         // Persiste los análisis de LeakCanary en filesDir/LeakTraces para que "Exportar
         // diagnóstico" los incluya. Real solo en debug; en release es un stub no-op.
         com.ruben.launcherruby.core.diagnostics.LeakCanaryInstaller.install(this)

@@ -4,6 +4,7 @@ import com.google.android.gms.maps.model.LatLng
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkRegistry
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.dynamic.IObjectWrapper
 import java.lang.reflect.Proxy
@@ -651,6 +652,43 @@ class MapMarkerMotionControllerTest {
             h.animator.renderAt(0f, 5_000L)
             assertEquals(count, h.cameraFrames.size)
         }
+    }
+
+    @Test
+    fun warmThermalThrottlesFastPublicationIntervalToTwentyFps() {
+        var thermal = ThermalLevel.WARM
+        val animator = FakeMarkerAnimator()
+        val markers = mutableListOf<FakeMarkerHandle>()
+        val controller = MapMarkerMotionController(
+            markerFactory = MapMarkerFactory { destination, _ ->
+                FakeMarkerHandle().also { it.position = destination; markers += it }
+            },
+            positionController = positionController(),
+            shouldFollowCamera = { false },
+            onInitialPosition = { _, _ -> false },
+            onCameraFrame = { _, _, _ -> },
+            movingSpeedThresholdMps = 1.5f,
+            defaultAnimationDurationMs = 950L,
+            animatorFactory = MapMarkerAnimatorFactory { duration, onFrame ->
+                animator.duration = duration
+                animator.attach(onFrame)
+                animator
+            },
+            publicationIntervalMs = { 33L },
+            elapsedRealtimeMs = { animator.nowMs },
+            thermalLevel = { thermal }
+        )
+        controller.update(POSITION, 0f, MOVING_SPEED_MPS, 1_000L)
+        controller.update(LatLng(40.002, -3.0), 90f, MOVING_SPEED_MPS, 1_000L)
+        animator.renderAt(0.01f, 10L)
+        val afterFirst = markers.single().positionWrites
+        animator.renderAt(0.045f, 45L) // 35ms < 50ms WARM budget -> skipped
+        assertEquals(afterFirst, markers.single().positionWrites)
+        animator.renderAt(0.060f, 60L) // 50ms >= 50ms WARM budget -> published
+        assertEquals(afterFirst + 1, markers.single().positionWrites)
+        thermal = ThermalLevel.NORMAL
+        animator.renderAt(0.095f, 95L) // 35ms >= 33ms NORMAL budget -> published
+        assertEquals(afterFirst + 2, markers.single().positionWrites)
     }
 
     private class MotionHarness(work: MapWorkHandle? = null, gateCamera: Boolean = false) {

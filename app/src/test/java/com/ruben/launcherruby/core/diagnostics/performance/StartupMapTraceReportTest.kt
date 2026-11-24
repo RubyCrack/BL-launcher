@@ -168,6 +168,7 @@ class StartupMapTraceReportTest {
 
         val lines = StartupMapTraceReport.lines(trace.snapshot())
 
+        assertTrue(lines.contains("reportedSamples=128/128"))
         assertTrue(lines.size <= 160)
         assertFalse(lines.any { it.contains("thermal", ignoreCase = true) })
         assertFalse(lines.any { it.contains("/sys/") })

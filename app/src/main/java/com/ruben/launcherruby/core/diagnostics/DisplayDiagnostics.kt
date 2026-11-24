@@ -1,10 +1,12 @@
 package com.ruben.launcherruby.core.diagnostics
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.DisplayMetrics
-import android.view.WindowManager
+import android.view.Display
 import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -37,7 +39,7 @@ object DisplayDiagnostics {
         val drmModes: String?
     ) {
         val aspect: String
-            get() = if (realHeight > 0) String.format("%.3f", realWidth.toFloat() / realHeight) else "--"
+            get() = if (realHeight > 0) String.format(Locale.US, "%.3f", realWidth.toFloat() / realHeight) else "--"
 
         /** Píxeles no cuadrados (xdpi vs ydpi >5%) → estiramiento anamórfico probable. */
         val pixelesNoCuadrados: Boolean
@@ -48,12 +50,24 @@ object DisplayDiagnostics {
             get() = (realWidth * 0.42f).roundToInt()
     }
 
+    fun inspect(context: Context): DisplayInfo = inspect(
+        context = context,
+        fb0ModesFile = File("/sys/class/graphics/fb0/modes"),
+        fb0VirtualSizeFile = File("/sys/class/graphics/fb0/virtual_size"),
+        drmDir = File("/sys/class/drm")
+    )
+
     @Suppress("DEPRECATION")
-    fun inspect(context: Context): DisplayInfo {
+    internal fun inspect(
+        context: Context,
+        fb0ModesFile: File = File("/sys/class/graphics/fb0/modes"),
+        fb0VirtualSizeFile: File = File("/sys/class/graphics/fb0/virtual_size"),
+        drmDir: File = File("/sys/class/drm")
+    ): DisplayInfo {
         val metrics = DisplayMetrics()
         runCatching {
-            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            wm.defaultDisplay.getRealMetrics(metrics)
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            dm?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
         }
         return DisplayInfo(
             realWidth = metrics.widthPixels,
@@ -62,23 +76,23 @@ object DisplayDiagnostics {
             density = metrics.density,
             xdpi = metrics.xdpi,
             ydpi = metrics.ydpi,
-            fb0Modes = readSys("/sys/class/graphics/fb0/modes"),
-            fb0VirtualSize = readSys("/sys/class/graphics/fb0/virtual_size"),
-            drmModes = readFirstDrmModes()
+            fb0Modes = readSys(fb0ModesFile),
+            fb0VirtualSize = readSys(fb0VirtualSizeFile),
+            drmModes = readFirstDrmModes(drmDir)
         )
     }
 
-    private fun readSys(path: String): String? =
-        runCatching { File(path).readText().trim().replace("\n", " ") }
+    private fun readSys(file: File): String? =
+        runCatching { file.readText().trim().replace("\n", " ") }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
 
     /** Primer conector DRM con modos (panel embebido). Puede no existir/no ser legible. */
-    private fun readFirstDrmModes(): String? = runCatching {
-        File("/sys/class/drm").listFiles()
-            ?.firstOrNull { File(it, "modes").let { m -> m.exists() && m.readText().isNotBlank() } }
-            ?.let { "${it.name}: ${File(it, "modes").readText().trim().replace("\n", " ")}" }
-    }.getOrNull()
+    internal fun readFirstDrmModes(drmDir: File = File("/sys/class/drm")): String? =
+        runCatching { drmDir.listFiles() }.getOrNull()
+            ?.firstNotNullOfOrNull { connector ->
+                readSys(File(connector, "modes"))?.let { "${connector.name}: $it" }
+            }
 
     /** Build.MODEL/PRODUCT — a veces delata el panel real del fabricante. */
     fun buildTag(): String = "${Build.MANUFACTURER} ${Build.MODEL} (${Build.PRODUCT})"

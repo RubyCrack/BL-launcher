@@ -30,7 +30,7 @@ internal class HomeHmiSafetyController(
 
         thermalPolicy.reset()
         thermalLevel = ThermalLevel.NORMAL
-        ThermalWatchdogDiagnostics.latest = null
+        ThermalWatchdogDiagnostics.clear()
         LauncherEventBus.updateThermal(thermalLevel, null)
         updateThermalPerformance(thermalLevel, null, false)
     }
@@ -46,8 +46,9 @@ internal class HomeHmiSafetyController(
             currentPower.powerRevision != readPower.powerRevision
         ) return
         val tempC = reading?.temperatureC
-        ThermalWatchdogDiagnostics.latest = ThermalWatchdogDiagnostics.Reading(
-            tempC, reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
+        ThermalWatchdogDiagnostics.record(
+            tempC,
+            reading?.let { "${it.name ?: "unknown"}:${it.type ?: "unknown"}" },
             SystemClock.elapsedRealtime()
         )
         val previousLevel = thermalLevel

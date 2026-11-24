@@ -36,6 +36,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -572,7 +573,8 @@ object PerfProbe {
                 durationMs = durationMs,
                 refreshRateHz = sessionRefreshRateHz,
                 frameBudgetNanos = sessionFrameBudgetNanos,
-                frameDiagnostics = frameDiagnostics
+                frameDiagnostics = frameDiagnostics,
+                thermalLevel = LauncherEventBus.health.value.thermalLevel
             )
             StopPayload(snap, sampling, samplerToStop, durationMs)
         }
@@ -748,6 +750,11 @@ object PerfProbe {
                     TimeUnit.MILLISECONDS
                 )
             }
+        } catch (error: RejectedExecutionException) {
+            if (!executor.isShutdown && startupMapTrace.isCapturing()) {
+                startupMapTrace.recordSamplingFailure(SystemClock.elapsedRealtime(), error)
+            }
+            stopStartupMapSampler(executor)
         } catch (error: Exception) {
             startupMapTrace.recordSamplingFailure(SystemClock.elapsedRealtime(), error)
             stopStartupMapSampler(executor)
@@ -802,7 +809,7 @@ object PerfProbe {
         if (!active || samplingSession !== session) return
         val rt = Runtime.getRuntime()
         val health = LauncherEventBus.health.value
-        val watchdog = ThermalWatchdogDiagnostics.latest
+        val watchdog = ThermalWatchdogDiagnostics.current()
         val sensors = readThermalSensors()
         val graphics = DiagnosticGraphicsContext.capture(context)
         val cpuLine = session.cpuSampler.sampleLine(sensors.maxC)

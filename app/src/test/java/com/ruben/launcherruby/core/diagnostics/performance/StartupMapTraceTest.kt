@@ -164,6 +164,23 @@ class StartupMapTraceTest {
         assertFalse(trace.isCapturing())
     }
 
+    @Test
+    fun droppedSamplesDoNotMutatePssCadenceOrEarlyPhaseFallback() {
+        val trace = StartupMapTrace()
+        trace.recordPhase(StartupMapPhase.INFLATE_START, 1_000L)
+        trace.recordPhase(StartupMapPhase.MAP_VIEW_CREATE_START, 1_500L)
+        trace.recordSample(raw(atMs = 900L, pss = 5_000L))
+        assertEquals(StartupMapPhase.DEFERRED, trace.snapshot().samples.single().phase)
+
+        repeat(StartupMapTrace.MAX_SAMPLES - 1) { index ->
+            assertTrue(trace.recordSample(raw(atMs = 1_000L + index)))
+        }
+        assertFalse(trace.shouldReadPss(1_899L))
+        assertFalse(trace.recordSample(raw(atMs = 2_500L, pss = 9_999L)))
+        assertTrue(trace.shouldReadPss(2_500L))
+        assertEquals(1, trace.snapshot().droppedSamples)
+    }
+
     private fun raw(
         atMs: Long,
         pss: Long? = null,

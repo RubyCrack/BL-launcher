@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.views
 
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,6 +64,35 @@ class AnimatedGradientAnimationPolicyTest {
                 attachedToWindow = true,
                 windowVisible = false,
                 viewVisible = true
+            )
+        )
+    }
+
+    @Test
+    fun warmThermalThrottlesFastCanvasAndHotStopsAnimation() {
+        assertEquals(
+            50L,
+            AnimatedGradientAnimationPolicy.frameIntervalMs(
+                canvasMode = true,
+                canvasIntervalMs = 34L,
+                thermalLevel = ThermalLevel.WARM
+            )
+        )
+        assertEquals(
+            100L,
+            AnimatedGradientAnimationPolicy.frameIntervalMs(
+                canvasMode = false,
+                canvasIntervalMs = 34L,
+                thermalLevel = ThermalLevel.WARM
+            )
+        )
+        assertFalse(
+            AnimatedGradientAnimationPolicy.shouldAnimate(
+                animationDesired = true,
+                attachedToWindow = true,
+                windowVisible = true,
+                viewVisible = true,
+                thermalLevel = ThermalLevel.HOT
             )
         )
     }

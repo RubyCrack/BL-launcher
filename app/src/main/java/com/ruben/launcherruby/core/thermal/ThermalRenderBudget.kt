@@ -15,4 +15,7 @@ object ThermalRenderBudget {
         ThermalLevel.WARM -> WARM_FRAME_INTERVAL_MS
         ThermalLevel.HOT -> null
     }
+
+    fun intervalMs(level: ThermalLevel, minIntervalMs: Long): Long? =
+        intervalMs(level)?.coerceAtLeast(minIntervalMs)
 }

@@ -136,6 +136,10 @@ internal class StartupMapTrace {
     @Synchronized
     fun recordSample(raw: StartupMapRawSample): Boolean {
         if (!captureActive()) return false
+        if (samples.size >= MAX_SAMPLES) {
+            droppedSamples++
+            return false
+        }
         if (raw.pssReadAttempted) lastPssAttemptAtMs = raw.atMs
         val previous = previousRawSample
         val baseline = counterBaseline?.takeIf { it.atMs <= raw.atMs }
@@ -163,10 +167,6 @@ internal class StartupMapTrace {
         previousRawSample = raw
         counterBaseline = null
         if (raw.pssKb != null) previousPssKb = raw.pssKb
-        if (samples.size >= MAX_SAMPLES) {
-            droppedSamples++
-            return false
-        }
         samples += sample
         return true
     }
@@ -271,9 +271,9 @@ internal class StartupMapTrace {
         .filter { it.value <= atMs }
         .maxWithOrNull(compareBy<Map.Entry<StartupMapPhase, Long>> { it.value }.thenBy { it.key.ordinal })
         ?.key
-        ?: currentPhase
+        ?: StartupMapPhase.DEFERRED
 
-    private companion object {
+    internal companion object {
         const val FAST_SAMPLE_MS = 250L
         const val SLOW_SAMPLE_MS = 1_000L
         const val PSS_SAMPLE_MS = 1_000L
@@ -377,5 +377,5 @@ internal object StartupMapTraceReport {
     private fun String.reportName(): String = lowercase(Locale.US)
 
     private const val GROWTH_THRESHOLD_KB = 1_024L
-    private const val MAX_REPORT_SAMPLES = 100
+    private const val MAX_REPORT_SAMPLES = StartupMapTrace.MAX_SAMPLES
 }

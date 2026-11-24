@@ -5,6 +5,8 @@ import android.location.Location
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
+import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
@@ -139,7 +141,8 @@ internal class MapMarkerMotionController(
     private val publicationIntervalMs: () -> Long = { 50L },
     private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime,
     animatorFactory: MapMarkerAnimatorFactory = AndroidMapMarkerAnimatorFactory,
-    private val work: MapWorkHandle? = null
+    private val work: MapWorkHandle? = null,
+    private val thermalLevel: () -> ThermalLevel = { LauncherEventBus.health.value.thermalLevel }
 ) {
     private val frameResolver = MapMarkerFrameResolver(
         rotationThresholdDegrees = rotationThresholdDegrees,
@@ -166,7 +169,13 @@ internal class MapMarkerMotionController(
     private val animator = animatorFactory.create(
         defaultAnimationDurationMs,
         ::renderFrame
-    ).also { if (it is AndroidMapMarkerAnimator) it.frameIntervalMs = publicationIntervalMs }
+    ).also { if (it is AndroidMapMarkerAnimator) it.frameIntervalMs = ::effectivePublicationIntervalMs }
+
+    private fun effectivePublicationIntervalMs(): Long {
+        val base = publicationIntervalMs()
+        return ThermalRenderBudget.intervalMs(thermalLevel(), base)
+            ?: base.coerceAtLeast(ThermalRenderBudget.WARM_FRAME_INTERVAL_MS)
+    }
 
     fun pause() {
         if (paused) return
@@ -345,7 +354,7 @@ internal class MapMarkerMotionController(
         val animationsEnabled = animator.animationsEnabled
         val previousPublication = lastPublicationMs
         if (animationsEnabled && previousPublication != null &&
-            nowMs - previousPublication < publicationIntervalMs()
+            nowMs - previousPublication < effectivePublicationIntervalMs()
         ) return
 
         val currentMarker = marker ?: return

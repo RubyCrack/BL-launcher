@@ -13,7 +13,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
-import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
 import java.time.LocalDateTime
@@ -33,8 +33,7 @@ internal object PerformanceRuntimeReport {
         "glow_papa", "glow_ruben", "bg_album_glow", "custom_progress_bar", "perfil_borde"
     )
 
-    private val HUMAN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-    private val thermalTempPattern = Regex("/(-?\\d+)C")
+    private val HUMAN_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     class Mark(
         val name: String,
@@ -56,13 +55,14 @@ internal object PerformanceRuntimeReport {
         val marks: List<Mark>, val samples: List<Sample>, val dropped: Int, val cpuBase: Long, val decodes: List<Decode>,
         val lifeFrames: PerformanceFrameDiagnostics.Counts,
         val durationMs: Long, val refreshRateHz: Float, val frameBudgetNanos: Long,
-        val frameDiagnostics: PerformanceFrameDiagnostics.Snapshot
+        val frameDiagnostics: PerformanceFrameDiagnostics.Snapshot,
+        val thermalLevel: ThermalLevel = ThermalLevel.NORMAL
     )
 
     data class Sensors(val maxC: Int?, val maxSensor: String?, val zones: String)
     data class Sample(
         val elapsedMs: Long, val javaUsedKb: Long, val javaMaxKb: Long, val nativeKb: Long, val pssKb: Long,
-        val gcDelta: Long, val cpuJiffies: Long, val activity: String, val thermal: String, val thermalLevel: String,
+        val gcSinceStart: Long, val cpuJiffies: Long, val activity: String, val thermal: String, val thermalLevel: String,
         val decorativeFrameInterval: String, val homeSection: String, val watchdogEnabled: Boolean,
         val watchdogReading: ThermalWatchdogDiagnostics.Reading?, val watchdogAgeMs: Long?, val sensors: Sensors,
         val graphics: DiagnosticGraphicsSnapshot, val mapWork: MapWorkSnapshot, val threadCpu: String
@@ -83,14 +83,22 @@ internal object PerformanceRuntimeReport {
             nativePeak = maxOf(nativePeak, sample.nativeKb)
             pssMin = minOf(pssMin, sample.pssKb)
             pssMax = maxOf(pssMax, sample.pssKb)
-            gcPeak = maxOf(gcPeak, sample.gcDelta)
+            gcPeak = maxOf(gcPeak, sample.gcSinceStart)
         }
 
         fun reportLine(): String? = if (count == 0L) null else
-            "FULL_SUMMARY samples=$count javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak pssKb=$pssMin..$pssMax gc=$gcPeak"
+            "FULL_SUMMARY samples=$count javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak pssKb=$pssMin..$pssMax gcSinceStart=$gcPeak"
     }
+
+    private fun contextFields(s: Sample): String =
+        "activity=${s.activity} homeSection=${s.homeSection} watchdogEnabled=${s.watchdogEnabled} " +
+            "watchdogTempC=${s.watchdogReading?.temperatureC ?: "n/a"} " +
+            "watchdogSensor=${s.watchdogReading?.sensor ?: "n/a"} " +
+            "watchdogAgeMs=${s.watchdogAgeMs ?: "n/a"} " +
+            "maxZoneSensor=${s.sensors.maxSensor ?: "n/a"} zones=${s.sensors.zones}"
+
     fun journalLines(s: Sample): List<String> = buildList {
-        add("SAMPLE elapsedMs=${s.elapsedMs} javaUsedKb=${s.javaUsedKb} javaMaxKb=${s.javaMaxKb} nativeKb=${s.nativeKb} pssKb=${s.pssKb} gc=${s.gcDelta} cpuJ=${s.cpuJiffies} thermal=${s.thermal} level=${s.thermalLevel} fxMs=${s.decorativeFrameInterval} activity=${s.activity} homeSection=${s.homeSection} watchdogEnabled=${s.watchdogEnabled} watchdogTempC=${s.watchdogReading?.temperatureC ?: "n/a"} watchdogSensor=${s.watchdogReading?.sensor ?: "n/a"} watchdogAgeMs=${s.watchdogAgeMs ?: "n/a"} maxZoneSensor=${s.sensors.maxSensor ?: "n/a"} zones=${s.sensors.zones}")
+        add("SAMPLE elapsedMs=${s.elapsedMs} javaUsedKb=${s.javaUsedKb} javaMaxKb=${s.javaMaxKb} nativeKb=${s.nativeKb} pssKb=${s.pssKb} gcSinceStart=${s.gcSinceStart} cpuJ=${s.cpuJiffies} thermal=${s.thermal} level=${s.thermalLevel} fxMs=${s.decorativeFrameInterval} ${contextFields(s)}")
         add("sampleMs=${s.elapsedMs} ${s.threadCpu}")
         add("sampleMs=${s.elapsedMs} ${s.mapWork.reportLine()}")
         s.graphics.lines.forEach { add("sampleMs=${s.elapsedMs} ${it.replace('\n',' ').replace('\r',' ')}") }
@@ -112,27 +120,27 @@ internal object PerformanceRuntimeReport {
         val pssMin = samples.minOf { it.pssKb }
         val pssMax = samples.maxOf { it.pssKb }
         val pssDelta = samples.last().pssKb - samples.first().pssKb
-        val gcTotal = samples.maxOf { it.gcDelta }.coerceAtLeast(0L)
-        val temperatures = samples.mapNotNull { thermalTempPattern.find(it.thermal)?.groupValues?.get(1)?.toIntOrNull() }
+        val gcSinceStart = samples.maxOf { it.gcSinceStart }.coerceAtLeast(0L)
+        val temperatures = samples.mapNotNull { it.sensors.maxC }
         val thermalRange = if (temperatures.isEmpty()) "n/a" else "${temperatures.minOrNull()}..${temperatures.maxOrNull()}C"
         val thermalLevels = samples.map { it.thermalLevel }.distinct().joinToString("->")
         val cpuLast = samples.lastOrNull { it.cpuJiffies >= 0L }?.cpuJiffies
         val cpuTotal = if (cpuLast == null || cpuBase < 0L) "n/a" else (cpuLast - cpuBase).coerceAtLeast(0L)
-        appendLine("SUMMARY retainedPreview javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gc=$gcTotal cpuJ=$cpuTotal thermal=$thermalRange thermalLevels=$thermalLevels")
+        appendLine("SUMMARY retainedPreview javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gcSinceStart=$gcSinceStart cpuJ=$cpuTotal thermal=$thermalRange thermalLevels=$thermalLevels")
         appendLine("cpuJ = process CPU jiffies since previous retained sample (no system total on API 28, so not a %; n/a = unreadable).")
-        appendLine("t(ms) javaU javaMax native pss gc cpuJ thermal level fxMs activity")
+        appendLine("t(ms) javaU javaMax native pss gcSinceStart cpuJ thermal level fxMs activity")
         var previousCpu = cpuBase
         samples.forEach { sample ->
             val cpu = if (sample.cpuJiffies < 0L || previousCpu < 0L) "n/a" else (sample.cpuJiffies - previousCpu).coerceAtLeast(0L)
             if (sample.cpuJiffies >= 0L) previousCpu = sample.cpuJiffies
-            appendLine("${sample.elapsedMs} ${sample.javaUsedKb} ${sample.javaMaxKb} ${sample.nativeKb} ${sample.pssKb} ${sample.gcDelta} $cpu ${sample.thermal} ${sample.thermalLevel} fxMs=${sample.decorativeFrameInterval} activity=${sample.activity}")
+            appendLine("${sample.elapsedMs} ${sample.javaUsedKb} ${sample.javaMaxKb} ${sample.nativeKb} ${sample.pssKb} ${sample.gcSinceStart} $cpu ${sample.thermal} ${sample.thermalLevel} fxMs=${sample.decorativeFrameInterval} activity=${sample.activity}")
         }
         appendLine("=== RUNTIME CONTEXT / THERMAL WATCHDOG ===")
         samples.forEach { sample ->
             sample.graphics.lines.forEach { appendLine("sampleMs=${sample.elapsedMs} $it") }
             appendLine("sampleMs=${sample.elapsedMs} ${sample.mapWork.reportLine()}")
             appendLine("sampleMs=${sample.elapsedMs} ${sample.threadCpu}")
-            appendLine("sampleMs=${sample.elapsedMs} activity=${sample.activity} homeSection=${sample.homeSection} watchdogEnabled=${sample.watchdogEnabled} watchdogTempC=${sample.watchdogReading?.temperatureC ?: "n/a"} watchdogSensor=${sample.watchdogReading?.sensor ?: "n/a"} watchdogReadingAgeMs=${sample.watchdogAgeMs ?: "n/a"} maxZoneSensor=${sample.sensors.maxSensor ?: "n/a"} zones=${sample.sensors.zones}")
+            appendLine("sampleMs=${sample.elapsedMs} ${contextFields(sample)}")
         }
     }
 
@@ -150,7 +158,7 @@ internal object PerformanceRuntimeReport {
             appendLine("WARNING SESSION_TOO_SHORT minimumMs=60000")
         }
         appendDevice(context, s)
-        appendAnimation(context)
+        appendAnimation(context, s.thermalLevel)
         appendStartupTimeline(s.startupTimeline)
         appendStartupMapTrace(s.startupMapTrace)
         appendStartup(s)
@@ -198,9 +206,9 @@ internal object PerformanceRuntimeReport {
         }.getOrDefault("activeMode=unknown"))
     }
 
-    private fun StringBuilder.appendAnimation(context: Context) {
+    private fun StringBuilder.appendAnimation(context: Context, thermalLevel: ThermalLevel) {
         appendLine(); appendLine("=== ANIMATION ===")
-        appendLine("snapshotAt=export historicalGraphics=RUNTIME_SAMPLES")
+        appendLine("snapshotAt=stop historicalGraphics=RUNTIME_SAMPLES")
         val cr = context.contentResolver
         fun scale(key: String) =
             runCatching { Settings.Global.getFloat(cr, key) }.getOrNull()?.toString() ?: "?"
@@ -208,7 +216,6 @@ internal object PerformanceRuntimeReport {
         appendLine("window_anim_scale=${scale(Settings.Global.WINDOW_ANIMATION_SCALE)}")
         appendLine("transition_scale=${scale(Settings.Global.TRANSITION_ANIMATION_SCALE)}")
         appendLine("animatorsEnabled=${ValueAnimator.areAnimatorsEnabled()}")
-        val thermalLevel = LauncherEventBus.health.value.thermalLevel
         appendLine("thermalRenderLevel=$thermalLevel")
         appendLine("decorativeFrameIntervalMs=${ThermalRenderBudget.intervalMs(thermalLevel) ?: "off"}")
         appendLine("note: scale=0 makes every ValueAnimator/animate() snap instantly (no motion).")
@@ -254,7 +261,7 @@ internal object PerformanceRuntimeReport {
         }
         if (opaque == 0) return "EMPTY  <-- nothing drawn"
         val coverage = opaque * 100 / pixels.size
-        val avg = "#%02X%02X%02X".format(rSum / opaque, gSum / opaque, bSum / opaque)
+        val avg = "#%02X%02X%02X".format(Locale.US, rSum / opaque, gSum / opaque, bSum / opaque)
         return "OK   (cov=${coverage}% avg=$avg)"
     }
 
@@ -266,7 +273,7 @@ internal object PerformanceRuntimeReport {
         for (m in s.marks) {
             val ms = (m.nanos - base) / 1_000_000.0
             val delta = prev?.let { " [frames>16:${m.over16 - it.over16} >33:${m.over33 - it.over33}]" } ?: ""
-            appendLine("%-34s +%9.1f ms%s".format(m.name, ms, delta))
+            appendLine("%-34s +%9.1f ms%s".format(Locale.US, m.name, ms, delta))
             prev = m
         }
     }
@@ -292,7 +299,7 @@ internal object PerformanceRuntimeReport {
         if (s.decodes.isEmpty()) { appendLine("(none recorded)"); return }
         for (d in s.decodes) {
             val dims = if (d.w > 0) "${d.w}x${d.h}" else "?"
-            appendLine("%-24s %-10s %-8s %d ms".format(d.label, dims, d.fmt, d.ms))
+            appendLine("%-24s %-10s %-8s %d ms".format(Locale.US, d.label, dims, d.fmt, d.ms))
         }
     }
 
