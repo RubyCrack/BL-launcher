@@ -10,7 +10,6 @@ enum class DeferredClientStep(val reportName: String) {
 }
 
 class DeferredClientStartupController(
-    private val gate: DeferredStartupGate = DeferredStartupGate(),
     private val schedule: (Runnable, Long) -> Unit,
     private val execute: (DeferredClientStep) -> Unit,
     private val onMark: (DeferredClientStep, String) -> Unit,
@@ -28,8 +27,8 @@ class DeferredClientStartupController(
     private var generation = 0L
 
     fun start(): Boolean {
-        if (!gate.tryRelease()) return false
         val token = synchronized(lock) {
+            if (started) return false
             started = true
             if (!isPowerAwake()) {
                 paused = true

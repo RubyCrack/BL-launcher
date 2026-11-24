@@ -1,5 +1,35 @@
 package com.ruben.launcherruby.ui.home.startup
 
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
+
+internal enum class HomeSecondaryReleaseReason(val reportName: String) {
+    MAP_CONFIGURED("map_configured"),
+    MAP_UNAVAILABLE("map_unavailable"),
+    MAP_FAILED("map_failed"),
+    TIMEOUT("timeout");
+
+    companion object {
+        fun fromMapPhase(phase: StartupMapPhase): HomeSecondaryReleaseReason? = when (phase) {
+            StartupMapPhase.MAP_READY_CONFIGURED -> MAP_CONFIGURED
+            StartupMapPhase.UNAVAILABLE -> MAP_UNAVAILABLE
+            StartupMapPhase.FAILED -> MAP_FAILED
+            else -> null
+        }
+    }
+}
+
+internal enum class HomeStartupPresentationOwner {
+    SHELL,
+    ESSENTIALS,
+    DECORATIVE
+}
+
+internal enum class HomeThemeApplyReason {
+    COLD_SHELL,
+    COLD_DECORATIVE,
+    REGULAR
+}
+
 internal interface HomeStartupScheduler {
     fun postOnAnimation(runnable: Runnable, delayMs: Long = 0L)
     fun remove(runnable: Runnable)

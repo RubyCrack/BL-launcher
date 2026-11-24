@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.ui.home.startup
 
-import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
-
 import android.Manifest
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -10,6 +8,27 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
+
+internal enum class StartupPermissionResult {
+    GRANTED,
+    DENIED,
+    SKIPPED
+}
+
+internal class StartupPermissionFollowUpGate {
+    private var audioPermissionPromptAllowed = false
+
+    fun restoreFollowUpAllowed(allowed: Boolean) {
+        audioPermissionPromptAllowed = allowed
+    }
+
+    fun onPermissionResult(result: StartupPermissionResult) {
+        audioPermissionPromptAllowed = HomeStartupPermissionsController.allowsFollowUpPrompt(result)
+    }
+
+    fun canRequestAudioPermission(): Boolean = audioPermissionPromptAllowed
+}
 
 internal class HomeStartupPermissionsController(
     private val activity: AppCompatActivity,
@@ -39,6 +58,7 @@ internal class HomeStartupPermissionsController(
             prefs.edit {
                 putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
                 putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, true)
+                putBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, true)
             }
             return false
         }
@@ -50,10 +70,8 @@ internal class HomeStartupPermissionsController(
                     "micrófono para el visualizador reactivo y almacenamiento en Android antiguo para logs."
             )
             .setPositiveButton("CONTINUAR") { _, _ ->
-                prefs.edit {
-                    putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
-                    putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
-                }
+                // Persist prompted only after onRequestPermissionsResult so STR/LMK kills mid-dialog
+                // do not swallow onboarding permanently.
                 awaitingRuntimeResult = true
                 onPromptStateChanged()
                 activity.requestPermissions(missingPermissions.toTypedArray(), REQ_STARTUP_PERMISSIONS)
@@ -62,6 +80,7 @@ internal class HomeStartupPermissionsController(
                 prefs.edit {
                     putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
                     putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
+                    putBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, false)
                 }
                 onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
@@ -69,6 +88,7 @@ internal class HomeStartupPermissionsController(
                 prefs.edit {
                     putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
                     putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, false)
+                    putBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, false)
                 }
                 onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
             }
@@ -86,12 +106,11 @@ internal class HomeStartupPermissionsController(
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_STARTUP_PERMISSIONS) return false
         awaitingRuntimeResult = false
-        val result = StartupPermissionResultPolicy.fromGrantResults(grantResults)
+        val result = fromGrantResults(grantResults)
         prefs.edit {
-            putBoolean(
-                KEY_STARTUP_FOLLOW_UP_ALLOWED,
-                StartupPermissionResultPolicy.allowsFollowUpPrompt(result)
-            )
+            putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)
+            putBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, allowsFollowUpPrompt(result))
+            putBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, true)
         }
         onRuntimePermissionsHandled(result)
         onPromptStateChanged()
@@ -100,6 +119,9 @@ internal class HomeStartupPermissionsController(
 
     fun canContinueWithFollowUpPrompts(): Boolean =
         prefs.getBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, missingRuntimePermissions().isEmpty())
+
+    fun canPromptNotificationListener(): Boolean =
+        prefs.getBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, false)
 
     private fun missingRuntimePermissions(): List<String> = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -125,5 +147,16 @@ internal class HomeStartupPermissionsController(
         private const val REQ_STARTUP_PERMISSIONS = 1010
         private const val KEY_STARTUP_PERMISSIONS_PROMPTED = "startup_permissions_prompted_v1"
         private const val KEY_STARTUP_FOLLOW_UP_ALLOWED = "startup_follow_up_allowed_v1"
+        private const val KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED = "startup_notif_follow_up_allowed_v1"
+
+        fun fromGrantResults(grantResults: IntArray): StartupPermissionResult =
+            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+                StartupPermissionResult.GRANTED
+            } else {
+                StartupPermissionResult.DENIED
+            }
+
+        fun allowsFollowUpPrompt(result: StartupPermissionResult): Boolean =
+            result == StartupPermissionResult.GRANTED
     }
 }

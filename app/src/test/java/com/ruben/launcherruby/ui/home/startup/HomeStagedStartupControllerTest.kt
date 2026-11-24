@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.ui.home.startup
 
+import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -430,6 +432,23 @@ class HomeStagedStartupControllerTest {
             events
         )
         assertFalse(controller.isSettled)
+    }
+
+    @Test fun `only terminal map startup states release secondary work`() {
+        assertEquals(
+            HomeSecondaryReleaseReason.MAP_CONFIGURED,
+            HomeSecondaryReleaseReason.fromMapPhase(StartupMapPhase.MAP_READY_CONFIGURED)
+        )
+        assertEquals(
+            HomeSecondaryReleaseReason.MAP_UNAVAILABLE,
+            HomeSecondaryReleaseReason.fromMapPhase(StartupMapPhase.UNAVAILABLE)
+        )
+        assertEquals(
+            HomeSecondaryReleaseReason.MAP_FAILED,
+            HomeSecondaryReleaseReason.fromMapPhase(StartupMapPhase.FAILED)
+        )
+        assertNull(HomeSecondaryReleaseReason.fromMapPhase(StartupMapPhase.INFLATE_START))
+        assertNull(HomeSecondaryReleaseReason.fromMapPhase(StartupMapPhase.MAP_LOADED))
     }
 
     private fun controller(

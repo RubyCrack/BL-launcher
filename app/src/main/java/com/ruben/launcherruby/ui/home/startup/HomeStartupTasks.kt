@@ -138,11 +138,6 @@ internal class HomeStartupTasks(activity: HomeActivity) {
             ).also { stagesRef = it }
         }
 
-    private val startupOperationRunner = StartupOperationRunner { name, error ->
-        PerfProbe.mark("Home.startup.operation.failed:$name:${error.javaClass.simpleName}")
-        Log.e("HomeActivity", "Startup operation $name failed", error)
-    }
-
     fun stop() {
         if (stopped) return
         stopped = true
@@ -153,105 +148,115 @@ internal class HomeStartupTasks(activity: HomeActivity) {
         }
     }
 
-    fun publishStartupMapPhase(phase: StartupMapPhase, failureClass: String? = null) {
+    fun publishStartupMapPhase(phase: StartupMapPhase) {
         if (stopped) return
-        HomeStartupPhasePolicy.releaseReason(phase)?.let(stages::onMapSignal)
+        HomeSecondaryReleaseReason.fromMapPhase(phase)?.let(stages::onMapSignal)
     }
 
     private fun runStartupEssentials() {
-        startupOperationRunner.run("essentials.start_mark") { PerfProbe.mark("Home.startup.essentials.start") }
-        startupOperationRunner.run("essentials.presentation_owner") { activity.dashboardCoordinator.startupPresentationOwner = HomeStartupPresentationOwner.ESSENTIALS }
-        startupOperationRunner.run("essentials.deferred_bindings", activity.dashboardCoordinator::finishDeferredViewBindings)
-        startupOperationRunner.run("essentials.buttons", activity.dock::bind)
-        startupOperationRunner.run("essentials.clock") {
+        runOperation("essentials.start_mark") { PerfProbe.mark("Home.startup.essentials.start") }
+        runOperation("essentials.presentation_owner") { activity.dashboardCoordinator.startupPresentationOwner = HomeStartupPresentationOwner.ESSENTIALS }
+        runOperation("essentials.deferred_bindings", activity.dashboardCoordinator::finishDeferredViewBindings)
+        runOperation("essentials.buttons", activity.dock::bind)
+        runOperation("essentials.clock") {
             activity.periodicTasksController.startClock()
             activity.periodicTasksController.startThermalWatchdog()
         }
-        startupOperationRunner.run("essentials.observers", activity::observarFlujosDeDatos)
-        startupOperationRunner.run("essentials.telemetry", activity.telemetryCoordinator::registerTelemetry)
-        startupOperationRunner.run(essentialRuntimeOperations("essentials"))
-        startupOperationRunner.run("essentials.auto_resume_callback") {
+        runOperation("essentials.observers", activity::observarFlujosDeDatos)
+        runOperation("essentials.telemetry", activity.telemetryCoordinator::registerTelemetry)
+        runEssentialRuntimeOperations("essentials")
+        runOperation("essentials.auto_resume_callback") {
             activity.mediaCoordinator.bindManagerCallbacks()
         }
-        startupOperationRunner.run("essentials.health", activity.startupHealthController::scheduleCheck)
-        startupOperationRunner.run("essentials.milestone") { PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY) }
-        startupOperationRunner.run("essentials.end_mark") { PerfProbe.mark("Home.startup.essentials.end") }
+        runOperation("essentials.health", activity.startupHealthController::scheduleCheck)
+        runOperation("essentials.milestone") { PerfProbe.startupMilestone(StartupMilestone.HOME_ESSENTIALS_READY) }
+        runOperation("essentials.end_mark") { PerfProbe.mark("Home.startup.essentials.end") }
     }
 
     private fun runStartupSecondary(reason: HomeSecondaryReleaseReason) {
-        startupOperationRunner.run("secondary.start_mark") { PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}") }
-        startupOperationRunner.run("secondary.weather_request") {
+        runOperation("secondary.start_mark") { PerfProbe.mark("Home.startup.secondary.start:${reason.reportName}") }
+        runOperation("secondary.weather_request") {
             activity.viewModel.weatherManager.pedirConPrefs()
             activity.periodicTasksController.startWeather()
         }
-        startupOperationRunner.run("secondary.map_fusion", activity.telemetryCoordinator::startFusion)
-        startupOperationRunner.run("secondary.phone_card") { activity.dashboardCoordinator.phoneCardController.start(activity.homeScope) }
-        startupOperationRunner.run("secondary.deferred_clients") { (activity.application as BlackBirdApplication).startDeferredClientsAfterHomeFrame() }
-        startupOperationRunner.run("secondary.ota") {
+        runOperation("secondary.map_fusion", activity.telemetryCoordinator::startFusion)
+        runOperation("secondary.phone_card") { activity.dashboardCoordinator.phoneCardController.start(activity.homeScope) }
+        runOperation("secondary.deferred_clients") { (activity.application as BlackBirdApplication).startDeferredClientsAfterHomeFrame() }
+        runOperation("secondary.ota") {
             (activity.application as BlackBirdApplication).prepareUpdatesAfterHomeFrame()
         }
-        startupOperationRunner.run("secondary.milestone") { PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED) }
-        startupOperationRunner.run("secondary.end_mark") { PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}") }
+        runOperation("secondary.milestone") { PerfProbe.startupMilestone(StartupMilestone.SECONDARY_STARTUP_RELEASED) }
+        runOperation("secondary.end_mark") { PerfProbe.mark("Home.startup.secondary.end:${reason.reportName}") }
     }
 
     private fun runStartupPermissions() {
-        startupOperationRunner.run("permissions.flow") {
+        runOperation("permissions.flow") {
             if (!activity.startupPermissionsController.requestIfNeeded()) {
                 val allowed = activity.startupPermissionsController.canContinueWithFollowUpPrompts()
                 activity.startupPermissionFollowUpGate.restoreFollowUpAllowed(allowed)
-                if (allowed) activity.solicitarPermisoSiNecesario()
+                if (activity.startupPermissionsController.canPromptNotificationListener()) {
+                    activity.solicitarPermisoSiNecesario()
+                }
             }
         }
-        startupOperationRunner.run("permissions.milestone") { PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY) }
+        runOperation("permissions.milestone") { PerfProbe.startupMilestone(StartupMilestone.PERMISSION_FLOW_READY) }
     }
 
     private fun runStartupDecorative() {
-        startupOperationRunner.run("decorative.presentation_owner") { activity.dashboardCoordinator.startupPresentationOwner = HomeStartupPresentationOwner.DECORATIVE }
-        startupOperationRunner.run("decorative.thermal_motion", activity.telemetryCoordinator.thermalBudget::reaplicar)
-        startupOperationRunner.run("decorative.theme_motion") {
+        runOperation("decorative.presentation_owner") { activity.dashboardCoordinator.startupPresentationOwner = HomeStartupPresentationOwner.DECORATIVE }
+        runOperation("decorative.thermal_motion", activity.telemetryCoordinator.thermalBudget::reaplicar)
+        runOperation("decorative.theme_motion") {
             activity.dashboardCoordinator.themeMotionController.applyTheme(activity.prefsCache.uiTheme, reason = HomeThemeApplyReason.COLD_DECORATIVE)
         }
-        startupOperationRunner.run("decorative.album_art", activity.mediaCoordinator.albumArtController::reaplicarFondoMusicalActual)
-        startupOperationRunner.run("decorative.effects", activity.dashboardCoordinator::aplicarWowModeEfectos)
-        startupOperationRunner.run("decorative.needle_sweep") { if (!activity.dashboardCoordinator.performanceSafetyController.isActive) activity.dashboardCoordinator.needleSweepController.start() }
-        startupOperationRunner.run("decorative.leds") { activity.dashboardCoordinator.sincronizarLedsFisicos(null) }
-        startupOperationRunner.run("decorative.milestone") { PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY) }
+        runOperation("decorative.album_art", activity.mediaCoordinator.albumArtController::reaplicarFondoMusicalActual)
+        runOperation("decorative.effects", activity.dashboardCoordinator::aplicarWowModeEfectos)
+        runOperation("decorative.needle_sweep") { if (!activity.dashboardCoordinator.performanceSafetyController.isActive) activity.dashboardCoordinator.needleSweepController.start() }
+        runOperation("decorative.leds") { activity.dashboardCoordinator.sincronizarLedsFisicos(null) }
+        runOperation("decorative.milestone") { PerfProbe.startupMilestone(StartupMilestone.DECORATIVE_STARTUP_READY) }
     }
 
-    private fun startupOperation(
-        name: String,
-        action: () -> Unit
-    ) = StartupOperation(name, action)
+    private inline fun runOperation(name: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (error: Exception) {
+            try {
+                PerfProbe.mark("Home.startup.operation.failed:$name:${error.javaClass.simpleName}")
+                Log.e("HomeActivity", "Startup operation $name failed", error)
+            } catch (_: Exception) {
+                // Reporting must not prevent the remaining recoverable operations.
+            }
+        }
+    }
 
-    private fun essentialRuntimeOperations(prefix: String): List<StartupOperation> = listOf(
-        startupOperation("$prefix.functional_state", ::refreshFunctionalState),
-        startupOperation("$prefix.thermal_budget") {
+    private fun runEssentialRuntimeOperations(prefix: String) {
+        runOperation("$prefix.functional_state", ::refreshFunctionalState)
+        runOperation("$prefix.thermal_budget") {
             activity.telemetryCoordinator.thermalBudget.reaplicarSinMovimiento()
-        },
-        startupOperation("$prefix.music_start") { activity.dashboardCoordinator.musicManager.iniciar() },
-        startupOperation("$prefix.music_presentation") {
+        }
+        runOperation("$prefix.music_start") { activity.dashboardCoordinator.musicManager.iniciar() }
+        runOperation("$prefix.music_presentation") {
             activity.mediaCoordinator.onMusicStateChanged(activity.dashboardCoordinator.musicManager.state.value)
-        },
-        startupOperation("$prefix.music_foreground") {
+        }
+        runOperation("$prefix.music_foreground") {
             activity.dashboardCoordinator.musicManager.onHomeForegroundChanged(true)
-        },
-        startupOperation("$prefix.radar_runtime") { activity.telemetryCoordinator.ensureRadarRuntime() },
-        startupOperation("$prefix.gps") { activity.telemetryCoordinator.startSensors() },
-        startupOperation("$prefix.status_icons") { activity.telemetryCoordinator.updateStatusIcons() }
-    )
+        }
+        runOperation("$prefix.radar_runtime") { activity.telemetryCoordinator.ensureRadarRuntime() }
+        runOperation("$prefix.gps") { activity.telemetryCoordinator.startSensors() }
+        runOperation("$prefix.status_icons") { activity.telemetryCoordinator.updateStatusIcons() }
+    }
 
     private fun restoreStartupEssentialsState() {
-        startupOperationRunner.run("resume.essentials.auto_launch", activity.autoLaunchController::schedulePostStartup)
-        startupOperationRunner.run(essentialRuntimeOperations("resume.essentials"))
+        runOperation("resume.essentials.auto_launch", activity.autoLaunchController::schedulePostStartup)
+        runEssentialRuntimeOperations("resume.essentials")
     }
 
     private fun restoreStartupSecondaryState() {
-        startupOperationRunner.run("resume.secondary.weather_request") {
+        runOperation("resume.secondary.weather_request") {
             activity.viewModel.weatherManager.pedirConPrefs()
             activity.periodicTasksController.startWeather()
         }
-        startupOperationRunner.run("resume.secondary.map_fusion", activity.telemetryCoordinator::startFusion)
-        startupOperationRunner.run("resume.secondary.phone_card") { activity.dashboardCoordinator.phoneCardController.start(activity.homeScope) }
+        runOperation("resume.secondary.map_fusion", activity.telemetryCoordinator::startFusion)
+        runOperation("resume.secondary.phone_card") { activity.dashboardCoordinator.phoneCardController.start(activity.homeScope) }
     }
 
     private fun applyWarmResumeState() {

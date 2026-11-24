@@ -13,12 +13,12 @@ import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeCountdownControl
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.core.prefs.AutoReturnPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.startup.AutoLaunchBootGuard
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
-import com.ruben.launcherruby.features.music.policy.AutoResumeReturnPolicy
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
@@ -90,7 +90,7 @@ class HomeAutoLaunchController(
             val intent = Intent(appContext, AutoResumeOverlayService::class.java)
                 .putExtra(AutoResumeOverlayService.EXTRA_CALLBACK, receiver)
                 .putExtra(AutoResumeOverlayService.EXTRA_DURATION_MS,
-                    returnPlan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
+                    returnPlan?.let { AutoReturnPolicy.delayMs(it.returnMode) }
                         ?: AutoResumeCountdownController.DURATION_MS)
             runCatching { appContext.startService(intent) != null }.getOrElse { error ->
                 CanBusDiagnosticLogger.log("AUTO_RETURN_OVERLAY_FAILURE operation=start type=${error.javaClass.simpleName}")
@@ -175,7 +175,7 @@ class HomeAutoLaunchController(
                 elapsedMs = SystemClock::elapsedRealtime
             )
             val target = sequence.run(packages) { marcarLanzadoEnEsteArranque(plan.profile) }
-            val delayMs = AutoResumeReturnPolicy.delayMs(plan.returnMode)
+            val delayMs = AutoReturnPolicy.delayMs(plan.returnMode)
             if (target != null && delayMs != null && isCurrent(plan)) {
                 selectionTarget = target
                 returnPlan = plan
@@ -262,16 +262,16 @@ class HomeAutoLaunchController(
         if (returnPlan != null && (overlayReturnController.isActive || returnJob?.isActive == true)) return
         cancelPendingReturn()
         val plan = returnPlan
-        val startupDelayMs = plan?.let { AutoResumeReturnPolicy.delayMs(it.returnMode) }
+        val startupDelayMs = plan?.let { AutoReturnPolicy.delayMs(it.returnMode) }
         if (runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)) {
             val deadline = startupDelayMs?.let { SystemClock.elapsedRealtime() + it }
             overlayReturnController.start {
                 val remainingMs = deadline?.let { (it - SystemClock.elapsedRealtime()).coerceAtLeast(0L) }
-                    ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS
+                    ?: AutoReturnPolicy.RETURN_HOME_DELAY_MS
                 scheduleReturnAfterDelay(remainingMs, target, "auto_resume_overlay_unavailable", plan)
             }
         } else {
-            scheduleReturnAfterDelay(startupDelayMs ?: AutoResumeReturnPolicy.RETURN_HOME_DELAY_MS,
+            scheduleReturnAfterDelay(startupDelayMs ?: AutoReturnPolicy.RETURN_HOME_DELAY_MS,
                 target, "auto_resume_ready", plan)
         }
     }

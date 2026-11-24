@@ -1,6 +1,6 @@
 package com.ruben.launcherruby.ui.home.startup
 
-import com.ruben.launcherruby.features.music.policy.BackgroundMusicResumePolicy
+import android.os.SystemClock
 import kotlinx.coroutines.delay
 
 internal data class AutoLaunchTarget(
@@ -18,7 +18,7 @@ internal class StartupAppSequence(
     private val tryResumeInBackground: (String) -> Boolean,
     private val isPlaybackActive: (String) -> Boolean,
     private val openPackage: (String) -> Boolean,
-    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
     private val epochMs: () -> Long = System::currentTimeMillis,
     private val elapsedMs: () -> Long? = { null },
     private val wait: suspend (Long) -> Unit = { delay(it) }
@@ -37,14 +37,14 @@ internal class StartupAppSequence(
                 false -> return null
                 null -> return target
             }
-            nextLaunchAt = nowMs() + AutoLaunchTimingPolicy.BETWEEN_APPS_DELAY_MS
+            nextLaunchAt = nowMs() + BETWEEN_APPS_DELAY_MS
 
             if (isAlreadyPlaying(pkg)) {
                 onCompleted()
                 continue
             }
             if (tryResumeInBackground(pkg)) {
-                wait(BackgroundMusicResumePolicy.CONFIRM_DELAY_MS)
+                wait(AUTO_RESUME_CONFIRM_DELAY_MS)
                 if (!canRun()) return null
                 val stillAllowed = if (isHomeForeground()) true else target?.let { stillInApp(it) }
                 if (!canRun()) return null
@@ -66,5 +66,10 @@ internal class StartupAppSequence(
             }
         }
         return target
+    }
+
+    companion object {
+        const val BETWEEN_APPS_DELAY_MS = 12_000L
+        const val AUTO_RESUME_CONFIRM_DELAY_MS = 3_000L
     }
 }

@@ -111,7 +111,7 @@ class StartupAppSequenceTest {
         var completed = 0
         val sequence = StartupAppSequence(
             { true }, { true }, { true }, { false }, { false }, { false },
-            { opened += it; true }, wait = { waiting.complete(Unit); release.await() }
+            { opened += it; true }, nowMs = { 0L }, wait = { waiting.complete(Unit); release.await() }
         )
         val job = async { sequence.run(listOf("music", "maps")) { completed++ } }
         waiting.await()
@@ -121,5 +121,10 @@ class StartupAppSequenceTest {
         assertEquals(listOf("music"), opened)
         assertEquals(1, completed)
         assertTrue(job.isCancelled)
+    }
+
+    @Test fun slowHeadUnitTimingConstantsArePreserved() {
+        assertEquals(12_000L, StartupAppSequence.BETWEEN_APPS_DELAY_MS)
+        assertEquals(3_000L, StartupAppSequence.AUTO_RESUME_CONFIRM_DELAY_MS)
     }
 }
