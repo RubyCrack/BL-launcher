@@ -11,6 +11,7 @@ import android.os.SystemClock
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
+import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -41,42 +42,48 @@ internal class TelemetrySourceConnectionController(
 
     private val appContext = context.applicationContext
     private val listenerRef = WeakReference(listener)
-    private val gate = TelemetryConnectionGate()
+    private val generation = ConnectionGeneration()
     private val lock = Any()
+    @Volatile private var started = false
     private var activeReceiver: BroadcastReceiver? = null
     private var receiverThread: HandlerThread? = null
     private var receiverHandler: Handler? = null
     private var scope: CoroutineScope? = null
 
     val isStarted: Boolean
-        get() = gate.isStarted
+        get() = started
+
+    private fun isCurrent(token: Long): Boolean = started && generation.isCurrent(token)
 
     fun start(): Boolean = synchronized(lock) {
-        if (gate.isStarted) return@synchronized true
-        val generation = checkNotNull(gate.start())
+        if (started) return@synchronized true
+        val token = generation.next()
+        started = true
         ensureReceiverThread()
         val handler = checkNotNull(receiverHandler)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val value = intent ?: return
-                if (gate.accepts(generation)) listenerRef.get()?.onCarIntent(value)
+                if (isCurrent(token)) listenerRef.get()?.onCarIntent(value)
             }
         }
         try {
             registerReceiver(receiver, IntentFilter().apply { CAN_ACTIONS.forEach(::addAction) }, handler)
         } catch (error: Exception) {
-            gate.stop()
+            started = false
+            generation.invalidate()
             stopReceiverThread()
             throw error
         }
         activeReceiver = receiver
-        startJobs(generation)
+        startJobs(token)
         true
     }
 
     fun stop() = synchronized(lock) {
-        if (!gate.isStarted) return@synchronized
-        gate.stop()
+        if (!started) return@synchronized
+        started = false
+        generation.invalidate()
         activeReceiver?.let(::unregisterReceiver)
         activeReceiver = null
         scope?.cancel()
@@ -84,23 +91,23 @@ internal class TelemetrySourceConnectionController(
         stopReceiverThread()
     }
 
-    private fun startJobs(generation: Long) {
+    private fun startJobs(token: Long) {
         val connectionScope = CoroutineScope(DispatcherProvider.computation + SupervisorJob())
         scope = connectionScope
         connectionScope.launch {
             JancarCanBusClient.state.collectLatest { state ->
-                if (gate.accepts(generation)) listenerRef.get()?.onNativeCanState(state)
+                if (isCurrent(token)) listenerRef.get()?.onNativeCanState(state)
             }
         }
         connectionScope.launch {
             JancarCarServiceClient.state.collectLatest { state ->
-                if (gate.accepts(generation)) listenerRef.get()?.onCarServiceState(state)
+                if (isCurrent(token)) listenerRef.get()?.onCarServiceState(state)
             }
         }
         connectionScope.launch {
             while (isActive) {
                 delay(WATCHDOG_INTERVAL_MS)
-                if (gate.accepts(generation)) listenerRef.get()?.onWatchdogTick(SystemClock.elapsedRealtime())
+                if (isCurrent(token)) listenerRef.get()?.onWatchdogTick(SystemClock.elapsedRealtime())
             }
         }
     }

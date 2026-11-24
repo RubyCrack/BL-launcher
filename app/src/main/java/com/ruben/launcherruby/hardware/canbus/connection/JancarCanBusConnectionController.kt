@@ -12,7 +12,6 @@ import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -27,34 +26,22 @@ internal class JancarCanBusConnectionController(
     private val wakeContext: CoroutineContext = EmptyCoroutineContext,
     private val onBinderResumed: (IBinder, Long, Long) -> Unit = { _, _, _ -> }
 ) {
-    private val gate = JancarCanBusConnectionGate()
     private val binderLock = Any()
     private val generation = ConnectionGeneration()
     private var appContext: Context? = null
+    private var bound = false
+    private var restartReceiverRegistered = false
     private var binder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var binderGeneration = 0L
     @Volatile private var powerAwake = true
-    @Volatile private var reconnectJob: Job? = null
-    @Volatile private var pendingReconnectReason: String? = null
     private var wakeProbe: Job? = null
     @Volatile internal var powerRevision = 0L
         private set
-    private val reconnect: ServiceReconnectController = ServiceReconnectController(
-        schedule = { task, delayMs ->
-            val reason = pendingReconnectReason ?: "unknown"
-            pendingReconnectReason = null
-            onDiagnostic("RECONNECT_SCHEDULED reason=$reason delayMs=$delayMs")
-            reconnectJob?.cancel()
-            reconnectJob = scope.launch {
-                delay(delayMs)
-                task.run()
-            }
-        },
-        cancel = {
-            pendingReconnectReason = null
-            reconnectJob?.cancel()
-            reconnectJob = null
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(
+        scope = scope,
+        onScheduled = { delayMs, reason ->
+            onDiagnostic("RECONNECT_SCHEDULED reason=${reason ?: "unknown"} delayMs=$delayMs")
         },
         reconnect = { rebind() }
     )
@@ -117,7 +104,7 @@ internal class JancarCanBusConnectionController(
         }
     }
 
-    fun start(context: Context) {
+    fun start(context: Context): Unit = synchronized(binderLock) {
         val applicationContext = context.applicationContext
         appContext = applicationContext
         registerRestartReceiver(applicationContext)
@@ -173,9 +160,9 @@ internal class JancarCanBusConnectionController(
         true
     }
 
-    private fun registerRestartReceiver(context: Context) {
-        if (!gate.claimReceiverRegistration()) return
-        val registered = runCatching {
+    private fun registerRestartReceiver(context: Context): Unit = synchronized(binderLock) {
+        if (restartReceiverRegistered) return@synchronized
+        restartReceiverRegistered = runCatching {
             ContextCompat.registerReceiver(
                 context,
                 restartReceiver,
@@ -190,28 +177,27 @@ internal class JancarCanBusConnectionController(
                 "SERVICE_START_RECEIVER_ERROR ${error.javaClass.simpleName}:${error.message}"
             )
         }.getOrDefault(false)
-        gate.onReceiverRegistrationResult(registered)
     }
 
     private fun bind(context: Context): Unit = synchronized(binderLock) {
-        if (!powerAwake || !gate.claimBinding()) return@synchronized
-        val accepted = runCatching {
+        if (!powerAwake || bound) return@synchronized
+        bound = runCatching {
             val intent = Intent().setComponent(ComponentName(CAN_PACKAGE, CAN_SERVICE_CLASS))
             context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }.onFailure { error ->
             onDiagnostic("BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
-        gate.onBindResult(accepted)
-        onDiagnostic("BIND_REQUEST accepted=$accepted component=$CAN_PACKAGE/$CAN_SERVICE_CLASS")
-        onConnectionChanged(false, if (accepted) "binding_requested" else "bind_failed")
-        if (!accepted) scheduleReconnect("bind_failed")
+        onDiagnostic("BIND_REQUEST accepted=$bound component=$CAN_PACKAGE/$CAN_SERVICE_CLASS")
+        onConnectionChanged(false, if (bound) "binding_requested" else "bind_failed")
+        if (!bound) scheduleReconnect("bind_failed")
     }
 
     private fun rebind(): Unit = synchronized(binderLock) {
         if (!powerAwake) return@synchronized
         val context = appContext ?: return@synchronized
         reconnect.cancelPending()
-        if (gate.clearBinding()) runCatching { context.unbindService(connection) }
+        if (bound) runCatching { context.unbindService(connection) }
+        bound = false
         invalidateBinder()
         onConnectionChanged(false, "service_restart_rebind")
         bind(context)
@@ -263,8 +249,7 @@ internal class JancarCanBusConnectionController(
 
     private fun scheduleReconnect(reason: String): Unit = synchronized(binderLock) {
         if (!powerAwake) return@synchronized
-        pendingReconnectReason = reason
-        reconnect.schedule()
+        reconnect.schedule(reason)
     }
 
     private fun invalidateBinder() {

@@ -124,9 +124,7 @@ class CanBinderValidationTest {
     private fun nativeSession(binder: IBinder): Pair<Any, Long> {
         val controller = field(JancarCanBusClient, "connectionController")
         assumeTrue("Never replace an active or pending OEM binding", controller.javaClass.getDeclaredMethod("activeBinder").invoke(controller) == null &&
-            controller.javaClass.getDeclaredField("gate").apply { isAccessible = true }.get(controller).let { gate ->
-                gate.javaClass.getDeclaredField("bindingClaimed").apply { isAccessible = true }.get(gate) == false
-            })
+            !controller.javaClass.getDeclaredField("bound").apply { isAccessible = true }.getBoolean(controller))
         val generation = field(controller, "generation")
         val token = generation.javaClass.getDeclaredMethod("next").invoke(generation) as Long
         assertEquals(true, controller.javaClass.getDeclaredMethod("installBinder", IBinder::class.java, Long::class.javaPrimitiveType)

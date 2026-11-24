@@ -15,8 +15,8 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.policy.CanHealthRecoveryPolicy
 import com.ruben.launcherruby.hardware.canbus.state.CarTelemetryStateReducer
 import com.ruben.launcherruby.hardware.canbus.state.CanBroadcastTelemetryReducer
+import com.ruben.launcherruby.hardware.canbus.state.CanTelemetryExtras
 import com.ruben.launcherruby.hardware.canbus.state.IcarTelemetryReducer
-import com.ruben.launcherruby.hardware.canbus.state.IntentCanTelemetryExtras
 import com.ruben.launcherruby.hardware.canbus.state.NativeCanTelemetryReducer
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionResolution
@@ -610,5 +610,12 @@ class CarTelemetryManager(
         private const val NATIVE_CAN_RECOVERY_GRACE_MS = 15_000L
         private const val NATIVE_CAN_RECOVERY_INTERVAL_MS = 30_000L
         private const val NATIVE_CAN_RECOVERY_MAX_ATTEMPTS = 3
+    }
+
+    private class IntentCanTelemetryExtras(private val intent: Intent) : CanTelemetryExtras {
+        override fun contains(key: String): Boolean = intent.hasExtra(key)
+
+        @Suppress("DEPRECATION")
+        override fun value(key: String): Any? = runCatching { intent.extras?.get(key) }.getOrNull()
     }
 }

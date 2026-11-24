@@ -160,7 +160,7 @@ class JancarCarServicePowerLifecycleTest {
     private inner class Fixture(scope: CoroutineScope) : AutoCloseable {
         val context = mockk<Context>(relaxed = true)
         private val names = listOf("scope", "wakeDispatcher", "wakeProbe", "binder", "bound", "powerAwake", "powerRevision", "appContext", "pollJob",
-            "reconnectJob", "deathRecipient", "carCallback", "callbacksRegistered", "callbackRegistrationMask", "metadataBinder", "metadataReadAtMs")
+            "deathRecipient", "carCallback", "callbacksRegistered", "callbackRegistrationMask", "metadataBinder", "metadataReadAtMs")
         private val saved = names.associateWith { field(it).get(client) }
         @Suppress("UNCHECKED_CAST") private val state = field("_state").get(client) as MutableStateFlow<JancarCarServiceClient.CarServiceState>
         private val originalState = state.value
@@ -181,7 +181,7 @@ class JancarCarServicePowerLifecycleTest {
         fun connect(service: IBinder) = connection.onServiceConnected(mockk(relaxed = true), service)
         override fun close() {
             (field("pollJob").get(client) as? Job)?.cancel()
-            (field("reconnectJob").get(client) as? Job)?.cancel()
+            (field("reconnect").get(client) as com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController).connected()
             (field("wakeProbe").get(client) as? Job)?.cancel()
             names.forEach {
                 if (it == "scope" || it == "wakeDispatcher") setStatic(it, saved[it])

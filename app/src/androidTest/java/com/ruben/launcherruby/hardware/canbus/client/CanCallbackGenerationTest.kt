@@ -107,7 +107,7 @@ class CanCallbackGenerationTest {
         val client = JancarCanBusClient
         val controller = field(client, "connectionController")!!
         assumeTrue("Never replace an active or pending OEM binding", method(controller, "activeBinder").invoke(controller) == null &&
-            field(field(controller, "gate")!!, "bindingClaimed") == false)
+            field(controller, "bound") == false)
         val contextField = controller.javaClass.getDeclaredField("appContext").apply { isAccessible = true }
         val originalContext = contextField.get(controller)
         method(field(controller, "reconnect")!!, "cancelPending").invoke(field(controller, "reconnect"))

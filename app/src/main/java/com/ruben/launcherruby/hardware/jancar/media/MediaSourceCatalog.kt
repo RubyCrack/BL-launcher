@@ -10,7 +10,7 @@ package com.ruben.launcherruby.hardware.jancar.media
  * objeto entero y moría con ExceptionInInitializerError, aunque la función bajo
  * prueba fuese aritmética pura.
  *
- * Mismo patrón que SessionSelector / NotificationAccessPolicy / AutoResumeReturnPolicy:
+ * Mismo patrón que SessionSelector / NotificationAccessPolicy / AutoReturnPolicy:
  * la lógica pura se prueba en la JVM; el IPC se queda en el cliente.
  *
  * Valores verificados contra IMedia del OEM (transacción 7, getActiveMedia()).

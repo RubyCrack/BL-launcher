@@ -1,5 +1,9 @@
 package com.ruben.launcherruby.hardware.jancar.connection
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -92,4 +96,31 @@ class ServiceReconnectControllerTest {
         assertEquals(1, attempts)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun onScopePassesReasonCancelsPendingAndResetsOnConnected() = runTest {
+        val scheduled = mutableListOf<Pair<Long, String?>>()
+        var attempts = 0
+        val controller = ServiceReconnectController.onScope(
+            scope = backgroundScope,
+            onScheduled = { delayMs, reason -> scheduled += delayMs to reason },
+            reconnect = { attempts++ }
+        )
+
+        controller.schedule("bind_failed")
+        assertEquals(listOf(1_000L to "bind_failed"), scheduled)
+        controller.cancelPending()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(0, attempts)
+
+        controller.schedule("binder_died")
+        assertEquals(listOf(1_000L to "bind_failed", 2_000L to "binder_died"), scheduled)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(1, attempts)
+
+        controller.connected()
+        controller.schedule("reset")
+        assertEquals(1_000L to "reset", scheduled.last())
+    }
 }

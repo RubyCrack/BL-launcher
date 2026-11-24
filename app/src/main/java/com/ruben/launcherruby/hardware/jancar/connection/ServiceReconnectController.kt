@@ -2,19 +2,25 @@ package com.ruben.launcherruby.hardware.jancar.connection
 
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** One pending reconnect, at most five attempts per outage; a successful connection resets it. */
 internal class ServiceReconnectController(
     private val schedule: (Runnable, Long) -> Unit,
     private val cancel: (Runnable) -> Unit,
-    private val reconnect: () -> Unit
+    private val reconnect: () -> Unit,
+    private val onScheduled: (delayMs: Long, reason: String?) -> Unit = { _, _ -> }
 ) {
     private var enabled = true
     private var attempts = 0
     private var generation = 0L
     private var pending: Runnable? = null
 
-    @Synchronized fun schedule() {
+    @JvmOverloads
+    @Synchronized fun schedule(reason: String? = null) {
         if (!enabled || pending != null || attempts >= 5) return
         val delayMs = 1_000L shl attempts++
         val token = ++generation
@@ -26,6 +32,7 @@ internal class ServiceReconnectController(
             reconnect()
         }
         pending = task
+        onScheduled(delayMs, reason)
         schedule(task, delayMs)
     }
 
@@ -59,6 +66,29 @@ internal class ServiceReconnectController(
                 schedule = { task, delay -> handler.postDelayed(task, delay) },
                 cancel = { task -> handler.removeCallbacks(task) },
                 reconnect = reconnect
+            )
+        }
+
+        fun onScope(
+            scope: CoroutineScope,
+            onScheduled: (delayMs: Long, reason: String?) -> Unit = { _, _ -> },
+            reconnect: () -> Unit
+        ): ServiceReconnectController {
+            var job: Job? = null
+            return ServiceReconnectController(
+                schedule = { task, delayMs ->
+                    job?.cancel()
+                    job = scope.launch {
+                        delay(delayMs)
+                        task.run()
+                    }
+                },
+                cancel = {
+                    job?.cancel()
+                    job = null
+                },
+                reconnect = reconnect,
+                onScheduled = onScheduled
             )
         }
     }

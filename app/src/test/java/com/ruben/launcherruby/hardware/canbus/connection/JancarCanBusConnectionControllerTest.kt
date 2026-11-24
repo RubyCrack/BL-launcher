@@ -60,4 +60,28 @@ class JancarCanBusConnectionControllerTest {
         runCurrent()
         verify(exactly = 6) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
     }
+
+    @Test fun duplicateStartRegistersReceiverAndBindsOnceWhenAccepted() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every {
+            context.bindService(any(), any<ServiceConnection>(), any<Int>())
+        } returns true
+
+        val diagnostics = mutableListOf<String>()
+        val controller = JancarCanBusConnectionController(
+            scope = backgroundScope,
+            resolveCanBusBinder = { null },
+            onBinderReady = { _, _ -> },
+            onConnectionChanged = { _, _ -> },
+            onDiagnostic = diagnostics::add
+        )
+
+        controller.start(context)
+        controller.start(context)
+
+        verify(exactly = 1) { context.registerReceiver(any(), any(), isNull(), isNull(), any()) }
+        verify(exactly = 1) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
+        org.junit.Assert.assertEquals(1, diagnostics.count { it == "SERVICE_START_RECEIVER_REGISTERED" })
+    }
 }

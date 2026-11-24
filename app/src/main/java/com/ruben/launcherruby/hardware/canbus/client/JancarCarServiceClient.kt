@@ -83,8 +83,6 @@ object JancarCarServiceClient {
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
-    @Volatile private var reconnectJob: Job? = null
-    @Volatile private var pendingReconnectReason: String? = null
     private var wakeProbe: Job? = null
     @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
@@ -98,28 +96,17 @@ object JancarCarServiceClient {
     private enum class Signal { SPEED, RPM, STEERING, BATTERY, DOOR, LIGHT, HEADLIGHT, OUTSIDE_TEMP, ACC, REVERSE }
     private val pushedSignals = java.util.EnumSet.noneOf(Signal::class.java)
     private val generation = ConnectionGeneration()
-    private val reconnect: ServiceReconnectController = ServiceReconnectController(
-        schedule = { task, delayMs ->
-            val reason = pendingReconnectReason ?: "unknown"
-            pendingReconnectReason = null
+    private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(
+        scope = scope,
+        onScheduled = { delayMs, reason ->
             CanBusDiagnosticLogger.log(
-                "ICAR_RECONNECT_SCHEDULED reason=$reason delayMs=$delayMs"
+                "ICAR_RECONNECT_SCHEDULED reason=${reason ?: "unknown"} delayMs=$delayMs"
             )
-            reconnectJob?.cancel()
-            reconnectJob = scope.launch {
-                delay(delayMs)
-                task.run()
-            }
-        },
-        cancel = {
-            pendingReconnectReason = null
-            reconnectJob?.cancel()
-            reconnectJob = null
         },
         reconnect = {
-            val context = appContext ?: return@ServiceReconnectController
+            val context = appContext ?: return@onScope
             synchronized(bindingLock) {
-                if (!powerAwake) return@ServiceReconnectController
+                if (!powerAwake) return@onScope
                 if (bound) runCatching { context.unbindService(connection) }
                 bound = false
                 invalidateBinder()
@@ -347,8 +334,7 @@ object JancarCarServiceClient {
 
     private fun scheduleReconnect(reason: String): Unit = synchronized(bindingLock) {
         if (!powerAwake) return@synchronized
-        pendingReconnectReason = reason
-        reconnect.schedule()
+        reconnect.schedule(reason)
     }
 
     fun captureSnapshot() {
