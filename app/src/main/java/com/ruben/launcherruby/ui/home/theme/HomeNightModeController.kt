@@ -1,7 +1,9 @@
 package com.ruben.launcherruby.ui.home.theme
 
-import com.ruben.launcherruby.core.theme.NightModePolicy
 import android.location.Location
+import android.os.SystemClock
+import com.ruben.launcherruby.core.theme.NightModePolicy
+import com.ruben.launcherruby.core.time.ClockSanity
 import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
 
 /** Headlights/DRL are independent of the launcher's selected night mode. */
@@ -11,8 +13,14 @@ class HomeNightModeController(
     private val nightEndHour: () -> Int,
     private val applyMapNight: (Boolean) -> Unit,
     private val applyModeAlpha: (Float) -> Unit,
-    private val solarNight: (Location) -> Boolean? = {
-        SolarDaylightCalculator.isNight(it.latitude, it.longitude)
+    private val solarNight: (Location) -> Boolean? = { location ->
+        val nowMillis = resolveSolarNightMillis(
+            locationTimeMs = location.time,
+            locationElapsedNanos = location.elapsedRealtimeNanos,
+            systemNowMs = System.currentTimeMillis(),
+            elapsedNowMs = SystemClock.elapsedRealtime()
+        )
+        SolarDaylightCalculator.isNight(location.latitude, location.longitude, nowMillis)
     },
     private val distanceTo: (Location, Location) -> Float = { current, previous ->
         current.distanceTo(previous)
@@ -71,7 +79,25 @@ class HomeNightModeController(
         lastLocation = null
     }
 
-    private companion object {
+    internal companion object {
         const val LOCATION_REFRESH_DISTANCE_M = 10_000f
+
+        fun resolveSolarNightMillis(
+            locationTimeMs: Long,
+            locationElapsedNanos: Long,
+            systemNowMs: Long,
+            elapsedNowMs: Long
+        ): Long {
+            if (!ClockSanity.isImplausible(systemNowMs) || ClockSanity.isImplausible(locationTimeMs)) {
+                return systemNowMs
+            }
+            val fixElapsedMs = locationElapsedNanos / 1_000_000L
+            val deltaMs = if (locationElapsedNanos > 0L && elapsedNowMs >= fixElapsedMs) {
+                elapsedNowMs - fixElapsedMs
+            } else {
+                0L
+            }
+            return locationTimeMs + deltaMs
+        }
     }
 }

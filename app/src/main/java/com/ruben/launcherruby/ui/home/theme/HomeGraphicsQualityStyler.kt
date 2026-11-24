@@ -192,7 +192,9 @@ internal object HomeGraphicsQualityStyler {
             }
         )
         // Keep the capped music palette opaque, including over custom wallpaper.
-        root.findViewById<View>(R.id.musicAnimatedBackground)?.alpha = 1f
+        val musicAnimatedBackground = root.findViewById<View>(R.id.musicAnimatedBackground)?.apply {
+            alpha = 1f
+        }
         root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
             if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
         styleCardRim(
@@ -201,9 +203,13 @@ internal object HomeGraphicsQualityStyler {
         )
         root.findViewById<MaterialCardView>(R.id.musicWidget)?.let { card ->
             styleCardRim(card, enhanced)
+            val opaqueAnimatedBackdrop = musicAnimatedBackground?.visibility == View.VISIBLE
             card.setCardBackgroundColor(
-                if (enhanced) ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.04f)
-                else ContextCompat.getColor(root.context, R.color.classic_card)
+                when {
+                    opaqueAnimatedBackdrop -> Color.TRANSPARENT
+                    enhanced -> ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.04f)
+                    else -> ContextCompat.getColor(root.context, R.color.classic_card)
+                }
             )
         }
         styleCardSurface(root.findViewById(R.id.phoneWidget), enhanced, accentColor)

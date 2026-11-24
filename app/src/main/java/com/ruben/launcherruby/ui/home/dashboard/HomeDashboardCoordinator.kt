@@ -27,8 +27,6 @@ import com.ruben.launcherruby.ui.home.theme.AndroidHomeThemeMotionPort
 import com.ruben.launcherruby.ui.home.theme.HomeThemeMotionController
 import com.ruben.launcherruby.ui.home.theme.HomeTransitionMotionPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationOwner
-import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
-import com.ruben.launcherruby.ui.home.startup.HomeShellPresentationController
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.core.thermal.ThermalLevel
@@ -189,25 +187,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal var startupPresentationOwner = HomeStartupPresentationOwner.SHELL
 
-    internal var shellPresentationControllerRef: HomeShellPresentationController? = null
-
-    internal val shellPresentationController: HomeShellPresentationController
-        get() = shellPresentationControllerRef ?: run {
-            HomeShellPresentationController(
-                refreshPreferences = prefsCache::refresh,
-                rebuildAccentViews = { accentViews = buildAccentViews() },
-                applyStaticTheme = {
-                    themeMotionController.applyTheme(
-                        theme = prefsCache.uiTheme,
-                        applyMotion = false,
-                        reason = HomeThemeApplyReason.COLD_SHELL
-                    )
-                },
-                applyStaticProfile = ::applyStaticProfileState
-            )
-
-        }.also { shellPresentationControllerRef = it }
-
     internal var cacheUltimoReloj:     String? = null
 
     internal val perfDashboard get() = activeDashboard as? HomePerformanceDashboardController
@@ -354,10 +333,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal var accentViews: List<View> = emptyList()
 
     internal fun isStartupMotionAllowed(): Boolean =
-        !detached && !destructionPrepared && HomeStartupPresentationPolicy.allowsMotion(startupPresentationOwner)
+        !detached && !destructionPrepared && startupPresentationOwner == HomeStartupPresentationOwner.DECORATIVE
 
     internal fun applyShellPresentation() {
-        shellPresentationController.apply()
+        prefsCache.refresh()
+        accentViews = buildAccentViews()
+        themeMotionController.applyTheme(
+            theme = prefsCache.uiTheme,
+            applyMotion = false,
+            reason = HomeThemeApplyReason.COLD_SHELL
+        )
+        applyStaticProfileState()
     }
 
     internal fun applyGraphicsQualityPresentation(allowEntryFeedback: Boolean) {
@@ -819,7 +805,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         phoneCardControllerRef = null
         needleSweepControllerRef = null
         themeMotionControllerRef = null
-        shellPresentationControllerRef = null
         graphicsQualityAtLastResume = null
         hasResumedGraphicsPresentation = false
         artworkDominantColor = null

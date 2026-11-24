@@ -8,7 +8,6 @@ import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.music.MusicBackgroundStylePolicy
 import com.ruben.launcherruby.ui.home.dashboard.HomeClassicDashboardController
-import com.ruben.launcherruby.ui.home.startup.HomeStartupPresentationPolicy
 import com.ruben.launcherruby.ui.home.startup.HomeThemeApplyReason
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
@@ -220,7 +219,7 @@ internal class AndroidHomeThemeMotionPort(
             profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND),
             LauncherBackgrounds.wallpaperKey(profilePrefs), coldShell, accentViews()
         )
-        if (HomeStartupPresentationPolicy.shouldRenderWallpaper(reason)) {
+        if (!coldShell) {
             LauncherBackgrounds.renderWallpaper(
                 scope,
                 views.backgroundGradient,

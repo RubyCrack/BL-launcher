@@ -3,7 +3,10 @@ package com.ruben.launcherruby.ui.home.theme
 import com.ruben.launcherruby.ui.home.JavapBytecode
 
 import android.location.Location
+import com.ruben.launcherruby.core.time.ClockSanity
+import com.ruben.launcherruby.features.maps.location.SolarDaylightCalculator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -196,6 +199,53 @@ class HomeNightModeControllerTest {
         assertEquals(0, hourReads)
         assertEquals(0, startReads)
         assertEquals(0, endReads)
+    }
+
+    @Test
+    fun solarNightTimestampUsesSystemClockWhenPlausibleAndFallsBackToGpsTimeWithElapsedDelta() {
+        val validSystemMs = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 86_400_000L
+        val validGpsMs = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 12 * 3_600_000L
+        val implausible2018Ms = 1_528_027_200_000L
+
+        assertEquals(
+            validSystemMs,
+            HomeNightModeController.resolveSolarNightMillis(
+                locationTimeMs = validGpsMs,
+                locationElapsedNanos = 5_000_000_000L,
+                systemNowMs = validSystemMs,
+                elapsedNowMs = 15_000L
+            )
+        )
+
+        assertEquals(
+            validGpsMs + 10_000L,
+            HomeNightModeController.resolveSolarNightMillis(
+                locationTimeMs = validGpsMs,
+                locationElapsedNanos = 5_000_000_000L,
+                systemNowMs = implausible2018Ms,
+                elapsedNowMs = 15_000L
+            )
+        )
+
+        // Robolectric/JVM safety: zero elapsedRealtimeNanos must not add uptime onto location.time.
+        assertEquals(
+            validGpsMs,
+            HomeNightModeController.resolveSolarNightMillis(
+                locationTimeMs = validGpsMs,
+                locationElapsedNanos = 0L,
+                systemNowMs = implausible2018Ms,
+                elapsedNowMs = 500_000L
+            )
+        )
+
+        // If both clocks are implausible, SolarDaylightCalculator returns null and schedule wins.
+        val resolvedBothBad = HomeNightModeController.resolveSolarNightMillis(
+            locationTimeMs = implausible2018Ms,
+            locationElapsedNanos = 5_000_000_000L,
+            systemNowMs = 0L,
+            elapsedNowMs = 15_000L
+        )
+        assertNull(SolarDaylightCalculator.isNight(40.4168, -3.7038, resolvedBothBad))
     }
 
     private fun controller(

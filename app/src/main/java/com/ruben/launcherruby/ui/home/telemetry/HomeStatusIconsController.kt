@@ -9,7 +9,6 @@ import android.location.LocationManager
 import android.os.SystemClock
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.toColorInt
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -19,8 +18,6 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
-import com.ruben.launcherruby.features.maps.location.GpsIndicatorPolicy
-import com.ruben.launcherruby.features.maps.location.GpsIndicatorState
 import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionResolver
 import com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState
 import kotlinx.coroutines.Job
@@ -97,8 +94,11 @@ internal class HomeStatusIconsController(
                             PackageManager.PERMISSION_GRANTED
                         if (generation != statusIconGeneration) return@withContext null
                         val providerEnabled = (needsCruise || permitted) && runCatching {
-                            (context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)
-                                ?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+                            val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                            locationManager != null && (
+                                locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                                    locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                                )
                         }.getOrDefault(false)
                         val gpsColor = if (needsGps) resolveGpsColor(providerEnabled && permitted, quality) else null
                         if (generation != statusIconGeneration) return@withContext null
@@ -144,30 +144,44 @@ internal class HomeStatusIconsController(
         updateStatusIcons()
     }
 
-    private fun resolveGpsColor(providerEnabled: Boolean, quality: GnssFixQuality?): Int {
-        val gpsEnabledByUser = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        val lastFixAtMs = LauncherEventBus.health.value.lastGpsFixAtMs
-        return when (GpsIndicatorPolicy.resolve(
-            enabledByUser = gpsEnabledByUser,
+    private fun resolveGpsColor(providerEnabled: Boolean, quality: GnssFixQuality?): Int =
+        resolveGpsColor(
+            enabledByUser = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true),
             providerEnabled = providerEnabled,
-            lastFixAtMs = lastFixAtMs,
+            lastFixAtMs = LauncherEventBus.health.value.lastGpsFixAtMs,
             nowMs = SystemClock.elapsedRealtime(),
             recentWindowMs = GpsFixAdmissionGate.MAX_FIX_AGE_MS,
             quality = quality
-        )) {
-            GpsIndicatorState.DISABLED -> STATUS_DISABLED_COLOR
-            GpsIndicatorState.WAITING -> GPS_WAITING_FIX_COLOR
-            GpsIndicatorState.WEAK -> GPS_WEAK_COLOR
-            GpsIndicatorState.LOCKED -> GPS_RECENT_FIX_COLOR
-        }
-    }
+        )
 
-    private companion object {
+    internal companion object {
         const val STATUS_ICONS_REFRESH_MS = 3_000L
-        val STATUS_DISABLED_COLOR = "#555555".toColorInt()
-        val BLUETOOTH_CONNECTED_COLOR = "#2196F3".toColorInt()
-        val GPS_RECENT_FIX_COLOR = "#4CAF50".toColorInt()
-        val GPS_WEAK_COLOR = "#FF9800".toColorInt()
-        val GPS_WAITING_FIX_COLOR = "#FFC107".toColorInt()
+        const val STATUS_DISABLED_COLOR = 0xFF555555.toInt()
+        const val BLUETOOTH_CONNECTED_COLOR = 0xFF2196F3.toInt()
+        const val GPS_RECENT_FIX_COLOR = 0xFF4CAF50.toInt()
+        const val GPS_WEAK_COLOR = 0xFFFF9800.toInt()
+        const val GPS_WAITING_FIX_COLOR = 0xFFFFC107.toInt()
+
+        fun resolveGpsColor(
+            enabledByUser: Boolean,
+            providerEnabled: Boolean,
+            lastFixAtMs: Long,
+            nowMs: Long,
+            recentWindowMs: Long = GpsFixAdmissionGate.MAX_FIX_AGE_MS,
+            quality: GnssFixQuality?
+        ): Int {
+            if (!enabledByUser || !providerEnabled) return STATUS_DISABLED_COLOR
+
+            val ageMs = nowMs - lastFixAtMs
+            if (lastFixAtMs <= 0L || ageMs !in 0L..recentWindowMs) {
+                return GPS_WAITING_FIX_COLOR
+            }
+
+            return when (quality) {
+                GnssFixQuality.WEAK -> GPS_WEAK_COLOR
+                GnssFixQuality.SEARCHING -> GPS_WAITING_FIX_COLOR
+                GnssFixQuality.LOCKED, null -> GPS_RECENT_FIX_COLOR
+            }
+        }
     }
 }

@@ -346,7 +346,6 @@
                 android:id="@+id/phoneWidget"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_classic_card"
                 android:visibility="gone"
                 tools:visibility="gone">
                 <com.ruben.launcherruby.ui.views.AnimatedGradientView

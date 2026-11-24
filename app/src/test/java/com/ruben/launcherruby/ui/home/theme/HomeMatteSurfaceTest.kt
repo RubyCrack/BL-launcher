@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.home.theme
 
 import android.app.Application
+import android.graphics.Color
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -32,6 +33,9 @@ class HomeMatteSurfaceTest {
                 if (quality == "enhanced") {
                     assertEquals((context.resources.displayMetrics.density + 0.5f).toInt(), card.strokeWidth)
                     assertEquals(0x30FFFFFF, card.strokeColor)
+                }
+                if (dashboard == "card") {
+                    assertEquals(Color.TRANSPARENT, card.cardBackgroundColor.defaultColor)
                 }
             }
         }
