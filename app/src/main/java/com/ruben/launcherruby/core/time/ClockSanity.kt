@@ -25,20 +25,28 @@ object ClockSanity {
      */
     const val MIN_PLAUSIBLE_EPOCH_MS = 1_735_689_600_000L
 
+    /** 2036-01-01T00:00:00Z. Reloj por encima indica RTC corrupto en el futuro (inclusivo). */
+    const val MAX_PLAUSIBLE_EPOCH_MS = 2_082_758_400_000L
+
     /** Un salto real (2018) son millones de segundos; una corrección NTP, decenas. */
     const val DEFAULT_TOLERANCE_MS = 60_000L
 
     /** Par (reloj de pared, reloj monotónico) tomados en el mismo instante. */
     data class Baseline(val wallMs: Long, val elapsedMs: Long)
 
-    fun isImplausible(wallMs: Long): Boolean = wallMs < MIN_PLAUSIBLE_EPOCH_MS
+    fun isImplausible(wallMs: Long): Boolean =
+        wallMs < MIN_PLAUSIBLE_EPOCH_MS || wallMs > MAX_PLAUSIBLE_EPOCH_MS
 
     /**
      * Cuánto se ha desviado el reloj de pared respecto a lo que predice el reloj
      * monotónico desde [baseline]. Negativo = el reloj ha retrocedido.
      */
-    fun driftMs(baseline: Baseline, nowWallMs: Long, nowElapsedMs: Long): Long =
-        nowWallMs - (baseline.wallMs + (nowElapsedMs - baseline.elapsedMs))
+    fun driftMs(baseline: Baseline, nowWallMs: Long, nowElapsedMs: Long): Long {
+        require(nowElapsedMs >= baseline.elapsedMs) {
+            "Monotonic clock went backwards: now=$nowElapsedMs < baseline=${baseline.elapsedMs}"
+        }
+        return nowWallMs - (baseline.wallMs + (nowElapsedMs - baseline.elapsedMs))
+    }
 
     fun isJump(driftMs: Long, toleranceMs: Long = DEFAULT_TOLERANCE_MS): Boolean =
         abs(driftMs) > toleranceMs

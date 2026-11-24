@@ -28,9 +28,17 @@ class ClockSanityTest {
     }
 
     @Test
-    fun `el suelo de plausibilidad es inclusivo`() {
+    fun `el suelo y el techo de plausibilidad son inclusivos`() {
         assertFalse(ClockSanity.isImplausible(ClockSanity.MIN_PLAUSIBLE_EPOCH_MS))
         assertTrue(ClockSanity.isImplausible(ClockSanity.MIN_PLAUSIBLE_EPOCH_MS - 1))
+        assertFalse(ClockSanity.isImplausible(ClockSanity.MAX_PLAUSIBLE_EPOCH_MS))
+        assertTrue(ClockSanity.isImplausible(ClockSanity.MAX_PLAUSIBLE_EPOCH_MS + 1))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `driftMs rechaza reloj monotonico en retroceso`() {
+        val base = ClockSanity.Baseline(wallMs = WALL_2026, elapsedMs = 10_000L)
+        ClockSanity.driftMs(base, nowWallMs = WALL_2026, nowElapsedMs = 9_999L)
     }
 
     @Test

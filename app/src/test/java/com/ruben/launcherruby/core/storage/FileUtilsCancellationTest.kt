@@ -84,4 +84,36 @@ class FileUtilsCancellationTest {
             folder.deleteRecursively()
         }
     }
+
+    @Test fun rejectsPathTraversalAndOversizedStreams() = runBlocking {
+        val target = RuntimeEnvironment.getApplication()
+        val directory = File(target.cacheDir, "bounds-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : ContextWrapper(target) { override fun getFilesDir() = directory }
+        try {
+            val validSrc = File(directory, "src.bin").apply { writeBytes(ByteArray(128) { 7 }) }
+            val existing = File(directory, "keep.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+            for (badName in listOf("", " ", ".", "..", "../escape.jpg", "sub/file.jpg", "sub\\file.jpg")) {
+                assertNull("Must reject $badName", FileUtils.guardarImagenLocal(context, Uri.fromFile(validSrc), badName))
+            }
+
+            val hugeUri = Uri.parse("content://bounds-audit/huge")
+            val limitPlusOne = FileUtils.MAX_IMPORT_BYTES + 1L
+            shadowOf(context.contentResolver).registerInputStream(hugeUri, object : InputStream() {
+                private var remaining = limitPlusOne
+                override fun read(): Int = if (remaining-- > 0) 1 else -1
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (remaining <= 0L) return -1
+                    val n = minOf(len.toLong(), remaining).toInt()
+                    remaining -= n
+                    return n
+                }
+            })
+            assertNull(FileUtils.guardarImagenLocal(context, hugeUri, "keep.jpg"))
+            assertArrayEquals(byteArrayOf(1, 2, 3), existing.readBytes())
+            assertFalse(directory.listFiles()!!.any { it.extension == "tmp" })
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }

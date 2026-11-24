@@ -5,7 +5,6 @@ import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.View
 import android.widget.ImageView
@@ -133,9 +132,7 @@ class SettingsImageController(
                     path = FileUtils.guardarImagenLocal(context.applicationContext, uri, uniqueName)
                         ?: throw IOException("No se pudo copiar la imagen")
                     withContext(artworkDispatcher) {
-                        val validation = ImageDecode.decodeForDisplay(path!!, 128)
-                            ?: throw IOException("Imagen no válida")
-                        validation.recycle()
+                        if (!ImageDecode.isValidImage(path!!)) throw IOException("Imagen no válida")
                         prepared = LauncherBackgrounds.prepareForFramebuffer(context.applicationContext, path!!)
                     }
                     currentCoroutineContext().ensureActive()
@@ -222,19 +219,9 @@ class SettingsImageController(
         var decoded: Bitmap? = null
         try {
             withContext(artworkDispatcher) {
-                if (!File(path).isFile) return@withContext
-                decoded = runCatching {
-                    val options = BitmapFactory.Options().apply {
-                        inJustDecodeBounds = true
-                        BitmapFactory.decodeFile(path, this)
-                        inSampleSize = maxOf(1, maxOf(outWidth, outHeight) / BITMAP_MAX_DIM)
-                        inJustDecodeBounds = false
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                    }
-                    ImageDecode.aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, options))
-                }.onFailure { e ->
-                    android.util.Log.e("Settings", "Error decodificando imagen: ${e.message}")
-                }.getOrNull()
+                if (File(path).isFile) {
+                    decoded = ImageDecode.decodeForDisplay(path, BITMAP_MAX_DIM, Bitmap.Config.RGB_565)
+                }
             }
             return decoded.also { decoded = null }
         } finally {

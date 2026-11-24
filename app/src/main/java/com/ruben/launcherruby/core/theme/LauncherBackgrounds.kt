@@ -10,10 +10,12 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.widget.ImageView
+import androidx.annotation.MainThread
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.storage.FileUtils
 import com.ruben.launcherruby.ui.common.image.ImageDecode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -22,16 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.util.WeakHashMap
-
-/** Main-thread request identities; keys must not keep destroyed views alive. */
-internal class WallpaperRequestGate {
-    private val generations = WeakHashMap<Any, Long>()
-    fun begin(target: Any): Long = ((generations[target] ?: 0L) + 1L).also {
-        generations[target] = it
-    }
-    fun isCurrent(target: Any, generation: Long): Boolean = generations[target] == generation
-}
 
 /**
  * Render del wallpaper personalizado del perfil activo.
@@ -64,9 +56,8 @@ object LauncherBackgrounds {
     private data class Request(val sources: Sources, val cacheGeneration: Long, val job: Job)
 
     // Main owns the cache; displayed bitmaps remain valid in other Activities until the GC releases them.
-    private var cachedWallpaper: WallpaperCache? = null
-    private var cacheGeneration = 0L
-    private val wallpaperRequests = WallpaperRequestGate()
+    @Volatile private var cachedWallpaper: WallpaperCache? = null
+    @Volatile private var cacheGeneration = 0L
 
     private fun sources(prefs: ProfilePrefsManager): Sources? {
         val prepared = prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH)?.takeIf(String::isNotBlank)
@@ -75,15 +66,18 @@ object LauncherBackgrounds {
     }
 
     /** Uses only preference/cache state; filesystem validation belongs to renderWallpaper's IO work. */
+    @MainThread
     fun isWallpaperActive(profilePrefs: ProfilePrefsManager): Boolean {
         val configured = sources(profilePrefs) ?: return false
         val cached = cachedWallpaper?.takeIf { it.sources == configured } ?: return true
         return cached.bitmap?.isRecycled == false
     }
 
+    @MainThread
     internal fun wallpaperKey(profilePrefs: ProfilePrefsManager): String? =
         sources(profilePrefs)?.let { "$it|$cacheGeneration" }
 
+    @MainThread
     fun renderCachedWallpaper(target: ImageView?, profilePrefs: ProfilePrefsManager): Boolean {
         val img = target ?: return false
         val configured = sources(profilePrefs) ?: return false
@@ -93,11 +87,13 @@ object LauncherBackgrounds {
         return true
     }
 
+    @MainThread
     fun invalidateWallpaperCache() {
         cacheGeneration++
         cachedWallpaper = null
     }
 
+    @MainThread
     fun renderWallpaper(
         scope: CoroutineScope,
         target: ImageView?,
@@ -111,7 +107,6 @@ object LauncherBackgrounds {
         if (previous != null && previous.sources == configured &&
             previous.cacheGeneration == cacheGeneration && previous.job.isActive) return
         previous?.job?.cancel()
-        val generation = wallpaperRequests.begin(img)
         if (configured == null) {
             img.setTag(R.id.wallpaper_request, null)
             renderDefault(img, profilePrefs)
@@ -126,7 +121,7 @@ object LauncherBackgrounds {
             var published = false
             try {
                 withContext(DispatcherProvider.artwork) { loaded = loadWallpaper(configured, cached) }
-                if (!wallpaperRequests.isCurrent(img, generation) || !alive() ||
+                if (img.getTag(R.id.wallpaper_request) !== request || !alive() ||
                     requestedCacheGeneration != cacheGeneration || sources(profilePrefs) != configured) return@launch
                 val result = checkNotNull(loaded)
                 cachedWallpaper = WallpaperCache(configured, result.files, result.bitmap)
@@ -159,7 +154,7 @@ object LauncherBackgrounds {
         }
         for (file in files) {
             val bitmap = if (file.prepared) decodePrepared(file.path, Bitmap.Config.ARGB_8888)
-                else decodeSampled(file.path)
+                else ImageDecode.decodeForDisplay(file.path, MAX_DIM_PX, Bitmap.Config.RGB_565)
             if (bitmap != null) {
                 if (sourceFile(file.path, file.prepared) == file) return LoadedWallpaper(files, bitmap, owned = true)
                 bitmap.recycle()
@@ -168,12 +163,15 @@ object LauncherBackgrounds {
         return LoadedWallpaper(files, null, owned = false)
     }
 
+    @MainThread
     private fun renderDefault(img: ImageView, prefs: ProfilePrefsManager) {
+        img.scaleType = ImageView.ScaleType.FIT_XY
         ThemeManager.applyTheme(prefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), null, img)
     }
 
     /** Pinta [bmp] en [img] con CENTER_CROP y el scrim oscuro. SRC_ATOP con negro translúcido
      *  sobre una foto opaca = oscurecido uniforme. */
+    @MainThread
     private fun aplicarWallpaper(img: ImageView, bmp: Bitmap) {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         img.setImageBitmap(bmp)
@@ -185,15 +183,6 @@ object LauncherBackgrounds {
         BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
             inPreferredConfig = config
         })
-    }.getOrNull()
-
-    private fun decodeSampled(path: String): Bitmap? = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        ImageDecode.aplicarOrientacionExif(path, BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
-            inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / MAX_DIM_PX)
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }))
     }.getOrNull()
 
     /**
@@ -257,7 +246,8 @@ object LauncherBackgrounds {
                 output.fd.sync()
                 success
             }
-            if (WallpaperGeometry.isEncodedOutputValid(compressed, tmp.length()) && tmp.renameTo(dst)) {
+            if (WallpaperGeometry.isEncodedOutputValid(compressed, tmp.length()) &&
+                FileUtils.promoteTempFile(tmp, dst) != null) {
                 dst.absolutePath
             } else {
                 if (!tmp.delete() && tmp.exists()) {

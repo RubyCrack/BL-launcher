@@ -1,39 +1,70 @@
 package com.ruben.launcherruby.core.net
 
+import okhttp3.OkHttpClient
+import java.net.Socket
 import java.security.cert.CertificateException
+import java.security.cert.CertificateExpiredException
 import java.security.cert.CertificateNotYetValidException
 import java.security.cert.X509Certificate
+import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * El AC8257 pone el reloj en 2018 al primer fix GPS. Con esa fecha TODO
- * certificado es "not yet valid", así que el radar deja de funcionar durante
- * el resto del trayecto. Estas pruebas fijan cuándo se puede ignorar la
- * ventana de validez y, sobre todo, cuándo NO.
+ * Pruebas de contrato para [ClockTolerantTrustManager] y [withClockTolerantTls].
  */
 class ClockTolerantTrustManagerTest {
 
-    private class DelegadoFalso(val fallo: CertificateException? = null) : X509TrustManager {
+    private class DelegadoFalso(val fallo: CertificateException? = null) : X509ExtendedTrustManager() {
         var vecesServidor = 0
+        var vecesServidorSocket = 0
+        var vecesServidorEngine = 0
+        var vecesServidorHost = 0
         var vecesCliente = 0
+        var vecesClienteSocket = 0
+        var vecesClienteEngine = 0
+
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             vecesServidor++
             fallo?.let { throw it }
         }
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?, socket: Socket?) {
+            vecesServidorSocket++
+            fallo?.let { throw it }
+        }
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?, engine: SSLEngine?) {
+            vecesServidorEngine++
+            fallo?.let { throw it }
+        }
+        @Suppress("unused")
+        fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?, host: String?): List<X509Certificate> {
+            vecesServidorHost++
+            fallo?.let { throw it }
+            return chain?.toList().orEmpty()
+        }
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             vecesCliente++
+        }
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?, socket: Socket?) {
+            vecesClienteSocket++
+        }
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?, engine: SSLEngine?) {
+            vecesClienteEngine++
         }
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
 
-    private class ValidadorFalso(val fallo: CertificateException? = null) : CertificateChainValidator {
+    private class ValidadorFalso(val fallo: CertificateException? = null) {
         var veces = 0
-        override fun validateIgnoringValidityWindow(chain: Array<out X509Certificate>, authType: String) {
+        val fn: (Array<out X509Certificate>, String) -> Unit = { _, _ ->
             veces++
             fallo?.let { throw it }
         }
@@ -41,9 +72,10 @@ class ClockTolerantTrustManagerTest {
 
     private fun tm(
         delegado: X509TrustManager,
-        validador: CertificateChainValidator,
-        relojSano: Boolean
-    ) = ClockTolerantTrustManager(delegado, validador, clockIsSane = { relojSano })
+        validador: ValidadorFalso,
+        relojSano: Boolean,
+        onBypass: () -> Unit = {}
+    ) = ClockTolerantTrustManager(delegado, validador.fn, clockIsSane = { relojSano }, onDateBypass = onBypass)
 
     private val cadena = emptyArray<X509Certificate>()
 
@@ -117,9 +149,8 @@ class ClockTolerantTrustManagerTest {
         var avisos = 0
         val delegado = DelegadoFalso(CertificateException("chain", CertificateNotYetValidException()))
 
-        ClockTolerantTrustManager(
-            delegado, ValidadorFalso(), clockIsSane = { false }, onDateBypass = { avisos++ }
-        ).checkServerTrusted(cadena, "RSA")
+        tm(delegado, ValidadorFalso(), relojSano = false) { avisos++ }
+            .checkServerTrusted(cadena, "RSA")
 
         assertEquals(1, avisos)
     }
@@ -131,11 +162,10 @@ class ClockTolerantTrustManagerTest {
         val validador = ValidadorFalso(fallo = CertificateException("firma invalida"))
 
         try {
-            ClockTolerantTrustManager(
-                delegado, validador, clockIsSane = { false }, onDateBypass = { avisos++ }
-            ).checkServerTrusted(cadena, "RSA")
+            tm(delegado, validador, relojSano = false) { avisos++ }
+                .checkServerTrusted(cadena, "RSA")
             fail("debía propagar")
-        } catch (e: CertificateException) {
+        } catch (_: CertificateException) {
             // esperado
         }
         assertEquals("no hubo bypass: la cadena se rechazó", 0, avisos)
@@ -144,21 +174,65 @@ class ClockTolerantTrustManagerTest {
     @Test
     fun `no se avisa de bypass cuando el delegado acepta`() {
         var avisos = 0
-        ClockTolerantTrustManager(
-            DelegadoFalso(), ValidadorFalso(), clockIsSane = { true }, onDateBypass = { avisos++ }
-        ).checkServerTrusted(cadena, "RSA")
+        tm(DelegadoFalso(), ValidadorFalso(), relojSano = true) { avisos++ }
+            .checkServerTrusted(cadena, "RSA")
 
         assertEquals(0, avisos)
     }
 
     @Test
-    fun `checkClientTrusted y getAcceptedIssuers delegan siempre`() {
-        val delegado = DelegadoFalso()
-        val sujeto = tm(delegado, ValidadorFalso(), relojSano = false)
+    fun `sobrecargas de X509ExtendedTrustManager y 3-arg host delegan y aplican respaldo`() {
+        val delegado = DelegadoFalso(CertificateException("chain", CertificateNotYetValidException()))
+        val validador = ValidadorFalso()
+        val sujeto = tm(delegado, validador, relojSano = false)
+        val trustManager: javax.net.ssl.X509TrustManager = sujeto
+
+        assertTrue(trustManager is X509ExtendedTrustManager)
+        sujeto.checkServerTrusted(cadena, "RSA", null as Socket?)
+        sujeto.checkServerTrusted(cadena, "RSA", null as SSLEngine?)
+        val cleaned = sujeto.checkServerTrusted(cadena, "RSA", "overpass-api.de")
+        assertTrue(cleaned.isEmpty())
+
+        assertEquals(1, delegado.vecesServidorSocket)
+        assertEquals(1, delegado.vecesServidorEngine)
+        assertEquals(1, delegado.vecesServidorHost)
+        assertEquals(3, validador.veces)
 
         sujeto.checkClientTrusted(cadena, "RSA")
-
+        sujeto.checkClientTrusted(cadena, "RSA", null as Socket?)
+        sujeto.checkClientTrusted(cadena, "RSA", null as SSLEngine?)
         assertEquals(1, delegado.vecesCliente)
+        assertEquals(1, delegado.vecesClienteSocket)
+        assertEquals(1, delegado.vecesClienteEngine)
         assertTrue(sujeto.acceptedIssuers.isEmpty())
+    }
+
+    @Test
+    fun `isDateOnly detecta fecha anidada y corta cadenas ciclicas`() {
+        assertTrue(ClockTolerantTrustManager.isDateOnly(CertificateNotYetValidException()))
+        assertTrue(ClockTolerantTrustManager.isDateOnly(CertificateExpiredException()))
+
+        val nested = SSLHandshakeException("handshake").apply {
+            initCause(CertificateException("Chain", CertificateNotYetValidException("notBefore")))
+        }
+        assertTrue(ClockTolerantTrustManager.isDateOnly(nested))
+
+        val untrusted = SSLHandshakeException("handshake").apply {
+            initCause(CertificateException("Trust anchor not found"))
+        }
+        assertFalse(ClockTolerantTrustManager.isDateOnly(untrusted))
+        assertFalse(ClockTolerantTrustManager.isDateOnly(null))
+
+        val a = CertificateException("a")
+        val b = CertificateException("b", a)
+        a.initCause(b)
+        assertFalse(ClockTolerantTrustManager.isDateOnly(a))
+    }
+
+    @Test
+    fun `withClockTolerantTls configura OkHttpClient con ClockTolerantTrustManager`() {
+        val client = OkHttpClient.Builder().withClockTolerantTls().build()
+        assertNotNull(client.sslSocketFactory)
+        assertTrue(client.x509TrustManager is ClockTolerantTrustManager)
     }
 }
