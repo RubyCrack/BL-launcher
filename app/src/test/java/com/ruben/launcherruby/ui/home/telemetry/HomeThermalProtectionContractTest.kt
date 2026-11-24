@@ -55,10 +55,8 @@ class HomeThermalProtectionContractTest {
         assertTrue(phoneController.contains("thermalLevelProvider: () -> ThermalLevel"))
         assertTrue(phoneController.contains("motionSuppressedBySpeedProvider: () -> Boolean"))
         assertTrue(phoneController.contains("fun onMotionPolicyChanged()"))
-        assertTrue(phoneController.contains("HomePhoneBackgroundMotionPolicy.shouldAnimate("))
-        assertTrue(phoneController.contains(
-            "motionSuppressedBySpeed = motionSuppressedBySpeedProvider()"
-        ))
+        assertTrue(phoneController.contains("thermalLevelProvider() != ThermalLevel.HOT"))
+        assertTrue(phoneController.contains("!motionSuppressedBySpeedProvider()"))
         assertTrue(kotlinBlock(homeActivity, "internal fun aplicarEstadoMarchaAtras(")
             .contains("phoneCardController.onMotionPolicyChanged()"))
         assertTrue(kotlinBlock(

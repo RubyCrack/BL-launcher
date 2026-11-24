@@ -106,6 +106,7 @@ class HomePhoneCardController(
         generation++
         activeGeneration = null
         collectionActive = false
+        lastState = CallCardState(CallCardMode.HIDDEN, "", "")
         val currentJob = job
         job = null
         currentJob?.cancel()
@@ -115,15 +116,8 @@ class HomePhoneCardController(
 
     fun onDestroy() {
         if (destroyed) return
+        stop()
         destroyed = true
-        resumed = false
-        generation++
-        activeGeneration = null
-        collectionActive = false
-        val currentJob = job
-        job = null
-        currentJob?.cancel()
-        setBackgroundAnimation(false)
     }
 
     fun onMotionPolicyChanged() {
@@ -149,10 +143,16 @@ class HomePhoneCardController(
     }
 
     private fun render(state: CallCardState) {
-        lastState = state
         val phone = phoneWidgetProvider()
+        if (phone == null) {
+            lastState = CallCardState(CallCardMode.HIDDEN, "", "")
+            updateMusicVisibility(null)
+            setBackgroundAnimation(false)
+            onVisibilityChanged()
+            return
+        }
+        lastState = state
         updateMusicVisibility(phone)
-        if (phone == null) { onVisibilityChanged(); return }
 
         if (!state.visible) {
             phone.visibility = View.GONE
@@ -196,11 +196,10 @@ class HomePhoneCardController(
                 collectionActive &&
                 isHostAlive() &&
                 lastState.visible &&
-                HomePhoneBackgroundMotionPolicy.shouldAnimate(
-                    ambientMotionEnabled = motionAmbientProvider(),
-                    thermalLevel = thermalLevelProvider(),
-                    motionSuppressedBySpeed = motionSuppressedBySpeedProvider()
-                )
+                phoneWidgetProvider() != null &&
+                motionAmbientProvider() &&
+                thermalLevelProvider() != ThermalLevel.HOT &&
+                !motionSuppressedBySpeedProvider()
         setBackgroundAnimation(shouldAnimate)
     }
 }

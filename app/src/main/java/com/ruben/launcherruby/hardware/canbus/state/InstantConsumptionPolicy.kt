@@ -32,10 +32,7 @@ internal object InstantConsumptionPolicy {
     const val UNKNOWN_UNIT = "unknown"
 
     fun unitFor(config: JancarCanBoxConfig): String = if (
-        config.brand.equals("Citroen", ignoreCase = true) &&
-        config.model.equals("C4L", ignoreCase = true) &&
-        config.year.filter(Char::isDigit) == "20102012" &&
-        config.canbox.equals("Raise", ignoreCase = true) &&
+        config.isPsaC4LRaise20102012() &&
         config.protocol == "睿志诚_标致雪铁龙车系_串口通信协议_拆V2.08.016.pdf"
     ) LITERS_PER_100_KM else UNKNOWN_UNIT
 

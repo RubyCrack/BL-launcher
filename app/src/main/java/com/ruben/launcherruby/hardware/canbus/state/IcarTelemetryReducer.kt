@@ -3,7 +3,6 @@ package com.ruben.launcherruby.hardware.canbus.state
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient.CarServiceState
-import com.ruben.launcherruby.hardware.canbus.policy.classifyIcarSample
 import kotlin.math.roundToInt
 
 internal object IcarTelemetryReducer {
@@ -25,12 +24,8 @@ internal object IcarTelemetryReducer {
             sample.lightMask != CarTelemetryManager.UNKNOWN_INT ||
             sample.headLightOn != null ||
             outsideTemp != null
-        val classification = classifyIcarSample(
-            hasDriveData = hasDriveData,
-            hasCanBodyData = hasCanBodyData,
-            hasBatteryData = sample.batteryVoltage.isFinite()
-        )
-        if (!classification.hasAnyTelemetry) return null
+        val refreshesCanHealth = hasDriveData || hasCanBodyData
+        if (!refreshesCanHealth && !sample.batteryVoltage.isFinite()) return null
 
         return Result(
             state = state.copy(
@@ -54,10 +49,10 @@ internal object IcarTelemetryReducer {
                 batteryVoltage = sample.batteryVoltage
                     .takeIf { it.isFinite() }
                     ?: state.batteryVoltage,
-                canTimedOut = state.canTimedOut && !classification.refreshesCanHealth,
-                everReceivedCan = state.everReceivedCan || classification.refreshesCanHealth
+                canTimedOut = state.canTimedOut && !refreshesCanHealth,
+                everReceivedCan = state.everReceivedCan || refreshesCanHealth
             ),
-            refreshesCanHealth = classification.refreshesCanHealth
+            refreshesCanHealth = refreshesCanHealth
         )
     }
 

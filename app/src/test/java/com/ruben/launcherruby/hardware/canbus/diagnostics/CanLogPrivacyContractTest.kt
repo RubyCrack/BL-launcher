@@ -34,8 +34,8 @@ class CanLogPrivacyContractTest {
         assertTrue(logger.contains("canAgeMs="))
         assertTrue(logger.contains("icarAgeMs="))
         assertFalse(mcu.contains("CanBusDiagnosticLogger.log(logLine)"))
-        assertTrue(mcu.contains("logStructuredMcuEvent(action, intent)"))
-        assertTrue(mcu.contains("logAutochipsCanIfPresent(action, intent)"))
+        assertTrue(mcu.contains("reduceMcuIntent("))
+        assertTrue(mcu.contains("diagnosticEvent?.let(CanBusDiagnosticLogger::log)"))
     }
 
     @Test

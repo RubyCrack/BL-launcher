@@ -110,14 +110,14 @@ class CanCallbackGenerationTest {
             field(field(controller, "gate")!!, "bindingClaimed") == false)
         val contextField = controller.javaClass.getDeclaredField("appContext").apply { isAccessible = true }
         val originalContext = contextField.get(controller)
-        method(field(controller, "reconnectGate")!!, "cancel").invoke(field(controller, "reconnectGate"))
+        method(field(controller, "reconnect")!!, "cancelPending").invoke(field(controller, "reconnect"))
         contextField.set(controller, null) // Simulated disconnects must not retry against the real OEM service.
         @Suppress("UNCHECKED_CAST")
         val state = field(client, "_state") as MutableStateFlow<JancarCanBusClient.NativeCanState>
         val original = state.value
         try { block(client, controller) } finally {
             method(controller, "invalidateBinder").invoke(controller)
-            method(field(controller, "reconnectGate")!!, "cancel").invoke(field(controller, "reconnectGate"))
+            method(field(controller, "reconnect")!!, "cancelPending").invoke(field(controller, "reconnect"))
             state.value = original
             contextField.set(controller, originalContext)
         }

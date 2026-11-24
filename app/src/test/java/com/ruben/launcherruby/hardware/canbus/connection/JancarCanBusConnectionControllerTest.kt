@@ -1,10 +1,22 @@
 package com.ruben.launcherruby.hardware.canbus.connection
 
+import android.content.Context
+import android.content.ServiceConnection
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [28], application = android.app.Application::class)
 class JancarCanBusConnectionControllerTest {
 
     @Test fun startsWithoutAnActiveBinder() {
@@ -17,5 +29,35 @@ class JancarCanBusConnectionControllerTest {
         )
 
         assertNull(controller.activeBinder())
+    }
+
+    @Test fun failedBindingsUseBoundedExponentialBackoff() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every {
+            context.bindService(any(), any<ServiceConnection>(), any<Int>())
+        } returns false
+
+        val controller = JancarCanBusConnectionController(
+            scope = backgroundScope,
+            resolveCanBusBinder = { null },
+            onBinderReady = { _, _ -> },
+            onConnectionChanged = { _, _ -> },
+            onDiagnostic = {}
+        )
+
+        controller.start(context)
+        verify(exactly = 1) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
+
+        for ((delayMs, expectedCalls) in listOf(1_000L to 2, 2_000L to 3, 4_000L to 4, 8_000L to 5, 16_000L to 6)) {
+            advanceTimeBy(delayMs)
+            runCurrent()
+            verify(exactly = expectedCalls) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
+        }
+
+        // 5 retry attempts exhausted; further time does not spin infinitely.
+        advanceTimeBy(60_000L)
+        runCurrent()
+        verify(exactly = 6) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
     }
 }

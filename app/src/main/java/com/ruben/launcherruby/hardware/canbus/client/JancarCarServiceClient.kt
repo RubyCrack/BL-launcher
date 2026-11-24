@@ -5,8 +5,8 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.diagnostics.JancarStatusDiagnosticData
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asBatteryVoltageLogValue
-import com.ruben.launcherruby.hardware.canbus.policy.BinderReconnectGate
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
+import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import android.content.ComponentName
 import android.content.Context
@@ -83,7 +83,8 @@ object JancarCarServiceClient {
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
     private var pollJob: Job? = null
-    private var reconnectJob: Job? = null
+    @Volatile private var reconnectJob: Job? = null
+    @Volatile private var pendingReconnectReason: String? = null
     private var wakeProbe: Job? = null
     @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
@@ -97,7 +98,35 @@ object JancarCarServiceClient {
     private enum class Signal { SPEED, RPM, STEERING, BATTERY, DOOR, LIGHT, HEADLIGHT, OUTSIDE_TEMP, ACC, REVERSE }
     private val pushedSignals = java.util.EnumSet.noneOf(Signal::class.java)
     private val generation = ConnectionGeneration()
-    private val reconnectGate = BinderReconnectGate()
+    private val reconnect: ServiceReconnectController = ServiceReconnectController(
+        schedule = { task, delayMs ->
+            val reason = pendingReconnectReason ?: "unknown"
+            pendingReconnectReason = null
+            CanBusDiagnosticLogger.log(
+                "ICAR_RECONNECT_SCHEDULED reason=$reason delayMs=$delayMs"
+            )
+            reconnectJob?.cancel()
+            reconnectJob = scope.launch {
+                delay(delayMs)
+                task.run()
+            }
+        },
+        cancel = {
+            pendingReconnectReason = null
+            reconnectJob?.cancel()
+            reconnectJob = null
+        },
+        reconnect = {
+            val context = appContext ?: return@ServiceReconnectController
+            synchronized(bindingLock) {
+                if (!powerAwake) return@ServiceReconnectController
+                if (bound) runCatching { context.unbindService(connection) }
+                bound = false
+                invalidateBinder()
+            }
+            start(context)
+        }
+    )
     @Volatile private var lastLoggedCanBoxInfo: String = ""
     private val sampleLogGate = ChangedOrHeartbeatGate(ICAR_LOG_HEARTBEAT_MS)
 
@@ -149,7 +178,7 @@ object JancarCarServiceClient {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_CONNECTED component=$name")
             synchronized(bindingLock) {
                 if (!powerAwake) return
-                reconnectGate.cancel()
+                reconnect.cancelPending()
             }
             if (!installBinder(service)) {
                 publishConnection(false, "binder_link_failed")
@@ -158,6 +187,7 @@ object JancarCarServiceClient {
             }
             synchronized(bindingLock) {
                 if (!powerAwake || binder !== service) return
+                reconnect.connected()
                 publishConnection(true, "service_connected")
                 startPolling()
             }
@@ -273,9 +303,7 @@ object JancarCarServiceClient {
         if (powerAwake == awake) return@synchronized
         powerAwake = awake
         val revision = ++powerRevision
-        reconnectGate.cancel()
-        reconnectJob?.cancel()
-        reconnectJob = null
+        reconnect.setEnabled(awake)
         pollJob?.cancel()
         pollJob = null
         wakeProbe?.cancel()
@@ -285,6 +313,7 @@ object JancarCarServiceClient {
             synchronized(stateLock) { _state.value = CarServiceState(lastEvent = "power_suspended") }
             return@synchronized
         }
+        reconnect.connected()
         val service = binder
         val callback = carCallback
         if (service == null || callback == null) {
@@ -318,23 +347,8 @@ object JancarCarServiceClient {
 
     private fun scheduleReconnect(reason: String): Unit = synchronized(bindingLock) {
         if (!powerAwake) return@synchronized
-        val reconnectGeneration = reconnectGate.request() ?: return@synchronized
-        CanBusDiagnosticLogger.log(
-            "ICAR_RECONNECT_SCHEDULED reason=$reason delayMs=$RECONNECT_DELAY_MS"
-        )
-        reconnectJob = scope.launch {
-            delay(RECONNECT_DELAY_MS)
-            if (!reconnectGate.consume(reconnectGeneration)) return@launch
-            val context = appContext ?: return@launch
-            synchronized(bindingLock) {
-                if (!powerAwake) return@launch
-                if (bound) runCatching { context.unbindService(connection) }
-                bound = false
-                generation.invalidate()
-                invalidateBinderLocked()
-            }
-            start(context)
-        }
+        pendingReconnectReason = reason
+        reconnect.schedule()
     }
 
     fun captureSnapshot() {
@@ -791,7 +805,6 @@ object JancarCarServiceClient {
     private const val BATTERY_MAX_V = 32f
     private const val POLL_INTERVAL_MS = 1_000L
     private const val METADATA_INTERVAL_MS = 60_000L
-    private const val RECONNECT_DELAY_MS = 1_000L
     private const val UNKNOWN_INT = Int.MIN_VALUE
     private val UNKNOWN_FLOAT = Float.NaN
 }

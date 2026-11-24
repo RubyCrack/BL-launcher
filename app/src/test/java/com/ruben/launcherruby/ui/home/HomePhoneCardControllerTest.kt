@@ -300,10 +300,46 @@ class HomePhoneCardControllerTest {
         }
     }
 
+    @Test fun nullPhoneWidgetStopsAndBlocksBackgroundMotion() {
+        withFixture(Fixture(phone = null)) { f ->
+            f.showCall()
+            assertFalse(f.animating)
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+            assertTrue(f.requests.isNotEmpty())
+            assertTrue(f.requests.all { !it })
+        }
+    }
+
+    @Test fun hotThermalStateAndDrivingSuppressionBlockPhoneBackground() {
+        var thermal = ThermalLevel.WARM
+        var suppressedBySpeed = false
+        withFixture(Fixture(thermal = { thermal }, suppressedBySpeed = { suppressedBySpeed })) { f ->
+            f.showCall()
+            assertTrue(f.animating)
+
+            thermal = ThermalLevel.HOT
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+
+            thermal = ThermalLevel.NORMAL
+            suppressedBySpeed = true
+            f.controller.onMotionPolicyChanged()
+            assertFalse(f.animating)
+
+            suppressedBySpeed = false
+            f.controller.onMotionPolicyChanged()
+            assertTrue(f.animating)
+        }
+    }
+
     private class Fixture(
         source: (() -> Flow<CallCardState>)? = null,
         host: () -> Boolean = { true },
-        ambient: () -> Boolean = { true }
+        ambient: () -> Boolean = { true },
+        thermal: () -> ThermalLevel = { ThermalLevel.NORMAL },
+        suppressedBySpeed: () -> Boolean = { false },
+        phone: android.view.View? = io.mockk.mockk(relaxed = true)
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val states = MutableStateFlow(active())
@@ -314,12 +350,12 @@ class HomePhoneCardControllerTest {
             requests.lastOrNull() == true, true, true, true
         )
         val controller = HomePhoneCardController(
-            phoneWidgetProvider = { providerReads++; renderReads++; null }, musicWidgetProvider = { null },
+            phoneWidgetProvider = { providerReads++; renderReads++; phone }, musicWidgetProvider = { null },
             animatedBgProvider = { null }, statusProvider = { null },
             primaryProvider = { null }, secondaryProvider = { null }, themeNameProvider = { null },
             motionAmbientProvider = { providerReads++; ambient() },
-            thermalLevelProvider = { ThermalLevel.NORMAL },
-            motionSuppressedBySpeedProvider = { false },
+            thermalLevelProvider = { providerReads++; thermal() },
+            motionSuppressedBySpeedProvider = { providerReads++; suppressedBySpeed() },
             callStates = { providerReads++; source?.invoke() ?: states },
             setBackgroundAnimation = { requests += it },
             isHostAlive = { providerReads++; host() }

@@ -139,7 +139,14 @@ object JancarBluetoothClient {
                             data.enforceInterface(CALLBACK_DESCRIPTOR)
                             val status = data.readInt(); val addr = data.readString().orEmpty()
                             val name = data.readString().orEmpty()
-                            update("onConnectStatus") { it.copy(connStatus = status, connDeviceName = name) }
+                            update("onConnectStatus") {
+                                val next = it.copy(connStatus = status, connDeviceName = name)
+                                if (status == HFP_DISCONNECTED) {
+                                    next.copy(callStatus = 0, callNumber = "", callName = "")
+                                } else {
+                                    next
+                                }
+                            }
                             log("BT_CONNECT_STATUS status=$status namePresent=${name.isNotBlank()} addrPresent=${addr.isNotBlank()}")
                             reply?.writeNoException(); true
                         }
@@ -449,6 +456,7 @@ object JancarBluetoothClient {
     private const val CB_ON_POWER_STATUS = 8
 
     private const val INTERFACE_TRANSACTION = 1598968902
+    private const val HFP_DISCONNECTED = 0
     private const val UNKNOWN_INT = -1
     private const val UNKNOWN_LONG = -1L
 }

@@ -74,4 +74,42 @@ public class BluetoothPowerOffRegressionTest {
             assertEquals(Boolean.TRUE, flow.getValue().getA2dpConnected());
         } finally { binderField.set(null, originalBinder); flow.setValue(original); }
     }
+
+    @Test public void hfpDisconnectClearsActiveCallWithoutDisconnectingBinder() throws Exception {
+        JancarBluetoothClient client = JancarBluetoothClient.INSTANCE;
+        Field binderField = field("serviceBinder");
+        Object originalBinder = binderField.get(null);
+        @SuppressWarnings("unchecked")
+        MutableStateFlow<JancarBluetoothClient.BtSnapshot> flow =
+            (MutableStateFlow<JancarBluetoothClient.BtSnapshot>) field("_snapshot").get(null);
+        JancarBluetoothClient.BtSnapshot original = flow.getValue();
+        IBinder owner = new Binder();
+        Method create = JancarBluetoothClient.class.getDeclaredMethod("createCallback", IBinder.class, long.class);
+        create.setAccessible(true);
+        try {
+            flow.setValue(new JancarBluetoothClient.BtSnapshot());
+            binderField.set(null, owner);
+            IBinder callback = (IBinder) create.invoke(client, owner, field("callbackGeneration").getLong(null));
+            send(callback, 1, data -> { data.writeInt(2); data.writeString("AA:BB:CC:DD:EE:FF"); data.writeString("Phone"); });
+            send(callback, 2, data -> { data.writeInt(4); data.writeString("123"); data.writeString("Caller"); });
+            assertTrue(CallCardState.Companion.from(
+                flow.getValue().getCallStatus(),
+                flow.getValue().getCallNumber(),
+                flow.getValue().getCallName()
+            ).getVisible());
+
+            send(callback, 1, data -> { data.writeInt(0); data.writeString(""); data.writeString(""); });
+            JancarBluetoothClient.BtSnapshot disconnected = flow.getValue();
+            assertEquals(0, disconnected.getConnStatus());
+            assertEquals(0, disconnected.getCallStatus());
+            assertEquals("", disconnected.getCallNumber());
+            assertEquals("", disconnected.getCallName());
+            assertFalse(CallCardState.Companion.from(
+                disconnected.getCallStatus(),
+                disconnected.getCallNumber(),
+                disconnected.getCallName()
+            ).getVisible());
+            assertSame(owner, binderField.get(null));
+        } finally { binderField.set(null, originalBinder); flow.setValue(original); }
+    }
 }

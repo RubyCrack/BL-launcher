@@ -112,16 +112,10 @@ internal class PsaHvacSetpointCalibration private constructor(
     }
 
     companion object {
-        fun from(config: JancarCanBoxConfig): PsaHvacSetpointCalibration {
-            val needsRaiseCorrection =
-                config.brand.equals("Citroen", ignoreCase = true) &&
-                    config.model.equals("C4L", ignoreCase = true) &&
-                    config.year.filter(Char::isDigit) == "20102012" &&
-                    config.canbox.equals("Raise", ignoreCase = true)
-            return PsaHvacSetpointCalibration(
-                offsetC = if (needsRaiseCorrection) PSA_RAISE_SETPOINT_OFFSET_C else 0f
+        fun from(config: JancarCanBoxConfig): PsaHvacSetpointCalibration =
+            PsaHvacSetpointCalibration(
+                offsetC = if (config.isPsaC4LRaise20102012()) PSA_RAISE_SETPOINT_OFFSET_C else 0f
             )
-        }
     }
 }
 

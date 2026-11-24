@@ -12,7 +12,7 @@ class CanBinderRecoveryContractTest {
 
         assertTrue(source.contains("generation.isCurrent(setupGeneration)"))
         assertTrue(source.contains("scheduleReconnect(\"binder_died\")"))
-        assertTrue(onServiceConnected(source).contains("reconnectGate.cancel()"))
+        assertTrue(onServiceConnected(source).contains("reconnect.cancelPending()"))
         assertTrue(source.contains("scheduleReconnect(\"bind_failed\")"))
     }
 
@@ -22,7 +22,7 @@ class CanBinderRecoveryContractTest {
 
         assertTrue(source.contains("installBinder(service)"))
         assertTrue(source.contains("scheduleReconnect(\"binder_died\")"))
-        assertTrue(onServiceConnected(source).contains("reconnectGate.cancel()"))
+        assertTrue(onServiceConnected(source).contains("reconnect.cancelPending()"))
         assertTrue(source.contains("scheduleReconnect(\"bind_failed\")"))
     }
 

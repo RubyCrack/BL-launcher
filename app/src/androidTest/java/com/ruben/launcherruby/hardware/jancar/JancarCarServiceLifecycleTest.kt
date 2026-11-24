@@ -78,8 +78,8 @@ class JancarCarServiceLifecycleTest {
             field(client, "appContext").set(client, null)
             field(client, "_state").set(client, state)
             field(client, "state").set(client, state.asStateFlow())
-            val reconnect = field(client, "reconnectGate").get(client)!!
-            reconnect.javaClass.getDeclaredMethod("cancel").invoke(reconnect)
+            val reconnect = field(client, "reconnect").get(client)!!
+            reconnect.javaClass.getDeclaredMethod("cancelPending").invoke(reconnect)
             field(client, "binder").set(client, service)
             client.javaClass.getDeclaredMethod("startPolling").apply { isAccessible = true }.invoke(client)
             await { state.value.lastSampleAtMs > 0L && state.value.lastEvent == "sample" }
