@@ -70,14 +70,30 @@ class JancarBluetoothClientTest {
             .substringBefore("override fun onBindingDied")
         val bindingDied = connection.substringAfter("override fun onBindingDied")
             .substringBefore("override fun onNullBinding")
+        val nullBinding = connection.substringAfter("override fun onNullBinding")
+            .substringBefore("private fun releaseDeadBinding")
+        val releaseDead = connection.substringAfter("private fun releaseDeadBinding")
+            .substringBefore("fun start(")
         assertTrue(disconnected.contains("""clearConnection("serviceDisconnected")"""))
         assertTrue(source.substringAfter("private fun clearConnection").substringBefore("private val connection").contains("clearedForServiceLoss()"))
         assertFalse(disconnected.contains("bound = false"))
-        assertTrue(bindingDied.contains("""clearConnection("bindingDied")"""))
-        assertTrue(bindingDied.contains("bound = false"))
-        assertTrue(bindingDied.contains("unbindService(this)"))
-        assertTrue(bindingDied.contains("reconnect.schedule()"))
+        assertTrue(bindingDied.contains("""releaseDeadBinding("bindingDied")"""))
+        assertTrue(nullBinding.contains("""releaseDeadBinding("nullBinding")"""))
+        assertTrue(releaseDead.contains("synchronized(snapshotLock)"))
+        assertTrue(releaseDead.contains("if (!bound) return@synchronized"))
+        assertTrue(releaseDead.contains("clearConnection(event)"))
+        assertTrue(releaseDead.contains("unbindService(connection)"))
+        assertTrue(releaseDead.contains("bound = false"))
+        assertTrue(releaseDead.contains("reconnect.schedule()"))
         assertTrue(disconnected.contains("reconnect.schedule()"))
+    }
+
+    @Test fun isCallActive_matchesIviCallStatusCodes() {
+        val activeCodes = setOf(1, 2, 4, 5, 6, 7, 8, 9)
+        for (status in -1..12) {
+            assertEquals(status in activeCodes, JancarBluetoothClient.isCallActive(status))
+            assertEquals(status in activeCodes, JancarBluetoothClient.BtSnapshot(callStatus = status).isCallActive)
+        }
     }
 
     @Test fun snapshotDiagnosticLines_sinDatos_todoMarcadoNoDisponible() {

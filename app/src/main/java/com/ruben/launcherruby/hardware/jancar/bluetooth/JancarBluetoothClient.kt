@@ -80,6 +80,8 @@ object JancarBluetoothClient {
             "lastEvent=$lastEvent"
         )
 
+        val isCallActive: Boolean get() = isCallActive(callStatus)
+
         /** Returns a snapshot with all service-owned state restored to its defaults. */
         internal fun clearedForServiceLoss(): BtSnapshot = BtSnapshot()
 
@@ -281,23 +283,19 @@ object JancarBluetoothClient {
 
         override fun onBindingDied(name: ComponentName) {
             log("IBLUETOOTH_BINDING_DIED component=$name")
-            clearConnection("bindingDied")
-            val context = synchronized(snapshotLock) {
-                bound = false
-                appContext
-            }
-            context?.let { runCatching { it.unbindService(this) } }
-            reconnect.schedule()
+            releaseDeadBinding("bindingDied")
         }
 
         override fun onNullBinding(name: ComponentName) {
             log("IBLUETOOTH_NULL_BINDING component=$name")
-            clearConnection("nullBinding")
-            val context = synchronized(snapshotLock) {
-                bound = false
-                appContext
-            }
-            context?.let { runCatching { it.unbindService(this) } }
+            releaseDeadBinding("nullBinding")
+        }
+
+        private fun releaseDeadBinding(event: String) = synchronized(snapshotLock) {
+            if (!bound) return@synchronized
+            clearConnection(event)
+            runCatching { appContext?.unbindService(connection) }
+            bound = false
             reconnect.schedule()
         }
     }
@@ -454,6 +452,23 @@ object JancarBluetoothClient {
     private const val CB_ON_BATTERY = 6
     private const val CB_ON_SIGNAL = 7
     private const val CB_ON_POWER_STATUS = 8
+
+    // IVIBluetooth.CallStatus (com/jancar/sdk/bluetooth/IVIBluetooth.java).
+    internal const val CALL_INCOMING = 1
+    internal const val CALL_OUTGOING = 2
+    internal const val CALL_TALKING = 4
+    internal const val CALL_THREE_INCOMING = 5
+    internal const val CALL_RETAIN = 6
+    internal const val CALL_THREE_OUTGOING = 7
+    internal const val CALL_THREE_TALKING = 8
+    internal const val CALL_THREE_HANGUP = 9
+
+    fun isCallActive(status: Int): Boolean = when (status) {
+        CALL_INCOMING, CALL_OUTGOING, CALL_TALKING,
+        CALL_THREE_INCOMING, CALL_RETAIN, CALL_THREE_OUTGOING,
+        CALL_THREE_TALKING, CALL_THREE_HANGUP -> true
+        else -> false
+    }
 
     private const val INTERFACE_TRANSACTION = 1598968902
     private const val HFP_DISCONNECTED = 0

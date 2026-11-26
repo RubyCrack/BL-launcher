@@ -194,23 +194,19 @@ object JancarRadioClient {
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_BINDING_DIED component=$name")
-            clearConnection("binding_died")
-            val context = synchronized(bindingLock) {
-                bound = false
-                appContext
-            }
-            context?.let { runCatching { it.unbindService(this) } }
-            reconnect.schedule()
+            releaseDeadBinding("binding_died")
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("IRADIO_NULL_BINDING component=$name")
-            clearConnection("null_binding")
-            val context = synchronized(bindingLock) {
-                bound = false
-                appContext
-            }
-            context?.let { runCatching { it.unbindService(this) } }
+            releaseDeadBinding("null_binding")
+        }
+
+        private fun releaseDeadBinding(event: String) = synchronized(bindingLock) {
+            if (!bound) return@synchronized
+            clearConnection(event)
+            runCatching { appContext?.unbindService(connection) }
+            bound = false
             reconnect.schedule()
         }
     }
@@ -304,8 +300,7 @@ object JancarRadioClient {
         return withContext(DispatcherProvider.oemMediaIpc) {
             fun recoveryStillAllowed(): Boolean = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.let {
                 it.powerAwake && it.powerRevision == power.powerRevision &&
-                    !com.ruben.launcherruby.features.phone.CallCardState.isCallActive(
-                        com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient.snapshot.value.callStatus)
+                    !com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient.snapshot.value.isCallActive
             }
             if (!recoveryStillAllowed()) return@withContext false
             val currentBinder = binder ?: return@withContext false

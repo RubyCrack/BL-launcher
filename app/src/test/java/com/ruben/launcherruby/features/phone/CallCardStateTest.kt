@@ -22,6 +22,7 @@ class CallCardStateTest {
     @Test fun normal_ocultaLaCard_paraMostrarMusica() {
         val state = CallCardState.from(status = 0, number = "", name = "")
         assertEquals(CallCardMode.HIDDEN, state.mode)
+        assertEquals(true, state === CallCardState.HIDDEN)
     }
 
     @Test fun unknown_ocultaLaCard() {

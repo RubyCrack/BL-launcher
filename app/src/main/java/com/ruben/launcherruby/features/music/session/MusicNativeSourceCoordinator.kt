@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.features.music.session
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.features.phone.CallCardState
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog
@@ -84,7 +83,7 @@ internal class MusicNativeSourceCoordinator(
                         artist = snapshot.musicArtist,
                         album = snapshot.musicAlbum,
                         durationMs = snapshot.musicDurationMs,
-                        callActive = CallCardState.isCallActive(snapshot.callStatus)
+                        callActive = snapshot.isCallActive
                     )
                 }
                 .distinctUntilChanged()
@@ -94,7 +93,7 @@ internal class MusicNativeSourceCoordinator(
 
     fun automaticPlaybackBlocked(nativeRadioLaunch: Boolean = false): Boolean =
         (!nativeRadioLaunch && isRadioSource(mediaSource.value)) ||
-            CallCardState.isCallActive(bluetoothSnapshot.value.callStatus)
+            bluetoothSnapshot.value.isCallActive
 
     fun stop() {
         stopCollectors()
@@ -165,7 +164,7 @@ internal class MusicNativeSourceCoordinator(
 
     internal fun onBluetoothSnapshotChanged(
         generation: Long,
-        callActive: Boolean = CallCardState.isCallActive(bluetoothSnapshot.value.callStatus)
+        callActive: Boolean = bluetoothSnapshot.value.isCallActive
     ) {
         if (!isCurrentGeneration(generation)) return
         val callStarted = callActive && !lastCallActive

@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.features.phone
 
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+
 /**
  * Estado de UI de la phone card que sustituye al music widget cuando hay una llamada BT.
  *
@@ -32,29 +34,26 @@ data class CallCardState(
     val visible: Boolean get() = mode != CallCardMode.HIDDEN
 
     companion object {
-        // IVIBluetooth.CallStatus (fuente de la verdad OEM).
-        private const val INCOMING = 1
-        private const val OUTGOING = 2
-        private const val TALKING = 4
-        private const val THREE_INCOMING = 5
-        private const val RETAIN = 6
-        private const val THREE_OUTGOING = 7
-        private const val THREE_TALKING = 8
-        private const val THREE_HANGUP = 9
+        val HIDDEN = CallCardState(CallCardMode.HIDDEN, "", "")
 
-        fun isCallActive(status: Int): Boolean = modeFor(status) != CallCardMode.HIDDEN
+        fun isCallActive(status: Int): Boolean = JancarBluetoothClient.isCallActive(status)
 
         private fun modeFor(status: Int): CallCardMode = when (status) {
-            INCOMING, THREE_INCOMING -> CallCardMode.INCOMING
-            OUTGOING, THREE_OUTGOING -> CallCardMode.OUTGOING
-            TALKING, RETAIN, THREE_TALKING, THREE_HANGUP -> CallCardMode.ACTIVE
+            JancarBluetoothClient.CALL_INCOMING,
+            JancarBluetoothClient.CALL_THREE_INCOMING -> CallCardMode.INCOMING
+            JancarBluetoothClient.CALL_OUTGOING,
+            JancarBluetoothClient.CALL_THREE_OUTGOING -> CallCardMode.OUTGOING
+            JancarBluetoothClient.CALL_TALKING,
+            JancarBluetoothClient.CALL_RETAIN,
+            JancarBluetoothClient.CALL_THREE_TALKING,
+            JancarBluetoothClient.CALL_THREE_HANGUP -> CallCardMode.ACTIVE
             else -> CallCardMode.HIDDEN
         }
 
         fun from(status: Int, number: String, name: String): CallCardState {
             val mode = modeFor(status)
             if (mode == CallCardMode.HIDDEN) {
-                return CallCardState(CallCardMode.HIDDEN, "", "")
+                return HIDDEN
             }
             val cleanName = name.trim()
             val cleanNumber = number.trim()

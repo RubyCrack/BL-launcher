@@ -60,7 +60,7 @@ class HomePhoneCardController(
     private var collectionActive = false
     private var resumed = false
     private var destroyed = false
-    private var lastState = CallCardState(CallCardMode.HIDDEN, "", "")
+    private var lastState = CallCardState.HIDDEN
 
     /** Empieza a observar el estado de llamada. Llamar con un scope de Main (lifecycleScope). */
     fun start(scope: CoroutineScope) {
@@ -70,7 +70,7 @@ class HomePhoneCardController(
         activeGeneration = session
         collectionActive = false
         // Do not let a previous call card authorize motion before this session's replay.
-        lastState = CallCardState(CallCardMode.HIDDEN, "", "")
+        lastState = CallCardState.HIDDEN
 
         val startedJob = scope.launch {
             if (!isCurrentSession(session)) return@launch
@@ -106,7 +106,7 @@ class HomePhoneCardController(
         generation++
         activeGeneration = null
         collectionActive = false
-        lastState = CallCardState(CallCardMode.HIDDEN, "", "")
+        lastState = CallCardState.HIDDEN
         val currentJob = job
         job = null
         currentJob?.cancel()
@@ -145,7 +145,7 @@ class HomePhoneCardController(
     private fun render(state: CallCardState) {
         val phone = phoneWidgetProvider()
         if (phone == null) {
-            lastState = CallCardState(CallCardMode.HIDDEN, "", "")
+            lastState = CallCardState.HIDDEN
             updateMusicVisibility(null)
             setBackgroundAnimation(false)
             onVisibilityChanged()
