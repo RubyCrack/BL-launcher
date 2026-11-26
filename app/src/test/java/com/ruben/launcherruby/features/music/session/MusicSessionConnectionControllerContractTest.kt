@@ -145,7 +145,14 @@ class MusicSessionConnectionControllerContractTest {
             val selectionRefresh = connection.javaClass.getDeclaredField("selectionRefresh")
                 .apply { isAccessible = true }
                 .get(connection) as Runnable
-            repeat(3) { selectionRefresh.run() }
+            val warming = Job()
+            try {
+                connection.javaClass.getDeclaredField("candidateRead").apply { isAccessible = true }
+                    .set(connection, warming)
+                repeat(3) { selectionRefresh.run() }
+            } finally {
+                warming.cancel()
+            }
             assertEquals(3, retriesField.getInt(connection))
             assertTrue(compatAttempts >= 9)
         } finally {

@@ -81,7 +81,7 @@ internal class MusicSessionConnectionController(
     private val playback = mutableMapOf<MediaSession.Token, PlaybackState?>()
     private val warmedTokens = hashSetOf<MediaSession.Token>()
     private val selectionRefresh = Runnable {
-        if (isStarted) selectFromCandidates(countCallbackRetry = true)
+        if (isStarted) activeController?.let { select(it, countCallbackRetry = true) }
     }
     private val explicitSelectionRefresh = Runnable {
         if (isStarted) refreshCandidates()
@@ -241,14 +241,11 @@ internal class MusicSessionConnectionController(
         if (activeController == null) selectFromCandidates(whileWarming = true)
     }
 
-    private fun selectFromCandidates(
-        whileWarming: Boolean = false,
-        countCallbackRetry: Boolean = false
-    ) {
+    private fun selectFromCandidates(whileWarming: Boolean = false) {
         if (!whileWarming && candidateRead?.isActive == true) return
         val usable = if (warmedTokens.size == candidates.size) candidates
         else candidates.filter { it.sessionToken in warmedTokens }
-        select(selectController(usable), countCallbackRetry = countCallbackRetry)
+        select(selectController(usable))
     }
 
     private class InitialPlayback(val state: PlaybackState?)

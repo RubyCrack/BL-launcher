@@ -142,12 +142,22 @@ class MusicManagerLifecycleContractTest {
             val remember = MusicManager::class.java.getDeclaredMethod("rememberActiveSession", MediaController::class.java)
                 .apply { isAccessible = true }
 
+            val select = MusicManager::class.java.getDeclaredMethod("seleccionarSesionActiva", List::class.java)
+                .apply { isAccessible = true }
+            assertEquals(controller, select.invoke(musicManager, listOf(controller)))
+
             assertTrue(prefs.setActiveProfile("RUBEN"))
+            MusicManager::class.java.getDeclaredMethod("synchronizePlaybackContext")
+                .apply { isAccessible = true }.invoke(musicManager)
             remember.invoke(musicManager, controller)
 
             assertEquals("player.new", prefs.getNullableString(key))
             musicManager.synchronizeActiveProfile()
             assertEquals("player.new", musicManager.paquetePreferido)
+            remember.invoke(musicManager, controller)
+            assertEquals("player.new", prefs.getNullableString(key))
+
+            assertEquals(controller, select.invoke(musicManager, listOf(controller)))
             remember.invoke(musicManager, controller)
             assertEquals(controller.packageName, prefs.getNullableString(key))
         } finally {

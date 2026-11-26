@@ -290,6 +290,7 @@ class MusicManager(
 
     @Volatile private var pendingProfileSelectionRefresh = false
     private var preferredPackageProfileId = profilePrefs.activeProfile
+    private var selectionProfileId: String? = null
     private val paquetePreferidoCache = MusicPreferredPackageCache(
         readStored = { profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF, preferredPackageProfileId) },
         writeStored = { packageName ->
@@ -380,16 +381,17 @@ class MusicManager(
 
     var paquetePreferido: String?
         get() = paquetePreferidoCache.value
-        set(value) {
+        set(value) = synchronized(publicationLock) {
             if (preferredPackageProfileId == profilePrefs.activeProfile) paquetePreferidoCache.value = value
         }
 
     fun synchronizeActiveProfile() {
-        val contextChanged = synchronizePlaybackContext()
-        val pendingRefresh = pendingProfileSelectionRefresh
-        pendingProfileSelectionRefresh = false
-        preferredPackageProfileId = profilePrefs.activeProfile
-        if (!paquetePreferidoCache.reload() && !contextChanged && !pendingRefresh) return
+        synchronized(publicationLock) {
+            val contextChanged = synchronizePlaybackContext()
+            val pendingRefresh = pendingProfileSelectionRefresh
+            pendingProfileSelectionRefresh = false
+            if (!paquetePreferidoCache.reload() && !contextChanged && !pendingRefresh) return
+        }
         packageMetadataResolver.clear()
         invalidatePerfilCache()
         sessionConnectionController.refreshSelection()
@@ -675,7 +677,12 @@ class MusicManager(
     private fun rememberActiveSession(controller: MediaController) {
         if (!isSesionActiva(controller)) return
         if (JancarMediaSourceClient.isRadioActive && !fuenteEsRadioNativa(controller.packageName)) return
-        paquetePersistibleParaSesion(controller.packageName)?.let { if (it != paquetePreferido) paquetePreferido = it }
+        val resolved = paquetePersistibleParaSesion(controller.packageName) ?: return
+        synchronized(publicationLock) {
+            if (selectionProfileId == preferredPackageProfileId && resolved != paquetePreferido) {
+                paquetePreferido = resolved
+            }
+        }
     }
 
     private fun resolveNextTrack(
@@ -738,13 +745,16 @@ class MusicManager(
     }
 
     private fun seleccionarSesionActiva(controllers: List<MediaController>): MediaController? =
-        sourceProfileResolver.selectSession(
-            controllers = controllers,
-            preferredPackage = paquetePreferido,
-            radioActiveNative = JancarMediaSourceClient.isRadioActive,
-            bluetoothActiveNative = isBluetoothSourceActive(),
-            isActive = ::isSesionActiva
-        )
+        synchronized(publicationLock) {
+            selectionProfileId = preferredPackageProfileId
+            sourceProfileResolver.selectSession(
+                controllers = controllers,
+                preferredPackage = paquetePreferido,
+                radioActiveNative = JancarMediaSourceClient.isRadioActive,
+                bluetoothActiveNative = isBluetoothSourceActive(),
+                isActive = ::isSesionActiva
+            )
+        }
 
     private fun localOemMetadata(controllerPackage: String?): JancarMediaSourceClient.MediaMetadataSnapshot? =
         JancarMediaSourceClient.metadata.value.takeIf {
