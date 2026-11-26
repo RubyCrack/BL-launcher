@@ -38,9 +38,13 @@ internal object ObdHexDecoder {
      */
     fun extractHexBytes(raw: String, pidHex: String, expectedBytes: Int): List<Int>? {
         val pidInt = pidHex.toIntOrNull(16) ?: return null
+        return extractHexBytes(raw, pidInt, expectedBytes)
+    }
+
+    fun extractHexBytes(raw: String, pid: Int, expectedBytes: Int): List<Int>? {
         val frames = parseFrames(raw)
         for (frame in frames) {
-            val payload = extractFramePayload(frame, pidInt, expectedBytes)
+            val payload = extractFramePayload(frame, pid, expectedBytes)
             if (payload != null) return payload
         }
         return null
@@ -89,25 +93,25 @@ internal object ObdHexDecoder {
         mask != null && pid in 1..32 && (mask and (1 shl (32 - pid))) != 0
 
     fun decodeRpm(raw: String): Int? {
-        val bytes = extractHexBytes(raw, "0C", 2) ?: return null
+        val bytes = extractHexBytes(raw, 0x0C, 2) ?: return null
         val rpm = ((bytes[0] shl 8) or bytes[1]) / 4
         return rpm
     }
 
     fun decodeCoolant(raw: String): Int? {
-        val bytes = extractHexBytes(raw, "05", 1) ?: return null
+        val bytes = extractHexBytes(raw, 0x05, 1) ?: return null
         val degC = bytes[0] - 40
         return degC
     }
 
     fun decodeSpeed(raw: String): Int? {
-        val bytes = extractHexBytes(raw, "0D", 1) ?: return null
+        val bytes = extractHexBytes(raw, 0x0D, 1) ?: return null
         val kmh = bytes[0]
         return kmh
     }
 
     fun decodeEngineLoad(raw: String): Float? {
-        val bytes = extractHexBytes(raw, "04", 1) ?: return null
+        val bytes = extractHexBytes(raw, 0x04, 1) ?: return null
         val load = (bytes[0] * 100.0f) / 255.0f
         return load
     }

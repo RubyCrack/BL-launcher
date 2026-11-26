@@ -73,12 +73,13 @@ class SettingsObdLayoutContractTest {
     }
 
     @Test fun scanFailureDoesNotAlterTheLastProbeTrace() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
         val guard = DrivingActionGuard(activity)
         var exported = ""
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, { exported = it })
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, { exported = it }, testDispatcher)
         val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         try {
             org.robolectric.Shadows.shadowOf(activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
@@ -130,8 +131,12 @@ class SettingsObdLayoutContractTest {
                     override fun close() { closed = true }
                 }, trace)
             }
-            controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java, Function2::class.java)
-                .apply { isAccessible = true }.invoke(controller, view, probe)
+            controller.javaClass.getDeclaredMethod(
+                "startOperation",
+                TabConnectionsObdBinding::class.java,
+                Boolean::class.javaPrimitiveType,
+                Function2::class.java
+            ).apply { isAccessible = true }.invoke(controller, view, false, probe)
             runCurrent()
             assertTrue(closed)
             assertTrue(trace.snapshot().contains("TRANSPORT_CLOSED"))

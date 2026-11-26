@@ -56,7 +56,7 @@ class SettingsObdPowerTest {
         }
         val original = power.value
         val start = controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java,
-            Function2::class.java).apply { isAccessible = true }
+            Boolean::class.javaPrimitiveType, Function2::class.java).apply { isAccessible = true }
         set("binding", view)
         set("scope", backgroundScope)
         var closed = false
@@ -73,7 +73,7 @@ class SettingsObdPowerTest {
         try {
             assertEquals(View.GONE, view.obdProgress.visibility)
             power.value = McuState()
-            start.invoke(controller, view, probe)
+            start.invoke(controller, view, false, probe)
             runCurrent()
             assertEquals(1, started)
             assertEquals(View.VISIBLE, view.obdProgress.visibility)
@@ -83,13 +83,13 @@ class SettingsObdPowerTest {
             assertEquals(View.GONE, view.obdProgress.visibility)
             assertTrue("ACC_OFF must close the active transport through probe finally", closed)
             assertEquals(RuntimeEnvironment.getApplication().getString(R.string.settings_obd_disconnected), view.obdStatus.text.toString())
-            start.invoke(controller, view, probe)
+            start.invoke(controller, view, false, probe)
             runCurrent()
             assertEquals(1, started)
             power.value = McuState(powerAwake = true)
             runCurrent()
             assertEquals("Wake must not reconnect automatically", 1, started)
-            start.invoke(controller, view, probe)
+            start.invoke(controller, view, false, probe)
             runCurrent()
             assertEquals(2, started)
 
@@ -98,11 +98,11 @@ class SettingsObdPowerTest {
                 try { awaitCancellation() } finally { withContext(NonCancellable) { release.await() } }
             }
             val queued: suspend (Long) -> Unit = { started++ }
-            start.invoke(controller, view, closing)
+            start.invoke(controller, view, false, closing)
             runCurrent()
-            start.invoke(controller, view, queued)
+            start.invoke(controller, view, false, queued)
             runCurrent()
-            start.invoke(controller, view, queued)
+            start.invoke(controller, view, false, queued)
             runCurrent()
             assertEquals("The third request must wait for the first cleanup", 2, started)
             power.value = McuState(powerAwake = false, powerRevision = 1L)
@@ -124,7 +124,7 @@ class SettingsObdPowerTest {
                 }
                 ObdProbe.run(transport, ObdTrace())
             }
-            start.invoke(controller, view, failedProbe)
+            start.invoke(controller, view, false, failedProbe)
             try {
                 runCurrent()
                 assertTrue("The failed probe must already be closing", closeStarted.isCompleted)

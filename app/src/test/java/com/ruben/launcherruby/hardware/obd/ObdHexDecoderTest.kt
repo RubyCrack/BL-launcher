@@ -28,6 +28,11 @@ class ObdHexDecoderTest {
         assertNull(ObdHexDecoder.extractHexBytes("0: 41 00 BE 3E\r0: ZZ\r1: B8 11\r>", "00", 4))
     }
 
+    @Test fun extractHexBytesIntOverloadMatchesHexStringOverload() {
+        assertEquals(listOf(0x0F, 0xA0), ObdHexDecoder.extractHexBytes("41 0C 0F A0", 0x0C, 2))
+        assertEquals(listOf(0x37), ObdHexDecoder.extractHexBytes("41 42 37 18", 0x42, 1))
+    }
+
     @Test
     fun parseVoltageExtractsNumericValueFromVariousFormats() {
         assertEquals(12.4f, ObdHexDecoder.parseVoltage("12.4V")!!, 0.01f)

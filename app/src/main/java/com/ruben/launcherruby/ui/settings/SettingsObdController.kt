@@ -12,12 +12,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.*
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -38,9 +40,10 @@ internal class SettingsObdController(
     private val styler: SettingsUiStyler,
     private val guard: DrivingActionGuard,
     private val requestPermissions: (Array<String>) -> Unit,
-    private val export: (String) -> Unit
+    private val export: (String) -> Unit,
+    discoveryIoDispatcher: CoroutineDispatcher = DispatcherProvider.io
 ) {
-    private val discovery = ObdDiscovery(activity)
+    private val discovery = ObdDiscovery(activity, discoveryIoDispatcher)
     private val prefs = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
     private var binding: TabConnectionsObdBinding? = null
     private var owner: Job? = null
@@ -269,9 +272,11 @@ internal class SettingsObdController(
         }
         devices[device.address] = row
         view.obdEmpty.visibility = android.view.View.GONE
-        if (existing == null) view.obdDevices.addView(row)
-        styler.applyCommonTabStyle(row)
-        styler.applyLightThemeContrast(row)
+        if (existing == null) {
+            view.obdDevices.addView(row)
+            styler.applyCommonTabStyle(row)
+            styler.applyLightThemeContrast(row)
+        }
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -281,7 +286,6 @@ internal class SettingsObdController(
         val queryC4Fap = view.switchObdC4Fap.isChecked
         val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
         startOperation(view, clearC4Fap = queryC4Fap) { powerRevision ->
-            if (queryC4Fap) C4FapProbe.clearReading()
             val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
                 event("SESSION transport=$selectedKind")
             }
@@ -340,12 +344,9 @@ internal class SettingsObdController(
         )
     }
 
-    private fun startOperation(view: TabConnectionsObdBinding, block: suspend (Long) -> Unit) =
-        startOperation(view, clearC4Fap = false, block = block)
-
     private fun startOperation(
         view: TabConnectionsObdBinding,
-        clearC4Fap: Boolean,
+        clearC4Fap: Boolean = false,
         block: suspend (Long) -> Unit
     ) {
         val power = JancarMcuEventMonitor.state.value

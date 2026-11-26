@@ -148,7 +148,9 @@ internal object ObdDashboardTelemetry {
                             val now = SystemClock.elapsedRealtime()
                             if (sample != null && now - loggedAt >= LOG_INTERVAL_MS) {
                                 loggedAt = now
-                                CanBusDiagnosticLogger.logObd("PERFORMANCE $sample")
+                                if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                                    CanBusDiagnosticLogger.logObd("PERFORMANCE $sample")
+                                }
                             }
                         }
                         CanBusDiagnosticLogger.logObd("PERFORMANCE_NO_PIDS")
@@ -238,7 +240,7 @@ internal object ObdDashboardTelemetry {
 
     private suspend fun ObdDashboardReading.read(port: ObdTransport, pid: Pid): ObdDashboardReading {
         val raw = ObdProbe.exchange(port, null, pid.command, PID_TIMEOUT_MS)
-        fun byte(): Int? = ObdHexDecoder.extractHexBytes(raw, pid.command.drop(2), 1)?.first()
+        fun byte(): Int? = ObdHexDecoder.extractHexBytes(raw, pid.id, 1)?.first()
         return when (pid) {
             Pid.RPM -> copy(rpm = ObdHexDecoder.decodeRpm(raw))
             Pid.COOLANT -> copy(coolantC = ObdHexDecoder.decodeCoolant(raw))
@@ -249,7 +251,7 @@ internal object ObdDashboardTelemetry {
             Pid.MAP -> copy(mapKpa = byte())
             Pid.BAROMETRIC -> copy(barometricKpa = byte())
             Pid.VOLTAGE -> {
-                val bytes = ObdHexDecoder.extractHexBytes(raw, "42", 2)
+                val bytes = ObdHexDecoder.extractHexBytes(raw, pid.id, 2)
                 copy(moduleVoltage = bytes?.let { ((it[0] shl 8) or it[1]) / 1_000f }?.takeIf { it in 0f..30f })
             }
         }

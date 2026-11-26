@@ -13,12 +13,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ObdDevice(val address: String, val name: String?, val rssi: Int?, val bonded: Boolean) {
@@ -35,7 +38,10 @@ internal data class ObdDevice(val address: String, val name: String?, val rssi: 
 }
 
 @SuppressLint("MissingPermission")
-internal class ObdDiscovery(context: Context) {
+internal class ObdDiscovery(
+    context: Context,
+    private val ioDispatcher: CoroutineDispatcher = DispatcherProvider.io
+) {
     private val context = context.applicationContext
     val adapter: BluetoothAdapter?
         get() = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -106,7 +112,7 @@ internal class ObdDiscovery(context: Context) {
                         if (ownsDiscovery) runCatching { bluetooth.cancelDiscovery() }
                     }
                 }
-            }.buffer(Channel.CONFLATED).collect {
+            }.flowOn(ioDispatcher).buffer(Channel.CONFLATED).collect {
                 val updates = synchronized(lock) { pending.values.toList().also { pending.clear() } }
                 updates.forEach(onDevice)
             }

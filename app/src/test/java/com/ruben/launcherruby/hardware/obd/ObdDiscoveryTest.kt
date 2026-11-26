@@ -7,10 +7,14 @@ import android.content.Intent
 import android.os.Looper
 import android.bluetooth.le.ScanRecord
 import android.bluetooth.le.ScanResult
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,7 +34,7 @@ class ObdDiscoveryTest {
         val adapter = BluetoothAdapter.getDefaultAdapter()
         shadowOf(adapter).setEnabled(true)
         val scanner = adapter.bluetoothLeScanner
-        val discovery = ObdDiscovery(RuntimeEnvironment.getApplication())
+        val discovery = ObdDiscovery(RuntimeEnvironment.getApplication(), StandardTestDispatcher(testScheduler))
         val found = mutableListOf<ObdDevice>()
         val job = launch { discovery.scan(ObdConnectionKind.BLE, found::add) }
         runCurrent()
@@ -56,7 +60,7 @@ class ObdDiscoveryTest {
         shadowOf(adapter).setEnabled(true)
         val scanner = adapter.bluetoothLeScanner
         val found = mutableListOf<ObdDevice>()
-        val job = launch { ObdDiscovery(RuntimeEnvironment.getApplication()).scan(ObdConnectionKind.BLE, found::add) }
+        val job = launch { ObdDiscovery(RuntimeEnvironment.getApplication(), StandardTestDispatcher(testScheduler)).scan(ObdConnectionKind.BLE, found::add) }
         runCurrent()
         val callback = shadowOf(scanner).scanCallbacks.single()
         val first = adapter.getRemoteDevice("00:11:22:33:44:01")
@@ -81,7 +85,7 @@ class ObdDiscoveryTest {
         shadowOf(adapter).setEnabled(true)
         val scanner = adapter.bluetoothLeScanner
         val found = mutableListOf<ObdDevice>()
-        val job = launch { ObdDiscovery(RuntimeEnvironment.getApplication()).scan(ObdConnectionKind.BLE, found::add) }
+        val job = launch { ObdDiscovery(RuntimeEnvironment.getApplication(), StandardTestDispatcher(testScheduler)).scan(ObdConnectionKind.BLE, found::add) }
         runCurrent()
         val callback = shadowOf(scanner).scanCallbacks.single()
         val devices = (1..41).map { adapter.getRemoteDevice("00:11:22:33:44:%02X".format(it)) }
@@ -104,7 +108,7 @@ class ObdDiscoveryTest {
         shadowOf(ble).setType(BluetoothDevice.DEVICE_TYPE_LE)
         shadowOf(adapter).setBondedDevices(setOf(classic, ble))
         val found = mutableListOf<ObdDevice>()
-        val discovery = ObdDiscovery(RuntimeEnvironment.getApplication())
+        val discovery = ObdDiscovery(RuntimeEnvironment.getApplication(), StandardTestDispatcher(testScheduler))
         val job = launch { discovery.scan(ObdConnectionKind.CLASSIC, found::add) }
         runCurrent()
         assertEquals(listOf(classic.address), found.map { it.address })
@@ -119,7 +123,7 @@ class ObdDiscoveryTest {
         assertTrue(adapter.startDiscovery())
         val context = RuntimeEnvironment.getApplication()
         val found = mutableListOf<ObdDevice>()
-        val job = launch { ObdDiscovery(context).scan(ObdConnectionKind.CLASSIC, found::add) }
+        val job = launch { ObdDiscovery(context, StandardTestDispatcher(testScheduler)).scan(ObdConnectionKind.CLASSIC, found::add) }
         runCurrent()
         context.sendBroadcast(Intent(BluetoothAdapter.ACTION_DISCOVERY_FINISHED))
         shadowOf(Looper.getMainLooper()).idle()
@@ -134,5 +138,26 @@ class ObdDiscoveryTest {
         job.cancel(); job.join()
         assertTrue("Cancellation must not stop another owner's discovery", adapter.isDiscovering)
         adapter.cancelDiscovery()
+    }
+
+    @Test fun scanRunsBluetoothSetupOnInjectedIoDispatcher() = runTest {
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setEnabled(true)
+        val scanner = adapter.bluetoothLeScanner
+        val delegate = StandardTestDispatcher(testScheduler)
+        var ioDispatches = 0
+        val countingIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                ioDispatches++
+                delegate.dispatch(context, block)
+            }
+        }
+        val discovery = ObdDiscovery(RuntimeEnvironment.getApplication(), countingIo)
+        val found = mutableListOf<ObdDevice>()
+        val job = launch { discovery.scan(ObdConnectionKind.BLE, found::add) }
+        runCurrent()
+        assertTrue(ioDispatches > 0)
+        assertEquals(1, shadowOf(scanner).scanCallbacks.size)
+        job.cancel(); job.join()
     }
 }
