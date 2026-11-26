@@ -150,7 +150,7 @@ class SettingsUserController(
     }
 
     private fun switchProfile(profileId: String?) {
-        drivingActionGuard.runWhenStationary("cambiar de perfil") {
+        drivingActionGuard.runWhenStationary {
             if (!isResumed() || switchJob?.isCompleted == false) return@runWhenStationary
             switchJob = scope.launch(DispatcherProvider.main) {
                 val saved = withContext(DispatcherProvider.storage) {

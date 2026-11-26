@@ -42,7 +42,7 @@ internal class SettingsSpotifyController(
     fun bind(binding: TabFunctionsMusicPlaybackBinding) {
         bound = binding
         renderSpotifyIcon(binding)
-        binding.btnSpotifyConnect.setOnClickListener { guard.runWhenStationary("conectar Spotify") { model.connect(profiles.activeProfile) } }
+        binding.btnSpotifyConnect.setOnClickListener { guard.runWhenStationary { model.connect(profiles.activeProfile) } }
         binding.btnSpotifyProbe.setOnClickListener { model.probe(profiles.activeProfile) }
         binding.btnSpotifyDisconnect.setOnClickListener { model.disconnect(profiles.activeProfile) }
         binding.btnSpotifyCancel.setOnClickListener { model.cancelAuthorization() }

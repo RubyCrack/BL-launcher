@@ -16,17 +16,14 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.flowWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.updater.OtaState
-import com.ruben.launcherruby.core.updater.OtaStationaryGps
 import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.core.updater.OtaChannel
 import com.ruben.launcherruby.core.updater.OtaNotesFormatter
@@ -39,15 +36,11 @@ import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
-import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 class SettingsGeneralController(
@@ -363,15 +356,6 @@ class SettingsGeneralController(
 
     fun observeUpdate(binding: TabGeneralUpdateBinding): Job = activity.lifecycleScope.launch {
         val appContext = activity.applicationContext
-        launch {
-            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                combine(OtaUpdater.state, JancarMcuEventMonitor.state) { ota, power ->
-                    if (ota.phase == OtaState.Phase.READY && power.powerAwake) power.powerRevision else null
-                }.distinctUntilChanged().collectLatest { revision ->
-                    if (revision != null) OtaStationaryGps.track(appContext, revision)
-                }
-            }
-        }
         OtaUpdater.restoreVerifiedApk(appContext)
         var previous: OtaState? = null
         var renderedChannel: OtaChannel? = null
@@ -456,28 +440,20 @@ class SettingsGeneralController(
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             !activity.isFinishing && !activity.isDestroyed
         if (!isCurrent()) return
-        drivingActionGuard.confirmVerifiedStationaryAction(
-            "instalar actualización",
-            "Android pedirá confirmar la instalación."
-        ) {
-            if (!isCurrent()) return@confirmVerifiedStationaryAction
-            installJob = activity.lifecycleScope.launch {
-                try {
-                    val apk = OtaUpdater.verifiedApk(activity.applicationContext)
-                    if (!isCurrent()) return@launch
-                    if (!DrivingActionSignals.isOtaStationary()) {
-                        drivingActionGuard.showUnverifiedStopMessage("instalar actualización")
-                    } else if (apk == null || !OtaUpdater.isCurrentVerifiedApk(apk)) {
-                        AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
-                    } else if (!OtaUpdater.canInstall(activity)) {
-                        activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))
-                    } else {
-                        activity.startActivity(OtaUpdater.installIntent(activity, apk))
-                    }
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    if (isCurrent()) AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
+        installJob = activity.lifecycleScope.launch {
+            try {
+                val apk = OtaUpdater.verifiedApk(activity.applicationContext)
+                if (!isCurrent()) return@launch
+                if (apk == null || !OtaUpdater.isCurrentVerifiedApk(apk)) {
+                    AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
+                } else if (!OtaUpdater.canInstall(activity)) {
+                    activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))
+                } else {
+                    activity.startActivity(OtaUpdater.installIntent(activity, apk))
                 }
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                if (isCurrent()) AlertUtils.show(activity, failure.message ?: "No se pudo abrir el instalador")
             }
         }
     }

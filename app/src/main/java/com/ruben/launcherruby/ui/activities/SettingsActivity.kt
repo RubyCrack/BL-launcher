@@ -158,7 +158,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
     private val settingsObdControllerDelegate = lazy {
-        SettingsObdController(this, settingsUiStyler, drivingActionGuard,
+        SettingsObdController(this, settingsUiStyler,
             requestPermissions = { obdPermissions.launch(it) },
             export = ::exportObd)
     }
@@ -181,9 +181,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             if (!isFinishing && !isDestroyed) {
                 if (result?.success == true) AlertUtils.show(this@SettingsActivity, result.message)
-                else drivingActionGuard.runWhenStationary(getString(R.string.settings_obd_export_action)) {
-                    if (!isFinishing && !isDestroyed) chooseObdExportFile(trace)
-                }
+                else chooseObdExportFile(trace)
             }
         }
     }
@@ -232,7 +230,7 @@ class SettingsActivity : AppCompatActivity() {
             lifecycleOwner = this,
             drivingActionGuard = drivingActionGuard,
             onOpenProfileAdmin = {
-                drivingActionGuard.runWhenStationary("cambiar perfiles") {
+                drivingActionGuard.runWhenStationary {
                     profileAdminLauncher.launch(Intent(this, AdminActivity::class.java))
                 }
             }

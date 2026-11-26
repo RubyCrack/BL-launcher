@@ -77,7 +77,7 @@ internal class HomeSpotifyLibraryController(
     private fun requestOpen() {
         if(destroyed || !isSpotify(source)) return
         val profile=profileId(); val packageName=source
-        guard.runWhenStationary("consultar Spotify") {
+        guard.runWhenStationary {
             if(destroyed || source!=packageName || profile!=profileId() ||
                 !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runWhenStationary
             open(profile)

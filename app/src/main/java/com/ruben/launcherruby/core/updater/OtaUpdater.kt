@@ -431,9 +431,6 @@ internal object OtaUpdater {
     }
 
     fun installIntent(context: Context, file: File): Intent {
-        check(com.ruben.launcherruby.core.safety.DrivingActionSignals.isOtaStationary()) {
-            "Para instalar la actualización, hace falta una lectura reciente de 0 km/h."
-        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updater", file)
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

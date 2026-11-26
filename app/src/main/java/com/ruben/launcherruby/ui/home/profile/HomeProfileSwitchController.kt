@@ -100,7 +100,7 @@ internal class HomeProfileSwitchController(
     }
 
     fun toggleProfile() {
-        drivingActionGuard.runWhenStationary("cambiar de perfil") {
+        drivingActionGuard.runWhenStationary {
             switchProfile()
         }
     }

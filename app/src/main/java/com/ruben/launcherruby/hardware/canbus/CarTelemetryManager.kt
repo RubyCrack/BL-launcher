@@ -254,7 +254,7 @@ class CarTelemetryManager(
             )
             CarTelemetryStateReducer.resolveTripSpeedSnapshot(
                 reduced, lastCanSpeedEventMs, now
-            )?.let { DrivingActionSignals.updateVehicle(it.speedKmh, it.sampledAtMs, observedPowerRevision) }
+            )?.let { DrivingActionSignals.updateVehicle(it.speedKmh, it.sampledAtMs) }
             if (speed != null) scheduleSpeedExpiry(speed, now)
             val next = reduced.copy(speedKmh = speed?.speedKmh)
             if (next == current) return

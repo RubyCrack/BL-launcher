@@ -470,11 +470,13 @@ class HomeActivity : AppCompatActivity() {
         obdObserverJob?.cancel()
         obdObserverJob = dashboardCoordinator.perfDashboard?.let { performance ->
             homeScope.launch(DispatcherProvider.mainImmediate) {
-                ObdDashboardTelemetry.observe(
-                    ObdDashboardTelemetry.readings(applicationContext, prefs),
-                    performance::onObdReading,
-                    active = performance.obdActiveState
-                )
+                performance.obdActiveState.collectLatest { active ->
+                    if (active) {
+                        ObdDashboardTelemetry.live(applicationContext).readings.collect(performance::onObdReading)
+                    } else {
+                        performance.onObdReading(null)
+                    }
+                }
             }
         }
         periodicTasksController.startDashboard(when (dashboardCoordinator.dashboardActual) {

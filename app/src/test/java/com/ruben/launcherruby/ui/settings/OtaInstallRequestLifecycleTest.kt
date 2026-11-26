@@ -8,8 +8,6 @@ import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
-import com.ruben.launcherruby.core.safety.DrivingActionSignals
-import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.core.updater.*
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
@@ -36,17 +34,16 @@ class OtaInstallRequestLifecycleTest {
         override fun startActivity(intent: Intent) { attempts += intent }
     }
 
-    private enum class Exit { NONE, PAUSE, SWITCH_TAB, HIDE_VIEW, LATE_CONFIRMATION, SPEED_CHANGED }
+    private enum class Exit { NONE, PAUSE, SWITCH_TAB, HIDE_VIEW, STALE_APK }
 
     @Test fun visibleRequestStillOpensInstaller() = verify(Exit.NONE)
     @Test fun pauseDiscardsLateVerificationWithoutReplayingOnResume() = verify(Exit.PAUSE)
     @Test fun tabSwitchDiscardsLateVerificationEvenAfterReturning() = verify(Exit.SWITCH_TAB)
     @Test fun hiddenUpdateViewCannotOpenInstaller() = verify(Exit.HIDE_VIEW)
-    @Test fun expiredConfirmationCannotStartVerification() = verify(Exit.LATE_CONFIRMATION)
-    @Test fun lossOfVerifiedStationarySpeedDuringApkVerificationBlocksInstaller() = verify(Exit.SPEED_CHANGED)
+    @Test fun staleVerifiedApkCannotOpenInstaller() = verify(Exit.STALE_APK)
 
     private fun verify(exit: Exit) {
-        mockkObject(OtaUpdater, DrivingActionSignals)
+        mockkObject(OtaUpdater)
         val owner = Robolectric.buildActivity(Host::class.java).setup()
         val activity = owner.get()
         val binding = TabGeneralUpdateBinding.inflate(activity.layoutInflater)
@@ -63,14 +60,7 @@ class OtaInstallRequestLifecycleTest {
         every { OtaUpdater.isCurrentVerifiedApk(any()) } returns true
         every { OtaUpdater.canInstall(any()) } returns true
         every { OtaUpdater.installIntent(any(), any()) } returns Intent("audit.INSTALL_INTERCEPTED")
-        every { DrivingActionSignals.currentState(any()) } returns DrivingState.STOPPED
-        every { DrivingActionSignals.isOtaStationary(any()) } returns true
-        var confirmation: () -> Unit = {}
         val guard = mockk<DrivingActionGuard>(relaxUnitFun = true)
-        every { guard.confirmVerifiedStationaryAction(any(), any(), any()) } answers {
-            confirmation = thirdArg()
-            if (exit != Exit.LATE_CONFIRMATION) confirmation()
-        }
         val controller = SettingsGeneralController(activity, {}, {}, {}, "test", guard,
             SettingsUiStyler(activity, ProfilePrefsManager(activity)))
         try {
@@ -90,21 +80,19 @@ class OtaInstallRequestLifecycleTest {
                     activity.setContentView(binding.root)
                 }
                 Exit.HIDE_VIEW -> activity.setContentView(FrameLayout(activity))
-                Exit.LATE_CONFIRMATION -> { controller.cancelInstallRequest(); confirmation() }
-                Exit.SPEED_CHANGED -> every { DrivingActionSignals.isOtaStationary(any()) } returns false
+                Exit.STALE_APK -> every { OtaUpdater.isCurrentVerifiedApk(any()) } returns false
                 Exit.NONE -> Unit
             }
             gate.complete(File(activity.cacheDir, "fake-verified-for-lifecycle-only.apk"))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(if (exit == Exit.NONE) 1 else 0, activity.attempts.size)
-            if (exit == Exit.LATE_CONFIRMATION) coVerify(exactly = 0) { OtaUpdater.verifiedApk(any()) }
             assertEquals(OtaState.Phase.READY, state.value.phase)
         } finally {
             controller.cancelInstallRequest()
             gate.complete(null)
             shadowOf(Looper.getMainLooper()).idle()
             owner.pause().stop().destroy()
-            unmockkObject(OtaUpdater, DrivingActionSignals)
+            unmockkObject(OtaUpdater)
         }
     }
 }
