@@ -259,8 +259,10 @@ internal class AndroidHomeThemeMotionPort(
         }
         applyProgressColor(colors.accent)
         refreshMusicIconTheme(theme)
-        views.animatedBackground?.visibility =
-            if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
+        views.animatedBackground?.visibility = if (
+            animatedBackgroundEnabled ||
+            (views.animatedBackground !== views.musicAnimatedBackground && views.backgroundGradient == null)
+        ) View.VISIBLE else View.GONE
         views.musicAnimatedBackground
             ?.takeIf { it !== views.animatedBackground }
             ?.visibility = if (animatedBackgroundEnabled) View.VISIBLE else View.GONE

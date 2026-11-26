@@ -208,7 +208,10 @@ class HomeAlbumArtController(
 
     private fun setMusicGradientVisibility(visibility: Int) {
         val global = views.animatedBackground
-        global?.visibility = visibility
+        global?.visibility = if (
+            visibility == View.VISIBLE ||
+            (global !== views.musicAnimatedBackground && views.backgroundGradient == null)
+        ) View.VISIBLE else visibility
         views.musicAnimatedBackground?.takeIf { it !== global }?.visibility = visibility
     }
 

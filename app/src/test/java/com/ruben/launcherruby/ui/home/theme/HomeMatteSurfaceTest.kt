@@ -40,4 +40,23 @@ class HomeMatteSurfaceTest {
             }
         }
     }
+
+    @Test fun cardMusicWidgetReactsWhenAnimatedBackdropTogglesWithoutQualityChange() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val root = LayoutInflater.from(context).inflate(R.layout.activity_home_card, null)
+        val card = root.findViewById<MaterialCardView>(R.id.musicWidget)
+        val backdrop = root.findViewById<View>(R.id.musicAnimatedBackground)
+
+        backdrop.visibility = View.VISIBLE
+        HomeGraphicsQualityStyler.apply(root, "card", "enhanced", 0xFFFF00FF.toInt(), allowEntryFeedback = false)
+        assertEquals(Color.TRANSPARENT, card.cardBackgroundColor.defaultColor)
+
+        backdrop.visibility = View.GONE
+        HomeGraphicsQualityStyler.apply(root, "card", "enhanced", 0xFFFF00FF.toInt(), allowEntryFeedback = false)
+        assertNotEquals(Color.TRANSPARENT, card.cardBackgroundColor.defaultColor)
+
+        backdrop.visibility = View.VISIBLE
+        HomeGraphicsQualityStyler.apply(root, "card", "enhanced", 0xFFFF00FF.toInt(), allowEntryFeedback = false)
+        assertEquals(Color.TRANSPARENT, card.cardBackgroundColor.defaultColor)
+    }
 }

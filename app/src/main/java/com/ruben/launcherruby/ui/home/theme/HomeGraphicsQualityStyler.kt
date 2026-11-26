@@ -29,7 +29,8 @@ internal object HomeGraphicsQualityStyler {
         val dashboard: String,
         val enhanced: Boolean,
         val accent: Int,
-        val artworkAccent: Boolean
+        val artworkAccent: Boolean,
+        val opaqueMusicBackdrop: Boolean
     )
 
     fun apply(
@@ -61,7 +62,9 @@ internal object HomeGraphicsQualityStyler {
         }
         ThemeManager.applyAccentColor(artworkAccentViews, safeAccentColor)
         ThemeManager.applyAccentToView(root.findViewById(R.id.btnHome), homeButtonAccent)
-        val style = SurfaceStyle(dashboardType, enhanced, surfaceAccent, artworkAccentApplied)
+        val opaqueMusicBackdrop = dashboardType == "card" &&
+            root.findViewById<View>(R.id.musicAnimatedBackground)?.visibility == View.VISIBLE
+        val style = SurfaceStyle(dashboardType, enhanced, surfaceAccent, artworkAccentApplied, opaqueMusicBackdrop)
         if (root.getTag(R.id.tag_home_surface_style) != style) {
             when (dashboardType) {
                 "classic" -> styleClassic(root, enhanced, surfaceAccent, artworkAccentApplied)

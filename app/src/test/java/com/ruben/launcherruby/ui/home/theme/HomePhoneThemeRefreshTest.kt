@@ -54,4 +54,25 @@ class HomePhoneThemeRefreshTest {
             scope.cancel()
         }
     }
+
+    @Test fun performanceRootAnimatedBackgroundRemainsVisibleWhenAnimatedBgModeOff() {
+        val context = RuntimeEnvironment.getApplication()
+        val rootAnimated = AnimatedGradientView(context)
+        val musicAnimated = AnimatedGradientView(context)
+        val views = HomeViews().apply {
+            animatedBackground = rootAnimated
+            musicAnimatedBackground = musicAnimated
+            backgroundGradient = null
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val port = AndroidHomeThemeMotionPort(scope, views, ProfilePrefsManager(context), { emptyList() },
+            { null }, {}, {}, { true }, {}, {}, {}, {}, {}, {})
+        try {
+            port.renderTheme("Dark", HomeThemeApplyReason.REGULAR, animatedBackgroundEnabled = false, onlyIfChanged = false)
+            assertEquals(View.VISIBLE, rootAnimated.visibility)
+            assertEquals(View.GONE, musicAnimated.visibility)
+        } finally {
+            scope.cancel()
+        }
+    }
 }
