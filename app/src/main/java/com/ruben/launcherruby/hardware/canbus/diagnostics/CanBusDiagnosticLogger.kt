@@ -409,7 +409,6 @@ object CanBusDiagnosticLogger {
         runCatching {
             val contextApp = context.applicationContext
             val logDir = File(contextApp.filesDir, LOG_DIR).apply { mkdirs() }
-            DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true)
             val file = DiagnosticLogStorage.allocatePinned(logDir, "diagnostic_${LocalDateTime.now().format(FILE_DATE_FORMAT)}")
             try {
                 file.writeText(content)

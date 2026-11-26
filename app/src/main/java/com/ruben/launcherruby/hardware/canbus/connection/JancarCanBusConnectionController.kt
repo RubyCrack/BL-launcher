@@ -203,6 +203,12 @@ internal class JancarCanBusConnectionController(
         bind(context)
     }
 
+    internal fun onDeadBinder(deadBinder: IBinder, expectedGeneration: Long) = synchronized(binderLock) {
+        if (binder !== deadBinder || !generation.isCurrent(expectedGeneration)) return@synchronized
+        onDiagnostic("BINDER_DEAD_OBJECT")
+        disconnect("dead_object")
+    }
+
     private fun disconnect(reason: String) = synchronized(binderLock) {
         invalidateBinder()
         onConnectionChanged(false, reason)

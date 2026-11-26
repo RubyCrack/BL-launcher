@@ -2,6 +2,8 @@ package com.ruben.launcherruby.hardware.canbus.connection
 
 import android.content.Context
 import android.content.ServiceConnection
+import android.os.Binder
+import android.os.IBinder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -83,5 +85,45 @@ class JancarCanBusConnectionControllerTest {
         verify(exactly = 1) { context.registerReceiver(any(), any(), isNull(), isNull(), any()) }
         verify(exactly = 1) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
         org.junit.Assert.assertEquals(1, diagnostics.count { it == "SERVICE_START_RECEIVER_REGISTERED" })
+    }
+
+    @Test fun onDeadBinderInvalidatesCurrentBinderAndSchedulesReconnect() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        val connections = mutableListOf<ServiceConnection>()
+        every {
+            context.bindService(any(), capture(connections), any<Int>())
+        } returns true
+
+        val resolvedBinder = Binder()
+        val ready = mutableListOf<Pair<IBinder, Long>>()
+        val connectionStates = mutableListOf<Pair<Boolean, String>>()
+        val controller = JancarCanBusConnectionController(
+            scope = backgroundScope,
+            resolveCanBusBinder = { resolvedBinder },
+            onBinderReady = { binder, generation -> ready += binder to generation },
+            onConnectionChanged = { connected, reason -> connectionStates += connected to reason },
+            onDiagnostic = {}
+        )
+
+        controller.start(context)
+        val serviceConnection = connections.single()
+        serviceConnection.onServiceConnected(mockk(relaxed = true), Binder())
+        runCurrent()
+
+        val (activeBinder, generation) = ready.single()
+        // Stale generation or foreign binder must be ignored.
+        controller.onDeadBinder(Binder(), generation)
+        controller.onDeadBinder(activeBinder, generation + 1)
+        org.junit.Assert.assertEquals(activeBinder to generation, controller.activeConnection())
+
+        // Current dead binder invalidates and schedules reconnect.
+        controller.onDeadBinder(activeBinder, generation)
+        assertNull(controller.activeConnection())
+        org.junit.Assert.assertTrue(connectionStates.contains(false to "dead_object"))
+
+        advanceTimeBy(1_000L)
+        runCurrent()
+        verify(exactly = 2) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
     }
 }

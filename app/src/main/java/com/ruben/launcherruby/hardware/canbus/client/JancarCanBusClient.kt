@@ -6,6 +6,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.*
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfig
 import com.ruben.launcherruby.hardware.canbus.JancarCanBoxConfigReader
 import com.ruben.launcherruby.hardware.canbus.connection.JancarCanBusConnectionController
+import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import android.content.Context
 import android.os.Binder
@@ -304,14 +305,16 @@ object JancarCanBusClient {
     }
 
     private fun getCanService(uiBinder: IBinder): IBinder? {
-        val reply = transact(uiBinder, CAN_UI_DESCRIPTOR, TRANSACTION_GET_CAN_SERVICE) { data ->
-            data.writeString("CanBusManager")
-        } ?: return null
-        return try {
-            reply.readStrongBinder()
-        } finally {
-            reply.recycle()
-        }
+        var failure: Throwable? = null
+        val resolved = uiBinder.transactParcel(
+            descriptor = CAN_UI_DESCRIPTOR,
+            code = TRANSACTION_GET_CAN_SERVICE,
+            onError = { failure = it },
+            write = { data -> data.writeString("CanBusManager") },
+            read = { reply -> reply.readStrongBinder() }
+        )
+        failure?.let { throw it }
+        return resolved
     }
 
     private fun registerListener(binder: IBinder, generation: Long) {
@@ -323,10 +326,17 @@ object JancarCanBusClient {
             }
             listener = canListener
         }) { "CAN listener setup suspended or superseded" }
-        val reply = transact(binder, CAN_BUS_DESCRIPTOR, TRANSACTION_REGISTER_LISTENER) { data ->
-            data.writeStrongBinder(listener)
-        }
-        checkNotNull(reply) { "CAN listener registration rejected" }.recycle()
+        var failure: Throwable? = null
+        val accepted = binder.transactParcel(
+            descriptor = CAN_BUS_DESCRIPTOR,
+            code = TRANSACTION_REGISTER_LISTENER,
+            onDeadObject = { connectionController.onDeadBinder(binder, generation) },
+            onError = { failure = it },
+            write = { data -> data.writeStrongBinder(listener) },
+            read = { true }
+        ) == true
+        failure?.let { throw it }
+        check(accepted) { "CAN listener registration rejected" }
         CanBusDiagnosticLogger.log("LISTENER_REGISTERED")
     }
 
@@ -335,10 +345,10 @@ object JancarCanBusClient {
         generation: Long,
         powerRevision: Long = connectionController.powerRevision
     ) {
-        readGetter(binder, generation, powerRevision, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)
-        readGetter(binder, generation, powerRevision, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)
-        readGetter(binder, generation, powerRevision, "STEER", TRANSACTION_GET_STEER, ::readSteer)
-        readGetter(binder, generation, powerRevision, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)
+        if (!readGetter(binder, generation, powerRevision, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)) return
+        if (!readGetter(binder, generation, powerRevision, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)) return
+        if (!readGetter(binder, generation, powerRevision, "STEER", TRANSACTION_GET_STEER, ::readSteer)) return
+        if (!readGetter(binder, generation, powerRevision, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)) return
         readGetter(binder, generation, powerRevision, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
             readDashboard(it, isCallback = false)
         }
@@ -351,60 +361,39 @@ object JancarCanBusClient {
         name: String,
         code: Int,
         reader: (Parcel) -> Unit
-    ) {
-        runCatching {
-            if (!connectionController.runIfCurrent(generation) {} ||
-                connectionController.powerRevision != powerRevision) return@runCatching
-            val reply = transact(binder, CAN_BUS_DESCRIPTOR, code) ?: run {
-                CanBusDiagnosticLogger.log("INITIAL_${name}_UNSUPPORTED")
-                return@runCatching
-            }
-            try {
+    ): Boolean {
+        if (!connectionController.runIfCurrent(generation) {} ||
+            connectionController.powerRevision != powerRevision) return false
+        var dead = false
+        var failure: Throwable? = null
+        val supported = binder.transactParcel(
+            descriptor = CAN_BUS_DESCRIPTOR,
+            code = code,
+            onDeadObject = {
+                dead = true
+                connectionController.onDeadBinder(binder, generation)
+            },
+            onError = { failure = it },
+            read = { reply ->
                 val present = reply.readRequiredInt()
                 if (present != 0) {
                     connectionController.runIfCurrent(generation) {
                         if (connectionController.powerRevision == powerRevision) reader(reply)
                     }
-                } else {
-                    if (CanBusDiagnosticLogger.isAcceptingEvents) {
-                        CanBusDiagnosticLogger.log("INITIAL_$name null")
-                    }
+                } else if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                    CanBusDiagnosticLogger.log("INITIAL_$name null")
                 }
-            } finally {
-                reply.recycle()
+                true
             }
-        }.onFailure { error ->
+        )
+        failure?.let { error ->
             CanBusDiagnosticLogger.log("INITIAL_${name}_ERROR ${error.javaClass.simpleName}:${error.message}")
+            return !dead
         }
-    }
-
-    private fun transact(
-        binder: IBinder,
-        descriptor: String,
-        code: Int,
-        writeData: ((Parcel) -> Unit)? = null
-    ): Parcel? {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(descriptor)
-            writeData?.invoke(data)
-            if (!binder.transact(code, data, reply, 0)) {
-                reply.recycle()
-                null
-            } else {
-                reply.readException()
-                reply
-            }
-        } catch (t: Throwable) {
-            // En ruta de excepción (binder muerto, RemoteException, readException()) el
-            // reply NUNCA llega al caller, así que el caller no puede reciclarlo. Sin esto
-            // se fuga un Parcel del pool por cada transacción fallida → reciclar aquí.
-            reply.recycle()
-            throw t
-        } finally {
-            data.recycle()
+        if (supported == null) {
+            CanBusDiagnosticLogger.log("INITIAL_${name}_UNSUPPORTED")
         }
+        return !dead
     }
 
     private fun logParcelable(name: String, data: Parcel, reader: (Parcel) -> Unit) {
@@ -681,10 +670,10 @@ object JancarCanBusClient {
     }
 
     private fun readHvac(parcel: Parcel) {
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val leading = IntArray(HVAC_LEADING_INT_COUNT) { parcel.readRequiredInt() }
         val temperatures = FloatArray(HVAC_FLOAT_COUNT) { parcel.readRequiredFloat() }
         val airflow = IntArray(HVAC_AIRFLOW_INT_COUNT) { parcel.readRequiredInt() }
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
 
         val oemLeftTemp = temperatures[HVAC_LEFT_TEMP]
         val oemRightTemp = temperatures[HVAC_RIGHT_TEMP]
