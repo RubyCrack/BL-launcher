@@ -40,6 +40,7 @@ internal class JancarCanBusConnectionController(
         private set
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(
         scope = scope,
+        keepRetryingWhileEnabled = true,
         onScheduled = { delayMs, reason ->
             onDiagnostic("RECONNECT_SCHEDULED reason=${reason ?: "unknown"} delayMs=$delayMs")
         },

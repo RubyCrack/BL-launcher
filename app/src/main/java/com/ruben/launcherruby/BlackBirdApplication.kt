@@ -161,6 +161,7 @@ class BlackBirdApplication : Application() {
         if (deferredClients.start()) {
             deferredClientsRequested = true
             PerfProbe.mark("App.deferredClients.start")
+            deferredClients.resumeIfPending()
         }
     }
 

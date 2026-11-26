@@ -98,6 +98,7 @@ object JancarCarServiceClient {
     private val generation = ConnectionGeneration()
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onScope(
         scope = scope,
+        keepRetryingWhileEnabled = true,
         onScheduled = { delayMs, reason ->
             CanBusDiagnosticLogger.log(
                 "ICAR_RECONNECT_SCHEDULED reason=${reason ?: "unknown"} delayMs=$delayMs"

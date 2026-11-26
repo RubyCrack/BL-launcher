@@ -57,10 +57,13 @@ class JancarCanBusConnectionControllerTest {
             verify(exactly = expectedCalls) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
         }
 
-        // 5 retry attempts exhausted; further time does not spin infinitely.
-        advanceTimeBy(60_000L)
+        every { context.bindService(any(), any<ServiceConnection>(), any<Int>()) } returns true
+        advanceTimeBy(31_999L)
         runCurrent()
         verify(exactly = 6) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
+        advanceTimeBy(1L)
+        runCurrent()
+        verify(exactly = 7) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
     }
 
     @Test fun duplicateStartRegistersReceiverAndBindsOnceWhenAccepted() = runTest {

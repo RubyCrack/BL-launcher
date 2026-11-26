@@ -7,12 +7,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** One pending reconnect, at most five attempts per outage; a successful connection resets it. */
+/** One pending reconnect with capped backoff. A successful connection resets the retry count. */
 internal class ServiceReconnectController(
     private val schedule: (Runnable, Long) -> Unit,
     private val cancel: (Runnable) -> Unit,
     private val reconnect: () -> Unit,
-    private val onScheduled: (delayMs: Long, reason: String?) -> Unit = { _, _ -> }
+    private val onScheduled: (delayMs: Long, reason: String?) -> Unit = { _, _ -> },
+    private val keepRetryingWhileEnabled: Boolean = false
 ) {
     private var enabled = true
     private var attempts = 0
@@ -21,8 +22,9 @@ internal class ServiceReconnectController(
 
     @JvmOverloads
     @Synchronized fun schedule(reason: String? = null) {
-        if (!enabled || pending != null || attempts >= 5) return
-        val delayMs = 1_000L shl attempts++
+        if (!enabled || pending != null || (attempts == 5 && !keepRetryingWhileEnabled)) return
+        val delayMs = 1_000L shl attempts
+        attempts = (attempts + 1).coerceAtMost(5)
         val token = ++generation
         val task = Runnable {
             synchronized(this) {
@@ -71,6 +73,7 @@ internal class ServiceReconnectController(
 
         fun onScope(
             scope: CoroutineScope,
+            keepRetryingWhileEnabled: Boolean = false,
             onScheduled: (delayMs: Long, reason: String?) -> Unit = { _, _ -> },
             reconnect: () -> Unit
         ): ServiceReconnectController {
@@ -88,7 +91,8 @@ internal class ServiceReconnectController(
                     job = null
                 },
                 reconnect = reconnect,
-                onScheduled = onScheduled
+                onScheduled = onScheduled,
+                keepRetryingWhileEnabled = keepRetryingWhileEnabled
             )
         }
     }
