@@ -155,6 +155,26 @@ class MusicManagerLifecycleContractTest {
         }
     }
 
+    @Test
+    fun publicarEstadoAfterBackgroundProfileSwitchReconcilesPreferredPackageImmediately() {
+        val prefs = ProfilePrefsManager(context)
+        val key = Prefs.Key.MUSICA_PKG_PREF
+        assertTrue(prefs.setActiveProfile("RUBEN"))
+        prefs.putString(key, "player.new")
+        assertTrue(prefs.setActiveProfile("PAPA"))
+        prefs.putString(key, "player.old")
+        val musicManager = MusicManager(context, prefs).also { manager = it }
+        assertEquals("player.old", musicManager.paquetePreferido)
+
+        assertTrue(prefs.setActiveProfile("RUBEN"))
+        val generation = (field(musicManager, "lifecycleGeneration") as AtomicLong).get()
+        val publish = MusicManager::class.java.getDeclaredMethod("publicarEstado", Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        publish.invoke(musicManager, generation)
+
+        assertEquals("player.new", musicManager.paquetePreferido)
+    }
+
     @Suppress("UNCHECKED_CAST")
     @Test
     fun estaReproduciendoMatchesOemBluetoothAndBufferingAndSupportsAllNativeRadioPackages() {

@@ -288,6 +288,7 @@ class MusicManager(
     private fun resetSessionArtwork() = albumArt.reset()
     private val oemAlbumArt = OemAlbumArtProcessor(::requestUpdate)
 
+    @Volatile private var pendingProfileSelectionRefresh = false
     private var preferredPackageProfileId = profilePrefs.activeProfile
     private val paquetePreferidoCache = MusicPreferredPackageCache(
         readStored = { profilePrefs.getNullableString(Prefs.Key.MUSICA_PKG_PREF, preferredPackageProfileId) },
@@ -385,8 +386,10 @@ class MusicManager(
 
     fun synchronizeActiveProfile() {
         val contextChanged = synchronizePlaybackContext()
+        val pendingRefresh = pendingProfileSelectionRefresh
+        pendingProfileSelectionRefresh = false
         preferredPackageProfileId = profilePrefs.activeProfile
-        if (!paquetePreferidoCache.reload() && !contextChanged) return
+        if (!paquetePreferidoCache.reload() && !contextChanged && !pendingRefresh) return
         packageMetadataResolver.clear()
         invalidatePerfilCache()
         sessionConnectionController.refreshSelection()
@@ -906,9 +909,16 @@ class MusicManager(
     private fun synchronizePlaybackContext(): Boolean = synchronized(publicationLock) {
         val profileId = profilePrefs.activeProfile
         val source = JancarMediaSourceClient.source.value
-        if (profileId == playbackProfileId && source == playbackMediaSource) return@synchronized false
+        val profileChanged = profileId != playbackProfileId
+        if (!profileChanged && source == playbackMediaSource) return@synchronized false
         playbackProfileId = profileId
         playbackMediaSource = source
+        if (profileChanged) {
+            preferredPackageProfileId = profileId
+            paquetePreferidoCache.reload()
+            packageMetadataResolver.clear()
+            pendingProfileSelectionRefresh = true
+        }
         playbackContextRevision++
         optimisticPlaybackCoordinator.onContextChanged()
         stateBuilder.reset()

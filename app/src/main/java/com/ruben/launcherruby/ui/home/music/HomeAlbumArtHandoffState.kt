@@ -163,7 +163,6 @@ internal class HomeAlbumArtSnapshotWriteState {
     @Synchronized
     fun onTrimMemory() {
         inFlight = null
-        completed = null
     }
 }
 

@@ -541,7 +541,7 @@ class HomeAlbumArtHandoffStateTest {
         assertNull(writes.begin(equalReplacement))
     }
 
-    @Test fun trimMemory_forgetsCompletedAndInFlightWrites() {
+    @Test fun trimMemory_forgetsInFlightWriteButKeepsCompletedWrite() {
         val writes = HomeAlbumArtSnapshotWriteState()
         val completed = snapshotWrite(bitmapIdentity = 12)
         val inFlight = snapshotWrite(bitmapIdentity = 13)
@@ -553,7 +553,7 @@ class HomeAlbumArtHandoffStateTest {
 
         writes.onTrimMemory()
 
-        assertNotNull(writes.begin(completed))
+        assertNull(writes.begin(completed))
         assertNotNull(writes.begin(inFlight))
     }
 
