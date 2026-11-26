@@ -87,6 +87,12 @@ class OtaDrivingSafetyTest {
                 assertFalse(DrivingActionSignals.isOtaStationary())
                 simulate(0f)
                 assertTrue(DrivingActionSignals.isOtaStationary())
+                manager.setProviderEnabled(provider, false)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertFalse(DrivingActionSignals.isOtaStationary())
+                manager.setProviderEnabled(provider, true)
+                simulate(0f)
+                assertTrue(DrivingActionSignals.isOtaStationary())
                 simulate(0.1f)
                 assertFalse(DrivingActionSignals.isOtaStationary())
             } finally {

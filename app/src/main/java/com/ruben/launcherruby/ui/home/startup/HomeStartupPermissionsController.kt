@@ -121,7 +121,7 @@ internal class HomeStartupPermissionsController(
         prefs.getBoolean(KEY_STARTUP_FOLLOW_UP_ALLOWED, missingRuntimePermissions().isEmpty())
 
     fun canPromptNotificationListener(): Boolean =
-        prefs.getBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, false)
+        prefs.getBoolean(KEY_STARTUP_NOTIF_FOLLOW_UP_ALLOWED, canContinueWithFollowUpPrompts())
 
     private fun missingRuntimePermissions(): List<String> = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)

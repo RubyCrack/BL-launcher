@@ -40,6 +40,10 @@ internal object OtaStationaryGps {
     private class SpeedListener(private val session: Any) : LocationListenerCompat {
         var active = true
 
+        override fun onProviderDisabled(provider: String) {
+            if (active) DrivingActionSignals.invalidateOtaGpsStop(session)
+        }
+
         override fun onLocationChanged(location: Location) {
             if (active) {
                 DrivingActionSignals.updateOtaGps(session, location)

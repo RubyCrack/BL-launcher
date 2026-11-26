@@ -171,6 +171,19 @@ class HomeStartupPermissionsControllerTest {
         controller.dismissDialogs()
     }
 
+    @Test
+    fun notificationFollowUpInheritsLegacyDecisionWhenNewKeyIsAbsent() {
+        val activity = Robolectric.buildActivity(TestHostActivity::class.java).setup().get()
+        val prefs = activity.getSharedPreferences("startup_perms_legacy", Context.MODE_PRIVATE)
+        val controller = HomeStartupPermissionsController(activity, prefs, onRuntimePermissionsHandled = {})
+        prefs.edit().putBoolean("startup_permissions_prompted_v1", true)
+            .putBoolean("startup_follow_up_allowed_v1", true).commit()
+        assertFalse(controller.requestIfNeeded())
+        assertTrue(controller.canPromptNotificationListener())
+        prefs.edit().putBoolean("startup_follow_up_allowed_v1", false).commit()
+        assertFalse(controller.canPromptNotificationListener())
+    }
+
     class TestHostActivity : AppCompatActivity() {
         override fun onCreate(savedInstanceState: android.os.Bundle?) {
             setTheme(R.style.Theme_LauncherRuby)

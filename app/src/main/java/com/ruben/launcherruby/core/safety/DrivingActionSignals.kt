@@ -55,6 +55,14 @@ object DrivingActionSignals {
         if (otaGps === session) otaGps = null
     }
 
+    @Synchronized
+    internal fun invalidateOtaGpsStop(session: Any) {
+        val current = otaGps ?: return
+        if (current !== session) return
+        current.lastFixMs = SystemClock.elapsedRealtime()
+        current.sample = current.sample?.takeIf { it.speedKmh > 0 }
+    }
+
     @Suppress("DEPRECATION")
     @Synchronized
     internal fun updateOtaGps(session: Any, location: Location) {
