@@ -448,7 +448,7 @@ object PerfProbe {
             Lifecycle.Event.ON_PAUSE -> if (active) mark("$label.ON_PAUSE")
             Lifecycle.Event.ON_STOP -> {
                 synchronized(frameLock) {
-                    startedActivities--
+                    startedActivities = (startedActivities - 1).coerceAtLeast(0)
                     if (startedActivities <= 0) currentActivity = "BACKGROUND"
                 }
                 if (active) mark("$label.ON_STOP")
@@ -537,7 +537,6 @@ object PerfProbe {
         val payload = synchronized(sessionLock) {
             if (!ENABLED || !active) return@synchronized null
             val currentFrameDiagnostics = sessionFrameDiagnostics ?: return@synchronized null
-            exporting.value = true
             mark("SESSION_STOP")
             val sampling = samplingSession
             val recording = sampling?.context
@@ -576,6 +575,7 @@ object PerfProbe {
                 frameDiagnostics = frameDiagnostics,
                 thermalLevel = LauncherEventBus.health.value.thermalLevel
             )
+            exporting.value = true
             StopPayload(snap, sampling, samplerToStop, durationMs)
         }
         if (payload == null) {

@@ -20,6 +20,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.WeakHashMap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -176,22 +177,46 @@ class SettingsImageController(
         }
     }
 
+    private val pendingAttachListeners = WeakHashMap<ImageView, View.OnAttachStateChangeListener>()
+
     fun loadImageAsync(path: String, imageView: ImageView?) {
         imageView ?: return
+        pendingAttachListeners.remove(imageView)?.let(imageView::removeOnAttachStateChangeListener)
         val request = Any()
         imageView.setTag(R.id.settings_image_request, request)
-        lifecycleScope.launch {
-            val bitmap = decodeSampledBitmap(path)
-            if (bitmap != null && !isActivityDestroyed() && imageView.isAttachedToWindow &&
-                imageView.getTag(R.id.settings_image_request) === request) {
-                // Keep caller's fallback icon/tint/padding intact when decode returns null.
-                imageView.imageTintList = null
-                imageView.setPadding(0, 0, 0, 0)
-                imageView.setImageBitmap(bitmap)
-            } else {
-                bitmap?.recycle()
+        fun launchDecode() {
+            lifecycleScope.launch {
+                val bitmap = decodeSampledBitmap(path)
+                if (bitmap != null && !isActivityDestroyed() && imageView.isAttachedToWindow &&
+                    imageView.getTag(R.id.settings_image_request) === request) {
+                    // Keep caller's fallback icon/tint/padding intact when decode returns null.
+                    imageView.imageTintList = null
+                    imageView.setPadding(0, 0, 0, 0)
+                    imageView.setImageBitmap(bitmap)
+                } else {
+                    bitmap?.recycle()
+                }
             }
         }
+        if (imageView.isAttachedToWindow) {
+            launchDecode()
+            return
+        }
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                if (pendingAttachListeners[imageView] === this) {
+                    pendingAttachListeners.remove(imageView)
+                }
+                if (!isActivityDestroyed() && imageView.getTag(R.id.settings_image_request) === request) {
+                    launchDecode()
+                }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        pendingAttachListeners[imageView] = listener
+        imageView.addOnAttachStateChangeListener(listener)
     }
 
     private fun isCurrentWallpaper(profile: String, request: Long): Boolean =

@@ -230,7 +230,7 @@ class SettingsGeneralController(
         }
     }
 
-    private fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
+    internal fun refrescarContadorErrores(binding: TabGeneralAboutBinding) {
         errorCountJob?.cancel()
         val appContext = activity.applicationContext
         errorCountJob = activity.lifecycleScope.launch {

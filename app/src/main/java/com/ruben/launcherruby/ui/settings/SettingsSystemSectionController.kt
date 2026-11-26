@@ -95,8 +95,9 @@ internal class SettingsSystemSectionController(
             container,
             "gen_about",
             R.layout.tab_general_about,
-            onShow = {
+            onShow = { view ->
                 generalController.onErrorViewerShown()
+                generalController.refrescarContadorErrores(TabGeneralAboutBinding.bind(view))
                 null
             },
             init = { view ->

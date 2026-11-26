@@ -229,7 +229,7 @@ internal class SettingsTabHostController(
     }
 
     private companion object {
-        const val DEFAULT_CACHE_CAPACITY = 6
+        const val DEFAULT_CACHE_CAPACITY = 3
         const val LIGHT_THEME_NAME = "Light"
         const val TAG_SECTION_TAB = "settings_section_tab"
     }
