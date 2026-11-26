@@ -9,14 +9,15 @@ import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.*
-import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,6 +29,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -38,7 +41,6 @@ import kotlinx.coroutines.sync.withLock
 internal class SettingsObdController(
     private val activity: AppCompatActivity,
     private val styler: SettingsUiStyler,
-    private val guard: DrivingActionGuard,
     private val requestPermissions: (Array<String>) -> Unit,
     private val export: (String) -> Unit,
     discoveryIoDispatcher: CoroutineDispatcher = DispatcherProvider.io
@@ -49,6 +51,7 @@ internal class SettingsObdController(
     private var owner: Job? = null
     private var scope: CoroutineScope? = null
     private var operation: Job? = null
+    private val liveActive = MutableStateFlow(false)
     private var kind = ObdConnectionKind.BLE
     private var trace = ObdTrace(CanBusDiagnosticLogger::logObd)
     private var generation = 0
@@ -75,30 +78,31 @@ internal class SettingsObdController(
         resetC4FapReading(view)
         view.btnObdClassic.setOnClickListener { chooseKind(ObdConnectionKind.CLASSIC) }
         view.btnObdBle.setOnClickListener { chooseKind(ObdConnectionKind.BLE) }
-        view.btnObdSearch.setOnClickListener {
-            guard.runWhenStationary(activity.getString(R.string.settings_obd_search_action)) {
-                if (generation == activation && binding === view) search()
-            }
-        }
-        view.btnObdDisconnect.setOnClickListener { disconnect(forgetAdapter = true) }
+        view.btnObdSearch.setOnClickListener { search() }
+        view.btnObdDisconnect.setOnClickListener { disconnect(forgetAdapter = operation?.isActive != true) }
         view.btnObdBluetoothSettings.setOnClickListener {
-            guard.runWhenStationary(activity.getString(R.string.settings_obd_bluetooth_action)) {
-                if (generation != activation || binding !== view) return@runWhenStationary
-                runCatching { activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                    .onFailure { view.obdStatus.setText(R.string.settings_obd_settings_unavailable) }
-            }
+            runCatching { activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                .onFailure {
+                    view.obdStatus.visibility = View.VISIBLE
+                    view.obdStatus.setText(R.string.settings_obd_settings_unavailable)
+                }
         }
-        view.btnObdExport.setOnClickListener {
-            guard.runWhenStationary(activity.getString(R.string.settings_obd_export_action)) {
-                if (generation == activation && binding === view) export(trace.snapshot())
-            }
-        }
+        view.btnObdExport.setOnClickListener { export(trace.snapshot()) }
         styleKind(view)
-        setOperationActive(view, false)
         applyEnabled(view, obdEnabled())
         return activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             coroutineScope {
                 scope = this
+                launch {
+                    activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        liveActive.collectLatest { active ->
+                            if (!active) return@collectLatest
+                            ObdDashboardTelemetry.live(activity).readings.collect { reading ->
+                                if (generation == activation && binding === view) renderLiveReading(view, reading)
+                            }
+                        }
+                    }
+                }
                 try { awaitCancellation() }
                 finally {
                     if (generation == activation && binding === view) {
@@ -120,7 +124,9 @@ internal class SettingsObdController(
     }
 
     private fun releaseView(view: TabConnectionsObdBinding) {
-        setOperationActive(view, false)
+        liveActive.value = false
+        view.obdLiveReading.visibility = View.GONE
+        view.obdProgress.visibility = View.GONE
         binding = null
         scope = null
         devices.clear()
@@ -137,14 +143,41 @@ internal class SettingsObdController(
     private fun obdEnabled(): Boolean = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
 
     private fun setOperationActive(view: TabConnectionsObdBinding, active: Boolean) {
+        val shouldRead = !active && obdEnabled() && prefs.contains(Prefs.Key.OBD_DASHBOARD_ADAPTER)
         view.obdProgress.visibility = if (active) View.VISIBLE else View.GONE
-        view.btnObdDisconnect.isEnabled = active
-        view.btnObdDisconnect.alpha = if (active) 1f else DISABLED_ALPHA
+        if (active) view.obdStatus.visibility = View.VISIBLE
+        view.btnObdDisconnect.isEnabled = active || shouldRead
+        view.btnObdDisconnect.alpha = if (view.btnObdDisconnect.isEnabled) 1f else DISABLED_ALPHA
+        view.btnObdDisconnect.setText(if (active) R.string.settings_obd_cancel else R.string.settings_obd_disconnect)
         view.switchObdC4Fap.isEnabled = !active && obdEnabled()
+        if (liveActive.value != shouldRead) {
+            liveActive.value = shouldRead
+            renderLiveReading(view, null)
+        }
+    }
+
+    private fun renderLiveReading(view: TabConnectionsObdBinding, reading: ObdDashboardReading?) {
+        view.obdLiveReading.visibility = if (liveActive.value) View.VISIBLE else View.GONE
+        if (!liveActive.value) return
+        if (reading == null) {
+            view.obdLiveReading.setText(R.string.settings_obd_live_unavailable)
+            return
+        }
+        val values = listOfNotNull(
+            reading.rpm?.let { "$it RPM" },
+            (reading.moduleVoltage ?: reading.adapterVoltage)?.let {
+                activity.getString(R.string.settings_obd_live_voltage, it)
+            },
+            reading.coolantC?.let { "$it °C" },
+            reading.mapKpa?.let { "$it kPa" },
+            reading.loadPercent?.let { activity.getString(R.string.settings_obd_live_load, it.toInt()) }
+        )
+        val text = (listOf(activity.getString(R.string.settings_obd_live_connected)) + values).joinToString(" · ")
+        if (view.obdLiveReading.text != text) view.obdLiveReading.text = text
     }
 
     private fun applyEnabled(view: TabConnectionsObdBinding, enabled: Boolean) {
-        view.switchObdC4Fap.isEnabled = enabled && view.obdProgress.visibility != View.VISIBLE
+        setOperationActive(view, enabled && operation?.isActive == true)
         listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch).forEach {
             it.isEnabled = enabled
             it.alpha = if (enabled) 1f else DISABLED_ALPHA
@@ -163,7 +196,9 @@ internal class SettingsObdController(
                 }
             }
         }
+        view.obdStatus.visibility = if (liveActive.value) View.GONE else View.VISIBLE
         view.obdStatus.setText(if (enabled) R.string.settings_obd_ready else R.string.settings_obd_disabled)
+        view.obdEmpty.visibility = if (liveActive.value) View.GONE else View.VISIBLE
     }
 
     private fun chooseKind(value: ObdConnectionKind) {
@@ -201,6 +236,7 @@ internal class SettingsObdController(
     private fun search() {
         val view = binding ?: return
         if (!obdEnabled()) return
+        view.obdStatus.visibility = View.VISIBLE
         val missing = ObdDiscovery.requiredPermissions().filter {
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -226,7 +262,7 @@ internal class SettingsObdController(
             view.obdEmpty.visibility = android.view.View.VISIBLE
             view.obdStatus.setText(R.string.settings_obd_scanning)
             try {
-                ObdProbe.awaitSessionIdle()
+                ObdProbe.awaitSessionIdle(timeoutMs = 3_000L)
                 discovery.scan(selectedKind) { device ->
                     if (binding === view && kind == selectedKind) addDevice(view, device)
                 }
@@ -263,12 +299,9 @@ internal class SettingsObdController(
         row.text = activity.getString(R.string.settings_obd_device_row, name, type, device.address.takeLast(5), details)
         row.contentDescription = row.text
         applyObdIcon(row, hasObdIcon, styler.isLightThemeActive())
-        val activation = generation
         val discoveredKind = kind
         row.setOnClickListener {
-            guard.runWhenStationary(activity.getString(R.string.settings_obd_connect_action)) {
-                if (generation == activation && binding === view && kind == discoveredKind) connect(device, discoveredKind)
-            }
+            if (binding === view && kind == discoveredKind) connect(device, discoveredKind)
         }
         devices[device.address] = row
         view.obdEmpty.visibility = android.view.View.GONE
@@ -372,7 +405,10 @@ internal class SettingsObdController(
                 }
                 try {
                     ensureActive()
-                    block(power.powerRevision)
+                    ObdDashboardTelemetry.live(activity).pausePolling {
+                        ensureActive()
+                        block(power.powerRevision)
+                    }
                 }
                 catch (failure: ObdWriteTimeoutException) { showFailure(view, R.string.settings_obd_send_timeout, failure) }
                 catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
@@ -453,6 +489,7 @@ internal class SettingsObdController(
         operation = null
         binding?.let {
             setOperationActive(it, false)
+            it.obdStatus.visibility = View.VISIBLE
             it.obdStatus.setText(R.string.settings_obd_disconnected)
             resetC4FapReading(it)
         }

@@ -59,26 +59,39 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
+        android:orientation="vertical"
         android:background="@drawable/bg_settings_card"
         android:paddingHorizontal="16dp"
         android:paddingVertical="12dp"
         android:layout_marginBottom="12dp">
-        <ProgressBar
-            android:id="@+id/obdProgress"
-            style="?android:attr/progressBarStyleSmall"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginEnd="12dp"
-            android:importantForAccessibility="no"
-            android:visibility="gone" />
-        <TextView android:id="@+id/obdStatus"
-            android:layout_width="0dp" android:layout_weight="1" style="@style/Text.BL.Settings.Help"
-            android:fontFamily="@font/inter" android:accessibilityLiveRegion="polite"
-            android:gravity="center_vertical|start"
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ProgressBar
+                android:id="@+id/obdProgress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+            <TextView android:id="@+id/obdStatus"
+                android:layout_width="0dp" android:layout_weight="1" style="@style/Text.BL.Settings.Help"
+                android:fontFamily="@font/inter" android:accessibilityLiveRegion="polite"
+                android:gravity="center_vertical|start"
+                android:layout_marginBottom="0dp"
+                android:text="@string/settings_obd_ready" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/obdLiveReading"
+            style="@style/Text.BL.Settings.Help"
+            android:layout_width="match_parent"
             android:layout_marginBottom="0dp"
-            android:text="@string/settings_obd_ready" />
+            android:fontFamily="@font/inter"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout

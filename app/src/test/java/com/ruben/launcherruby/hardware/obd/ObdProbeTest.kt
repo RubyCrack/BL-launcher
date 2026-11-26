@@ -578,9 +578,8 @@ class ObdProbeTest {
         assertTrue(port.closed)
     }
 
-    @Test fun observeRespectsActiveReverseAndPowerStates() = runTest {
+    @Test fun observeRespectsReverseAndPowerStates() = runTest {
         val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
-        val active = MutableStateFlow(true)
         val readings = mutableListOf<ObdDashboardReading?>()
         var sessions = 0
         var activeSessions = 0
@@ -594,24 +593,12 @@ class ObdProbeTest {
                 activeSessions--
             }
         }
-        val job = launch { ObdDashboardTelemetry.observe(upstream, { readings += it }, power, active) }
+        val job = launch { ObdDashboardTelemetry.observe(upstream, { readings += it }, power) }
         try {
             runCurrent()
             assertEquals(1, sessions)
             assertEquals(1, activeSessions)
             assertEquals(1_000, readings.last()?.rpm)
-
-            // active = false tears down immediately; active = true starts fresh with same powerRevision
-            active.value = false
-            runCurrent()
-            assertNull(readings.last())
-            assertEquals(0, activeSessions)
-
-            active.value = true
-            runCurrent()
-            assertEquals(2, sessions)
-            assertEquals(1, activeSessions)
-            assertEquals(2_000, readings.last()?.rpm)
 
             // Quick reverse flicker clears UI immediately without tearing down session
             power.value = power.value.copy(reverseActive = true)
@@ -621,7 +608,7 @@ class ObdProbeTest {
             advanceTimeBy(500)
             power.value = power.value.copy(reverseActive = false)
             runCurrent()
-            assertEquals(2, sessions)
+            assertEquals(1, sessions)
             assertEquals(1, activeSessions)
 
             // Sustained reverse tears down session after debounce
@@ -635,8 +622,8 @@ class ObdProbeTest {
             // Returning from reverse restarts session, then powerAwake = false tears down immediately
             power.value = power.value.copy(reverseActive = false)
             runCurrent()
-            assertEquals(3, sessions)
-            assertEquals(3_000, readings.last()?.rpm)
+            assertEquals(2, sessions)
+            assertEquals(2_000, readings.last()?.rpm)
 
             power.value = power.value.copy(powerAwake = false)
             runCurrent()

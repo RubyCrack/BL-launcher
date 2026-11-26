@@ -17,14 +17,21 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.hardware.obd.ObdConnectionKind
+import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
+import com.ruben.launcherruby.hardware.obd.ObdDashboardSession
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.ObdDevice
 import com.ruben.launcherruby.hardware.obd.ObdTrace
 import com.ruben.launcherruby.hardware.obd.ObdProbeResult
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
-import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -48,8 +55,7 @@ class SettingsObdLayoutContractTest {
     @Test fun c4FapIsAnOptInThatResetsBetweenObdVisits() {
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
-        val guard = DrivingActionGuard(activity)
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
         val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         try {
             controller.bind(view)
@@ -67,7 +73,6 @@ class SettingsObdLayoutContractTest {
             assertEquals(View.GONE, view.obdC4FapReading.visibility)
         } finally {
             controller.pause()
-            guard.close()
             owner.pause().stop().destroy()
         }
     }
@@ -77,9 +82,8 @@ class SettingsObdLayoutContractTest {
         Dispatchers.setMain(testDispatcher)
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
-        val guard = DrivingActionGuard(activity)
         var exported = ""
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, { exported = it }, testDispatcher)
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, { exported = it }, testDispatcher)
         val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         try {
             org.robolectric.Shadows.shadowOf(activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
@@ -106,7 +110,7 @@ class SettingsObdLayoutContractTest {
             assertEquals(priorSnapshot, exported)
             assertFalse(exported.contains("BLE scan error"))
         } finally {
-            controller.pause(); guard.close(); owner.pause().stop().destroy()
+            controller.pause(); owner.pause().stop().destroy()
             runCurrent(); Dispatchers.resetMain()
         }
     }
@@ -115,8 +119,7 @@ class SettingsObdLayoutContractTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
-        val guard = DrivingActionGuard(activity)
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
         val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         val trace = ObdTrace()
         var closed = false
@@ -143,7 +146,7 @@ class SettingsObdLayoutContractTest {
             assertTrue(trace.snapshot().contains("ERROR IOException: probe failure"))
             assertEquals(activity.getString(R.string.settings_obd_failed), view.obdStatus.text.toString())
         } finally {
-            controller.pause(); guard.close(); owner.pause().stop().destroy()
+            controller.pause(); owner.pause().stop().destroy()
             runCurrent(); Dispatchers.resetMain()
         }
     }
@@ -151,8 +154,7 @@ class SettingsObdLayoutContractTest {
     @Test fun unnamedAdvertisementKeepsPreviouslyDiscoveredObdName() {
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
-        val guard = DrivingActionGuard(activity)
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), guard, {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
         val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         val add = controller.javaClass.getDeclaredMethod("addDevice", TabConnectionsObdBinding::class.java, ObdDevice::class.java)
             .apply { isAccessible = true }
@@ -166,7 +168,6 @@ class SettingsObdLayoutContractTest {
             assertTrue(row.text.contains("-60"))
             assertNotNull(row.compoundDrawablesRelative[0])
         } finally {
-            guard.close()
             owner.pause().stop().destroy()
         }
     }
@@ -176,8 +177,7 @@ class SettingsObdLayoutContractTest {
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
         val profiles = ProfilePrefsManager(activity)
-        val guard = DrivingActionGuard(activity)
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, profiles), guard, {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, profiles), {}, {})
         val binding = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         @Suppress("UNCHECKED_CAST")
         val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
@@ -207,7 +207,7 @@ class SettingsObdLayoutContractTest {
             assertSame(previousTrace, traceField.get(controller))
         } finally {
             power.value = original
-            controller.pause(); guard.close(); profiles.remove(Prefs.Key.OBD_ENABLED)
+            controller.pause(); profiles.remove(Prefs.Key.OBD_ENABLED)
             owner.pause().stop().destroy(); runCurrent(); Dispatchers.resetMain()
         }
     }
@@ -217,8 +217,7 @@ class SettingsObdLayoutContractTest {
         val activityOwner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = activityOwner.get()
         val profiles = ProfilePrefsManager(activity)
-        val guard = DrivingActionGuard(activity)
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, profiles), guard, {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, profiles), {}, {})
         val binding = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         profiles.remove(Prefs.Key.OBD_ENABLED)
         try {
@@ -241,7 +240,7 @@ class SettingsObdLayoutContractTest {
             assertFalse(binding.btnObdDisconnect.isEnabled)
             assertEquals(0, binding.obdDevices.childCount)
         } finally {
-            controller.pause(); guard.close(); profiles.remove(Prefs.Key.OBD_ENABLED)
+            controller.pause(); profiles.remove(Prefs.Key.OBD_ENABLED)
             activityOwner.pause().stop().destroy(); runCurrent(); Dispatchers.resetMain()
         }
     }
@@ -311,14 +310,92 @@ class SettingsObdLayoutContractTest {
         } finally { profiles.putString(Prefs.Key.UI_THEME, previous) }
     }
 
+    @Test fun rememberedAdapterShowsFreshValuesOnReturnAndClearsThemOnLoss() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val prefs = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
+        val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {},
+            StandardTestDispatcher(testScheduler))
+        val samples = MutableStateFlow<ObdDashboardReading?>(null)
+        var collectors = 0
+        val power = MutableStateFlow(McuState(powerAwake = true))
+        val session = ObdDashboardSession(backgroundScope, ObdDashboardTelemetry.selectedAdapter(prefs), power) {
+            flow {
+                collectors++
+                try { emitAll(samples) } finally { collectors-- }
+            }
+        }
+        mockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor)
+        every { JancarMcuEventMonitor.state } returns power
+        every { ObdDashboardTelemetry.live(any()) } returns session
+        try {
+            org.robolectric.Shadows.shadowOf(activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            val bluetooth = activity.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+            org.robolectric.Shadows.shadowOf(bluetooth).setEnabled(true)
+            val location = activity.getSystemService(android.location.LocationManager::class.java)
+            org.robolectric.Shadows.shadowOf(location).setLocationEnabled(true)
+            prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).apply()
+            ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, "00:11:22:33:44:55")
+            controller.bind(view)
+            runCurrent()
+            assertEquals(1, collectors)
+            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdLiveReading.text.toString())
+
+            samples.value = ObdDashboardReading(rpm = 0, adapterVoltage = 12.2f)
+            runCurrent()
+            assertTrue(view.obdLiveReading.text.startsWith(activity.getString(R.string.settings_obd_live_connected)))
+            assertTrue(view.obdLiveReading.text.contains("0 RPM"))
+            assertEquals(View.GONE, view.obdEmpty.visibility)
+            assertTrue(view.obdLiveReading.text.contains(activity.getString(R.string.settings_obd_live_voltage, 12.2f)))
+
+            controller.pause()
+            runCurrent()
+            assertEquals(1, collectors)
+            assertEquals(View.GONE, view.obdLiveReading.visibility)
+            samples.value = ObdDashboardReading(rpm = 830)
+            controller.bind(view)
+            runCurrent()
+            assertEquals(1, collectors)
+            assertTrue(view.obdLiveReading.text.contains("830 RPM"))
+
+            samples.value = null
+            runCurrent()
+            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdLiveReading.text.toString())
+
+            view.btnObdSearch.performClick()
+            runCurrent()
+            assertEquals(View.VISIBLE, view.obdProgress.visibility)
+            assertEquals(0, collectors)
+            view.btnObdDisconnect.performClick()
+            runCurrent()
+            assertTrue(prefs.contains(Prefs.Key.OBD_DASHBOARD_ADAPTER))
+            assertEquals(1, collectors)
+
+            view.btnObdDisconnect.performClick()
+            runCurrent()
+            assertEquals(0, collectors)
+            assertFalse(prefs.contains(Prefs.Key.OBD_DASHBOARD_ADAPTER))
+            assertEquals(View.GONE, view.obdLiveReading.visibility)
+        } finally {
+            controller.pause()
+            owner.pause().stop().destroy()
+            runCurrent()
+            ObdDashboardTelemetry.forget(prefs)
+            prefs.edit().remove(Prefs.Key.OBD_ENABLED).apply()
+            unmockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor)
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun tabChangeCancelsOwnerAndOldCleanupCannotReleaseAReboundView() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val activityOwner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = activityOwner.get()
         val profiles = ProfilePrefsManager(activity)
         val styler = SettingsUiStyler(activity, profiles)
-        val guard = DrivingActionGuard(activity)
-        val controller = SettingsObdController(activity, styler, guard, {}, {})
+        val controller = SettingsObdController(activity, styler, {}, {})
         val host = SettingsTabHostController(activity, profiles, styler)
         val parent = FrameLayout(activity)
         lateinit var binding: TabConnectionsObdBinding
@@ -345,14 +422,14 @@ class SettingsObdLayoutContractTest {
             assertTrue(fresh.isCancelled)
             assertFalse(binding.btnObdSearch.hasOnClickListeners())
         } finally {
-            controller.pause(); host.clear(); guard.close()
+            controller.pause(); host.clear()
             if (!activity.isDestroyed) activityOwner.pause().stop().destroy()
             Dispatchers.resetMain()
         }
     }
     @Test fun formatProbeResultRendersLiveMetricsAndOfflineDetailAccurately() {
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val online = ObdProbeResult(
             identity = "vGate iCar Pro",
@@ -389,7 +466,7 @@ class SettingsObdLayoutContractTest {
 
     @Test fun formatProbeResultDisplaysIncompleteQueryWhenTimeoutOccursWithPartialMetrics() {
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val partial = ObdProbeResult(
             identity = "vGate iCar Pro",
@@ -411,7 +488,7 @@ class SettingsObdLayoutContractTest {
 
     @Test fun formatProbeResultDisplaysNegativeResponseWhenEcuRejectsQuery() {
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val result = ObdProbeResult(
             identity = "ELM327 v1.5",
@@ -428,7 +505,7 @@ class SettingsObdLayoutContractTest {
 
     @Test fun adapterPromptAfterPendingReplyReportsAnIncompleteQuery() {
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
         for (reply in listOf("7F 01 78", "03 7F 01 78")) {
             val reason = com.ruben.launcherruby.hardware.obd.ObdHexDecoder.detectEcuFailureReason(reply)
             val result = ObdProbeResult("ELM327", ecuConnected = false, failureReason = reason)
@@ -460,7 +537,7 @@ class SettingsObdLayoutContractTest {
         assertTrue(port.closed)
 
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val text = controller.formatProbeResult("Adaptador OBD", result!!)
         assertTrue("Must indicate query was rejected by ECU", text.contains("consulta rechazada por la ECU"))
@@ -471,7 +548,7 @@ class SettingsObdLayoutContractTest {
 
     @Test fun formatProbeResultDisplaysIncompleteQueryWhenPidQueryFailsWithCanError() {
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val partial = ObdProbeResult(
             identity = "ELM327 v1.5",
@@ -515,7 +592,7 @@ class SettingsObdLayoutContractTest {
         assertTrue(result!!.ecuConnected)
 
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val text = controller.formatProbeResult("Adaptador OBD", result!!)
         assertTrue("Must communicate that ECU responded with a finite sample", text.contains("ECU respondió · lectura puntual"))
@@ -548,7 +625,7 @@ class SettingsObdLayoutContractTest {
         assertFalse("Must not query 0100 after ATRV timeout", port.sent.contains("0100\r"))
 
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
-        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), DrivingActionGuard(activity), {}, {})
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val text = controller.formatProbeResult("Adaptador OBD", result!!)
         assertTrue("Must indicate adapter did not respond", text.contains("adaptador sin respuesta"))

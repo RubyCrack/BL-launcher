@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
 class SettingsObdPowerTest {
     @Test fun accOffCancelsAnActiveProbeAndRejectsNewOperationsUntilWake() = runTest {
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
-        val controller = SettingsObdController(activity, mockk(relaxed = true), mockk(relaxed = true), {}, {})
+        val controller = SettingsObdController(activity, mockk(relaxed = true), {}, {})
         val view = TabConnectionsObdBinding.inflate(LayoutInflater.from(RuntimeEnvironment.getApplication()))
         fun set(name: String, value: Any) = controller.javaClass.getDeclaredField(name).run {
             isAccessible = true; set(controller, value)
@@ -204,7 +204,7 @@ class SettingsObdPowerTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
         val prefs = activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        val controller = SettingsObdController(activity, mockk(relaxed = true), mockk(relaxed = true), {}, {})
+        val controller = SettingsObdController(activity, mockk(relaxed = true), {}, {})
         val view = TabConnectionsObdBinding.inflate(LayoutInflater.from(RuntimeEnvironment.getApplication()))
         @Suppress("UNCHECKED_CAST")
         val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
@@ -259,7 +259,7 @@ class SettingsObdPowerTest {
             assertNotNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
 
             // 5. Explicit disconnect button forgets adapter without clearing C4Fap reading
-            view.btnObdDisconnect.isEnabled = true
+            assertTrue(view.btnObdDisconnect.isEnabled)
             view.btnObdDisconnect.performClick()
             assertNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
             assertEquals(reading, C4FapProbe.currentReading())

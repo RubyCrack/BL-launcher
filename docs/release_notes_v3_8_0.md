@@ -5,7 +5,7 @@ versionCode: 61
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, la robustez del subsistema de aplicaciones, el blindaje y estabilidad de sesión en Spotify, las mejoras de ciclo de vida, navegación, cámara y radares en el mapa, y el endurecimiento integral del salpicadero Performance y sus vistas de instrumentación.
 >
-> Validada con **3.263 pruebas unitarias en 543 informes (0 fallos)** tras la poda y consolidación arquitectónica de micro-políticas redundantes. Las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** pertenecen a una ejecución anterior; las pruebas instrumentadas de esta revisión compilan limpiamente (`compileDebugAndroidTestKotlin`), pero están pendientes de ejecución.
+> Validada con **3.274 pruebas unitarias en 544 informes (0 fallos)** tras la poda y consolidación arquitectónica de micro-políticas redundantes. Las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** pertenecen a una ejecución anterior; las pruebas instrumentadas de esta revisión compilan limpiamente (`compileDebugAndroidTestKotlin`), pero están pendientes de ejecución.
 
 ---
 
@@ -41,7 +41,7 @@ versionCode: 61
 ### 🔄 Actualizador OTA y Sistema
 - **Feat:** Descarga y preparación automática de actualizaciones en segundo plano tras el arranque (`switchPrepareUpdates`) con notificaciones persistentes de progreso.
 - **Feat:** Reanudación offline mediante cabeceras HTTP Range y restauración atómica en pausa tras cortes de contacto o arranques en garajes sin cobertura.
-- **Safety:** Verificación obligatoria de vehículo detenido a 0 km/h (`DrivingActionGuard` + `OtaStationaryGps`) acotada al ciclo de encendido actual (`powerRevision`) y actividad en primer plano antes de mostrar avisos o abrir el instalador del APK, con respaldo de precisión horizontal GPS (`<= 25 m`) para HALs GNSS Android 9 que no reportan `hasSpeedAccuracy()`.
+- **Safety / HMI:** Instalación directa y segura de actualizaciones sin bloqueos por oscilaciones del GPS en parado (garajes o semáforos): eliminación de la micro-política de velocidad GPS para abrir el instalador (`OtaStationaryGps` retirado); la instalación procede de inmediato al pulsar "Instalar" siempre que el APK descargado esté íntegro y verificado por SHA-256.
 - **Fix:** Reserva previa garantizada de 128 MiB libres en eMMC y persistencia anticipada con `fsync` de metadatos antes de solicitar bytes del APK, evitando descargas truncadas.
 - **HMI:** Formateador nativo en pantalla de notas de versión (`OtaNotesFormatter`) que traduce la descripción de GitHub a texto enriquecido legible sin marcas Markdown crudas.
 
@@ -51,7 +51,7 @@ versionCode: 61
 - **Fix:** Búsqueda BLE resistente a ráfagas de anuncios de alta frecuencia sin desbordamientos de cola, conservando el nombre descubierto al actualizar la señal y sin contaminar la traza del adaptador si falla el escaneo.
 - **Fix:** Cierre asíncrono ordenado y rastreo atómico de operaciones en sockets Bluetooth, evitando bloqueos o sockets huérfanos tras fallos de conexión.
 - **Perf:** Detección de PIDs soportados por la ECU optimizada en una sola pasada de bits y decodificación hexadecimal sin asignación de objetos temporales.
-- **HMI:** Diagnóstico en Ajustes con indicador de progreso activo, lectura de voltaje de batería del adaptador y capacidades admitidas por el vehículo con cierre seguro de sesión.
+- **HMI / Live:** Diagnóstico y lectura en vivo en Ajustes: monitorización directa de RPM, velocidad, temperatura y carga motor en la pestaña OBD cuando está conectado; sesión compartida en caliente (`ObdDashboardSession`) con relevo continuo entre Home (Performance) y Ajustes sin desconectar ni duplicar sockets Bluetooth.
 - **Fix / Resiliencia:** Aislamiento total de la telemetría OBD2 en vivo respecto al resto de observadores de `HomeActivity` (`obdObserverJob` independiente y acotado a `obdActiveState` tras `RESUMED`); si falta el prompt ELM327, se reinicia la sesión para resincronizar el protocolo, y una muestra vacía no se informa como `OBD OK`. Se mantienen reintentos con retroceso acotado (`10/20/30 s`) ante cortes transitorios o Bluetooth desactivado y liberación rápida de sesiones Bluetooth al cancelar o salir de Ajustes.
 
 ### 🗺️ Sensores, Navegación, GPS y Clima

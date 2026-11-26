@@ -9,9 +9,14 @@
     <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar la centralita (ECU). Si responde, Performance usará ese adaptador para alimentar sus indicadores al abrirse.</string>
     <string name="settings_obd_classic">Bluetooth clásico</string>
     <string name="settings_obd_ble">BLE</string>
-    <string name="settings_obd_ready">Pulsa Buscar con el vehículo detenido. La prueba se cierra al salir de Ajustes y Performance usará el adaptador al abrirse.</string>
+    <string name="settings_obd_ready">Pulsa Buscar para conectar el adaptador.</string>
     <string name="settings_obd_search">Buscar</string>
     <string name="settings_obd_disconnect">Desconectar</string>
+    <string name="settings_obd_cancel">Cancelar</string>
+    <string name="settings_obd_live_unavailable">OBD sin datos</string>
+    <string name="settings_obd_live_connected">OBD conectado</string>
+    <string name="settings_obd_live_voltage">%1$.1f V</string>
+    <string name="settings_obd_live_load">%1$d%% carga</string>
     <string name="settings_obd_devices_title">Dispositivos disponibles</string>
     <string name="settings_obd_no_devices">Sin dispositivos. Enciende el adaptador y libera su conexión en el móvil u otra app.</string>
     <string name="settings_obd_bluetooth_settings">Bluetooth de Android</string>
@@ -61,10 +66,6 @@
     <string name="settings_obd_settings_unavailable">Los ajustes Bluetooth de Android no están disponibles en esta radio.</string>
     <string name="settings_obd_exported">Registro OBD exportado.</string>
     <string name="settings_obd_export_failed">No se pudo guardar el registro OBD.</string>
-    <string name="settings_obd_search_action">buscar el adaptador OBD</string>
-    <string name="settings_obd_connect_action">conectar el adaptador OBD</string>
-    <string name="settings_obd_bluetooth_action">abrir los ajustes Bluetooth</string>
-    <string name="settings_obd_export_action">exportar el registro OBD</string>
     <string name="settings_obd_c4_fap">Consultar FAP del Citroën C4 II (9HP)</string>
     <string name="settings_obd_c4_fap_ready">Selecciona un adaptador para consultar el filtro de partículas.</string>
     <string name="settings_obd_c4_fap_unavailable">Sin lectura del FAP. Comprueba la conexión y la compatibilidad de la centralita.</string>

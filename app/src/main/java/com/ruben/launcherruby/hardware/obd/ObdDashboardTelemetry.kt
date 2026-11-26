@@ -11,8 +11,12 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -20,8 +24,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -60,6 +64,41 @@ internal object ObdDashboardTelemetry {
         BAROMETRIC(0x33, "0133"), VOLTAGE(0x42, "0142")
     }
 
+    private var liveApp: Context? = null
+    private var liveScope: CoroutineScope? = null
+    private var liveSession: ObdDashboardSession? = null
+
+    @Synchronized
+    fun live(context: Context): ObdDashboardSession {
+        val app = context.applicationContext
+        liveSession?.takeIf { liveApp === app }?.let { return it }
+        liveScope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
+        val prefs = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        return ObdDashboardSession(
+            scope,
+            selectedAdapter(prefs),
+            JancarMcuEventMonitor.state
+        ) { saved -> readings(app, saved) }.also {
+            liveApp = app
+            liveScope = scope
+            liveSession = it
+        }
+    }
+
+    internal fun selectedAdapter(prefs: SharedPreferences): Flow<String?> = callbackFlow {
+        fun publish() {
+            val enabled = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
+            trySend(if (enabled) prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) else null)
+        }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == Prefs.Key.OBD_ENABLED || key == Prefs.Key.OBD_DASHBOARD_ADAPTER) publish()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        publish()
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate()
+
     fun remember(prefs: SharedPreferences, kind: ObdConnectionKind, address: String) {
         prefs.edit().putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, "$kind|$address").apply()
     }
@@ -72,14 +111,11 @@ internal object ObdDashboardTelemetry {
     suspend fun observe(
         readings: Flow<ObdDashboardReading?>,
         onReading: (ObdDashboardReading?) -> Unit,
-        power: StateFlow<McuState> = JancarMcuEventMonitor.state,
-        active: StateFlow<Boolean> = MutableStateFlow(true)
+        power: StateFlow<McuState>
     ) {
         var nextToken = 0L
         val currentToken = MutableStateFlow<Long?>(null)
-        combine(power, active) { state, isActive ->
-            if (isActive && state.powerAwake) state.reverseActive to state.powerRevision else null
-        }
+        power.map { state -> if (state.powerAwake) state.reverseActive to state.powerRevision else null }
             .distinctUntilChanged()
             .transformLatest { state ->
                 if (state == null) {
@@ -103,7 +139,7 @@ internal object ObdDashboardTelemetry {
                 try {
                     readings.collect { reading ->
                         val state = power.value
-                        if (currentToken.value == token && active.value && state.powerAwake && !state.reverseActive) {
+                        if (currentToken.value == token && state.powerAwake && !state.reverseActive) {
                             onReading(reading)
                         }
                     }
@@ -114,16 +150,9 @@ internal object ObdDashboardTelemetry {
     }
 
     @SuppressLint("MissingPermission")
-    fun readings(context: Context, prefs: SharedPreferences): Flow<ObdDashboardReading?> {
+    private fun readings(context: Context, saved: String): Flow<ObdDashboardReading?> {
         var adapterVoltageEnabled = true
-        var voltageAdapter: String? = null
         return flow<ObdDashboardReading?> {
-            if (!prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)) return@flow
-            val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) ?: return@flow
-            if (saved != voltageAdapter) {
-                voltageAdapter = saved
-                adapterVoltageEnabled = true
-            }
             val kind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') } ?: return@flow
             val address = saved.substringAfter('|', "")
             if (!BluetoothAdapter.checkBluetoothAddress(address)) return@flow
@@ -134,7 +163,7 @@ internal object ObdDashboardTelemetry {
                 try {
                     val adapter = ObdDiscovery(context).adapter ?: return@flow
                     if (!adapter.isEnabled) {
-                        CanBusDiagnosticLogger.logObd("PERFORMANCE_BT_DISABLED")
+                        CanBusDiagnosticLogger.logObd("LIVE_BT_DISABLED")
                     } else {
                         val device = adapter.getRemoteDevice(address)
                         val port = when (kind) {
@@ -149,28 +178,28 @@ internal object ObdDashboardTelemetry {
                             if (sample != null && now - loggedAt >= LOG_INTERVAL_MS) {
                                 loggedAt = now
                                 if (CanBusDiagnosticLogger.isAcceptingEvents) {
-                                    CanBusDiagnosticLogger.logObd("PERFORMANCE $sample")
+                                    CanBusDiagnosticLogger.logObd("LIVE $sample")
                                 }
                             }
                         }
-                        CanBusDiagnosticLogger.logObd("PERFORMANCE_NO_PIDS")
+                        CanBusDiagnosticLogger.logObd("LIVE_NO_PIDS")
                     }
                 } catch (e: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
-                    CanBusDiagnosticLogger.logObd("PERFORMANCE_ERROR ${e.javaClass.simpleName}")
+                    CanBusDiagnosticLogger.logObd("LIVE_ERROR ${e.javaClass.simpleName}")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: SecurityException) {
                     return@flow
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
-                    CanBusDiagnosticLogger.logObd("PERFORMANCE_ERROR ${e.javaClass.simpleName}")
+                    CanBusDiagnosticLogger.logObd("LIVE_ERROR ${e.javaClass.simpleName}")
                 }
                 if (hadAdapterVoltage && !adapterVoltageEnabled) continue
                 delay(backoffMs)
                 backoffMs = (backoffMs + RETRY_DELAY_MS).coerceAtMost(MAX_RETRY_DELAY_MS)
             }
-        }.flowOn(DispatcherProvider.io).conflate().distinctUntilChanged()
+        }.flowOn(DispatcherProvider.io).conflate()
     }
 
     internal suspend fun poll(
