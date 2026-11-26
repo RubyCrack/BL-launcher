@@ -289,6 +289,7 @@ class RadarRepository internal constructor(
         val request = synchronized(requestLock) {
             if (!preserveBackoff || siguienteIntentoPermitidoMs <= now) {
                 siguienteIntentoPermitidoMs = 0L
+                if (!preserveBackoff) fallosConsecutivos = 0
             }
             solicitudActiva.also { solicitudActiva = null }
         }

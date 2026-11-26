@@ -89,7 +89,7 @@ class WeatherManager internal constructor(
     @Volatile private var ultimoIntentoMs = 0L
     @Volatile private var ultimoIntentoElapsedMs = 0L
     @Volatile private var retryAfterElapsedMs = 0L
-    private var failureCount = 0
+    @Volatile private var failureCount = 0
 
     private val requestMutex = Mutex()
     private var activeRequest: ActiveRequest? = null
@@ -136,8 +136,10 @@ class WeatherManager internal constructor(
         private const val STALE_AFTER_MS   = 3_600_000L
 
         fun cachedSnapshot(context: Context): WeatherSnapshot {
-            val prefs = context.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-            val record = WeatherCacheStore(prefs).load()
+            val appContext = context.applicationContext
+            val prefs = appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            val expectedProfile = ProfilePrefsManager(appContext).activeProfile
+            val record = WeatherCacheStore(prefs).load(expectedProfile = expectedProfile)
                 ?: return WeatherSnapshot(available = false)
             return WeatherSnapshot(
                 available = true,
@@ -199,25 +201,28 @@ class WeatherManager internal constructor(
 
     private fun marcarEstadoActualComoCacheSiViejo() {
         val current = weatherReducerState
-        if (current.visibleState.tempCelsius != null &&
-            (current.visibleState.stale || !isTimestampStale(current.apiState?.updatedAtMs ?: ultimaConsultaOkMs))) return
+        val currentApi = current.apiState
+        if (currentApi != null && (current.visibleState.stale || !isTimestampStale(currentApi.updatedAtMs))) return
+        if (currentApi == null && current.visibleState.tempCelsius != null) return
+        val targetProfile = activeProfileId
         val cached = if (current.visibleState.tempCelsius == null) {
-            cacheStore.load(expectedProfile = activeProfileId)
+            cacheStore.load(expectedProfile = targetProfile)
         } else {
             null
         }
         if (current.visibleState.tempCelsius == null && cached == null) return
         scope.launch(mainDispatcher) {
             synchronized(weatherReducerLock) {
+                if (activeProfileId != targetProfile) return@synchronized
                 val latest = weatherReducerState
+                val latestApi = latest.apiState
                 if (latest.visibleState.tempCelsius == null) {
                     cached?.let {
                         reducirEstado(WeatherStateReducer.Event.OfflineCacheRestored(
                             WeatherStateFactory.fromCache(it, usarFahrenheit, stale = true)
                         ))
                     }
-                } else if (!latest.visibleState.stale &&
-                    isTimestampStale(latest.apiState?.updatedAtMs ?: ultimaConsultaOkMs)) {
+                } else if (latestApi != null && !latest.visibleState.stale && isTimestampStale(latestApi.updatedAtMs)) {
                     reducirEstado(WeatherStateReducer.Event.MarkStale)
                 }
                 publicarEstadoActual()
@@ -263,11 +268,11 @@ class WeatherManager internal constructor(
 
         scope.launch {
             inicializacion.await()
-            refrescarPreferenciasInterno()
-            marcarEstadoActualComoCacheSiViejo()
             if (!isActive) return@launch
             try {
                 requestMutex.withLock {
+                    refrescarPreferenciasInterno()
+                    marcarEstadoActualComoCacheSiViejo()
                     val destination = target()
                     val coordinates = destination.coordinates
                     val requiresGps = destination.source == LocationSource.GPS
@@ -334,24 +339,25 @@ class WeatherManager internal constructor(
         if (liberado.get()) return
         scope.launch {
             inicializacion.await()
-            refrescarPreferenciasInterno()
-            marcarEstadoActualComoCacheSiViejo()
+            if (!isActive) return@launch
+            requestMutex.withLock {
+                refrescarPreferenciasInterno()
+                marcarEstadoActualComoCacheSiViejo()
+            }
         }
     }
 
     private suspend fun refrescarPreferenciasInterno() {
-        val generation = synchronized(weatherReducerLock) { ++unitRefreshGeneration }
         val currentProfile = profilePrefs.activeProfile
         val nuevaUnidadFahrenheit =
             profilePrefs.getString(Prefs.Key.UNIDAD_TEMP, Prefs.Default.UNIDAD_TEMP) == "F"
         val profileChanged = currentProfile != activeProfileId
         if (!profileChanged && nuevaUnidadFahrenheit == usarFahrenheit) return
+        val generation = synchronized(weatherReducerLock) { ++unitRefreshGeneration }
 
         if (profileChanged) {
-            requestMutex.withLock {
-                activeRequest?.takeUnless { it.job.isCompleted }?.job?.cancelAndJoin()
-                activeRequest = null
-            }
+            activeRequest?.takeUnless { it.job.isCompleted }?.job?.cancelAndJoin()
+            activeRequest = null
             val cached = restoreProfileCacheState(currentProfile, nuevaUnidadFahrenheit)
             withContext(mainDispatcher) {
                 synchronized(weatherReducerLock) {

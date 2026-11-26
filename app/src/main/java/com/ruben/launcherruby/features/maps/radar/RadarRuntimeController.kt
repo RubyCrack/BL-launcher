@@ -51,6 +51,7 @@ internal class RadarRuntimeController(
     private var enabled = false
     @Volatile
     private var powerAwake = true
+    @Volatile
     private var released = false
     private var requestGeneration = 0L
     private var latestRequestGeneration = 0L

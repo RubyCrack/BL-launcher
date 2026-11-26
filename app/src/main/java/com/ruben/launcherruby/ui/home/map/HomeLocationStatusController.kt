@@ -281,9 +281,17 @@ class HomeLocationStatusController(
         }
         locationListener = null
         selectedProvider = null
-        if (listener != null) {
+        val callback = gnssCallback?.also { it.active = false }
+        if (callback != null) {
+            gnssCallback = null
+            gnssRegistrationAttempts = 0
+            val release = releaseGpsResources
+            gpsIoScope.launch { runCatching { release(manager, null, callback) } }
+        }
+        if (listener != null || callback != null) {
             cancelGpsFixExpiry()
             publishGpsSpeed(null)
+            clearGnssSignal()
             onFixExpired()
         }
     }

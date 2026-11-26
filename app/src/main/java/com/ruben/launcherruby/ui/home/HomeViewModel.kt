@@ -112,6 +112,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun synchronizeActiveProfile(): String {
         val profile = profilePrefs.activeProfile
         musicManager.synchronizeActiveProfile()
+        weatherManager.refrescarPreferencias()
         return profile
     }
 

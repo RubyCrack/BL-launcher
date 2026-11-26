@@ -114,6 +114,38 @@ class WeatherNetworkResilienceTest {
         }
     }
 
+    @Test fun concurrentProfileChangeAndWeatherRequestDoesNotDropProfileTransition() = runTest {
+        Fixture(this, cached = true).use { f ->
+            f.appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+                .putString(WeatherCacheKeys.PROFILE, ProfilePrefsManager.PROFILE_PAPA)
+                .commit()
+            f.online = false
+            f.manager.pedir(40.0, -3.0, true); runCurrent()
+            assertEquals(20, f.manager.state.value.tempCelsius)
+
+            assertTrue(f.profilePrefs.setActiveProfile(ProfilePrefsManager.PROFILE_RUBEN))
+            f.manager.refrescarPreferencias()
+            f.manager.pedir(40.0, -3.0, true)
+            runCurrent()
+
+            assertNull(f.manager.state.value.tempCelsius)
+            assertFalse(WeatherManager.cachedSnapshot(f.appContext).available)
+        }
+    }
+
+    @Test fun offlineLiveCanbusReadingWithoutApiStateRemainsLiveNotStale() = runTest {
+        Fixture(this).use { f ->
+            f.online = false
+            f.manager.actualizarTemperaturaCanbus(24); runCurrent()
+            f.manager.pedir(40.0, -3.0, true); runCurrent()
+
+            assertEquals(24, f.manager.state.value.tempCelsius)
+            assertTrue(f.manager.state.value.fuenteCanbus)
+            assertFalse(f.manager.state.value.stale)
+            assertFalse(f.manager.state.value.fromCache)
+        }
+    }
+
     private class Fixture(test: TestScope, cached: Boolean = false, futureAttempt: Boolean = false) : AutoCloseable {
         var wall = 100_000_000L
         var elapsed = 100_000L
@@ -133,6 +165,8 @@ class WeatherNetworkResilienceTest {
             override fun getSystemService(name: String): Any? =
                 if (name == Context.CONNECTIVITY_SERVICE) connectivity else super.getSystemService(name)
         }
+        val appContext: Context get() = context
+        val profilePrefs = ProfilePrefsManager(context)
         @Suppress("UNCHECKED_CAST")
         val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
             isAccessible = true; get(null) as MutableStateFlow<McuState>
@@ -164,7 +198,7 @@ class WeatherNetworkResilienceTest {
                 }
             }
             val dispatcher = StandardTestDispatcher(test.testScheduler)
-            manager = WeatherManager(context, ProfilePrefsManager(context), dispatcher, dispatcher,
+            manager = WeatherManager(context, profilePrefs, dispatcher, dispatcher,
                 WeatherApiClient(factory), WeatherCityResolver { _, _ -> "Test" }, { wall }, { elapsed }, retryJitterMs = { 0L })
         }
         fun response(request: Request) = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)

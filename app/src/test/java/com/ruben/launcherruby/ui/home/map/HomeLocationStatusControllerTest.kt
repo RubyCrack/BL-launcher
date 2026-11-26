@@ -186,6 +186,56 @@ class HomeLocationStatusControllerTest {
         }
     }
 
+    @Test
+    fun disablingGpsProviderClearsGnssSignalAndUnregistersGnssCallback() {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        shadowOf(locationManager).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+
+        val mcuState = mcuStateFlow()
+        val savedMcu = mcuState.value
+        mcuState.value = McuState(accActive = true, powerAwake = true, powerRevision = 1L)
+
+        val qualities = mutableListOf<GnssFixQuality?>()
+        val signals = mutableListOf<GnssSignalSnapshot>()
+        val unregisteredCallbacks = CountDownLatch(1)
+        val controller = HomeLocationStatusController(
+            context = context,
+            prefs = context.getSharedPreferences("loc-provider-off-${UUID.randomUUID()}", Context.MODE_PRIVATE),
+            isActivityDestroyed = { false },
+            updateGpsSpeed = {},
+            updateMapPosition = {},
+            updateWeatherPosition = {},
+            updateGnssQuality = { qualities += it },
+            onFixExpired = {},
+            updateGnssSignal = { signals += it },
+            registerGnss = { _, _, _ -> true },
+            sendAgpsCommand = { _, _ -> },
+            releaseGpsResources = { _, _, callback ->
+                if (callback != null) unregisteredCallbacks.countDown()
+            }
+        )
+        try {
+            controller.startGps()
+            HomeLocationStatusController::class.java.getDeclaredField("lastGnssSignal")
+                .apply { isAccessible = true }
+                .set(controller, GnssSignalSnapshot(GnssFixQuality.LOCKED, satellitesUsedInFix = 9, maxCn0DbHz = 40f))
+
+            shadowOf(locationManager).setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+            context.sendBroadcast(Intent(LocationManager.PROVIDERS_CHANGED_ACTION))
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertTrue(unregisteredCallbacks.await(3, TimeUnit.SECONDS))
+            assertNull(controller.gnssQuality)
+            assertEquals(null, qualities.last())
+            assertEquals(GnssSignalSnapshot(), signals.last())
+        } finally {
+            controller.detach()
+            mcuState.value = savedMcu
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun healthFlow(): MutableStateFlow<LauncherEventBus.HealthState> =
         LauncherEventBus.javaClass.getDeclaredField("_health")
