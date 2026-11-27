@@ -12,7 +12,7 @@
     <dimen name="classic_dock_width">88dp</dimen>
     <dimen name="classic_dock_button">64dp</dimen>
     <dimen name="classic_surface_radius">28dp</dimen>
-    <dimen name="classic_card_radius">22dp</dimen>
+    <dimen name="classic_card_radius">20dp</dimen>
     <dimen name="classic_gap">12dp</dimen>
     <dimen name="classic_screen_margin">12dp</dimen>
 </resources>

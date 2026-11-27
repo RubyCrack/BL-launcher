@@ -18,7 +18,7 @@ internal object HomeTelemetryUiMapper {
             rpmBorderColor = when {
                 state.rpm >= GaugeThresholds.RPM_REDLINE -> 0xFFFF1744.toInt()
                 state.rpm >= GaugeThresholds.RPM_YELLOW -> 0xFFFF9100.toInt()
-                else -> 0x33FFFFFF
+                else -> 0x24FFFFFF
             },
             requiresWeatherFallback = state.canTimedOut,
             speed = speedKmh,

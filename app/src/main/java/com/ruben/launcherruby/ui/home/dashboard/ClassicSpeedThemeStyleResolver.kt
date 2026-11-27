@@ -52,8 +52,8 @@ object ClassicSpeedThemeStyleResolver {
 
     private const val LIGHT_THEME_LUMINANCE = 0.55
     // Registered palettes retain >=4.5:1 through Enhanced's brightest glass tint.
-    private const val ACCENT_START_FACTOR = 0.40f
-    private const val ACCENT_END_FACTOR = 0.24f
+    private const val ACCENT_START_FACTOR = 0.12f
+    private const val ACCENT_END_FACTOR = 0.06f
     private const val NEUTRAL_CHANNEL_SPREAD = 12
     private const val OPAQUE_ALPHA = -0x1000000
 }

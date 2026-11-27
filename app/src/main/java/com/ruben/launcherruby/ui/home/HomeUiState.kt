@@ -7,7 +7,7 @@ data class TelemetryUiState(
     val status: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
     val rpm: Int = 0,
     val rpmText: String = "--",
-    val rpmBorderColor: Int = 0x33FFFFFF,
+    val rpmBorderColor: Int = 0x24FFFFFF,
     val boostText: String = "-- bar",
     val requiresWeatherFallback: Boolean = false,
     /** Velocidad CAN/OBD resuelta; null significa que no existe una muestra válida. */

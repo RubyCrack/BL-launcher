@@ -541,7 +541,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun buildAccentViews(): List<View> = buildList {
-        add(views.btnHome)
         classicDashboard?.binding?.let { b -> add(b.txtClockMap); add(b.imgWeatherIcon) }
         views.navProgressBar?.let { add(it) }
         views.musicProgress?.let { add(it) }
