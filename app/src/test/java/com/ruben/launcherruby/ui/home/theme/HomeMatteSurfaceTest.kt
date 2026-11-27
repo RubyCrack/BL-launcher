@@ -59,4 +59,16 @@ class HomeMatteSurfaceTest {
         HomeGraphicsQualityStyler.apply(root, "card", "enhanced", 0xFFFF00FF.toInt(), allowEntryFeedback = false)
         assertEquals(Color.TRANSPARENT, card.cardBackgroundColor.defaultColor)
     }
+
+    @Test fun homeButtonIconTintEnsuresContrastAcrossDarkAndBrightThemeAccents() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val root = LayoutInflater.from(context).inflate(R.layout.activity_home_card, null)
+        val btnHome = root.findViewById<android.widget.ImageView>(R.id.btnHome)
+
+        HomeGraphicsQualityStyler.apply(root, "card", "standard", 0xFF00E5FF.toInt(), allowEntryFeedback = false)
+        assertEquals(0xFF111111.toInt(), androidx.core.widget.ImageViewCompat.getImageTintList(btnHome)?.defaultColor)
+
+        HomeGraphicsQualityStyler.apply(root, "card", "standard", 0xFF2962FF.toInt(), allowEntryFeedback = false)
+        assertEquals(Color.WHITE, androidx.core.widget.ImageViewCompat.getImageTintList(btnHome)?.defaultColor)
+    }
 }

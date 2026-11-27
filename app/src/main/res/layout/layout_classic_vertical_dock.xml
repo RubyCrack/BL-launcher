@@ -19,12 +19,18 @@
         app:srcCompat="@drawable/ic_navigation"
         app:tint="@color/classic_text_primary" />
 
+    <View
+        android:layout_width="40dp"
+        android:layout_height="1dp"
+        android:layout_marginTop="8dp"
+        android:background="#1FFFFFFF" />
+
     <ScrollView
         android:id="@+id/classicDockSecondaryScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginVertical="8dp"
+        android:layout_marginVertical="6dp"
         android:fillViewport="true"
         android:scrollbars="vertical">
 
@@ -33,7 +39,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingVertical="4dp">
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnMusic"
@@ -42,7 +49,7 @@
                 android:background="@drawable/bg_classic_dock_button"
                 android:scaleType="fitCenter"
                 android:contentDescription="Música"
-                android:padding="10dp"
+                android:padding="14dp"
                 app:srcCompat="@drawable/ic_music_note"
                 app:tint="@color/classic_text_primary" />
 
@@ -50,7 +57,7 @@
                 android:id="@+id/btnPhone"
                 android:layout_width="@dimen/classic_dock_button"
                 android:layout_height="@dimen/classic_dock_button"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_classic_dock_button"
                 android:scaleType="fitCenter"
                 android:contentDescription="Teléfono"
@@ -62,19 +69,19 @@
                 android:id="@+id/btnWeb"
                 android:layout_width="@dimen/classic_dock_button"
                 android:layout_height="@dimen/classic_dock_button"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_classic_dock_button"
                 android:scaleType="fitCenter"
                 android:contentDescription="Buscar en la web"
                 android:padding="15dp"
-                app:srcCompat="@android:drawable/ic_menu_search"
+                app:srcCompat="@drawable/ic_web_search"
                 app:tint="@color/classic_text_primary" />
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/btnHome"
                 android:layout_width="@dimen/classic_dock_button"
                 android:layout_height="@dimen/classic_dock_button"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_classic_dock_button"
                 android:scaleType="fitCenter"
                 android:contentDescription="@string/optimize_memory"
@@ -86,7 +93,7 @@
                 android:id="@+id/btnProfile"
                 android:layout_width="@dimen/classic_dock_button"
                 android:layout_height="@dimen/classic_dock_button"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_classic_dock_button"
                 android:contentDescription="@string/user_active_profile"
                 android:scaleType="centerInside"
@@ -97,6 +104,12 @@
                 app:tint="@color/classic_text_primary" />
         </LinearLayout>
     </ScrollView>
+
+    <View
+        android:layout_width="40dp"
+        android:layout_height="1dp"
+        android:layout_marginBottom="8dp"
+        android:background="#1FFFFFFF" />
 
     <androidx.appcompat.widget.AppCompatImageButton
         android:id="@+id/btnSettings"

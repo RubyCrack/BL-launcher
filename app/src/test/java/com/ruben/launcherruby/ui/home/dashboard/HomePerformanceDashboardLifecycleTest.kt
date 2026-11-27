@@ -117,7 +117,7 @@ class HomePerformanceDashboardLifecycleTest {
         val vehicle = TelemetryUiState(
             rpm = 900,
             rpmText = "900",
-            rpmBorderColor = 0x33FFFFFF,
+            rpmBorderColor = 0x24FFFFFF,
             turboBoost = 0.2f,
             boostText = "0.2 bar",
             coolantTemp = 75,
@@ -167,7 +167,7 @@ class HomePerformanceDashboardLifecycleTest {
         )
         assertEquals(0, zeroRpmMerged.rpm)
         assertEquals("--", zeroRpmMerged.rpmText)
-        assertEquals(0x33FFFFFF, zeroRpmMerged.rpmBorderColor)
+        assertEquals(0x24FFFFFF, zeroRpmMerged.rpmBorderColor)
 
         assertSame(vehicle, HomePerformanceDashboardController.mergePerformanceTelemetry(vehicle, null))
     }
@@ -176,7 +176,7 @@ class HomePerformanceDashboardLifecycleTest {
         val vehicle = TelemetryUiState(
             rpm = 1850,
             rpmText = "1850",
-            rpmBorderColor = 0x33FFFFFF,
+            rpmBorderColor = 0x24FFFFFF,
             turboBoost = 0.4f,
             boostText = "0.4 bar",
             coolantTemp = 88,
@@ -196,7 +196,7 @@ class HomePerformanceDashboardLifecycleTest {
         val merged = HomePerformanceDashboardController.mergePerformanceTelemetry(vehicle, partialObd)
         assertEquals(1850, merged.rpm)
         assertEquals("1850", merged.rpmText)
-        assertEquals(0x33FFFFFF, merged.rpmBorderColor)
+        assertEquals(0x24FFFFFF, merged.rpmBorderColor)
         assertEquals(0.4f, merged.turboBoost, 0.001f)
         assertEquals("0.4 bar", merged.boostText)
         assertEquals(92, merged.coolantTemp)

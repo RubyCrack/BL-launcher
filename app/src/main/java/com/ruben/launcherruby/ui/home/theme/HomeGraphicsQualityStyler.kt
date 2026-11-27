@@ -7,10 +7,12 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.widget.ImageViewCompat
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.R
@@ -61,7 +63,16 @@ internal object HomeGraphicsQualityStyler {
             accentColor
         }
         ThemeManager.applyAccentColor(artworkAccentViews, safeAccentColor)
-        ThemeManager.applyAccentToView(root.findViewById(R.id.btnHome), homeButtonAccent)
+        val btnHome = root.findViewById<View>(R.id.btnHome)
+        ThemeManager.applyAccentToView(btnHome, homeButtonAccent)
+        if (btnHome is ImageView) {
+            val iconColor = if (ContrastMath.contrastRatio(Color.WHITE, homeButtonAccent) >= 4.5) {
+                Color.WHITE
+            } else {
+                0xFF111111.toInt()
+            }
+            ImageViewCompat.setImageTintList(btnHome, ColorStateList.valueOf(iconColor))
+        }
         val opaqueMusicBackdrop = dashboardType == "card" &&
             root.findViewById<View>(R.id.musicAnimatedBackground)?.visibility == View.VISIBLE
         val style = SurfaceStyle(dashboardType, enhanced, surfaceAccent, artworkAccentApplied, opaqueMusicBackdrop)
@@ -89,18 +100,10 @@ internal object HomeGraphicsQualityStyler {
             mainSurface?.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(darkAccent, darkerAccent)
-            ).apply { cornerRadius = dp(root, 20f).toFloat() }
+            ).apply { cornerRadius = root.resources.getDimension(R.dimen.classic_surface_radius) }
         } else {
             mainSurface?.setBackgroundResource(R.drawable.bg_classic_main_surface)
         }
-        ThemeManager.applyAccentToView(
-            root.findViewById(R.id.imgWeatherIcon),
-            if (artworkAccentApplied) {
-                HomeArtworkAccentPolicy.decorativeTextColor(accentColor)
-            } else {
-                accentColor
-            }
-        )
         val clock = root.findViewById<TextView>(R.id.txtClockMap)
         styleClock(clock, enhanced)
         clock?.setTextColor(
@@ -148,7 +151,6 @@ internal object HomeGraphicsQualityStyler {
             }
         }
         styleClassicDock(root, enhanced, accentColor)
-        styleBottomDock(root, enhanced, accentColor)
         hideGlassOverlays(root, CLASSIC_GLASS_OVERLAYS)
         val standardCardBg = ContextCompat.getColor(root.context, R.color.classic_card)
         val standardSpeedBg = ContextCompat.getColor(root.context, R.color.classic_card_alt)
@@ -201,6 +203,10 @@ internal object HomeGraphicsQualityStyler {
         root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
             if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
         styleCardRim(
+            root.findViewById(R.id.mapContainer),
+            enhanced
+        )
+        styleCardRim(
             root.findViewById(R.id.weatherWidget),
             enhanced
         )
@@ -220,7 +226,7 @@ internal object HomeGraphicsQualityStyler {
     }
 
     private fun styleCardRim(card: MaterialCardView?, enhanced: Boolean) {
-        card?.strokeWidth = if (enhanced) dp(card, 1f) else dp(card, 1.5f)
+        card?.strokeWidth = dp(card, 1f)
         card?.setStrokeColor(
             ColorStateList.valueOf(
                 if (enhanced) withAlpha(Color.WHITE, RIM_ALPHA) else CARD_STANDARD_STROKE_COLOR
@@ -255,24 +261,22 @@ internal object HomeGraphicsQualityStyler {
         )
         root.findViewById<AnimatedGradientView>(R.id.animatedBackground)
             ?.setColorIntensity(if (enhanced) PERFORMANCE_BACKGROUND_INTENSITY else 1f)
+        val panelRadius = root.resources.getDimension(R.dimen.classic_card_radius)
+        val panelStroke = dp(root, PERFORMANCE_STROKE_WIDTH_DP)
+        val panelStrokeColor = withAlpha(Color.WHITE, RIM_ALPHA)
         for (id in PERFORMANCE_PANEL_BACKGROUNDS) {
             val panel = root.findViewById<View>(id) ?: continue
             if (enhanced) {
-                val background = ContextCompat.getDrawable(
-                    root.context,
-                    R.drawable.bg_card_tacho_realzado
-                )?.mutate()
-                if (background is GradientDrawable) {
-                    background.colors = intArrayOf(
+                panel.background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
                         withAlpha(ColorUtils.blendARGB(PANEL_TOP_BASE, accentColor, 0.03f), 0xFF),
                         withAlpha(ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.01f), 0xFF)
                     )
-                    background.setStroke(
-                        dp(root, PERFORMANCE_STROKE_WIDTH_DP),
-                        withAlpha(Color.WHITE, RIM_ALPHA)
-                    )
+                ).apply {
+                    cornerRadius = panelRadius
+                    setStroke(panelStroke, panelStrokeColor)
                 }
-                panel.background = background
             } else {
                 panel.setBackgroundResource(R.drawable.bg_card_tacho)
             }
@@ -288,14 +292,15 @@ internal object HomeGraphicsQualityStyler {
         }
         val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.06f)
         val darkerAccent = PANEL_BOTTOM_BASE
+        val surfaceRadius = root.resources.getDimension(R.dimen.classic_surface_radius)
         dock.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(darkAccent, darkerAccent)
         ).apply {
             cornerRadii = floatArrayOf(
                 0f, 0f,
-                dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
-                dp(root, 24f).toFloat(), dp(root, 24f).toFloat(),
+                surfaceRadius, surfaceRadius,
+                surfaceRadius, surfaceRadius,
                 0f, 0f
             )
             setStroke(dp(root, 1f), withAlpha(Color.WHITE, RIM_ALPHA))
@@ -378,12 +383,12 @@ internal object HomeGraphicsQualityStyler {
     private const val MEDIA_BACKGROUND_ALPHA = 0.18f
     private const val CLOCK_LETTER_SPACING = 0.025f
     private const val ENTRY_START_ALPHA = 0.94f
-    private const val CARD_STANDARD_STROKE_COLOR = 0x4DFFFFFF
+    private const val CARD_STANDARD_STROKE_COLOR = 0x24FFFFFF
     private const val CLASSIC_CARD_ENHANCED_BASE = 0xFF23252A.toInt()
     private const val PANEL_TOP_BASE = 0xFF202023.toInt()
     private const val PANEL_BOTTOM_BASE = 0xFF10151D.toInt()
     private const val BOTTOM_DOCK_STANDARD_BACKGROUND = 0xCC111111.toInt()
-    private const val BOTTOM_DOCK_STANDARD_STROKE = 0x33FFFFFF
+    private const val BOTTOM_DOCK_STANDARD_STROKE = 0x24FFFFFF
 
     private val CLASSIC_CARDS = intArrayOf(
         R.id.classicMusicCard,
