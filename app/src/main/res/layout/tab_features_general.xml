@@ -26,42 +26,6 @@
             android:gravity="start">
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
-                android:text="Mostrar Widget de Android"
-                android:layout_width="match_parent"
-                android:layout_weight="0"
-                android:layout_marginEnd="0dp"
-                android:layout_marginBottom="12dp"
-                android:textSize="16sp" />
-            <LinearLayout
-                style="@style/Widget.BL.Settings.SegmentedControl"
-                android:layout_height="64dp"
-                android:layout_width="match_parent">
-                <TextView
-                    android:id="@+id/btnWidgetOff"
-                    style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="0dp"
-                    android:text="Off"
-                    android:layout_weight="1"
-                    android:minWidth="@dimen/settings_info_touch_size" />
-                <TextView
-                    android:id="@+id/btnWidgetOn"
-                    style="@style/Widget.BL.Settings.SegmentOption"
-                    android:layout_width="0dp"
-                    android:text="On"
-                    android:layout_weight="1"
-                    android:minWidth="@dimen/settings_info_touch_size" />
-            </LinearLayout>
-            <TextView
-                style="@style/Text.BL.Settings.DashboardCaption"
-                android:text="@string/settings_android_widget_pending"
-                android:layout_marginTop="12dp" />
-        </LinearLayout>
-        <LinearLayout
-            style="@style/Widget.BL.Settings.Row"
-            android:orientation="vertical"
-            android:gravity="start">
-            <TextView
-                style="@style/Text.BL.Settings.RowTitle"
                 android:text="App de Navegación"
                 android:layout_width="match_parent"
                 android:layout_weight="0"
@@ -112,11 +76,11 @@
                     android:contentDescription="@string/settings_change_nav_app"
                     android:includeFontPadding="false" />
             </LinearLayout>
-        </LinearLayout>
-        <LinearLayout
-            style="@style/Widget.BL.Settings.Row"
-            android:orientation="vertical"
-            android:gravity="start">
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="14dp"
+                android:background="#1FFFFFFF" />
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
                 android:text="App de Teléfono"
@@ -169,11 +133,11 @@
                     android:contentDescription="@string/settings_change_phone_app"
                     android:includeFontPadding="false" />
             </LinearLayout>
-        </LinearLayout>
-        <LinearLayout
-            style="@style/Widget.BL.Settings.Row"
-            android:orientation="vertical"
-            android:gravity="start">
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="14dp"
+                android:background="#1FFFFFFF" />
             <TextView
                 style="@style/Text.BL.Settings.RowTitle"
                 android:text="App de Búsqueda"
@@ -226,6 +190,42 @@
                     android:contentDescription="@string/settings_change_search_app"
                     android:includeFontPadding="false" />
             </LinearLayout>
+        </LinearLayout>
+        <LinearLayout
+            style="@style/Widget.BL.Settings.Row"
+            android:orientation="vertical"
+            android:gravity="start">
+            <TextView
+                style="@style/Text.BL.Settings.RowTitle"
+                android:text="Mostrar Widget de Android"
+                android:layout_width="match_parent"
+                android:layout_weight="0"
+                android:layout_marginEnd="0dp"
+                android:layout_marginBottom="12dp"
+                android:textSize="16sp" />
+            <LinearLayout
+                style="@style/Widget.BL.Settings.SegmentedControl"
+                android:layout_height="64dp"
+                android:layout_width="match_parent">
+                <TextView
+                    android:id="@+id/btnWidgetOff"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="0dp"
+                    android:text="Off"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
+                <TextView
+                    android:id="@+id/btnWidgetOn"
+                    style="@style/Widget.BL.Settings.SegmentOption"
+                    android:layout_width="0dp"
+                    android:text="On"
+                    android:layout_weight="1"
+                    android:minWidth="@dimen/settings_info_touch_size" />
+            </LinearLayout>
+            <TextView
+                style="@style/Text.BL.Settings.DashboardCaption"
+                android:text="@string/settings_android_widget_pending"
+                android:layout_marginTop="12dp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

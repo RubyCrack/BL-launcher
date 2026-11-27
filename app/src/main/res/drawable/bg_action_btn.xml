@@ -9,12 +9,12 @@
         </shape>
     </item>
 
-    <!-- Borde luminoso -->
+    <!-- Borde sutil Bento -->
     <item>
         <shape android:shape="rectangle">
             <stroke
                 android:width="1dp"
-                android:color="#44FFFFFF"/>
+                android:color="#24FFFFFF"/>
             <corners android:radius="14dp"/>
         </shape>
     </item>

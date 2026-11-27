@@ -69,6 +69,12 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/txtCustomThemeStatus"
+            style="@style/Text.BL.Settings.Help"
+            android:text="@string/settings_display_custom_theme"
+            android:visibility="gone" />
+
+        <TextView
             style="@style/Text.BL.Settings.Help"
             android:text="@string/settings_display_appearance_help" />
 

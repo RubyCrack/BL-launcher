@@ -86,7 +86,7 @@ class SettingsControlStylerContractTest {
         listOf(
             "palette != null && selected -> { setColor(palette.selectedSurface) setStroke(dp(1), palette.cardStroke) }",
             "palette != null -> { setColor(palette.controlSurface) setStroke(0, Color.TRANSPARENT) }",
-            "selected -> { setColor(Color.BLACK) setStroke(dp(2), Color.WHITE) }",
+            "selected -> { setColor(Color.WHITE) setStroke(0, Color.TRANSPARENT) }",
             "else -> { setColor(DARK_INLINE_CONTROL_SURFACE) setStroke(0, Color.TRANSPARENT) }"
         ).forEach { branch -> assertTokensOnce(body, branch) }
         assertOnlyMutations(body, "option.isSelected =", "option.isSelected = selected")
@@ -97,7 +97,7 @@ class SettingsControlStylerContractTest {
             "setColor(",
             "setColor(palette.selectedSurface)",
             "setColor(palette.controlSurface)",
-            "setColor(Color.BLACK)",
+            "setColor(Color.WHITE)",
             "setColor(DARK_INLINE_CONTROL_SURFACE)"
         )
         assertOnlyMutations(
@@ -105,7 +105,7 @@ class SettingsControlStylerContractTest {
             "setStroke(",
             "setStroke(dp(1), palette.cardStroke)",
             "setStroke(0, Color.TRANSPARENT)",
-            "setStroke(dp(2), Color.WHITE)",
+            "setStroke(0, Color.TRANSPARENT)",
             "setStroke(0, Color.TRANSPARENT)"
         )
     }
@@ -136,7 +136,7 @@ class SettingsControlStylerContractTest {
         assertTokensOnce(body, "ColorUtils.calculateContrast(Color.WHITE, start)")
         assertTokensOnce(body, "ColorUtils.calculateContrast(Color.WHITE, end)")
         assertTokensOnce(body, "alpha = if (selected) 255 else 0")
-        assertTokensOnce(body, "chip.setCompoundDrawablesRelative(null, null, check, null)")
+        assertTokensOnce(body, "chip.setCompoundDrawablesRelative(spacer, null, check, null)")
     }
 
     @Test
@@ -465,7 +465,7 @@ class SettingsControlStylerContractTest {
             "DARK_SIDEBAR_SELECTION = \"#34343D\".toColorInt()",
             "DARK_BACK_SURFACE = \"#292A34\".toColorInt()",
             "DARK_SURFACE_STROKE = \"#1FFFFFFF\".toColorInt()",
-            "DARK_CONTROL_STROKE = \"#33FFFFFF\".toColorInt()",
+            "DARK_CONTROL_STROKE = \"#1FFFFFFF\".toColorInt()",
             "DARK_CHIP_BG = \"#1AFFFFFF\".toColorInt()",
             "DARK_CHIP_ACTIVE_BG = \"#CCFFFFFF\".toColorInt()",
         ).forEach { constant -> assertTokensOnce(constants, constant) }

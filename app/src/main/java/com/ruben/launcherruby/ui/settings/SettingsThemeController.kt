@@ -218,6 +218,7 @@ class SettingsThemeController(
                     else -> null
                 }
             buttons.forEach { (key, button) -> settingsUiStyler.applySegmentOptionState(button, key == mode) }
+            binding.txtCustomThemeStatus.visibility = if (mode == null) View.VISIBLE else View.GONE
         }
         buttons.forEach { (mode, button) -> button.setOnClickListener {
             profilePrefs.putString(Prefs.Key.MODO_OSCURO, mode)

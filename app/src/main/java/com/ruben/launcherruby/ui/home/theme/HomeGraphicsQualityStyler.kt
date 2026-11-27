@@ -259,8 +259,13 @@ internal object HomeGraphicsQualityStyler {
                 Color.WHITE
             }
         )
-        root.findViewById<AnimatedGradientView>(R.id.animatedBackground)
-            ?.setColorIntensity(if (enhanced) PERFORMANCE_BACKGROUND_INTENSITY else 1f)
+        root.findViewById<AnimatedGradientView>(R.id.animatedBackground)?.apply {
+            setColores(
+                ColorUtils.blendARGB(PERFORMANCE_BACKGROUND_TOP, accentColor, PERFORMANCE_BACKGROUND_ACCENT_BLEND),
+                ColorUtils.blendARGB(PERFORMANCE_BACKGROUND_BOTTOM, accentColor, PERFORMANCE_BACKGROUND_ACCENT_BLEND / 2f)
+            )
+            setColorIntensity(if (enhanced) PERFORMANCE_BACKGROUND_INTENSITY else 1f)
+        }
         val panelRadius = root.resources.getDimension(R.dimen.classic_card_radius)
         val panelStroke = dp(root, PERFORMANCE_STROKE_WIDTH_DP)
         val panelStrokeColor = withAlpha(Color.WHITE, RIM_ALPHA)
@@ -270,8 +275,8 @@ internal object HomeGraphicsQualityStyler {
                 panel.background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
                     intArrayOf(
-                        withAlpha(ColorUtils.blendARGB(PANEL_TOP_BASE, accentColor, 0.03f), 0xFF),
-                        withAlpha(ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.01f), 0xFF)
+                        withAlpha(ColorUtils.blendARGB(PANEL_TOP_BASE, accentColor, 0.08f), 0xFF),
+                        withAlpha(ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.04f), 0xFF)
                     )
                 ).apply {
                     cornerRadius = panelRadius
@@ -379,7 +384,8 @@ internal object HomeGraphicsQualityStyler {
         (value * root.resources.displayMetrics.density + 0.5f).toInt()
 
     private const val PERFORMANCE_STROKE_WIDTH_DP = 1f
-    private const val PERFORMANCE_BACKGROUND_INTENSITY = 0.12f
+    private const val PERFORMANCE_BACKGROUND_INTENSITY = 0.85f
+    private const val PERFORMANCE_BACKGROUND_ACCENT_BLEND = 0.20f
     private const val MEDIA_BACKGROUND_ALPHA = 0.18f
     private const val CLOCK_LETTER_SPACING = 0.025f
     private const val ENTRY_START_ALPHA = 0.94f
@@ -387,6 +393,8 @@ internal object HomeGraphicsQualityStyler {
     private const val CLASSIC_CARD_ENHANCED_BASE = 0xFF23252A.toInt()
     private const val PANEL_TOP_BASE = 0xFF202023.toInt()
     private const val PANEL_BOTTOM_BASE = 0xFF10151D.toInt()
+    private const val PERFORMANCE_BACKGROUND_TOP = 0xFF121920.toInt()
+    private const val PERFORMANCE_BACKGROUND_BOTTOM = 0xFF0B1117.toInt()
     private const val BOTTOM_DOCK_STANDARD_BACKGROUND = 0xCC111111.toInt()
     private const val BOTTOM_DOCK_STANDARD_STROKE = 0x24FFFFFF
 

@@ -7,14 +7,14 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
 
-    <corners android:radius="18dp" />
+    <corners android:radius="20dp" />
 
-    <!-- Fondo blanco con 12% de opacidad -->
-    <solid android:color="#1FFFFFFF" />
+    <!-- Fondo blanco sutil Bento -->
+    <solid android:color="#14FFFFFF" />
 
-    <!-- Borde blanco con 18% de opacidad -->
+    <!-- Borde sutil Bento -->
     <stroke
         android:width="1dp"
-        android:color="#2EFFFFFF" />
+        android:color="#24FFFFFF" />
 
 </shape>

@@ -94,6 +94,33 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"
+        android:tag="settings_subtab_bar" android:layout_marginBottom="16dp">
+        <TextView android:id="@+id/btnObdSearch" style="@style/Widget.BL.Settings.ObdAction"
+            android:fontFamily="@font/inter" android:includeFontPadding="false"
+            android:text="@string/settings_obd_search" android:layout_marginEnd="12dp" />
+        <TextView android:id="@+id/btnObdDisconnect" style="@style/Widget.BL.Settings.ObdAction"
+            android:fontFamily="@font/inter" android:includeFontPadding="false"
+            android:text="@string/settings_obd_disconnect" />
+    </LinearLayout>
+
+    <TextView style="@style/Text.BL.Settings.RowTitle"
+        android:layout_width="match_parent" android:layout_weight="0"
+        android:layout_marginEnd="0dp" android:layout_marginBottom="8dp"
+        android:fontFamily="@font/inter" android:text="@string/settings_obd_devices_title" />
+    <TextView android:id="@+id/obdEmpty" style="@style/Text.BL.Settings.Help"
+        android:fontFamily="@font/inter"
+        android:gravity="center"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:text="@string/settings_obd_no_devices" />
+    <LinearLayout android:id="@+id/obdDevices" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:background="@android:color/transparent"
+        android:orientation="vertical" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -124,33 +151,6 @@
             android:layout_marginBottom="4dp"
             android:visibility="gone" />
     </LinearLayout>
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"
-        android:tag="settings_subtab_bar" android:layout_marginBottom="16dp">
-        <TextView android:id="@+id/btnObdSearch" style="@style/Widget.BL.Settings.ObdAction"
-            android:fontFamily="@font/inter" android:includeFontPadding="false"
-            android:text="@string/settings_obd_search" android:layout_marginEnd="12dp" />
-        <TextView android:id="@+id/btnObdDisconnect" style="@style/Widget.BL.Settings.ObdAction"
-            android:fontFamily="@font/inter" android:includeFontPadding="false"
-            android:text="@string/settings_obd_disconnect" />
-    </LinearLayout>
-
-    <TextView style="@style/Text.BL.Settings.RowTitle"
-        android:layout_width="match_parent" android:layout_weight="0"
-        android:layout_marginEnd="0dp" android:layout_marginBottom="8dp"
-        android:fontFamily="@font/inter" android:text="@string/settings_obd_devices_title" />
-    <TextView android:id="@+id/obdEmpty" style="@style/Text.BL.Settings.Help"
-        android:fontFamily="@font/inter"
-        android:gravity="center"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="16dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
-        android:text="@string/settings_obd_no_devices" />
-    <LinearLayout android:id="@+id/obdDevices" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:background="@android:color/transparent"
-        android:orientation="vertical" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical"

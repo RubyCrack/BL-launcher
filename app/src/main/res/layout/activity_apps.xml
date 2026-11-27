@@ -26,7 +26,7 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingHorizontal="24dp"
-        android:background="#33000000"
+        android:background="#1A000000"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
@@ -53,6 +53,13 @@
             android:contentDescription="@string/apps_drawer_close" />
 
     </LinearLayout>
+
+    <View
+        android:id="@+id/topBarAppsDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1FFFFFFF"
+        app:layout_constraintTop_toBottomOf="@id/topBarApps" />
 
     <ProgressBar
         android:id="@+id/progressBarApps"

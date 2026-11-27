@@ -6,7 +6,8 @@
     <string name="settings_obd_enabled_help">Con OBD activado, sus eventos se añaden al registro CAN mientras esté grabando. Al desactivarlo se cierra la conexión.</string>
     <string name="settings_obd_disabled">OBD desactivado. Actívalo para buscar y conectar el adaptador.</string>
     <string name="section_tab_obd">OBD II</string>
-    <string name="settings_obd_help">Busca el adaptador y tócalo para comprobar la centralita (ECU). Si responde, Performance usará ese adaptador para alimentar sus indicadores al abrirse.</string>
+    <string name="settings_obd_help">Busca y selecciona el adaptador para comprobar la ECU y usarlo en Performance.</string>
+    <string name="settings_display_custom_theme">Está activo un tema visual personalizado.</string>
     <string name="settings_obd_classic">Bluetooth clásico</string>
     <string name="settings_obd_ble">BLE</string>
     <string name="settings_obd_ready">Pulsa Buscar para conectar el adaptador.</string>

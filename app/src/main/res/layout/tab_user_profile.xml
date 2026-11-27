@@ -42,9 +42,9 @@
                 android:layout_gravity="center_horizontal"
                 app:cardBackgroundColor="#202631"
                 app:cardCornerRadius="52dp"
-                app:cardElevation="2dp"
-                app:strokeColor="#44FFFFFF"
-                app:strokeWidth="2dp">
+                app:cardElevation="0dp"
+                app:strokeColor="#24FFFFFF"
+                app:strokeWidth="1.5dp">
 
                 <ImageView
                     android:id="@+id/imgUserPhoto"

@@ -80,8 +80,8 @@ internal class SettingsControlStyler(
                     setStroke(0, Color.TRANSPARENT)
                 }
                 selected -> {
-                    setColor(Color.BLACK)
-                    setStroke(dp(2), Color.WHITE)
+                    setColor(Color.WHITE)
+                    setStroke(0, Color.TRANSPARENT)
                 }
                 else -> {
                     setColor(DARK_INLINE_CONTROL_SURFACE)
@@ -115,7 +115,7 @@ internal class SettingsControlStyler(
 
     fun applyThemeSample(chip: TextView, theme: String, selected: Boolean) {
         val colors = ThemeManager.getThemeColors(theme)
-        val start = ColorUtils.blendARGB(colors.primary, colors.accent, 0.28f)
+        val start = colors.primary
         val end = colors.secondary
         val foreground = if (minOf(ColorUtils.calculateContrast(Color.WHITE, start),
                 ColorUtils.calculateContrast(Color.WHITE, end)) >= 4.5) Color.WHITE else Color.BLACK
@@ -131,7 +131,10 @@ internal class SettingsControlStyler(
             setBounds(0, 0, dp(20), dp(20))
             alpha = if (selected) 255 else 0
         }
-        chip.setCompoundDrawablesRelative(null, null, check, null)
+        val spacer = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT).apply {
+            setBounds(0, 0, dp(20), dp(20))
+        }
+        chip.setCompoundDrawablesRelative(spacer, null, check, null)
         chip.compoundDrawablePadding = dp(8)
     }
 
@@ -290,6 +293,15 @@ internal class SettingsControlStyler(
 
         view.setTag(R.id.tag_settings_surface_kind, SURFACE_KIND_ACTION_BTN)
         val palette = activePalette()
+        if (view.id == R.id.btnSwitchProfile) {
+            view.background = roundedSurface(
+                palette?.selectedSurface ?: Color.WHITE,
+                radiusDp = 14,
+                strokeColor = palette?.cardStroke ?: Color.TRANSPARENT
+            )
+            applyManagedTextColor(view, palette?.textPrimary ?: Color.BLACK)
+            return
+        }
         if (palette != null) {
             view.background = roundedSurface(
                 palette.controlSurface,
@@ -440,6 +452,7 @@ internal class SettingsControlStyler(
         private const val SURFACE_KIND_ACTION_BTN = 3
         private val DARK_ACTION_BTN_SURFACE = "#28FFFFFF".toColorInt()
         private val ACTION_BUTTON_IDS = setOf(
+            R.id.btnSwitchProfile,
             R.id.btnSeleccionarNavApp,
             R.id.btnSeleccionarPhoneApp,
             R.id.btnSeleccionarSearchApp,
@@ -457,7 +470,7 @@ internal class SettingsControlStyler(
         private val DARK_SIDEBAR_SELECTION = "#34343D".toColorInt()
         private val DARK_BACK_SURFACE = "#292A34".toColorInt()
         private val DARK_SURFACE_STROKE = "#1FFFFFFF".toColorInt()
-        private val DARK_CONTROL_STROKE = "#33FFFFFF".toColorInt()
+        private val DARK_CONTROL_STROKE = "#1FFFFFFF".toColorInt()
         private val DARK_CHIP_BG = "#1AFFFFFF".toColorInt()
         private val DARK_CHIP_ACTIVE_BG = "#CCFFFFFF".toColorInt()
     }
