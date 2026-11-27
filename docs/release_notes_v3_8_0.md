@@ -5,7 +5,7 @@ versionCode: 61
 > [!NOTE]
 > **Canal Beta.** Entrega preliminar de la serie **v3.8.0**. Consolida la fiabilidad ante ciclos de reposo profundo de la MCU (STR), el actualizador OTA autónomo fuera de línea, la estandarización ergonómica de diálogos HMI, la telemetría robusta en rendimiento, el aislamiento atómico de perfiles y fondos, la robustez del subsistema de aplicaciones, el blindaje y estabilidad de sesión en Spotify, las mejoras de ciclo de vida, navegación, cámara y radares en el mapa, y el endurecimiento integral del salpicadero Performance y sus vistas de instrumentación.
 >
-> Validada con **3.274 pruebas unitarias en 544 informes (0 fallos)** tras la poda y consolidación arquitectónica de micro-políticas redundantes. Las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** pertenecen a una ejecución anterior; las pruebas instrumentadas de esta revisión compilan limpiamente (`compileDebugAndroidTestKotlin`), pero están pendientes de ejecución.
+> Validada con **3.280 pruebas unitarias en 544 informes (0 fallos)** tras la poda y consolidación arquitectónica de micro-políticas redundantes. Las **695 pruebas instrumentadas en emulador Android 9 (API 28, AVD `RADIO_C4`, 0 fallos)** pertenecen a una ejecución anterior; las pruebas instrumentadas de esta revisión compilan limpiamente (`compileDebugAndroidTestKotlin`), pero están pendientes de ejecución.
 
 ---
 
@@ -55,7 +55,7 @@ versionCode: 61
 - **Fix / Resiliencia:** Aislamiento total de la telemetría OBD2 en vivo respecto al resto de observadores de `HomeActivity` (`obdObserverJob` independiente y acotado a `obdActiveState` tras `RESUMED`); si falta el prompt ELM327, se reinicia la sesión para resincronizar el protocolo, y una muestra vacía no se informa como `OBD OK`. Se mantienen reintentos con retroceso acotado (`10/20/30 s`) ante cortes transitorios o Bluetooth desactivado y liberación rápida de sesiones Bluetooth al cancelar o salir de Ajustes.
 
 ### 🗺️ Sensores, Navegación, GPS y Clima
-- **Perf / HMI:** Ticker del marcador de navegación y radares ajustado a cadencia constante de 20 FPS (5 FPS en modo calmado) sin tirones en el mapa.
+- **Perf / HMI:** Seguimiento fluido y de bajo consumo en el mapa: `MapCameraController` sustituye los saltos frecuentes de `moveCamera` por `animateCamera` nativo por fix (`250–1.500 ms`), cancelación limpia con `stopAnimation()` al pausar/retirar/liberar el mapa y transición animada en cambios de perfil de zoom. En paralelo, `HomeMapFusionController` elimina los ticks sintéticos de 10 Hz en conducción normal y activa *dead-reckoning* a 2 Hz (`500 ms`) solo ante cortes de señal `>1,2 s` (túneles), alineado con el modo calmado de cámara (`500 ms`).
 - **Ciclo de vida:** La navegación externa se pausa durante ACC OFF y, al reanudarse o reconstruirse el listener, conserva la notificación de ruta activa mientras siga publicada.
 - **Cámara y superficie:** El perfil de cámara comparte un único cálculo de calibración, conserva la estabilización del zoom y vuelve a centrar sobre la posición conocida al reanudar el mapa. Los fallos de creación de `MapView` impiden llamadas posteriores a su ciclo de vida.
 - **Radar y memoria:** La caché LRU comparte su recencia entre instancias del almacén. Bajo presión de memoria se detienen los efectos de onda mientras el mapa visible conserva los marcadores, y se eliminan publicaciones y marcadores al ocultar el mapa.
