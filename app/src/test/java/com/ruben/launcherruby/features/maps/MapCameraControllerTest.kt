@@ -28,6 +28,21 @@ import org.robolectric.shadows.ShadowSystemClock
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class MapCameraControllerTest {
+    @Test
+    fun pauseAndDetachStopCameraAnimation() {
+        val controller = MapCameraController(onAutoCenterPausedChanged = {})
+        val map = mockk<GoogleMap>(relaxed = true)
+        try {
+            controller.attachMap(map, LatLng(40.0, -3.0))
+            controller.resume()
+            controller.pause()
+            verify(exactly = 1) { map.stopAnimation() }
+            controller.detachMap(map)
+            verify(exactly = 2) { map.stopAnimation() }
+        } finally {
+            controller.release()
+        }
+    }
 
     private val capturedPositions = mutableListOf<CameraPosition>()
 
@@ -116,6 +131,92 @@ class MapCameraControllerTest {
             controller.resume()
 
             assertEquals(stoppedZoom, capturedPositions.last().zoom, 0.001f)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test
+    fun movingGpsUpdatesUseAnimateCameraOncePerFixInsteadOfMoveCamera() {
+        val controller = MapCameraController(onAutoCenterPausedChanged = {})
+        val map = mockk<GoogleMap>(relaxed = true)
+        every { map.addMarker(any()) } returns mockk(relaxed = true)
+
+        try {
+            controller.attachMap(map, LatLng(40.0, -3.0))
+            controller.resume()
+
+            // First fix creates marker and snaps initial camera via moveCamera.
+            controller.updateLocation(
+                Location("gps").apply {
+                    latitude = 40.0
+                    longitude = -3.0
+                    accuracy = 5f
+                    speed = 15f
+                    bearing = 0f
+                }
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            ShadowSystemClock.advanceBy(1_000, TimeUnit.MILLISECONDS)
+            controller.updateLocation(
+                Location("gps").apply {
+                    latitude = 40.00015
+                    longitude = -3.0
+                    accuracy = 5f
+                    speed = 15f
+                    bearing = 0f
+                }
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            verify(atLeast = 1) { map.animateCamera(any(), any(), null) }
+            // Only initial fallback + initial marker seed used moveCamera; moving follow used animateCamera.
+            verify(exactly = 2) { map.moveCamera(any()) }
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test
+    fun calmModeMovingFixesAt990msKeepUsingAnimateCameraWithoutMoveCameraTeleports() {
+        val controller = MapCameraController(onAutoCenterPausedChanged = {})
+        val map = mockk<GoogleMap>(relaxed = true)
+        every { map.addMarker(any()) } returns mockk(relaxed = true)
+
+        try {
+            controller.setCalmMode(true)
+            controller.attachMap(map, LatLng(40.0, -3.0))
+            controller.resume()
+
+            // Initial fix seeds marker and camera via moveCamera.
+            controller.updateLocation(
+                Location("gps").apply {
+                    latitude = 40.0
+                    longitude = -3.0
+                    accuracy = 5f
+                    speed = 15f
+                    bearing = 0f
+                }
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            repeat(3) { step ->
+                ShadowSystemClock.advanceBy(990, TimeUnit.MILLISECONDS)
+                controller.updateLocation(
+                    Location("gps").apply {
+                        latitude = 40.0 + (step + 1) * 0.00015
+                        longitude = -3.0
+                        accuracy = 5f
+                        speed = 15f
+                        bearing = 0f
+                    }
+                )
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+            }
+
+            verify(atLeast = 3) { map.animateCamera(any(), any(), null) }
+            verify(exactly = 2) { map.moveCamera(any()) }
         } finally {
             controller.release()
         }

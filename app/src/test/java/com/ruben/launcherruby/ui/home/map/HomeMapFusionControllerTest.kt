@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 class HomeMapFusionControllerTest {
 
     @Test
-    fun degradedAccuracyAndSearchingFixesKeepTenHzTickerAliveUntilDeadReckonTimeout() {
+    fun degradedAccuracyAndSearchingFixesKeepTunnelTickerAliveUntilDeadReckonTimeout() {
         var nowMs = 1_000L
         val scheduler = RecordingTicker()
         val realPositions = mutableListOf<Double>()
@@ -44,31 +44,129 @@ class HomeMapFusionControllerTest {
             controller.onGpsLocation(gpsFix(nowMs, accuracy = 5f, bearing = 0f))
             assertEquals(1, realPositions.size)
             assertNotNull(scheduler.pending)
+            assertEquals(1_200L, scheduler.lastDelayMs)
 
-            for (step in 1..120) {
-                nowMs += 100L
+            for (step in 1..22) {
+                nowMs += if (step == 1) 1_200L else 500L
                 scheduler.runPending()
                 assertNotNull("Ticker stopped prematurely at nowMs=$nowMs", scheduler.pending)
+                assertEquals(500L, scheduler.lastDelayMs)
 
-                if (step % 10 == 0) {
-                    if (step <= 60) {
-                        controller.onGpsLocation(gpsFix(nowMs, accuracy = 85f, lat = 40.05))
-                    } else {
-                        controller.onGnssQualityChanged(GnssFixQuality.SEARCHING)
-                        controller.onGpsLocation(gpsFix(nowMs, accuracy = 5f, lat = 40.05))
-                    }
-                    assertEquals(1, realPositions.size)
-                    assertNotNull("Degraded GPS fix killed ticker at nowMs=$nowMs", scheduler.pending)
+                if (step <= 12) {
+                    controller.onGpsLocation(gpsFix(nowMs, accuracy = 85f, lat = 40.05))
+                } else {
+                    controller.onGnssQualityChanged(GnssFixQuality.SEARCHING)
+                    controller.onGpsLocation(gpsFix(nowMs, accuracy = 5f, lat = 40.05))
                 }
+                assertEquals(1, realPositions.size)
+                assertNotNull("Degraded GPS fix killed ticker at nowMs=$nowMs", scheduler.pending)
             }
 
-            assertEquals(120, predictedTicks)
+            assertEquals(22, predictedTicks)
             assertTrue(lastPredictedLat > 40.0)
 
-            nowMs += 100L
+            nowMs += 500L
             scheduler.runPending()
-            assertEquals(120, predictedTicks)
+            assertEquals(22, predictedTicks)
             assertNull("Ticker must stop after exceeding 12 s dead-reckon timeout", scheduler.pending)
+        } finally {
+            controller.stop()
+        }
+    }
+
+    @Test
+    fun oneHzRealGpsFixesDeferPredictionAndNeverEmitSyntheticTicks() {
+        var nowMs = 1_000L
+        var predictedCount = 0
+        val realPositions = mutableListOf<Double>()
+        val scheduler = RecordingTicker()
+        val controller = HomeMapFusionController(
+            isFusionEnabled = { true },
+            vehicleSpeedSample = { null },
+            applyRealLocation = { realPositions += it.latitude },
+            applyPredictedLocation = { predictedCount++ },
+            ticker = scheduler,
+            elapsedRealtimeMs = { nowMs }
+        )
+
+        try {
+            controller.start()
+            repeat(5) { step ->
+                controller.onGpsLocation(gpsFix(nowMs, lat = 40.0 + step * 0.0001))
+                assertEquals(1_200L, scheduler.lastDelayMs)
+                nowMs += 1_000L
+                scheduler.advanceTo(nowMs)
+            }
+
+            assertEquals(5, realPositions.size)
+            assertEquals(0, predictedCount)
+        } finally {
+            controller.stop()
+        }
+    }
+
+    @Test
+    fun gapPast1200msSwitchesToTunnelPredictionAndResetsOnRealFix() {
+        var nowMs = 1_000L
+        var predictedCount = 0
+        val scheduler = RecordingTicker()
+        val controller = HomeMapFusionController(
+            isFusionEnabled = { true },
+            vehicleSpeedSample = { SpeedSample(10f, SpeedSource.CAN, nowMs) },
+            applyRealLocation = {},
+            applyPredictedLocation = { predictedCount++ },
+            ticker = scheduler,
+            elapsedRealtimeMs = { nowMs }
+        )
+
+        try {
+            controller.start()
+            controller.onGpsLocation(gpsFix(nowMs, lat = 40.0))
+            assertEquals(1_200L, scheduler.lastDelayMs)
+
+            nowMs += 1_200L
+            scheduler.runPending()
+            assertEquals(1, predictedCount)
+            assertEquals(500L, scheduler.lastDelayMs)
+
+            nowMs += 500L
+            scheduler.runPending()
+            assertEquals(2, predictedCount)
+            assertEquals(500L, scheduler.lastDelayMs)
+
+            nowMs += 1_000L
+            controller.onGpsLocation(gpsFix(nowMs, lat = 40.0003))
+            assertEquals(1_200L, scheduler.lastDelayMs)
+        } finally {
+            controller.stop()
+        }
+    }
+
+    @Test
+    fun gpsOnlyPredictionStopsWhenSpeedExpires() {
+        var nowMs = 1_000L
+        var predictions = 0
+        val scheduler = RecordingTicker()
+        val controller = HomeMapFusionController(
+            isFusionEnabled = { true },
+            vehicleSpeedSample = { null },
+            applyRealLocation = {},
+            applyPredictedLocation = { predictions++ },
+            ticker = scheduler,
+            elapsedRealtimeMs = { nowMs }
+        )
+        try {
+            controller.start()
+            controller.onGpsLocation(gpsFix(nowMs))
+            nowMs += 1_200
+            scheduler.runPending()
+            nowMs += 500
+            scheduler.runPending()
+            assertEquals(2, predictions)
+            nowMs += 500
+            scheduler.runPending()
+            assertEquals(2, predictions)
+            assertNull(scheduler.pending)
         } finally {
             controller.stop()
         }
@@ -91,9 +189,22 @@ class HomeMapFusionControllerTest {
 
     private class RecordingTicker : FusionTickerScheduler {
         var pending: Runnable? = null
+        var lastDelayMs: Long = -1L
+        private var clockMs = 1_000L
+        private var dueMs = Long.MAX_VALUE
+
+        fun advanceTo(timeMs: Long) {
+            while (pending != null && dueMs <= timeMs) {
+                clockMs = dueMs
+                runPending()
+            }
+            clockMs = timeMs
+        }
 
         override fun postDelayed(task: Runnable, delayMs: Long) {
             pending = task
+            lastDelayMs = delayMs
+            dueMs = clockMs + delayMs
         }
 
         override fun removeCallbacks(task: Runnable) {

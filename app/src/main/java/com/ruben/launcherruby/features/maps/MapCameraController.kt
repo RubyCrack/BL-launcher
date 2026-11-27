@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps
 
+import android.animation.ValueAnimator
 import android.location.Location
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkHandle
@@ -48,8 +49,10 @@ internal class MapCameraController(
         private const val UMBRAL_CAM_MOVIMIENTO_CALMADO_M = 6.0f
         private const val MARKER_STATIONARY_DEADBAND_M = 2.0f
         private const val UMBRAL_CAM_ROTACION_GRADOS = 5.0f
-        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 100L
+        private const val CAMERA_FOLLOW_MIN_FRAME_MS = 250L
         private const val CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 500L
+        private const val CAMERA_ANIMATE_MIN_MS = 250
+        private const val CAMERA_ANIMATE_MAX_MS = 1_500
         private const val MARKER_MIN_FRAME_MS = 50L
         private const val MARKER_MIN_FRAME_CALMADO_MS = 200L
         private const val CAMERA_SMOOTH_MIN_SPEED_MPS = 1.0f
@@ -120,7 +123,11 @@ internal class MapCameraController(
         positionController = positionController,
         shouldFollowCamera = { !paused && !isAutoCenterPaused() },
         onInitialPosition = ::actualizarCamaraEnVivo,
-        onCameraFrame = { position, bearing, settled -> moverCamaraSiNecesario(position, bearing, settled) },
+        onCameraFrame = { position, bearing, settled ->
+            if (settled && ultimaCamaraPosicion != position) {
+                moverCamaraSiNecesario(position, bearing, settled)
+            }
+        },
         movingSpeedThresholdMps = CAMERA_SMOOTH_MIN_SPEED_MPS,
         defaultAnimationDurationMs = DURACION_INTERP_MS,
         publicationIntervalMs = {
@@ -169,6 +176,7 @@ internal class MapCameraController(
     }
 
     fun detachMap(map: GoogleMap) {
+        if (currentMap() === map) map.stopAnimation()
         if (!mapAttachment.detach(map)) return
         markerMotionController.detachMap()
         pendingInitialPosition = null
@@ -179,6 +187,7 @@ internal class MapCameraController(
     fun pause() {
         if (released.get() || paused) return
         paused = true
+        currentMap()?.stopAnimation()
         positionController.reset()
         headingReliabilityLatch.reset()
         ultimoBearingEsFiable = false
@@ -304,7 +313,9 @@ internal class MapCameraController(
             resetHeadingReliability = { headingReliabilityLatch.reset() },
             releaseGpsUpdates = { gpsUpdateCoordinator.release() },
             removeHandlerCallbacks = { uiHandler.removeCallbacksAndMessages(null) },
-            clearMapAttachment = { mapAttachment.clear() },
+            clearMapAttachment = {
+                try { currentMap()?.stopAnimation() } finally { mapAttachment.clear() }
+            },
             clearCameraState = {
                 miUbicacion = null
                 ultimaCamaraPosicion = null
@@ -341,31 +352,35 @@ internal class MapCameraController(
         } else cameraPolicy.fixedProfile()
         currentCameraProfile = profile
         val revisionBeforeLocationUpdate = cameraMoveRevision
-        val markerUpdate = markerMotionController.update(
+        markerMotionController.update(
             destination = nuevaPosicion,
             bearing = ultimoBearing,
             speedMps = ultimaVelocidadMps,
             animationDurationMs = positionController.animationDurationMs
         )
         if (paused) return
-        if (!markerUpdate.cameraFrameHandledOrPending &&
-            cameraMoveRevision == revisionBeforeLocationUpdate) {
+        if (cameraMoveRevision == revisionBeforeLocationUpdate) {
             moverCamaraSiNecesario(nuevaPosicion, ultimoBearing)
-        } else if (cameraMoveRevision != revisionBeforeLocationUpdate) {
+        } else {
             ultimaCamaraPosicion = nuevaPosicion
             ultimoCamaraBearing = ultimoBearing
             positionController.recordCameraFollowFrame(ahoraMs)
         }
         val profileUpdate = cameraProfileUpdateGate.resolve(
             profile = profile,
-            cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending
+            cameraFrameHandledOrPending = cameraMoveRevision != revisionBeforeLocationUpdate
         )
         if (profileUpdate == MapCameraProfileUpdateDecision.CAMERA_FRAME_HANDLES_CHANGE) {
             cameraDiagnostics.cameraProfileChanged(profile, gpsSpeedKmh, ultimaVelocidadMps * MPS_TO_KMH)
         }
         if (profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE) {
             val revisionBeforeForcedUpdate = cameraMoveRevision
-            actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)
+            actualizarCamaraEnVivo(
+                nuevaPosicion,
+                ultimoBearing,
+                profile,
+                animateDurationMs = cameraAnimateDurationMs()
+            )
             if (cameraMoveRevision != revisionBeforeForcedUpdate) {
                 cameraProfileUpdateGate.recordApplied(profile)
                 cameraDiagnostics.cameraProfileChanged(profile, gpsSpeedKmh, ultimaVelocidadMps * MPS_TO_KMH)
@@ -401,9 +416,16 @@ internal class MapCameraController(
                 )
             ) return
             if (settled) positionController.recordCameraFollowFrame(now)
+            val animateMs = if (settled) null else cameraAnimateDurationMs()
             ultimaCamaraPosicion = posicion
             ultimoCamaraBearing = bearing
-            actualizarCamaraEnVivo(posicion, bearing, currentCameraProfile, MapWorkEvent.CAMERA_FOLLOW)
+            actualizarCamaraEnVivo(
+                posicion,
+                bearing,
+                currentCameraProfile,
+                MapWorkEvent.CAMERA_FOLLOW,
+                animateDurationMs = animateMs
+            )
             return
         }
 
@@ -432,7 +454,8 @@ internal class MapCameraController(
         posicion: LatLng,
         bearing: Float,
         profile: MapCameraProfile,
-        reason: MapWorkEvent = MapWorkEvent.CAMERA_PROFILE
+        reason: MapWorkEvent = MapWorkEvent.CAMERA_PROFILE,
+        animateDurationMs: Int? = null
     ): Boolean {
         if (released.get() || paused) return false
         if (isAutoCenterPaused()) return false
@@ -455,7 +478,12 @@ internal class MapCameraController(
             .tilt(profile.tiltDegrees)
             .build()
         val map = currentMap() ?: return false
-        map.moveCamera(CameraUpdateFactory.newCameraPosition(camara))
+        val update = CameraUpdateFactory.newCameraPosition(camara)
+        if (animateDurationMs != null && ValueAnimator.areAnimatorsEnabled()) {
+            map.animateCamera(update, animateDurationMs, null)
+        } else {
+            map.moveCamera(update)
+        }
         work?.record(reason)
         cameraMoveRevision++
         return true
@@ -495,6 +523,9 @@ internal class MapCameraController(
         autoCenterDeadlineMs = null
         miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
     }
+
+    private fun cameraAnimateDurationMs(): Int =
+        positionController.animationDurationMs.toInt().coerceIn(CAMERA_ANIMATE_MIN_MS, CAMERA_ANIMATE_MAX_MS)
 
     private fun currentMap(): GoogleMap? = mapAttachment.current()
 

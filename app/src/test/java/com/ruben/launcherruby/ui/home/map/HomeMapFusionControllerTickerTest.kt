@@ -25,6 +25,7 @@ class HomeMapFusionControllerTickerTest {
 
         controller.start()
         assertNotNull(scheduler.pending)
+        assertEquals(1_200L, scheduler.lastDelayMs)
         assertEquals(1, scheduler.postCount)
 
         enabled = false
@@ -171,10 +172,12 @@ class HomeMapFusionControllerTickerTest {
         val pending: Runnable? get() = tasks.singleOrNull()
         val pendingCount: Int get() = tasks.size
         var postCount = 0
+        var lastDelayMs: Long = -1L
 
         override fun postDelayed(task: Runnable, delayMs: Long) {
             tasks += task
             postCount++
+            lastDelayMs = delayMs
         }
 
         override fun removeCallbacks(task: Runnable) {

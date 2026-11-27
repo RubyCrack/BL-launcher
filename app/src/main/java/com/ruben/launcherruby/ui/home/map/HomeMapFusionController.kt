@@ -33,10 +33,9 @@ private class MainLooperFusionTickerScheduler : FusionTickerScheduler {
  *  - [onGpsLocation] (P1): cada fix GPS real → veto de saltos imposibles + filtro
  *    complementario. Con la fusión OFF es passthrough exacto (resetea estado para que
  *    un re-ON arranque limpio, sin vetar el primer fix contra una posición vieja).
- *  - ticker P2 ([start]/[stop]): entre los fixes (≈1 Hz limpio en el chip AC8257, sin
- *    batching) extrapola por dead-reckoning
- *    a ~10 Hz para rellenar el hueco de ~1 s. El ValueAnimator del marcador suaviza por
- *    debajo a tasa de pantalla, así que 10 Hz basta y deja CPU al render del mapa.
+ *  - ticker P2 ([start]/[stop]): permanece dormido mientras llegan fixes válidos (~1 Hz)
+ *    y solo activa dead-reckoning a 2 Hz si falta señal GPS (>1,2 s, p.ej. túneles),
+ *    evitando ticks sintéticos e IPC extra durante conducción normal.
  *
  * Velocidad: el adapter usa la del CAN/OBD si existe; en este hardware el CAN no la
  * entrega ni en marcha, así que cae a la del propio fix GPS (ver LocationFusionAdapter).
@@ -65,58 +64,78 @@ class HomeMapFusionController internal constructor(
     )
 
     private var started = false
+    private var tickArmed = false
     private val transitionGate = FusionStateTransitionGate()
     private val tickRunnable: Runnable = Runnable {
+        tickArmed = false
         if (!started) return@Runnable
         if (!isFusionEnabled()) {
-            adapter.reset()
-            transitionGate.reset()
+            resetFusionState()
             return@Runnable
         }
-        adapter.predict()?.let(applyPredictedLocation)
+        val predicted = adapter.predict()
         recordFusionTransition()
-        scheduleNextTick()
+        if (predicted != null) {
+            applyPredictedLocation(predicted)
+            scheduleNextTick(TUNNEL_TICK_MS)
+        }
     }
 
-    /** Fix GPS crudo. Con fusión ON aplica el fusionado (o nada si se veta el primer fix). */
+    /** Fix GPS crudo. Con fusión ON aplica el fusionado y rezaga el ticker de túnel. */
     fun onGpsLocation(location: Location) {
         if (isFusionEnabled()) {
-            adapter.fuse(location)?.let(applyRealLocation)
+            val fused = adapter.fuse(location)
             recordFusionTransition()
+            if (fused != null) {
+                applyRealLocation(fused)
+                scheduleNextTick(GAP_ACTIVATION_DELAY_MS)
+            } else if (!tickArmed) {
+                scheduleNextTick(GAP_ACTIVATION_DELAY_MS)
+            }
         } else {
-            adapter.reset()
-            transitionGate.reset()
+            resetFusionState()
             applyRealLocation(location)
         }
-        scheduleNextTick()
     }
 
     fun onGnssQualityChanged(quality: GnssFixQuality?) {
         adapter.updateGnssQuality(quality)
     }
 
-    /** Permite predecir cuando haya una posición en movimiento (idempotente). */
+    /** Permite predecir ante cortes de señal cuando haya movimiento (idempotente). */
     fun start() {
         started = true
         if (!isFusionEnabled()) {
-            adapter.reset()
-            transitionGate.reset()
+            resetFusionState()
+            return
         }
-        scheduleNextTick()
+        if (!tickArmed) {
+            scheduleNextTick(GAP_ACTIVATION_DELAY_MS)
+        }
     }
 
     /** Detiene el ticker (onPause/onDestroy). */
     fun stop() {
         started = false
-        ticker.removeCallbacks(tickRunnable)
+        resetFusionState()
+    }
+
+    private fun resetFusionState() {
+        cancelTick()
         adapter.reset()
         transitionGate.reset()
     }
 
-    private fun scheduleNextTick() {
+    private fun cancelTick() {
+        tickArmed = false
         ticker.removeCallbacks(tickRunnable)
+    }
+
+    private fun scheduleNextTick(delayMs: Long) {
+        cancelTick()
         if (started && isFusionEnabled() && (adapter.lastFix?.speedMps ?: 0f) > 0f) {
-            ticker.postDelayed(tickRunnable, TICK_MS)
+            tickArmed = true
+            ticker.postDelayed(tickRunnable, delayMs)
         }
     }
 
@@ -133,8 +152,8 @@ class HomeMapFusionController internal constructor(
     }
 
     private companion object {
-        // ~10 Hz: por encima del umbral de fluidez para un marcador lento y por debajo
-        // del coste que robaría CPU al render del mapa en el AC8257 (gps_findings.md).
-        const val TICK_MS = 100L
+        // Espera >1 s antes de activar dead-reckoning para no emitir ticks sintéticos con GPS normal a 1 Hz.
+        const val GAP_ACTIVATION_DELAY_MS = 1_200L
+        const val TUNNEL_TICK_MS = 500L
     }
 }

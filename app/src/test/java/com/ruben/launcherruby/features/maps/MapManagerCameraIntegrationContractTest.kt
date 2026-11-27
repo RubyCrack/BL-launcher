@@ -37,7 +37,10 @@ class MapManagerCameraIntegrationContractTest {
         val forcedUpdate = cameraSource.substringAfter(
             "profileUpdate == MapCameraProfileUpdateDecision.FORCE_CAMERA_UPDATE"
         ).substringBefore("private fun calcularDistanciaDesdeUltimaPosicion")
-        assertTrue(forcedUpdate.contains("actualizarCamaraEnVivo(nuevaPosicion, ultimoBearing, profile)"))
+        assertTrue(forcedUpdate.contains("nuevaPosicion,"))
+        assertTrue(forcedUpdate.contains("ultimoBearing,"))
+        assertTrue(forcedUpdate.contains("profile,"))
+        assertTrue(forcedUpdate.contains("animateDurationMs = cameraAnimateDurationMs()"))
 
         val liveCameraUpdate = cameraSource.substringAfter("private fun actualizarCamaraEnVivo(\n        posicion: LatLng,")
         assertTrue(liveCameraUpdate.substringBefore("val target =").contains("if (isAutoCenterPaused()) return false"))

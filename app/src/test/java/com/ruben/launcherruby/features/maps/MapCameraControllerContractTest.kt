@@ -13,7 +13,7 @@ class MapCameraControllerContractTest {
     @Test
     fun cameraCadenceIsIndependentOfMarkerPublicationCadence() {
         val text = source.readText()
-        assertTrue(text.contains("CAMERA_FOLLOW_MIN_FRAME_MS = 100L"))
+        assertTrue(text.contains("CAMERA_FOLLOW_MIN_FRAME_MS = 250L"))
         assertTrue(text.contains("CAMERA_FOLLOW_MIN_FRAME_CALMADO_MS = 500L"))
         assertTrue(text.contains("MARKER_MIN_FRAME_MS = 50L"))
         assertTrue(text.contains("MARKER_MIN_FRAME_CALMADO_MS = 200L"))
@@ -22,20 +22,20 @@ class MapCameraControllerContractTest {
     }
 
     @Test
-    fun acceptedLocationDefersFollowToInterpolatedMarkerFrames() {
+    fun acceptedLocationFollowsWithAnimateCameraWithoutMarkerFrameChurn() {
         val text = source.readText()
         val marker = text.substringAfter("private val markerMotionController = MapMarkerMotionController(")
             .substringBefore("private val gpsUpdateCoordinator")
         assertTrue(marker.contains("shouldFollowCamera = { !paused && !isAutoCenterPaused() }"))
-        assertTrue(marker.contains("onCameraFrame = { position, bearing, settled -> moverCamaraSiNecesario(position, bearing, settled) }"))
+        assertTrue(marker.contains("if (settled && ultimaCamaraPosicion != position)"))
         val tick = text.substringAfter("private fun procesarTickGpsEnMain(")
             .substringBefore("private fun calcularDistanciaDesdeUltimaPosicion")
         assertTrue(tick.contains("val revisionBeforeLocationUpdate = cameraMoveRevision"))
         assertTrue(tick.contains("moverCamaraSiNecesario(nuevaPosicion, ultimoBearing)"))
         assertTrue(tick.indexOf("if (paused) return") <
             tick.indexOf("moverCamaraSiNecesario(nuevaPosicion, ultimoBearing)"))
-        assertTrue(tick.contains("cameraFrameHandledOrPending = markerUpdate.cameraFrameHandledOrPending"))
-        assertTrue(tick.contains("if (!markerUpdate.cameraFrameHandledOrPending &&"))
+        assertTrue(tick.contains("cameraFrameHandledOrPending = cameraMoveRevision != revisionBeforeLocationUpdate"))
+        assertTrue(text.contains("map.animateCamera(update, animateDurationMs, null)"))
     }
 
     @Test
@@ -63,7 +63,7 @@ class MapCameraControllerContractTest {
         assertTrue(release.contains("MapCameraReleaseCleanup.run("))
         assertTrue(release.contains("releaseMarkerMotion = { markerMotionController.release() }"))
         assertTrue(release.contains("releaseGpsUpdates = { gpsUpdateCoordinator.release() }"))
-        assertTrue(release.contains("clearMapAttachment = { mapAttachment.clear() }"))
+        assertTrue(release.contains("finally { mapAttachment.clear() }"))
         assertTrue(release.contains("clearCameraState = {"))
         assertTrue(release.contains("?.let { throw it }"))
     }
