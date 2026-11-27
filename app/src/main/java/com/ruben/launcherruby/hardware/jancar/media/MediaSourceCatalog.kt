@@ -20,7 +20,8 @@ object MediaSourceCatalog {
     const val SOURCE_NONE = -1
     const val SOURCE_MUSIC = 0
     const val SOURCE_RADIO = 1
-    const val SOURCE_DVD = 2
+    const val SOURCE_VIDEO = 2
+    const val SOURCE_DVD = 4
     const val SOURCE_AUX = 5
     const val SOURCE_BT_MUSIC = 7
 
@@ -33,6 +34,7 @@ object MediaSourceCatalog {
         SOURCE_NONE -> "NONE"
         SOURCE_MUSIC -> "MUSIC"
         SOURCE_RADIO -> "RADIO"
+        SOURCE_VIDEO -> "VIDEO"
         SOURCE_DVD -> "DVD"
         SOURCE_AUX -> "AUX"
         SOURCE_BT_MUSIC -> "BT_MUSIC"

@@ -46,6 +46,14 @@ class JancarMcuEventMonitorTest {
             "QUICKBOOT_RESUME_APPS",
             JancarMcuEventMonitor.quickBootDiagnosticName("autochips.intent.action.RESUME_APPS")
         )
+        assertEquals(
+            "QUICKBOOT_SCREEN_OFF",
+            JancarMcuEventMonitor.quickBootDiagnosticName(Intent.ACTION_SCREEN_OFF)
+        )
+        assertEquals(
+            "QUICKBOOT_SCREEN_OFF",
+            JancarMcuEventMonitor.quickBootDiagnosticName("autochips.intent.action.SCREEN_OFF")
+        )
         assertNull(JancarMcuEventMonitor.quickBootDiagnosticName("android.intent.action.MAIN"))
     }
 
@@ -118,6 +126,14 @@ class JancarMcuEventMonitorTest {
         )
         assertEquals(keyFallback.state, autochips.state)
         assertEquals("CEM_CAN power=on gearBox=-- light=-- speed=42 steering=--", autochips.diagnosticEvent)
+
+        val screenOff = JancarMcuEventMonitor.reduceMcuIntent(
+            McuState(powerAwake = true),
+            Intent(Intent.ACTION_SCREEN_OFF)
+        )
+        assertTrue(screenOff.state.powerAwake)
+        assertEquals("QUICKBOOT_SCREEN_OFF", screenOff.state.lastQuickBootAction)
+        assertEquals("QUICKBOOT_SCREEN_OFF", screenOff.diagnosticEvent)
     }
 
     @Test fun startPermiteActualizarCallbackYStopLimpiaRegistro() {

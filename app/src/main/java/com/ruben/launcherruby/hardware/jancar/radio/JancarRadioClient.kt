@@ -421,11 +421,7 @@ object JancarRadioClient {
                 lastSampleAtMs = nowMs,
                 lastEvent = "poll"
             )
-            val changed = next.freqRaw != _snapshot.value.freqRaw ||
-                next.band != _snapshot.value.band ||
-                next.stationName != _snapshot.value.stationName ||
-                next.stereo != _snapshot.value.stereo ||
-                next.seeking != _snapshot.value.seeking
+            val changed = !next.samePresentationAs(_snapshot.value)
             publish(next)
             if (changed && CanBusDiagnosticLogger.state.value.active) {
                 CanBusDiagnosticLogger.log(

@@ -12,7 +12,6 @@ import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.PLAY_STAT
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.PLAY_STATE_UNKNOWN
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_AUX
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_BT_MUSIC
-import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_DVD
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_MUSIC
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_NONE
 import com.ruben.launcherruby.hardware.jancar.media.MediaSourceCatalog.SOURCE_RADIO

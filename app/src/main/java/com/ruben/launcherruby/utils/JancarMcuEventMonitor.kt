@@ -233,6 +233,8 @@ object JancarMcuEventMonitor {
                 addAction(ACTION_QB_RESUME_APPS)
                 addAction(ACTION_QB_TEST_APPS)
                 addAction(ACTION_QB_SCREEN_OFF)
+                // QuickBootReceiver.onReceive() checks Android's standard SCREEN_OFF action.
+                addAction(Intent.ACTION_SCREEN_OFF)
             }
             val thread = HandlerThread("JancarMcuEventMonitor").apply { start() }
             val handler = Handler(thread.looper)
@@ -284,7 +286,7 @@ object JancarMcuEventMonitor {
         ACTION_QB_KILL_BGAPPS -> "QUICKBOOT_KILL_BGAPPS"
         ACTION_QB_RESUME_APPS -> "QUICKBOOT_RESUME_APPS"
         ACTION_QB_TEST_APPS -> "QUICKBOOT_TEST_APPS"
-        ACTION_QB_SCREEN_OFF -> "QUICKBOOT_SCREEN_OFF"
+        ACTION_QB_SCREEN_OFF, Intent.ACTION_SCREEN_OFF -> "QUICKBOOT_SCREEN_OFF"
         else -> null
     }
 
