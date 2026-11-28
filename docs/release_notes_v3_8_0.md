@@ -9,25 +9,26 @@ versionCode: 61
 
 ## 🚀 Novedades principales
 
-### 🗺️ Mapa, navegación flotante y GPS
-- **Navegación externa en ventana flotante:** Si desactivas el mapa integrado en el diseño Card, puedes abrir Waze o Google Maps acoplados en la zona izquierda del salpicadero sin tapar el dock ni los controles laterales.
-- **Menos consumo cuando el mapa está apagado:** Al desactivar el mapa interno se detienen de verdad las consultas de radares, la caché en disco y el cálculo continuo de posición para ahorrar batería y CPU. Además, en modo flotante se ocultan los bordes y botones sobrantes para evitar parpadeos detrás de la app externa.
-- **Velocímetro estable en pantalla compartida:** Cuando Waze o Google Maps toman el foco en modo flotante, el velocímetro y el GPS del launcher siguen actualizándose con normalidad sin quedarse en blanco.
-- **Seguimiento más suave y modo noche:** La cámara del mapa se mueve de forma fluida, mantiene la orientación estimada en túneles cortos sin saltos raros y activa correctamente el estilo nocturno automático aunque uses el tema claro.
-
 ### 🏎️ Tacómetro y salpicadero Performance
-- **Tacómetro renovado:** Aguja con movimiento suave, marca de pico máximo durante un segundo tras acelerar, escalas cada 250 RPM y reducción automática de refresco si la radio se calienta o entra en reposo.
-- **OBD2 directo y datos de FAP (Citroën C4 II):** El launcher consulta directamente adaptadores ELM327 (Bluetooth LE y clásico) para mostrar los 9 indicadores y el estado del filtro antipartículas en Performance, prescindiendo de Torque.
-- **Unidades y seguridad:** Opción de distancia y velocidad media en millas, confirmación táctil al reiniciar el viaje y bloqueo del barrido inicial de agujas si el coche ya está en marcha.
+- **Tacómetro rediseñado:** Aguja con movimiento suave, marca de pico máximo durante 1,1 s tras acelerar, marcas cada 250 RPM, tipografía numérica de ancho fijo y escalonamiento térmico (30, 20 o 0 FPS según temperatura y reposo).
+- **OBD2 directo y filtro FAP (Citroën C4 II):** El launcher consulta directamente adaptadores ELM327 (Bluetooth LE y clásico) para alimentar los 9 indicadores y mostrar el estado del FAP en Performance, prescindiendo de Torque. Si la ECU no da el voltaje, lo lee del propio adaptador.
+- **Unidades, diseño y seguridad:** Soporte para millas (`mi` / `mph`), botón de reinicio de viaje con confirmación táctil, tarjeta de música sin recuadro interior, velocidad por GPS en Performance (evitando lecturas a 0 en radios AC8257) y bloqueo del barrido inicial de agujas si el coche ya está en movimiento.
 
 ### 🎵 Multimedia, Spotify y radio
-- **Spotify:** Nuevo inicio de sesión en pantalla oscura más fiable, explorador de biblioteca más estable y menor consumo de memoria al cargar carátulas.
-- **Audio y carátulas:** La música de fondo se pausa durante llamadas Bluetooth o al usar la radio del coche, y el fondo del tema ya no interfiere con la carátula de la canción.
+- **Tarjeta musical más legible:** Tipografía ampliada para conducción, viñeta antirreflejos en carátulas y barra de progreso táctil suave sin saltos erráticos.
+- **Spotify:** Nuevo inicio de sesión en pantalla oscura, explorador de biblioteca más estable (con colas de reproducción y botón directo para abrir Spotify si falla la conexión), tokens aislados por perfil y menor consumo de memoria.
+- **Radio, llamadas y temas:** La música de fondo se pausa durante llamadas Bluetooth o al usar la radio del coche, se limpian llamadas pendientes al desconectar el manos libres y el fondo del tema ya no pisa ni oculta la carátula ni el lienzo musical en ninguno de los tres diseños.
 
-### 🔄 Actualizaciones, ajustes y reposo del coche
-- **Actualizaciones sin conexión:** Descarga en segundo plano con reanudación automática si apagas el coche a medias, comprobación de espacio previo e instalación directa al verificar el archivo.
-- **Ajustes y ergonomía:** Botones más cómodos en las 6 pestañas de Ajustes, mejor contraste en tema claro, diálogos unificados y exportación segura de registros a USB.
-- **Apagado y encendido (STR):** Al quitar el contacto se detienen animaciones, sondeos y servicios pendientes para evitar bloqueos o datos fantasma al volver a arrancar.
+### 🗺️ Mapa, navegación flotante, GPS y clima
+- **Navegación externa en ventana flotante (Freeform):** Con el mapa integrado desactivado en Card, puedes abrir Waze o Google Maps acoplados al 65 % izquierdo de la pantalla sin tapar el dock ni los paneles laterales. Si tu radio Android 9 no tiene activo el modo multiventana, Ajustes te muestra un diálogo con los comandos ADB listos para copiar.
+- **Ahorro real y limpieza visual:** En modo flotante se ocultan bordes, brújula y escudo anti-destello. Cuando el mapa interno está apagado, se detienen por completo el motor de posición y las consultas o caché de radares.
+- **Velocímetro estable en pantalla compartida:** Cuando Waze o Google Maps toman el foco, el velocímetro y el GPS del launcher siguen activos sin quedarse en `--`.
+- **Seguimiento fluido y clima:** Cámara suave, predicción limitada en túneles cortos (máx. 12 s), pulso único de aviso en radares, estilo nocturno automático corregido bajo tema claro y respaldo meteorológico sin bucles cuando no hay cobertura móvil.
+
+### 🔄 Actualizaciones, ajustes y estabilidad
+- **Actualizaciones sin conexión:** Descarga en segundo plano, reanudación automática tras cortes de contacto, reserva previa de 128 MiB e instalación directa al pulsar «Instalar» tras verificar el archivo, sin bloqueos por oscilaciones del GPS en parado.
+- **Ajustes y cajón de apps:** Revisión visual en las 6 pestañas (botones táctiles de 56–64 dp y mejor contraste en tema claro), diálogos unificados, exportación segura de registros a USB y protección contra toques dobles en el cajón de aplicaciones.
+- **Reposo del coche (STR) y detalles de uso:** Al quitar el contacto se detienen animaciones, sondeos y servicios pendientes para evitar estados fantasma al volver a arrancar. Además, el velocímetro clásico evita giros bruscos al cruzar el norte y muestra correctamente la señal Wi-Fi en Android 9 aunque la ubicación esté apagada.
 
 ---
 
