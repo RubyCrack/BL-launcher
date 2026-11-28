@@ -38,6 +38,10 @@ class MainAnimationBudgetTest {
         }
     }
 
+    @Test fun darkThemeHidesStaticGradientLayerSoAnimatedBackgroundIsNotOverdrawn() = fixture(true) { main ->
+        assertEquals(View.GONE, main.findViewById<View>(R.id.backgroundGradient).visibility)
+    }
+
     private fun fixture(enabled: Boolean, test: (MainActivity) -> Unit) {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences(Prefs.FILE, 0).edit().clear()

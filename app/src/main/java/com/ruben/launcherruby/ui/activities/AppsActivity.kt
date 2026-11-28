@@ -6,8 +6,10 @@ import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.ui.common.AlertUtils
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
@@ -164,7 +166,12 @@ class AppsActivity : AppCompatActivity() {
         if (existingAdapter != null) {
             existingAdapter.submitList(apps)
         } else {
-            val adapter = AppsAdapter(apps, lifecycleScope) { app -> lanzarApp(app) }
+            val adapter = AppsAdapter(
+                apps = apps,
+                scope = lifecycleScope,
+                animationsEnabled = { MotionSettingsManager.config(profilePrefs).transitions },
+                onAppLongClick = ::abrirInfoApp
+            ) { app -> lanzarApp(app) }
             appsAdapter = adapter
             binding.rvApps.adapter = adapter
         }
@@ -204,6 +211,18 @@ class AppsActivity : AppCompatActivity() {
         if (!abierta) {
             lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
             android.util.Log.w("AppsActivity", "No se pudo abrir ${app.packageName}/${app.activityName}")
+            AlertUtils.show(this, getString(R.string.apps_drawer_launch_error, app.label))
+        }
+    }
+
+    private fun abrirInfoApp(app: AppInfo) {
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", app.packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }.onFailure { error ->
+            android.util.Log.w("AppsActivity", "No se pudo abrir info de ${app.packageName}", error)
             AlertUtils.show(this, getString(R.string.apps_drawer_launch_error, app.label))
         }
     }

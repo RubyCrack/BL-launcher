@@ -498,6 +498,7 @@
     <string name="admin_ruben_name">Nombre del perfil 2</string>
     <string name="admin_photo_save_error">No se pudo guardar la imagen</string>
     <string name="admin_launcher_load_error">No se pudieron cargar los launchers</string>
+    <string name="admin_single_launcher_only">Solo hay un launcher instalado</string>
     <string name="admin_choose_launcher">Selecciona Launcher</string>
     <string name="admin_papa_launcher_selection">Launcher del perfil 1: %1$s. Toca para cambiar.</string>
     <string name="admin_ruben_launcher_selection">Launcher del perfil 2: %1$s. Toca para cambiar.</string>

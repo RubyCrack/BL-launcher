@@ -195,20 +195,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun aplicarTemaGlobal() {
+        ThemeManager.syncAutomaticTheme(profilePrefs)
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         // Wallpaper personalizado sobre backgroundGradient (con scrim); si está activo no lo tinta el
         // tema. Mismo contrato de orden que HomeActivity. Ver core/common/LauncherBackgrounds.
         val wallpaperActivo = LauncherBackgrounds.isWallpaperActive(profilePrefs)
         LauncherBackgrounds.renderWallpaper(
-            lifecycleScope, binding.backgroundGradient, profilePrefs
+            lifecycleScope,
+            binding.backgroundGradient,
+            profilePrefs,
+            onFallbackRendered = {
+                if (!isDestroyed && !isFinishing) {
+                    applySelectorBackdrop(tema, wallpaperActivo = false)
+                }
+            }
         ) { !isDestroyed && !isFinishing }
+        applySelectorBackdrop(tema, wallpaperActivo)
+    }
+
+    private fun applySelectorBackdrop(tema: String, wallpaperActivo: Boolean) {
         ThemeManager.applyTheme(
             tema,
             binding.animatedBgMain,
             if (wallpaperActivo) null else binding.backgroundGradient,
             emptyList()
         )
-        if (motionConfig().ambient) {
+        val showStaticBackground = wallpaperActivo || tema == "Light"
+        binding.backgroundGradient.visibility = if (showStaticBackground) View.VISIBLE else View.GONE
+        if (!showStaticBackground && motionConfig().ambient) {
             binding.animatedBgMain.reanudarAnimador()
         } else {
             binding.animatedBgMain.pausarAnimador()
@@ -305,7 +319,9 @@ class MainActivity : AppCompatActivity() {
                 delay(1000L)
             }
             binding.txtAutoLaunchCountdown.visibility = View.GONE
-            if (isActive && !isFinishing && !isDestroyed && !profileLaunchGate.isSelectionActive) {
+            if (isActive && !isFinishing && !isDestroyed && !profileLaunchGate.isSelectionActive &&
+                !profileLaunchController.isLaunchPending
+            ) {
                 ejecutarLanzamiento(perfilPredeterminado)
             }
         }
@@ -360,6 +376,7 @@ class MainActivity : AppCompatActivity() {
         glow: ImageView,
         profile: String
     ) {
+        if (profileLaunchController.isLaunchPending) return
         val selectionToken = profileLaunchGate.beginSelection() ?: return
         cancelarAutoLaunchCountdown()
         animarSeleccion(selectedView, hiddenView, glow, profile, selectionToken)

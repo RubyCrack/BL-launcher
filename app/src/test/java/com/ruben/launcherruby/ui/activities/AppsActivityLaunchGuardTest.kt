@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.models.AppInfo
@@ -20,6 +21,7 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -122,6 +124,23 @@ class AppsActivityLaunchGuardTest {
         } finally {
             loadGate.complete(emptyList())
             shadowOf(Looper.getMainLooper()).idle()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun longPressAppInfoOpensApplicationDetailsSettings() {
+        val controller = Robolectric.buildActivity(AppsActivity::class.java).setup()
+        val activity = controller.get()
+        try {
+            AppsActivity::class.java.getDeclaredMethod("abrirInfoApp", AppInfo::class.java)
+                .apply { isAccessible = true }
+                .invoke(activity, target)
+            val infoIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(infoIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, infoIntent.action)
+            assertEquals("package:${target.packageName}", infoIntent.dataString)
+        } finally {
             controller.pause().stop().destroy()
         }
     }

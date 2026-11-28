@@ -32,6 +32,8 @@ import kotlinx.coroutines.*
 class AppsAdapter(
     apps: List<AppInfo>,
     private val scope: CoroutineScope,
+    private val animationsEnabled: () -> Boolean = { true },
+    private val onAppLongClick: ((AppInfo) -> Unit)? = null,
     private val onAppClick: (AppInfo) -> Unit
 ) : ListAdapter<AppInfo, AppsAdapter.ViewHolder>(AppInfo.DIFF_CALLBACK) {
 
@@ -60,7 +62,7 @@ class AppsAdapter(
                 onAppClick(app)
                 itemView.animate().cancel()
                 itemView.alpha = 1f
-                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                if (!animationsEnabled() || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     itemView.scaleX = 1f; itemView.scaleY = 1f
                     return@setOnClickListener
                 }
@@ -71,6 +73,7 @@ class AppsAdapter(
                     .setInterpolator(touchInterpolator)
                     .withLayer()
                     .withEndAction {
+                        if (!itemView.isAttachedToWindow) return@withEndAction
                         itemView.animate()
                             .scaleX(1f)
                             .scaleY(1f)
@@ -80,6 +83,16 @@ class AppsAdapter(
                             .start()
                     }
                     .start()
+            }
+            onAppLongClick?.let { onLongClick ->
+                itemView.setOnLongClickListener {
+                    @Suppress("DEPRECATION")
+                    val pos = adapterPosition
+                    if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener false
+                    val app = currentList.getOrNull(pos) ?: return@setOnLongClickListener false
+                    onLongClick(app)
+                    true
+                }
             }
         }
     }

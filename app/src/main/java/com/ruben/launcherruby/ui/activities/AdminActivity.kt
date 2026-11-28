@@ -75,19 +75,19 @@ class AdminActivity : AppCompatActivity() {
         configurarClipPerfil()
         configurarListeners()
         cargarDatos()
-        binding.framePapaAdmin.isEnabled = false
-        binding.frameRubenAdmin.isEnabled = false
+        setLauncherFramesEnabled(false)
         lifecycleScope.launch {
             try {
                 escanearLaunchersHome()
                 cargarLaunchersGuardados()
-                binding.framePapaAdmin.isEnabled = opcionesLauncher.isNotEmpty()
-                binding.frameRubenAdmin.isEnabled = opcionesLauncher.isNotEmpty()
+                setLauncherFramesEnabled(opcionesLauncher.isNotEmpty())
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 android.util.Log.w("Admin", "No se pudieron cargar los launchers", error)
-                AlertUtils.show(this@AdminActivity, getString(R.string.admin_launcher_load_error))
+                if (!isFinishing && !isDestroyed) {
+                    AlertUtils.show(this@AdminActivity, getString(R.string.admin_launcher_load_error))
+                }
             }
         }
     }
@@ -141,12 +141,21 @@ class AdminActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun setLauncherFramesEnabled(enabled: Boolean) {
+        val alpha = if (enabled) 1f else 0.6f
+        binding.framePapaAdmin.isEnabled = enabled
+        binding.framePapaAdmin.alpha = alpha
+        binding.frameRubenAdmin.isEnabled = enabled
+        binding.frameRubenAdmin.alpha = alpha
+    }
+
     private fun aplicarTema() {
         val tema = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (tema != temaAplicado) {
             ThemeManager.applyTheme(tema, binding.animatedBackground, binding.backgroundGradient, emptyList())
             temaAplicado = tema
         }
+        binding.backgroundGradient.visibility = if (tema == "Light") View.VISIBLE else View.GONE
         if (MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
@@ -156,26 +165,30 @@ class AdminActivity : AppCompatActivity() {
 
     private fun configurarListeners() {
         binding.framePapaAdmin.setOnClickListener {
-            if (opcionesLauncher.isNotEmpty()) {
-                indicePapa = (indicePapa + 1) % opcionesLauncher.size
-                renderLauncherSelection(
-                    binding.framePapaAdmin,
-                    binding.txtLauncherPapa,
-                    R.string.admin_papa_launcher_selection,
-                    indicePapa
-                )
+            if (opcionesLauncher.size <= 1) {
+                if (opcionesLauncher.size == 1) AlertUtils.show(this, getString(R.string.admin_single_launcher_only))
+                return@setOnClickListener
             }
+            indicePapa = (indicePapa + 1) % opcionesLauncher.size
+            renderLauncherSelection(
+                binding.framePapaAdmin,
+                binding.txtLauncherPapa,
+                R.string.admin_papa_launcher_selection,
+                indicePapa
+            )
         }
         binding.frameRubenAdmin.setOnClickListener {
-            if (opcionesLauncher.isNotEmpty()) {
-                indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
-                renderLauncherSelection(
-                    binding.frameRubenAdmin,
-                    binding.txtLauncherRuben,
-                    R.string.admin_ruben_launcher_selection,
-                    indiceRuben
-                )
+            if (opcionesLauncher.size <= 1) {
+                if (opcionesLauncher.size == 1) AlertUtils.show(this, getString(R.string.admin_single_launcher_only))
+                return@setOnClickListener
             }
+            indiceRuben = (indiceRuben + 1) % opcionesLauncher.size
+            renderLauncherSelection(
+                binding.frameRubenAdmin,
+                binding.txtLauncherRuben,
+                R.string.admin_ruben_launcher_selection,
+                indiceRuben
+            )
         }
 
         binding.imgPapaAdmin.setOnClickListener { pickFotoPapa.launch(arrayOf("image/*")) }
@@ -279,8 +292,8 @@ class AdminActivity : AppCompatActivity() {
 
     private fun guardarCambios() {
         if (!binding.btnGuardar.isEnabled) return
-        val nP = binding.editNombrePapa.text.toString().trim()
-        val nR = binding.editNombreRuben.text.toString().trim()
+        val nP = binding.editNombrePapa.text.toString().replace('\n', ' ').trim()
+        val nR = binding.editNombreRuben.text.toString().replace('\n', ' ').trim()
 
         if (nP.isEmpty() || nR.isEmpty()) {
             AlertUtils.show(this, getString(R.string.toast_vacios))

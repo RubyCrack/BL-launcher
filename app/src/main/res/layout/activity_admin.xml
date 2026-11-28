@@ -132,6 +132,8 @@
                             android:textStyle="bold"
                             android:fontFamily="@font/inter"
                             android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:imeOptions="actionNext"
                             android:inputType="textPersonName|textCapCharacters" />
 
                         <!-- Bloque launcher activo — click cicla al siguiente -->
@@ -266,6 +268,8 @@
                             android:textStyle="bold"
                             android:fontFamily="@font/inter"
                             android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:imeOptions="actionDone"
                             android:inputType="textPersonName|textCapCharacters" />
 
                         <LinearLayout
@@ -298,7 +302,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="@string/admin_launcher_vivid"
+                                android:text="@string/admin_launcher_blackbird"
                                 android:textColor="#FFFFFF"
                                 android:textSize="18sp"
                                 android:letterSpacing="0.06"
