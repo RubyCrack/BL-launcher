@@ -23,7 +23,8 @@ class HomeCardDashboardController(
     private val onMapCenter: () -> Unit
 ) : HomeDashboardPresentation {
     override val dashboardType: String get() = "card"
-    override val frameSection: String get() = FrameSectionPolicy.SECTION_DASHBOARD
+    override val frameSection: String
+        get() = if (freeformModeActive) FrameSectionPolicy.SECTION_DASHBOARD_FREEFORM else FrameSectionPolicy.SECTION_DASHBOARD
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
     private var speedInKm = true
@@ -50,6 +51,9 @@ class HomeCardDashboardController(
     }
     private var mapContentInflated = false
     private var mapSurfaceEnabled = true
+    private var freeformModeActive = false
+    private val defaultMapCardBgColor = binding.mapContainer.cardBackgroundColor
+    private val defaultMapCardStrokeWidth = binding.mapContainer.strokeWidth
     private var cachedRpmText: String? = null
     private var cachedRpmBorderColor: Int? = null
     private var weatherState: WeatherUiState? = null
@@ -173,20 +177,24 @@ class HomeCardDashboardController(
         onLaunchFreeform: (() -> Unit)? = null
     ) {
         mapSurfaceEnabled = enabled
-        val hideCardChrome = !enabled && freeformEnabled
-        binding.cardMapDisabledMessage.visibility = if (!enabled && !freeformEnabled) View.VISIBLE else View.GONE
+        freeformModeActive = !enabled && freeformEnabled
+        binding.cardMapDisabledMessage.visibility = if (!enabled && !freeformModeActive) View.VISIBLE else View.GONE
         binding.cardMapDisabledMessage.setText(R.string.card_map_disabled_message)
-        if (hideCardChrome) {
+        if (!enabled) {
             binding.mapFlashbangShield.visibility = View.GONE
+        }
+        if (freeformModeActive) {
             binding.mapContainer.tag = "freeform_hidden"
             binding.mapContainer.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
             binding.mapContainer.strokeWidth = 0
         } else {
             binding.mapContainer.tag = null
+            binding.mapContainer.setCardBackgroundColor(defaultMapCardBgColor)
+            binding.mapContainer.strokeWidth = defaultMapCardStrokeWidth
         }
-        (binding.btnCompass.parent as? View)?.visibility = if (hideCardChrome) View.GONE else View.VISIBLE
+        (binding.btnCompass.parent as? View)?.visibility = if (freeformModeActive) View.GONE else View.VISIBLE
         val clickAction: View.OnClickListener? =
-            if (hideCardChrome && onLaunchFreeform != null) View.OnClickListener { onLaunchFreeform() }
+            if (freeformModeActive && onLaunchFreeform != null) View.OnClickListener { onLaunchFreeform() }
             else null
         binding.mapContainer.setOnClickListener(clickAction)
         binding.mapContainer.isClickable = clickAction != null

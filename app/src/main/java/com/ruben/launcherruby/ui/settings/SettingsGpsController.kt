@@ -102,19 +102,40 @@ class SettingsGpsController(
             }
         }
 
-        fun updateFreeformCardAvailability(cardMapEnabled: Boolean) {
-            val available = !cardMapEnabled
-            binding.tarjetaCardFreeformMap.alpha = if (available) 1f else 0.4f
-            setEnabledRecursive(binding.tarjetaCardFreeformMap, available)
+        val tarjetasSoloGps = listOf(
+            binding.tarjetaVelocimetro,
+            binding.tarjetaIntervalo,
+            binding.tarjetaRadares
+        )
+        val tarjetasSoloMapa = listOf(
+            binding.tarjetaDynamicZoom,
+            binding.tarjetaModoMapa,
+            binding.tarjetaMapFusion
+        )
+
+        fun aplicarDisponibilidadControles() {
+            val gpsActivo = binding.switchGpsMaster.isChecked
+            val cardMapActivo = binding.switchCardMap.isChecked
+            val freeformDisponible = !cardMapActivo
+            binding.tarjetaCardFreeformMap.alpha = if (freeformDisponible) 1f else 0.4f
+            setEnabledRecursive(binding.tarjetaCardFreeformMap, freeformDisponible)
+            tarjetasSoloGps.forEach { tarjeta ->
+                tarjeta.alpha = if (gpsActivo) 1f else 0.4f
+                setEnabledRecursive(tarjeta, gpsActivo)
+            }
+            val mapaActivo = gpsActivo && cardMapActivo
+            tarjetasSoloMapa.forEach { tarjeta ->
+                tarjeta.alpha = if (mapaActivo) 1f else 0.4f
+                setEnabledRecursive(tarjeta, mapaActivo)
+            }
         }
 
         // Independent of the GPS master: this controls only Card's map surface.
         val cardMapEnabled = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
         binding.switchCardMap.isChecked = cardMapEnabled
-        updateFreeformCardAvailability(cardMapEnabled)
         binding.switchCardMap.setOnCheckedChangeListener { _, enabled ->
             profilePrefs.putBoolean(Prefs.Key.CARD_MAP_ENABLED, enabled)
-            updateFreeformCardAvailability(enabled)
+            aplicarDisponibilidadControles()
         }
 
         val freeformInitial = profilePrefs.getBoolean(
@@ -141,28 +162,12 @@ class SettingsGpsController(
         binding.switchDynamicZoom.setOnCheckedChangeListener { _, enabled ->
             profilePrefs.putBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, enabled)
         }
-        val tarjetasDependientes = listOf(
-            binding.tarjetaVelocimetro,
-            binding.tarjetaIntervalo,
-            binding.tarjetaDynamicZoom,
-            binding.tarjetaModoMapa,
-            binding.tarjetaRadares,
-            binding.tarjetaMapFusion
-        )
-
-        fun aplicarEstadoMaster(activo: Boolean) {
-            val alpha = if (activo) 1f else 0.4f
-            tarjetasDependientes.forEach { tarjeta ->
-                tarjeta.alpha = alpha
-                setEnabledRecursive(tarjeta, activo)
-            }
-        }
 
         binding.switchGpsMaster.isChecked = profilePrefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
-        aplicarEstadoMaster(binding.switchGpsMaster.isChecked)
+        aplicarDisponibilidadControles()
         binding.switchGpsMaster.setOnCheckedChangeListener { _, activo ->
             profilePrefs.putBoolean(Prefs.Key.GPS_ACTIVADO, activo)
-            aplicarEstadoMaster(activo)
+            aplicarDisponibilidadControles()
         }
 
         binding.switchVelocimetro.isChecked = profilePrefs.getBoolean(Prefs.Key.VELOCIMETRO_ON, true)

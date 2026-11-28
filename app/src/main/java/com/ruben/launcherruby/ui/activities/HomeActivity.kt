@@ -225,7 +225,9 @@ class HomeActivity : AppCompatActivity() {
             createThermalBudget = ::createTelemetryThermalBudget,
             onTelemetryStateChanged = dashboardCoordinator::renderTelemetryState,
             onRealLocation = {
-                dashboardCoordinator.nightModeController.onLocation(it)
+                if (mapManager != null || views.btnModoNoche != null) {
+                    dashboardCoordinator.nightModeController.onLocation(it)
+                }
                 mapManager?.actualizarPosicion(it)
             },
             onPredictedLocation = { mapManager?.actualizarPosicion(it, isReal = false) },
@@ -294,7 +296,7 @@ class HomeActivity : AppCompatActivity() {
         dashboardCoordinator.applyShellPresentation()
         dashboardCoordinator.applyGraphicsQualityPresentation(false)
         mapPresentationController.attach(this, dashboardCoordinator.root,
-            dashboardCoordinator.dashboardActual ?: "classic", cardMapEnabled = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED),
+            dashboardCoordinator.dashboardActual ?: "classic", cardMapEnabled = dashboardCoordinator.cardMapEnabledActual,
             inflateCardMap = { dashboardCoordinator.cardDashboardForMap?.inflateMapContent() == true },
             onPanelBound = ::bindCardMapPanel,
             onMapSubmitted = startupTasks.stages::onMapSubmitted,
@@ -324,7 +326,9 @@ class HomeActivity : AppCompatActivity() {
             observersJob = null
             obdObserverJob?.cancel()
             obdObserverJob = null
+            telemetryCoordinator.stopFusion()
             mapPresentationController.detach()
+            PerfProbe.cancelStartupMapTrace()
             dashboardCoordinator.prepareDestroy()
             mediaCoordinator.detach()
             navigationController.clear()
@@ -333,6 +337,7 @@ class HomeActivity : AppCompatActivity() {
             mapPresentationController = HomeMapPresentationController()
             attachDashboard()
             bindDashboardPresentation(null)
+            telemetryCoordinator.applyRadarPreference()
             dashboardCoordinator.finishDeferredViewBindings()
             dock.bind()
             mediaCoordinator.bindManagerCallbacks()
@@ -374,7 +379,9 @@ class HomeActivity : AppCompatActivity() {
             HomePeriodicTasksController(this, object : HomePeriodicTasksController.Port {
                 override fun updateClockNightModeAndMap() {
                     dashboardCoordinator.actualizarRelojYCalendario()
-                    dashboardCoordinator.nightModeController.applyIfAutomatic()
+                    if (mapManager != null || views.btnModoNoche != null) {
+                        dashboardCoordinator.nightModeController.applyIfAutomatic()
+                    }
                     mapPresentationController.refreshFallback()
                 }
                 override suspend fun checkThermalHealth() {
@@ -672,12 +679,18 @@ class HomeActivity : AppCompatActivity() {
         super.onPause()
 
         if (!dashboardCoordinator.isAttached) return
-        FrameMetricsLogger.setSection(FrameMetricsLogger.SECTION_DASHBOARD)
-        pauseSensorsAndMap()
+        dashboardCoordinator.publishFrameMetricsSection()
+        if (dashboardCoordinator.isCardFreeformActive || isInMultiWindowMode) {
+            mapPresentationController.pauseTransientWork()
+            mapManager?.pausar()
+        } else {
+            pauseSensorsAndMap()
+        }
     }
 
     private fun pauseSensorsAndMap() {
         telemetryCoordinator.stopSensors()
+        mapPresentationController.pauseTransientWork()
         mapManager?.pausar()
     }
 
@@ -685,7 +698,9 @@ class HomeActivity : AppCompatActivity() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
         startupTasks.stages.onStopped()
         mediaCoordinator.musicProgressController.detener()
+        telemetryCoordinator.stopSensors()
         telemetryCoordinator.unregisterTelemetry()
+        mapPresentationController.pauseTransientWork()
         mapManager?.detener()
         mediaCoordinator.musicTextController.onStop()
         super.onStop()

@@ -108,6 +108,11 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal fun inflate() {
         val tipo = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         cardMapEnabledActual = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
+        cardFreeformEnabledActual = profilePrefs.getBoolean(
+            Prefs.Key.CARD_FREEFORM_MAP_ENABLED,
+            Prefs.Default.CARD_FREEFORM_MAP_ENABLED
+        )
+        freeformSupportedActual = FreeformMapWindowLauncher.isFreeformSupported(host)
         nightModeController.setMode(profilePrefs.getString(Prefs.Key.MODO_NOCHE, Prefs.Default.MODO_NOCHE))
         activeDashboard = when (tipo) {
             "card" -> HomeCardDashboardController(
@@ -267,6 +272,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal val dashboardActual: String? get() = activeDashboard?.dashboardType
 
     internal var cardMapEnabledActual = Prefs.Default.CARD_MAP_ENABLED
+
+    internal var cardFreeformEnabledActual = Prefs.Default.CARD_FREEFORM_MAP_ENABLED
+
+    internal var freeformSupportedActual = false
+
+    internal val isCardFreeformActive: Boolean
+        get() = HomeMapSurfacePolicy.cardMapMode(
+            dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
+        ) == HomeMapSurfacePolicy.CardMapMode.FREEFORM
+
+    private var lastFreeformLaunchAtMs = -1L
 
     internal var needleSweepControllerRef: HomeNeedleSweepController? = null
     private val needleSweepReading = NeedleSweepReading(0, 0)
@@ -431,6 +447,12 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         DiagnosticGraphicsContext.home.apply(host.diagnosticHomeToken, linkedMapOf(
             "profile" to profilePrefs.activeProfile,
             "dashboard" to DiagnosticGraphicsContext.home.current.dashboard,
+            "cardMapEnabled" to cardMapEnabledActual.toString(),
+            "cardFreeformMap" to cardFreeformEnabledActual.toString(),
+            "freeformSupported" to freeformSupportedActual.toString(),
+            "cardMapMode" to HomeMapSurfacePolicy.cardMapMode(
+                dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
+            ).wireValue,
             "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboardActual, cardMapEnabledActual).toString(),
             "mapDynamicZoom" to dynamicMapZoom.toString(),
             "quality" to normalizedQuality, "theme" to theme,
@@ -494,6 +516,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             safety = safetyActive,
             showSpeed = prefsCache.velocimetroVisible
         )
+        host.telemetryCoordinator.applyRadarPreference()
         val showSpeed = prefsCache.velocimetroVisible &&
             !(perfDashboard != null && performanceSafetyController.isActive)
         activeDashboard?.setSpeedUnit(prefsCache.velocidadEsKm)
@@ -529,8 +552,14 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     private fun refreshCardMapSurfaceState() {
         val card = cardDashboard ?: return
-        val freeformEnabled = !cardMapEnabledActual &&
-            profilePrefs.getBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, Prefs.Default.CARD_FREEFORM_MAP_ENABLED)
+        cardFreeformEnabledActual = profilePrefs.getBoolean(
+            Prefs.Key.CARD_FREEFORM_MAP_ENABLED,
+            Prefs.Default.CARD_FREEFORM_MAP_ENABLED
+        )
+        freeformSupportedActual = FreeformMapWindowLauncher.isFreeformSupported(host)
+        val freeformEnabled = HomeMapSurfacePolicy.cardMapMode(
+            dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
+        ) == HomeMapSurfacePolicy.CardMapMode.FREEFORM
         card.setMapSurfaceEnabled(
             enabled = cardMapEnabledActual,
             freeformEnabled = freeformEnabled,
@@ -538,11 +567,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 { launchCardFreeformMap(card) }
             } else null
         )
+        publishFrameMetricsSection()
     }
 
     private fun launchCardFreeformMap(card: HomeCardDashboardController) {
+        val now = uptimeMillis()
+        if (lastFreeformLaunchAtMs >= 0L && now - lastFreeformLaunchAtMs < 700L) return
+        lastFreeformLaunchAtMs = now
         val preferredNav = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
-        when (FreeformMapWindowLauncher.launchInViewBounds(host, card.mapContainerView, preferredNav)) {
+        val result = FreeformMapWindowLauncher.launchInViewBounds(host, card.mapContainerView, preferredNav)
+        if (PerfProbe.isActive) PerfProbe.mark("Home.card.freeform.${result.name.lowercase()}")
+        when (result) {
             FreeformMapWindowLauncher.LaunchResult.LAUNCHED -> Unit
             FreeformMapWindowLauncher.LaunchResult.FREEFORM_DISABLED ->
                 AlertUtils.show(host, host.getString(R.string.card_freeform_map_not_ready))
@@ -613,6 +648,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 ?.takeIf { it !== views.animatedBackground }
                 ?.pausarAnimador()
             output?.hideWave?.invoke()
+            host.mapPresentationController.pauseTransientWork()
             host.mapManager?.pausar()
         } else {
             themeMotionController.applyMotionPreference()

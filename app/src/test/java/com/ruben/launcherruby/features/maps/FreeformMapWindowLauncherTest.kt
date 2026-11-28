@@ -2,8 +2,10 @@ package com.ruben.launcherruby.features.maps
 
 import android.content.Intent
 import android.graphics.Rect
+import android.provider.Settings
 import android.view.View
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class FreeformMapWindowLauncherTest {
@@ -65,5 +68,30 @@ class FreeformMapWindowLauncherTest {
         assertEquals(0, bounds!!.top)
         assertTrue(bounds.bottom < 626)
         assertEquals(822, bounds.width())
+    }
+
+    @Test
+    fun launchInViewBoundsReusesExistingTaskWithoutMultipleTaskFlag() {
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(app.contentResolver, "enable_freeform_support", 1)
+        val pkgManager = shadowOf(app.packageManager)
+        val navIntent = Intent(Intent.ACTION_MAIN).apply { setPackage("com.waze") }
+        pkgManager.addResolveInfoForIntent(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage("com.waze"),
+            android.content.pm.ResolveInfo().apply {
+                activityInfo = android.content.pm.ActivityInfo().apply {
+                    packageName = "com.waze"
+                    name = "com.waze.FreeMapAppActivity"
+                }
+            }
+        )
+        val view = View(app).apply { layout(6, 6, 828, 626) }
+        val result = FreeformMapWindowLauncher.launchInViewBounds(app, view, "com.waze")
+        assertEquals(FreeformMapWindowLauncher.LaunchResult.LAUNCHED, result)
+        val started = shadowOf(app).nextStartedActivity
+        assertNotNull(started)
+        assertTrue((started.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0)
+        assertFalse((started.flags and Intent.FLAG_ACTIVITY_MULTIPLE_TASK) != 0)
+        assertEquals(navIntent.`package`, started.`package`)
     }
 }

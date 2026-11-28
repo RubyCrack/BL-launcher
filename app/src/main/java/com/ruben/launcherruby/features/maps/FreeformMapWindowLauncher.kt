@@ -111,7 +111,7 @@ internal object FreeformMapWindowLauncher {
         val pm = context.packageManager
         val intent = resolveNavigationIntent(preferredPackage) { pm.getLaunchIntentForPackage(it) }
             ?: return LaunchResult.APP_NOT_FOUND
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         return try {
             context.startActivity(intent, buildFreeformOptionsBundle(bounds))
             LaunchResult.LAUNCHED
