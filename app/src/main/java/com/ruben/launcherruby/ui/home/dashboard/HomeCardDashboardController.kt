@@ -173,17 +173,21 @@ class HomeCardDashboardController(
         onLaunchFreeform: (() -> Unit)? = null
     ) {
         mapSurfaceEnabled = enabled
-        val showFreeformPrompt = !enabled && freeformEnabled
-        binding.cardMapDisabledMessage.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.cardMapDisabledMessage.setText(
-            if (showFreeformPrompt) R.string.card_freeform_map_open_prompt
-            else R.string.card_map_disabled_message
-        )
+        val hideCardChrome = !enabled && freeformEnabled
+        binding.cardMapDisabledMessage.visibility = if (!enabled && !freeformEnabled) View.VISIBLE else View.GONE
+        binding.cardMapDisabledMessage.setText(R.string.card_map_disabled_message)
+        if (hideCardChrome) {
+            binding.mapFlashbangShield.visibility = View.GONE
+            binding.mapContainer.tag = "freeform_hidden"
+            binding.mapContainer.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+            binding.mapContainer.strokeWidth = 0
+        } else {
+            binding.mapContainer.tag = null
+        }
+        (binding.btnCompass.parent as? View)?.visibility = if (hideCardChrome) View.GONE else View.VISIBLE
         val clickAction: View.OnClickListener? =
-            if (showFreeformPrompt && onLaunchFreeform != null) View.OnClickListener { onLaunchFreeform() }
+            if (hideCardChrome && onLaunchFreeform != null) View.OnClickListener { onLaunchFreeform() }
             else null
-        binding.cardMapDisabledMessage.setOnClickListener(clickAction)
-        binding.cardMapDisabledMessage.isClickable = clickAction != null
         binding.mapContainer.setOnClickListener(clickAction)
         binding.mapContainer.isClickable = clickAction != null
         listOf(binding.btnZoomInCard, binding.btnZoomOutCard, binding.btnCompass).forEach {
