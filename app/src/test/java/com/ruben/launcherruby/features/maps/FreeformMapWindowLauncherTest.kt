@@ -10,6 +10,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -93,5 +96,30 @@ class FreeformMapWindowLauncherTest {
         assertTrue((started.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0)
         assertFalse((started.flags and Intent.FLAG_ACTIVITY_MULTIPLE_TASK) != 0)
         assertEquals(navIntent.`package`, started.`package`)
+    }
+
+    @Test
+    fun launchInViewBoundsReturnsFailedWithoutStartingWhenWindowingUnsupported() {
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(app.contentResolver, "enable_freeform_support", 1)
+        shadowOf(app.packageManager).addResolveInfoForIntent(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage("com.waze"),
+            android.content.pm.ResolveInfo().apply {
+                activityInfo = android.content.pm.ActivityInfo().apply {
+                    packageName = "com.waze"
+                    name = "com.waze.FreeMapAppActivity"
+                }
+            }
+        )
+        val view = View(app).apply { layout(6, 6, 828, 626) }
+        mockkObject(FreeformMapWindowLauncher)
+        try {
+            every { FreeformMapWindowLauncher.buildFreeformOptionsBundle(any()) } returns null
+            val result = FreeformMapWindowLauncher.launchInViewBounds(app, view, "com.waze")
+            assertEquals(FreeformMapWindowLauncher.LaunchResult.FAILED, result)
+            assertNull(shadowOf(app).nextStartedActivity)
+        } finally {
+            unmockkObject(FreeformMapWindowLauncher)
+        }
     }
 }

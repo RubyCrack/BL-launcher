@@ -1,19 +1,26 @@
 package com.ruben.launcherruby.ui.home.map
 
 import android.app.Application
+import android.view.View
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.MapDiagnostics
+import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,6 +96,77 @@ class HomeMapPresentationControllerStartupTest {
             assertTrue(controller.initializeIfSafe())
             // Second attempt is rejected because initializationPending was consumed.
             assertFalse(controller.initializeIfSafe())
+        } finally {
+            controller.detach()
+            testScope.cancel()
+        }
+    }
+
+    @Test
+    fun resumePresentationInitializesPendingMapAndResolvesShieldAndTimeout() {
+        val context = RuntimeEnvironment.getApplication()
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { applicationContext } returns context
+            every { homeScope } returns testScope
+        }
+        val lifecycle = LifecycleRegistry(home).apply { currentState = Lifecycle.State.RESUMED }
+        every { home.lifecycle } returns lifecycle
+        val root = FrameLayout(context)
+        val shield = View(context).apply {
+            id = R.id.mapFlashbangShield
+            visibility = View.VISIBLE
+            alpha = 0.4f
+        }
+        root.addView(shield)
+        var initialized = 0
+        val controller = HomeMapPresentationController {
+            MapDiagnostics.Environment(true, true, "OK", true)
+        }
+        try {
+            controller.attach(
+                activity = home,
+                root = root,
+                dashboardType = "performance",
+                cardMapEnabled = false,
+                inflateCardMap = { false },
+                onPanelBound = {},
+                onMapSubmitted = {},
+                onPhase = { _, _ -> },
+                onInitialized = { initialized++ },
+                motionAllowed = { false },
+                thermalLevel = { ThermalLevel.NORMAL },
+                radarRecords = { emptyList() },
+                applyMotion = {}
+            )
+            setFlag(controller, "firstFrameReached", true)
+            setFlag(controller, "initializationPending", true)
+            controller.resumePresentation()
+            assertEquals(1, initialized)
+
+            val mockManager = mockk<MapManager>(relaxed = true)
+            HomeMapPresentationController::class.java.getDeclaredField("manager")
+                .apply { isAccessible = true }.set(controller, mockManager)
+
+            // Pause while initialization is still active cancels timeout; resume re-arms it.
+            controller.startMapInitialization(
+                MapDiagnostics.State(MapDiagnostics.Environment(true, true, "OK", true), null, null)
+            )
+            val timeoutField = HomeMapPresentationController::class.java.getDeclaredField("mapLoadTimeoutRunnable")
+                .apply { isAccessible = true }
+            assertNotNull(timeoutField.get(controller))
+            controller.pauseTransientWork()
+            assertNull(timeoutField.get(controller))
+            controller.resumePresentation()
+            assertNotNull(timeoutField.get(controller))
+            verify { mockManager.reanudar() }
+
+            // Pause after map load completed hides an in-flight fade shield instead of leaving it stuck.
+            controller.onMapLoaded()
+            shield.visibility = View.VISIBLE
+            shield.alpha = 0.5f
+            controller.pauseTransientWork()
+            assertEquals(View.GONE, shield.visibility)
         } finally {
             controller.detach()
             testScope.cancel()

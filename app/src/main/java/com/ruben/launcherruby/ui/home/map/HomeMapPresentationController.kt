@@ -322,8 +322,34 @@ class HomeMapPresentationController(
         environmentJob?.cancel()
         environmentJob = null
         cancelMapLoadTimeoutRunnable()
-        root?.findViewById<View>(R.id.mapFlashbangShield)?.animate()
-            ?.withEndAction(null)?.setListener(null)?.cancel()
+        val shield = root?.findViewById<View>(R.id.mapFlashbangShield)
+        shield?.animate()?.withEndAction(null)?.setListener(null)?.cancel()
+        if (shield != null && !mapInitializationActive) {
+            shield.visibility = View.GONE
+            shield.alpha = 1f
+        }
+    }
+
+    fun resumePresentation() {
+        if (detached || mapWorkCancelled) return
+        if (manager == null) {
+            initializeIfSafe()
+            return
+        }
+        manager?.reanudar()
+        resumeActivePresentation()
+    }
+
+    fun resumeActivePresentation() {
+        if (detached || mapWorkCancelled) return
+        if (mapInitializationActive && mapLoadTimeoutRunnable == null && !mapLoadTimedOut) {
+            scheduleMapLoadTimeout(watchdogGeneration)
+        } else if (!mapInitializationActive) {
+            root?.findViewById<View>(R.id.mapFlashbangShield)?.apply {
+                visibility = View.GONE
+                alpha = 1f
+            }
+        }
     }
 
     fun cancelPendingMapWork() {
@@ -421,6 +447,11 @@ class HomeMapPresentationController(
         latestMapState = state
         render(state)
 
+        scheduleMapLoadTimeout(generation)
+    }
+
+    private fun scheduleMapLoadTimeout(generation: Long) {
+        cancelMapLoadTimeoutRunnable()
         mapLoadTimeoutRunnable = Runnable {
             mapLoadTimeoutRunnable = null
             if (detached || mapWorkCancelled || generation != watchdogGeneration || !mapInitializationActive) return@Runnable

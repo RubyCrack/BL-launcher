@@ -660,7 +660,13 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 output?.hostResumed?.invoke() == true &&
                 host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
-                host.mapManager?.reanudar()
+                val manager = host.mapManager
+                if (manager != null) {
+                    manager.reanudar()
+                    host.mapPresentationController.resumeActivePresentation()
+                } else {
+                    host.mapPresentationController.initializeIfSafe()
+                }
             }
         }
     }

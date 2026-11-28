@@ -75,7 +75,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                     activity.dashboardCoordinator.activeDashboard?.resume()
                     stages.onResumed()
                 }
-                override fun resumeMap() { activity.mapManager?.reanudar() }
+                override fun resumeMap() { activity.mapPresentationController.resumePresentation() }
                 override fun restoreEssentials() = restoreStartupEssentialsState()
                 override fun restoreSecondary() = restoreStartupSecondaryState()
                 override fun applyWarmPresentation() = applyWarmResumeState()

@@ -73,16 +73,18 @@ internal object FreeformMapWindowLauncher {
     }
 
     @SuppressLint("PrivateApi")
-    internal fun buildFreeformOptionsBundle(bounds: Rect): Bundle {
+    internal fun buildFreeformOptionsBundle(bounds: Rect): Bundle? {
         val options = ActivityOptions.makeBasic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             options.setLaunchBounds(bounds)
         }
-        runCatching {
+        val windowingConfigured = runCatching {
             ActivityOptions::class.java
                 .getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
                 .invoke(options, WINDOWING_MODE_FREEFORM)
-        }
+            true
+        }.getOrDefault(false)
+        if (!windowingConfigured) return null
         return options.toBundle()
     }
 
@@ -111,9 +113,10 @@ internal object FreeformMapWindowLauncher {
         val pm = context.packageManager
         val intent = resolveNavigationIntent(preferredPackage) { pm.getLaunchIntentForPackage(it) }
             ?: return LaunchResult.APP_NOT_FOUND
+        val optionsBundle = buildFreeformOptionsBundle(bounds) ?: return LaunchResult.FAILED
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         return try {
-            context.startActivity(intent, buildFreeformOptionsBundle(bounds))
+            context.startActivity(intent, optionsBundle)
             LaunchResult.LAUNCHED
         } catch (_: ActivityNotFoundException) {
             LaunchResult.APP_NOT_FOUND
