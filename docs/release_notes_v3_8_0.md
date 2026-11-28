@@ -10,25 +10,29 @@ versionCode: 61
 ## 🚀 Novedades principales
 
 ### 🏎️ Tacómetro y salpicadero Performance
-- **Tacómetro rediseñado:** Aguja con movimiento suave, marca de pico máximo durante 1,1 s tras acelerar, marcas cada 250 RPM, tipografía numérica de ancho fijo y escalonamiento térmico (30, 20 o 0 FPS según temperatura y reposo).
-- **OBD2 directo y filtro FAP (Citroën C4 II):** El launcher consulta directamente adaptadores ELM327 (Bluetooth LE y clásico) para alimentar los 9 indicadores y mostrar el estado del FAP en Performance, prescindiendo de Torque. Si la ECU no da el voltaje, lo lee del propio adaptador.
-- **Unidades, diseño y seguridad:** Soporte para millas (`mi` / `mph`), botón de reinicio de viaje con confirmación táctil, tarjeta de música sin recuadro interior, velocidad por GPS en Performance (evitando lecturas a 0 en radios AC8257) y bloqueo del barrido inicial de agujas si el coche ya está en movimiento.
+- **Tacómetro rediseñado:** Aguja con movimiento suave, marca de pico máximo durante 1,1 s tras acelerar, marcas cada 250 RPM, tipografía numérica de ancho fijo y escalonamiento térmico (30, 20 o 0 FPS según temperatura y reposo), extendido también a la vista de ruta segura en los tres diseños.
+- **OBD2 directo y filtro FAP (Citroën C4 II):** El launcher consulta directamente adaptadores ELM327 (Bluetooth LE y clásico) para alimentar los 9 indicadores y mostrar el estado del FAP en Performance, prescindiendo de Torque. Si la ECU no da el voltaje, lo lee del propio adaptador sin penalizar reconexiones en clones ELM327, muestra `CAN + OBD` u `OBD OK` en pantalla y añade las trazas OBD al registro CAN si está grabando.
+- **Velocidad fiable y seguridad:** Velocidad por GPS en Performance (inmune a lecturas a 0 en radios AC8257), respaldo automático por GPS en Card y Classic tras 1,5 s sin señal CAN/OBD, conservación de la velocidad al cambiar de diseño en caliente y bloqueo del barrido inicial de agujas si el coche ya está en movimiento.
+- **Unidades y diseño:** Soporte para millas (`mi` / `mph`), botón de reinicio de viaje con confirmación táctil y tarjeta de música sin recuadro interior.
 
 ### 🎵 Multimedia, Spotify y radio
-- **Tarjeta musical más legible:** Tipografía ampliada para conducción, viñeta antirreflejos en carátulas y barra de progreso táctil suave sin saltos erráticos.
-- **Spotify:** Nuevo inicio de sesión en pantalla oscura, explorador de biblioteca más estable (con colas de reproducción y botón directo para abrir Spotify si falla la conexión), tokens aislados por perfil y menor consumo de memoria.
-- **Radio, llamadas y temas:** La música de fondo se pausa durante llamadas Bluetooth o al usar la radio del coche, se limpian llamadas pendientes al desconectar el manos libres y el fondo del tema ya no pisa ni oculta la carátula ni el lienzo musical en ninguno de los tres diseños.
+- **Tarjeta musical más legible:** Tipografía ampliada para conducción, viñeta antirreflejos en carátulas, barra de progreso táctil suave sin saltos erráticos y transición limpia usando el color del tema mientras carga la nueva paleta.
+- **Spotify:** Nuevo inicio de sesión en pantalla oscura, explorador de biblioteca más estable (con colas de reproducción y botón directo para abrir Spotify si falla la conexión), avatar estable durante comprobaciones en Ajustes, tokens aislados por perfil y menor consumo de memoria en radios de 2 GB de RAM.
+- **Radio y llamadas:** La música de fondo se pausa durante llamadas Bluetooth o al usar la radio del coche, se limpian llamadas pendientes al desconectar el manos libres, se detectan correctamente emisoras genéricas sin ocultar el botón Play/Pause y se ocultan controles de salto en radio analógica sin duración definida.
+- **Temas independientes:** Al elegir «Tema», el fondo del salpicadero conserva su paleta en los tres diseños sin pisar ni ocultar la carátula ni el lienzo musical.
 
 ### 🗺️ Mapa, navegación flotante, GPS y clima
 - **Navegación externa en ventana flotante (Freeform):** Con el mapa integrado desactivado en Card, puedes abrir Waze o Google Maps acoplados al 65 % izquierdo de la pantalla sin tapar el dock ni los paneles laterales. Si tu radio Android 9 no tiene activo el modo multiventana, Ajustes te muestra un diálogo con los comandos ADB listos para copiar.
-- **Ahorro real y limpieza visual:** En modo flotante se ocultan bordes, brújula y escudo anti-destello. Cuando el mapa interno está apagado, se detienen por completo el motor de posición y las consultas o caché de radares.
+- **Ahorro real y limpieza visual:** En modo flotante se ocultan bordes, brújula y escudo anti-destello, y en *Ajustes → GPS / Mapa* quedan desactivados los controles exclusivos del mapa cuando está apagado. Con el mapa interno desactivado se detienen por completo el motor de posición y las consultas o caché de radares.
 - **Velocímetro estable en pantalla compartida:** Cuando Waze o Google Maps toman el foco, el velocímetro y el GPS del launcher siguen activos sin quedarse en `--`.
-- **Seguimiento fluido y clima:** Cámara suave, predicción limitada en túneles cortos (máx. 12 s), pulso único de aviso en radares, estilo nocturno automático corregido bajo tema claro y respaldo meteorológico sin bucles cuando no hay cobertura móvil.
+- **Seguimiento fluido y estilos ligeros:** Cámara suave, predicción limitada en túneles cortos (máx. 12 s) retirando el marcador si caduca el GPS, pulso único de aviso en radares y estilos de mapa simplificados (sin edificios 2D ni POIs secundarios) para reducir carga gráfica.
+- **Clima y modo noche:** Estilo nocturno automático corregido bajo tema claro, respaldo meteorológico sin bucles cuando no hay cobertura móvil, códigos completos para lluvia/nieve helada y etiquetas claras («Vehículo», «Último dato», «Tiempo»).
 
 ### 🔄 Actualizaciones, ajustes y estabilidad
 - **Actualizaciones sin conexión:** Descarga en segundo plano, reanudación automática tras cortes de contacto, reserva previa de 128 MiB e instalación directa al pulsar «Instalar» tras verificar el archivo, sin bloqueos por oscilaciones del GPS en parado.
-- **Ajustes y cajón de apps:** Revisión visual en las 6 pestañas (botones táctiles de 56–64 dp y mejor contraste en tema claro), diálogos unificados, exportación segura de registros a USB y protección contra toques dobles en el cajón de aplicaciones.
-- **Reposo del coche (STR) y detalles de uso:** Al quitar el contacto se detienen animaciones, sondeos y servicios pendientes para evitar estados fantasma al volver a arrancar. Además, el velocímetro clásico evita giros bruscos al cruzar el norte y muestra correctamente la señal Wi-Fi en Android 9 aunque la ubicación esté apagada.
+- **Ajustes, perfiles y cajón de apps:** Revisión visual en las 6 pestañas (botones táctiles de 56–64 dp y mejor contraste en tema claro), diálogos unificados, selector de aplicaciones con estado de carga y reintento ante errores, protección contra toques dobles en el cajón, confirmación fiable al cambiar de perfil desde el dock y limpieza automática de fondos o fotos huérfanas al restablecer valores.
+- **Reposo del coche (STR) y arranque seguro:** Al quitar el contacto se detienen animaciones, sondeos, notificaciones de navegación y servicios pendientes para evitar estados fantasma al volver a arrancar. Además, el arranque automático evita ventanas superpuestas bloqueadas tras cierres rápidos, volver a Inicio con el botón Home no recarga la carátula innecesariamente, y el velocímetro clásico evita giros bruscos al cruzar el norte y muestra la señal Wi-Fi en Android 9 aunque la ubicación esté apagada.
+- **Diagnósticos y registros:** Exportación segura de registros CAN, rendimiento y OBD a USB sin congelar la interfaz ni corromper archivos ante cortes de luz, y registro de errores resistente a relojes del sistema desincronizados.
 
 ---
 
