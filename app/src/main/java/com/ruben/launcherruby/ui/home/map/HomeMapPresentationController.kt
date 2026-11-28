@@ -176,7 +176,8 @@ class HomeMapPresentationController(
         if (detached || mapWorkCancelled || !firstFrameReached || !initializationPending || manager != null ||
             !host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
             host.isFinishing || host.isDestroyed ||
-            (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled) && !JancarMcuEventMonitor.state.value.powerAwake)
+            (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled) &&
+                (!JancarMcuEventMonitor.state.value.powerAwake || JancarMcuEventMonitor.state.value.reverseActive))
         ) return false
         initializationPending = false
         if (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)) {
@@ -298,7 +299,7 @@ class HomeMapPresentationController(
 
     fun refreshFallback() {
         val host = activity ?: return
-        if (!isBound || detached || mapWorkCancelled) return
+        if (!isBound || detached || mapWorkCancelled || JancarMcuEventMonitor.state.value.reverseActive) return
         render(MapDiagnostics.snapshot(environment))
         if (environmentJob?.isActive == true) return
         val appContext = host.applicationContext
@@ -315,6 +316,14 @@ class HomeMapPresentationController(
             environment = sampled
             render(MapDiagnostics.snapshot(environment))
         }
+    }
+
+    fun pauseTransientWork() {
+        environmentJob?.cancel()
+        environmentJob = null
+        cancelMapLoadTimeoutRunnable()
+        root?.findViewById<View>(R.id.mapFlashbangShield)?.animate()
+            ?.withEndAction(null)?.setListener(null)?.cancel()
     }
 
     fun cancelPendingMapWork() {

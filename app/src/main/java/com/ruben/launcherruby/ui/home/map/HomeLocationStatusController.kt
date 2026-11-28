@@ -125,6 +125,7 @@ class HomeLocationStatusController(
     private var agpsNeedsRefresh = false
 
     internal val gnssQuality: GnssFixQuality? get() = lastGnssSignal.quality
+    internal val isGpsActive: Boolean get() = gpsSessionActive
 
     fun detach() {
         try {

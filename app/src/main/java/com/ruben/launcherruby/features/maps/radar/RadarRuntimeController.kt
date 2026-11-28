@@ -78,6 +78,10 @@ internal class RadarRuntimeController(
         if (!awake) cancelPendingWork(resetProbe = false, preserveBackoff = true)
     }
 
+    fun pausePendingWork() {
+        if (!released) cancelPendingWork(resetProbe = false, preserveBackoff = true)
+    }
+
     fun onLocation(location: Location, bearingDegrees: Float?, speedKmh: Float) {
         if (released || !enabled || !powerAwake) return
         val sample = LocationSample(

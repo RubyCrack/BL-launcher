@@ -679,6 +679,28 @@ class RadarRuntimeControllerTest {
         }
     }
 
+    @Test
+    fun pausePendingWorkCancelsInFlightQueryWithoutDisablingPowerAwake() {
+        val harness = Harness()
+        try {
+            harness.controller.setEnabled(true)
+            harness.controller.onLocation(location(record.latitude, record.longitude), null, 0f)
+            harness.drainMain()
+            assertEquals(1, harness.repository.queries.size)
+
+            harness.controller.pausePendingWork()
+            assertEquals(1, harness.repository.cancelCount)
+            assertEquals(listOf(true), harness.repository.cancelPreservesBackoff)
+
+            harness.elapsedMs += 31_000L
+            harness.controller.onLocation(location(record.latitude + 0.01, record.longitude), null, 0f)
+            harness.drainMain()
+            assertEquals(2, harness.repository.queries.size)
+        } finally {
+            harness.controller.release()
+        }
+    }
+
     private fun cacheHit(
         records: List<RadarRecord>,
         ageStatus: RadarCacheAgeStatus = RadarCacheAgeStatus.FRESH,

@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.home.map
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,5 +41,33 @@ class HomeMapSurfacePolicyTest {
         }
         assertTrue(HomeMapSurfacePolicy.requiresRecreation("classic", "card", true, false))
         assertTrue(HomeMapSurfacePolicy.requiresRecreation("card", "classic", false, false))
+    }
+
+    @Test fun cardMapModeDistinguishesIntegratedFreeformDisabledAndNonCard() {
+        assertEquals(
+            HomeMapSurfacePolicy.CardMapMode.INTEGRATED,
+            HomeMapSurfacePolicy.cardMapMode("card", cardMapEnabled = true, freeformEnabled = true)
+        )
+        assertEquals(
+            HomeMapSurfacePolicy.CardMapMode.FREEFORM,
+            HomeMapSurfacePolicy.cardMapMode("card", cardMapEnabled = false, freeformEnabled = true)
+        )
+        assertEquals(
+            HomeMapSurfacePolicy.CardMapMode.DISABLED,
+            HomeMapSurfacePolicy.cardMapMode(
+                "card",
+                cardMapEnabled = false,
+                freeformEnabled = true,
+                freeformSupported = false
+            )
+        )
+        assertEquals(
+            HomeMapSurfacePolicy.CardMapMode.DISABLED,
+            HomeMapSurfacePolicy.cardMapMode("card", cardMapEnabled = false, freeformEnabled = false)
+        )
+        assertEquals(
+            HomeMapSurfacePolicy.CardMapMode.NOT_APPLICABLE,
+            HomeMapSurfacePolicy.cardMapMode("classic", cardMapEnabled = false, freeformEnabled = true)
+        )
     }
 }

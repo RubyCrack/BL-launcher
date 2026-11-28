@@ -23,6 +23,7 @@ import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
 import com.ruben.launcherruby.ui.home.map.HomeLocationStatusController
 import com.ruben.launcherruby.ui.home.map.HomeMapFusionController
+import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.map.HomeRadarRecordDeliveryGate
 import com.ruben.launcherruby.ui.home.map.RadarMotionSampleResolver
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -132,6 +133,8 @@ internal class HomeTelemetryCoordinator {
         sensorsRequested = true
         if (!powerAwake || !JancarMcuEventMonitor.state.value.powerAwake) return
         statusIconsController?.invalidate()
+        val gpsEnabled = activity?.profilePrefs?.getBoolean(Prefs.Key.GPS_ACTIVADO, true) == true
+        if (locationController?.isGpsActive == true && gpsEnabled) return
         locationStatusController.startGps()
     }
     fun stopSensors() {
@@ -139,11 +142,16 @@ internal class HomeTelemetryCoordinator {
         fusionRequested = false
         pauseSensors()
     }
+    fun stopFusion() {
+        fusionRequested = false
+        fusionController?.stop()
+    }
     private fun pauseSensors() {
         BestEffortCleanupRunner.run(
             ::expireRadarPosition,
             { statusIconsController?.invalidate() },
             { fusionController?.stop() },
+            { radarRuntimeController?.pausePendingWork() },
             { locationController?.stopGpsForScreenStop() }
         )?.let { throw it }
     }
@@ -151,6 +159,15 @@ internal class HomeTelemetryCoordinator {
     fun updateStatusIconsIfNeeded() = statusIcons.updateStatusIconsIfNeeded()
     fun startFusion() {
         fusionRequested = true
+        val host = activity ?: return
+        if (!HomeMapSurfacePolicy.requiresMap(
+                host.dashboardCoordinator.dashboardActual,
+                host.dashboardCoordinator.cardMapEnabledActual
+            )
+        ) {
+            fusionRequested = false
+            return
+        }
         if (powerAwake && JancarMcuEventMonitor.state.value.powerAwake) mapFusionController.start()
     }
 
@@ -168,7 +185,15 @@ internal class HomeTelemetryCoordinator {
         get() = fusionController ?: run {
             checkNotNull(activity)
             HomeMapFusionController(
-                isFusionEnabled = { activity?.prefsCache?.mapFusionOn == true },
+                isFusionEnabled = {
+                    activity?.let { host ->
+                        host.prefsCache.mapFusionOn &&
+                            HomeMapSurfacePolicy.requiresMap(
+                                host.dashboardCoordinator.dashboardActual,
+                                host.dashboardCoordinator.cardMapEnabledActual
+                            )
+                    } == true
+                },
                 vehicleSpeedSample = {
                     activity?.viewModel?.carManager?.resolvedSpeedSnapshot()?.let { snapshot ->
                         SpeedSample(
@@ -238,7 +263,12 @@ internal class HomeTelemetryCoordinator {
 
     fun applyRadarPreference() {
         val runtime = radarRuntimeController ?: return
-        val enabled = checkNotNull(activity).profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
+        val host = checkNotNull(activity)
+        val radarNeeded = HomeMapSurfacePolicy.requiresMap(
+            host.dashboardCoordinator.dashboardActual,
+            host.dashboardCoordinator.cardMapEnabledActual
+        ) || host.dashboardCoordinator.performanceSafetyController.isActive
+        val enabled = radarNeeded && host.profilePrefs.getBoolean(Prefs.Key.RADAR_ON, Prefs.Default.RADAR_ON)
         runtime.setEnabled(enabled)
         if (!enabled) return
         output?.onRadarRecordsUpdated?.invoke(
@@ -303,6 +333,7 @@ internal class HomeTelemetryCoordinator {
             BestEffortCleanupRunner.run(
                 { output?.onPowerChanged?.invoke(false) },
                 { radarRuntimeController?.onPowerChanged(false) },
+                { owner.mapPresentationController.pauseTransientWork() },
                 { owner.mapPresentationController.manager?.pausar() },
                 ::pauseSensors
             )?.let {
@@ -317,6 +348,7 @@ internal class HomeTelemetryCoordinator {
                 BestEffortCleanupRunner.run(
                     { output?.onPowerChanged?.invoke(false) },
                     { radarRuntimeController?.onPowerChanged(state.powerAwake) },
+                    { owner.mapPresentationController.pauseTransientWork() },
                     { map?.pausar() },
                     ::pauseSensors
                 )?.let {
