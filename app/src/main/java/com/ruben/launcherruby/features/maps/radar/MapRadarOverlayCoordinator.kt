@@ -17,20 +17,40 @@ internal object NearbyRadarDisplayPolicy {
         if (!GeoMath.isValidCoordinate(latitude, longitude)) return emptyList()
         val longitudeScale = cos(Math.toRadians(latitude))
         val maxDistanceSquared = SEARCH_RADIUS_METERS * SEARCH_RADIUS_METERS
-        return records.asSequence()
-            .mapNotNull { record ->
-                if (!GeoMath.isValidCoordinate(record.latitude, record.longitude)) return@mapNotNull null
-                val northMeters = (record.latitude - latitude) * METERS_PER_DEGREE
-                val rawLongitudeDelta = record.longitude - longitude
-                val wrappedLongitudeDelta = (rawLongitudeDelta + 540.0) % 360.0 - 180.0
-                val eastMeters = wrappedLongitudeDelta * METERS_PER_DEGREE * longitudeScale
-                val distanceSquared = northMeters * northMeters + eastMeters * eastMeters
-                if (distanceSquared > maxDistanceSquared) null else record to distanceSquared
+        val selectedRecords = arrayOfNulls<RadarRecord>(MAX_VISIBLE_RADARS)
+        val selectedDistances = DoubleArray(MAX_VISIBLE_RADARS)
+        var selectedCount = 0
+
+        for (record in records) {
+            if (!GeoMath.isValidCoordinate(record.latitude, record.longitude)) continue
+            val northMeters = (record.latitude - latitude) * METERS_PER_DEGREE
+            val rawLongitudeDelta = record.longitude - longitude
+            val wrappedLongitudeDelta = (rawLongitudeDelta + 540.0) % 360.0 - 180.0
+            val eastMeters = wrappedLongitudeDelta * METERS_PER_DEGREE * longitudeScale
+            val distanceSquared = northMeters * northMeters + eastMeters * eastMeters
+            if (distanceSquared > maxDistanceSquared) continue
+
+            var insertionIndex = selectedCount
+            while (insertionIndex > 0) {
+                val previousIndex = insertionIndex - 1
+                val distanceOrder = distanceSquared.compareTo(selectedDistances[previousIndex])
+                val previous = selectedRecords[previousIndex]!!
+                if (distanceOrder > 0 || (distanceOrder == 0 && record.id >= previous.id)) break
+                insertionIndex = previousIndex
             }
-            .sortedWith(compareBy<Pair<RadarRecord, Double>>({ it.second }, { it.first.id }))
-            .take(MAX_VISIBLE_RADARS)
-            .map { it.first }
-            .toList()
+            if (insertionIndex >= MAX_VISIBLE_RADARS) continue
+
+            val newCount = (selectedCount + 1).coerceAtMost(MAX_VISIBLE_RADARS)
+            for (index in newCount - 1 downTo insertionIndex + 1) {
+                selectedRecords[index] = selectedRecords[index - 1]
+                selectedDistances[index] = selectedDistances[index - 1]
+            }
+            selectedRecords[insertionIndex] = record
+            selectedDistances[insertionIndex] = distanceSquared
+            selectedCount = newCount
+        }
+
+        return List(selectedCount) { selectedRecords[it]!! }
     }
 }
 

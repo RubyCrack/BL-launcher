@@ -67,7 +67,8 @@ internal class MapCameraController(
         val tieneBearing: Boolean,
         val bearingGps: Float,
         val speedMps: Float,
-        val ahoraMs: Long
+        val ahoraMs: Long,
+        val isReal: Boolean
     )
 
     // Construction can happen while Home is STARTED or reverse already hides the map.
@@ -77,6 +78,8 @@ internal class MapCameraController(
     private val released = AtomicBoolean(false)
     private val mapAttachment = MapAttachmentGate<GoogleMap>()
     private var miUbicacion: LatLng? = null
+    private var locationFresh = false
+    private var markerNeedsRemoval = false
     private var ultimoBearing = 0f
     private var ultimaCamaraPosicion: LatLng? = null
     private var ultimoCamaraBearing = -1f
@@ -122,7 +125,7 @@ internal class MapCameraController(
         markerFactory = GoogleMapMarkerFactory(::currentMap),
         positionController = positionController,
         shouldFollowCamera = { !paused && !isAutoCenterPaused() },
-        onInitialPosition = ::actualizarCamaraEnVivo,
+        onInitialPosition = { position, bearing -> actualizarCamaraEnVivo(position, bearing) },
         onCameraFrame = { position, bearing, settled ->
             if (settled && ultimaCamaraPosicion != position) {
                 moverCamaraSiNecesario(position, bearing, settled)
@@ -138,6 +141,7 @@ internal class MapCameraController(
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
         schedule = uiHandler::post,
         deliver = { snapshot ->
+            if (snapshot.isReal) locationFresh = true
             procesarTickGpsEnMain(
                 snapshot.lat,
                 snapshot.lng,
@@ -157,7 +161,7 @@ internal class MapCameraController(
             pendingInitialPosition = fallbackPosition
         } else {
             val position = miUbicacion
-            if (position != null) {
+            if (position != null && locationFresh) {
                 resumeAutoCenter()
                 val revisionBeforeSeed = cameraMoveRevision
                 markerMotionController.update(
@@ -170,7 +174,7 @@ internal class MapCameraController(
                     actualizarCamaraEnVivo(position, ultimoBearing)
                 }
             } else {
-                centrarCamaraInicial(fallbackPosition, 0f)
+                centrarCamaraInicial(position ?: fallbackPosition, 0f)
             }
         }
     }
@@ -205,8 +209,12 @@ internal class MapCameraController(
     fun resume() {
         if (released.get() || !paused) return
         positionController.reset()
+        if (markerNeedsRemoval) {
+            markerMotionController.detachMap()
+            markerNeedsRemoval = false
+        }
         // A map may have been attached while hidden. Seed it before allowing publications.
-        miUbicacion?.let { position ->
+        miUbicacion?.takeIf { locationFresh }?.let { position ->
             markerMotionController.update(position, ultimoBearing, ultimaVelocidadMps, positionController.animationDurationMs)
         }
         paused = false
@@ -216,8 +224,8 @@ internal class MapCameraController(
         markerMotionController.resume()
         if (cameraMoveRevision == revisionBeforeResume) {
             val position = miUbicacion
-            if (position != null) actualizarCamaraEnVivo(position, ultimoBearing)
-            else pendingInitialPosition?.let { centrarCamaraInicial(it, 0f) }
+            if (position != null && locationFresh) actualizarCamaraEnVivo(position, ultimoBearing)
+            else pendingInitialPosition?.let { centrarCamaraInicial(position ?: it, 0f) }
         }
         pendingInitialPosition = null
         if (cameraMoveRevision != revisionBeforeResume) {
@@ -234,10 +242,14 @@ internal class MapCameraController(
         }
     }
 
-    fun updateLocation(location: Location) {
+    fun updateLocation(location: Location, isReal: Boolean = true) {
         if (released.get()) return
         work?.record(MapWorkEvent.LOCATION_INPUT)
-        if (!positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)) return
+        if (!positionController.acceptsLocation(location.hasAccuracy(), location.accuracy)) {
+            if (isReal) expireLocation()
+            return
+        }
+        if (!isReal && !locationFresh) return
 
         gpsUpdateCoordinator.submit(
             GpsSnapshot(
@@ -247,9 +259,29 @@ internal class MapCameraController(
                 bearingGps = location.bearing,
                 speedMps = if (location.hasSpeed()) location.speed else 0f,
                 // All time deltas use the monotonic clock; wall time can jump after boot.
-                ahoraMs = SystemClock.elapsedRealtime()
+                ahoraMs = SystemClock.elapsedRealtime(),
+                isReal = isReal
             )
         )
+    }
+
+    fun expireLocation() {
+        if (released.get()) return
+        val wasFresh = locationFresh
+        locationFresh = false
+        gpsUpdateCoordinator.clearPending()
+        if (!wasFresh) return
+        markerNeedsRemoval = true
+        if (!paused) {
+            markerNeedsRemoval = false
+            BestEffortCleanupRunner.run(
+                { currentMap()?.stopAnimation() },
+                markerMotionController::detachMap
+            )?.let { failure ->
+                if (failure !is RuntimeException) throw failure
+                MapDiagnostics.markError("Map location expiry: ${failure.javaClass.simpleName}")
+            }
+        }
     }
 
     fun setCarIcon(icon: BitmapDescriptor?) {
@@ -264,7 +296,7 @@ internal class MapCameraController(
             autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, SystemClock.elapsedRealtime())
         } else cameraPolicy.fixedProfile()
         // Hidden maps keep the profile for resume; gestures retain control until recenter.
-        if (!paused) miUbicacion?.let { position ->
+        if (!paused && locationFresh) miUbicacion?.let { position ->
             if (actualizarCamaraEnVivo(position, ultimoBearing, currentCameraProfile)) {
                 cameraProfileUpdateGate.recordApplied(currentCameraProfile)
                 cameraDiagnostics.cameraProfileChanged(currentCameraProfile)
@@ -521,7 +553,7 @@ internal class MapCameraController(
         if (released.get() || paused) return
         if (isAutoCenterPaused()) return
         autoCenterDeadlineMs = null
-        miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
+        if (locationFresh) miUbicacion?.let { actualizarCamaraEnVivo(it, ultimoBearing) }
     }
 
     private fun cameraAnimateDurationMs(): Int =

@@ -14,7 +14,7 @@ class MapManagerCameraIntegrationContractTest {
     @Test
     fun delegatesCameraOperationsWithoutOwningCameraRuntime() {
         assertTrue(source.contains("private val cameraController = MapCameraController("))
-        assertTrue(source.contains("cameraController.updateLocation(location)"))
+        assertTrue(source.contains("cameraController.updateLocation(location, isReal)"))
         assertTrue(source.contains("cameraController.centerOnCurrentLocation()"))
         assertTrue(source.contains("cameraController.release()"))
         assertFalse(source.contains("private val headingReliabilityLatch"))

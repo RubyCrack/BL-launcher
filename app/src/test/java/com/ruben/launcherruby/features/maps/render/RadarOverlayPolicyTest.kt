@@ -174,6 +174,33 @@ class RadarOverlayPolicyTest {
     }
 
     @Test
+    fun `nearby map selection keeps stable nearest eighteen from many tied candidates`() {
+        val records = buildList {
+            for (meters in 40 downTo 1) {
+                val latitudeOffset = meters / 111_320.0
+                add(radar(meters.toLong(), latitudeOffset, 0.0, "first-$meters"))
+                add(radar((100 - meters).toLong(), -latitudeOffset, 0.0, "higher-id-$meters"))
+                add(radar(meters.toLong(), -latitudeOffset, 0.0, "stable-tie-$meters"))
+            }
+        }
+
+        val visible = NearbyRadarDisplayPolicy.select(records, 0.0, 0.0)
+
+        assertEquals(18, visible.size)
+        assertEquals(
+            listOf(
+                "first-1", "stable-tie-1", "higher-id-1",
+                "first-2", "stable-tie-2", "higher-id-2",
+                "first-3", "stable-tie-3", "higher-id-3",
+                "first-4", "stable-tie-4", "higher-id-4",
+                "first-5", "stable-tie-5", "higher-id-5",
+                "first-6", "stable-tie-6", "higher-id-6"
+            ),
+            visible.map(RadarRecord::title)
+        )
+    }
+
+    @Test
     fun `nearby map selection wraps longitude across the date line`() {
         val acrossDateLine = radar(1, 40.0, -179.99, "Across date line")
         val sameSideButFarther = radar(2, 40.0, 179.94, "Same side")

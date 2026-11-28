@@ -104,13 +104,9 @@ internal class RadarCacheStore(
                 ) <= ANCHOR_IDENTITY_DISTANCE_M
             }
         )
-        var candidate = (listOf(boundedZone) + retained).take(MAX_ZONES)
-        var bytes = RadarCacheJson.encode(candidate).toByteArray(StandardCharsets.UTF_8)
-        while (bytes.size > MAX_CACHE_FILE_BYTES && candidate.size > 1) {
-            candidate = candidate.dropLast(1)
-            bytes = RadarCacheJson.encode(candidate).toByteArray(StandardCharsets.UTF_8)
-        }
-        if (bytes.size > MAX_CACHE_FILE_BYTES) return@synchronized false
+        val candidate = (listOf(boundedZone) + retained).take(MAX_ZONES)
+        val bytes = RadarCacheJson.encodeWithinLimit(candidate, MAX_CACHE_FILE_BYTES)
+            ?: return@synchronized false
         persist(bytes).also { persisted ->
             if (persisted) recordHitInMemory(boundedZone.anchorLatitude, boundedZone.anchorLongitude)
         }
@@ -304,36 +300,58 @@ internal class RadarCacheStore(
 
     private object RadarCacheJson {
         private const val SCHEMA_VERSION = 1
+        private val PREFIX_BYTES = "{\"version\":$SCHEMA_VERSION,\"zones\":[".toByteArray(StandardCharsets.UTF_8)
+        private val SUFFIX_BYTES = "]}".toByteArray(StandardCharsets.UTF_8)
 
-        fun encode(zones: List<RadarCacheZone>): String = buildString {
-            append("{\"version\":")
-            append(SCHEMA_VERSION)
-            append(",\"zones\":[")
-            zones.forEachIndexed { zoneIndex, zone ->
-                if (zoneIndex > 0) append(',')
-                append("{\"latitude\":")
-                append(zone.anchorLatitude)
-                append(",\"longitude\":")
-                append(zone.anchorLongitude)
-                append(",\"fetchedAtWallMs\":")
-                append(zone.fetchedAtWallMs ?: "null")
-                append(",\"records\":[")
-                zone.records.forEachIndexed { recordIndex, record ->
-                    if (recordIndex > 0) append(',')
-                    append("{\"id\":")
-                    append(record.id)
-                    append(",\"latitude\":")
-                    append(record.latitude)
-                    append(",\"longitude\":")
-                    append(record.longitude)
-                    append(",\"title\":")
-                    appendQuoted(record.title)
-                    append('}')
+        fun encodeWithinLimit(zones: List<RadarCacheZone>, maxBytes: Int): ByteArray? {
+            val encodedZones = ArrayList<ByteArray>(zones.size)
+            var payloadSize = PREFIX_BYTES.size + SUFFIX_BYTES.size
+            for (zone in zones) {
+                val encodedZone = encodeZone(zone)
+                val nextSize = payloadSize + encodedZone.size + if (encodedZones.isEmpty()) 0 else 1
+                if (nextSize > maxBytes) {
+                    if (encodedZones.isEmpty()) return null
+                    break
                 }
-                append("]}")
+                encodedZones += encodedZone
+                payloadSize = nextSize
+            }
+            return encode(encodedZones, payloadSize)
+        }
+
+        private fun encode(zones: List<ByteArray>, byteCount: Int): ByteArray = ByteArray(byteCount).also { output ->
+            PREFIX_BYTES.copyInto(output)
+            var offset = PREFIX_BYTES.size
+            zones.forEachIndexed { index, zone ->
+                if (index > 0) output[offset++] = ','.code.toByte()
+                zone.copyInto(output, destinationOffset = offset)
+                offset += zone.size
+            }
+            SUFFIX_BYTES.copyInto(output, destinationOffset = offset)
+        }
+
+        private fun encodeZone(zone: RadarCacheZone): ByteArray = buildString {
+            append("{\"latitude\":")
+            append(zone.anchorLatitude)
+            append(",\"longitude\":")
+            append(zone.anchorLongitude)
+            append(",\"fetchedAtWallMs\":")
+            append(zone.fetchedAtWallMs ?: "null")
+            append(",\"records\":[")
+            zone.records.forEachIndexed { recordIndex, record ->
+                if (recordIndex > 0) append(',')
+                append("{\"id\":")
+                append(record.id)
+                append(",\"latitude\":")
+                append(record.latitude)
+                append(",\"longitude\":")
+                append(record.longitude)
+                append(",\"title\":")
+                appendQuoted(record.title)
+                append('}')
             }
             append("]}")
-        }
+        }.toByteArray(StandardCharsets.UTF_8)
 
         fun decode(text: String): List<RadarCacheZone> {
             val reader = JsonCursor(text)

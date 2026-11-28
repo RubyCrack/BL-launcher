@@ -224,8 +224,12 @@ class HomeActivity : AppCompatActivity() {
         telemetryCoordinator.attach(this, HomeTelemetryCoordinator.Output(
             createThermalBudget = ::createTelemetryThermalBudget,
             onTelemetryStateChanged = dashboardCoordinator::renderTelemetryState,
-            onRealLocation = { dashboardCoordinator.nightModeController.onLocation(it); mapManager?.actualizarPosicion(it) },
-            onPredictedLocation = { mapManager?.actualizarPosicion(it) },
+            onRealLocation = {
+                dashboardCoordinator.nightModeController.onLocation(it)
+                mapManager?.actualizarPosicion(it)
+            },
+            onPredictedLocation = { mapManager?.actualizarPosicion(it, isReal = false) },
+            onMapPositionExpired = { mapManager?.expireLocation() },
             onGpsSpeedChanged = dashboardCoordinator::onGpsSpeedChanged,
             onGpsLocationChanged = dashboardCoordinator::onGpsLocationChanged,
             onGnssSignalChanged = dashboardCoordinator::onGnssSignalChanged,

@@ -321,13 +321,13 @@ class RadarCacheStoreTest {
 
     @Test
     fun putEvictsOldestZonesWhenCombinedPayloadExceedsFourMegabytes() {
-        val denseTitle = "\u0001".repeat(256)
+        val denseTitle = "漢".repeat(256)
         fun denseZone(latitude: Double, idOffset: Long): RadarCacheZone =
             RadarCacheZone(
                 anchorLatitude = latitude,
                 anchorLongitude = 0.0,
                 fetchedAtWallMs = NOW_MS,
-                records = (1L..1_000L).map { idx ->
+                records = (1L..2_000L).map { idx ->
                     RadarRecord(
                         id = idOffset + idx,
                         latitude = latitude,
@@ -348,6 +348,67 @@ class RadarCacheStoreTest {
         assertNotNull(store.findNearest(0.2, 0.0, NOW_MS))
         assertNotNull(store.findNearest(0.4, 0.0, NOW_MS))
         assertTrue(File(directory, RadarCacheStore.CACHE_FILE_NAME).length() <= RadarCacheStore.MAX_CACHE_FILE_BYTES)
+        assertEquals(
+            denseTitle,
+            requireNotNull(store.findNearest(0.4, 0.0, NOW_MS)).zone.records.first().title
+        )
+    }
+
+    @Test
+    fun putKeepsExactUtf8ByteLimitAndEvictsOldestWhenPayloadExceedsByOneByte() {
+        fun denseZone(latitude: Double, firstId: Long, count: Int, title: String) =
+            RadarCacheZone(
+                anchorLatitude = latitude,
+                anchorLongitude = 0.0,
+                fetchedAtWallMs = NOW_MS,
+                records = (1..count).map { index ->
+                    RadarRecord(
+                        id = firstId + index,
+                        latitude = latitude,
+                        longitude = 0.0,
+                        title = title
+                    )
+                }
+            )
+
+        assertTrue(store.put(denseZone(0.0, 0L, 2_000, "\u0001".repeat(256))))
+        assertTrue(store.put(denseZone(0.2, 3_000L, 2_000, "é".repeat(100))))
+        assertTrue(store.put(denseZone(0.4, 6_000L, 1, "Older")))
+        val target = denseZone(0.6, 9_000L, 2_000, "")
+        assertTrue(store.put(target))
+
+        val primary = File(directory, RadarCacheStore.CACHE_FILE_NAME)
+        val remainingBytes = RadarCacheStore.MAX_CACHE_FILE_BYTES - primary.length().toInt()
+        assertTrue(remainingBytes in 1..(2_000 * 256))
+        var charactersLeft = remainingBytes
+        val exactRecords = target.records.map { record ->
+            val titleLength = minOf(charactersLeft, 256)
+            charactersLeft -= titleLength
+            record.copy(title = "x".repeat(titleLength))
+        }
+        assertEquals(0, charactersLeft)
+        val exactTarget = target.copy(records = exactRecords)
+
+        assertTrue(store.put(exactTarget))
+        assertEquals(RadarCacheStore.MAX_CACHE_FILE_BYTES.toLong(), primary.length())
+
+        val expandableIndex = exactRecords.indexOfFirst { it.title.length < 256 }
+        assertTrue(expandableIndex >= 0)
+        val oneByteLargerRecords = exactRecords.toMutableList().apply {
+            this[expandableIndex] = this[expandableIndex].copy(
+                title = this[expandableIndex].title + "x"
+            )
+        }
+
+        assertTrue(store.put(exactTarget.copy(records = oneByteLargerRecords)))
+        assertTrue(primary.length() < RadarCacheStore.MAX_CACHE_FILE_BYTES)
+        assertNull(store.findNearest(0.0, 0.0, NOW_MS))
+        assertNotNull(store.findNearest(0.2, 0.0, NOW_MS))
+        assertNotNull(store.findNearest(0.4, 0.0, NOW_MS))
+        assertEquals(
+            oneByteLargerRecords,
+            requireNotNull(store.findNearest(0.6, 0.0, NOW_MS)).zone.records
+        )
     }
 
     @Test

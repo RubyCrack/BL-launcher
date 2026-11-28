@@ -39,6 +39,7 @@ internal class HomeTelemetryCoordinator {
         val onTelemetryStateChanged: (TelemetryUiState) -> Unit = {},
         val onRealLocation: (Location) -> Unit = {},
         val onPredictedLocation: (Location) -> Unit = {},
+        val onMapPositionExpired: () -> Unit = {},
         val onGpsSpeedChanged: (Int?) -> Unit = {},
         val onGpsLocationChanged: (Location) -> Unit = {},
         val onGnssSignalChanged: (GnssSignalSnapshot) -> Unit = {},
@@ -69,7 +70,7 @@ internal class HomeTelemetryCoordinator {
     private var budgetController: HomeThermalBudgetController? = null
     private var safetyController: HomeHmiSafetyController? = null
     private var radarPositionExpiryHandler: Handler? = null
-    private val radarPositionExpiryRunnable: Runnable = Runnable { expireRadarPosition() }
+    private val radarPositionExpiryRunnable: Runnable = Runnable(::expireGpsPosition)
     var reverseActive: Boolean? = null
         private set
 
@@ -204,7 +205,7 @@ internal class HomeTelemetryCoordinator {
                 },
                 updateWeatherPosition = { activity?.viewModel?.weatherManager?.actualizarPosicionGps(it) },
                 updateGnssQuality = mapFusionController::onGnssQualityChanged,
-                onFixExpired = ::expireRadarPosition,
+                onFixExpired = ::expireGpsPosition,
                 updateGnssSignal = { output?.onGnssSignalChanged?.invoke(it) },
                 updateHomeGpsStatus = { output?.onGpsStatusChanged?.invoke(it) },
                 onGpsIndicatorInvalidated = { statusIconsController?.updateStatusIcons() }
@@ -280,6 +281,11 @@ internal class HomeTelemetryCoordinator {
     private fun expireRadarPosition() {
         radarPositionExpiryHandler?.removeCallbacks(radarPositionExpiryRunnable)
         MapSafetyState.setRadarPositionFresh(false)
+    }
+
+    private fun expireGpsPosition() {
+        expireRadarPosition()
+        output?.onMapPositionExpired?.invoke()
     }
 
     private fun onRadarRuntimeStateChanged(snapshot: RadarRuntimeSnapshot) {

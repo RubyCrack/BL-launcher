@@ -243,10 +243,12 @@ class MapManager(
         )?.let { throw it }
     }
 
-    fun actualizarPosicion(location: Location) {
-        cameraController.updateLocation(location)
+    fun actualizarPosicion(location: Location, isReal: Boolean = true) {
+        cameraController.updateLocation(location, isReal)
         radarCoordinator.updateLocation(location)
     }
+
+    fun expireLocation() = cameraController.expireLocation()
 
     private fun fallbackPosition(): LatLng {
         val lat = prefsManager.getCoordinate(

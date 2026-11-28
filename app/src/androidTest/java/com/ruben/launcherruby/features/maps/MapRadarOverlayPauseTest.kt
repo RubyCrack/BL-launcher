@@ -11,6 +11,7 @@ import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.Circle
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import java.lang.reflect.Proxy
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -110,6 +111,40 @@ class MapRadarOverlayPauseTest {
         }
     }
 
+    @Test fun nearbyRadarSignalsOnceUntilSelectionChangesOrIsLeft() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val fixture = PublicationFixture()
+            try {
+                val first = fixture.record(1)
+                val second = RadarRecord(2, 40.005, -3.0, "Radar 2")
+                fixture.overlay.actualizar(fixture.map, listOf(first, second))
+                fixture.drainBatches()
+                fixture.overlay.setAnimacionesDecorativas(true)
+                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                assertEquals(1, fixture.circlesAdded)
+                fixture.finishRipple()
+                assertEquals(1, fixture.circlesRemoved)
+                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                assertEquals(1, fixture.circlesAdded)
+
+                fixture.location.latitude = 40.005
+                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                assertEquals(2, fixture.circlesAdded)
+                fixture.overlay.setAnimacionesDecorativas(false)
+                assertEquals(2, fixture.circlesRemoved)
+                fixture.overlay.setAnimacionesDecorativas(true)
+                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                assertEquals(2, fixture.circlesAdded)
+
+                fixture.location.latitude = 41.0
+                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                fixture.location.latitude = 40.005
+                fixture.overlay.animarRadarCercano(fixture.map, fixture.location)
+                assertEquals(3, fixture.circlesAdded)
+            } finally { fixture.close() }
+        }
+    }
+
     /** Only SDK delegates and dispatch timing are replaced; diff, queues and pause are real. */
     private class PublicationFixture {
         val overlay = RadarOverlayManager(InstrumentationRegistry.getInstrumentation().targetContext)
@@ -117,6 +152,8 @@ class MapRadarOverlayPauseTest {
         val location = Location("overlay-test").apply { latitude = 40.0; longitude = -3.0 }
         val addedTitles = mutableListOf<String?>()
         var sdkWrites = 0
+        var circlesAdded = 0
+        var circlesRemoved = 0
         private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val handler = overlay.javaClass.getDeclaredField("handler").apply { isAccessible = true }
             .get(overlay) as Handler
@@ -132,6 +169,13 @@ class MapRadarOverlayPauseTest {
                 val markerDelegate = Marker::class.java.constructors.single().parameterTypes.single()
                 Proxy.newProxyInstance(markerDelegate.classLoader, arrayOf(markerDelegate)) { _, _, _ ->
                     sdkWrites++
+                    null
+                }
+            } else if (method.name == "addCircle") {
+                circlesAdded++
+                val circleDelegate = Circle::class.java.constructors.single().parameterTypes.single()
+                Proxy.newProxyInstance(circleDelegate.classLoader, arrayOf(circleDelegate)) { _, circleMethod, _ ->
+                    if (circleMethod.parameterCount == 0 && circleMethod.returnType == Void.TYPE) circlesRemoved++
                     null
                 }
             } else null
@@ -154,6 +198,12 @@ class MapRadarOverlayPauseTest {
 
         fun drainBatches() {
             while (pending.isNotEmpty()) runBatch(pending.first())
+        }
+
+        fun finishRipple() {
+            val field = overlay.javaClass.getDeclaredField("rippleAnimator").apply { isAccessible = true }
+            (field.get(overlay) as ValueAnimator).end()
+            assertNull(field.get(overlay))
         }
 
         fun close() = coordinator.release()
@@ -203,7 +253,7 @@ class MapRadarOverlayPauseTest {
         }
     }
 
-    @Test fun pauseCancelsInfiniteAnimatorAndCannotBeUndoneByPreferenceUpdates() {
+    @Test fun pauseCancelsAnimatorAndCannotBeUndoneByPreferenceUpdates() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val overlay = RadarOverlayManager(instrumentation.targetContext)

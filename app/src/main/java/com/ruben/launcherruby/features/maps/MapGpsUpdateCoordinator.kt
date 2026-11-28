@@ -42,6 +42,10 @@ internal class MapGpsUpdateCoordinator<T : Any>(
         }
     }
 
+    fun clearPending() {
+        synchronized(lock) { latest = null }
+    }
+
     fun release() {
         synchronized(lock) {
             released = true

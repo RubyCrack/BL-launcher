@@ -122,6 +122,7 @@ class RadarOverlayManager(private val context: Context) {
     private var rippleCircle: Circle? = null
     private var rippleAnimator: android.animation.ValueAnimator? = null
     private val rippleFrameGate = FrameIntervalGate(RIPPLE_FRAME_INTERVAL_MIN_MS)
+    // Keep the selection after the pulse ends so a later GPS fix cannot restart it.
     private var currentRippleRadarId: Long = -1L
 
     // FIX-RIPPLE-HMI: default seguro (off). El ripple solo se enciende cuando
@@ -374,7 +375,7 @@ class RadarOverlayManager(private val context: Context) {
 
     fun setAnimacionesDecorativas(activas: Boolean) {
         animacionesDecorativas = activas
-        if (!activas) clearRadarRipple()
+        if (!activas) stopRadarRipple()
     }
 
     fun animarRadarCercano(map: GoogleMap, location: Location) {
@@ -399,7 +400,7 @@ class RadarOverlayManager(private val context: Context) {
             clearRadarRipple()
             return
         }
-        if (currentRippleRadarId == nearestId && rippleCircle != null) return
+        if (currentRippleRadarId == nearestId) return
 
         clearRadarRipple()
         val circle = createRippleCircle(map, position) ?: return
@@ -409,11 +410,16 @@ class RadarOverlayManager(private val context: Context) {
     }
 
     private fun clearRadarRipple() {
+        currentRippleRadarId = -1L
+        stopRadarRipple()
+    }
+
+    private fun stopRadarRipple() {
         val animator = rippleAnimator
         val circle = rippleCircle
+        if (animator == null && circle == null) return
         rippleAnimator = null
         rippleCircle = null
-        currentRippleRadarId = -1L
         BestEffortCleanupRunner.run(
             { workDiagnostics?.update(rippleActive = false) },
             {
@@ -442,7 +448,11 @@ class RadarOverlayManager(private val context: Context) {
         workDiagnostics?.update(rippleActive = true)
         rippleAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1500L
-            repeatCount = android.animation.ValueAnimator.INFINITE
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    stopRadarRipple()
+                }
+            })
             addUpdateListener { anim ->
                 val budgetMs = ThermalRenderBudget.intervalMs(
                     LauncherEventBus.health.value.thermalLevel
@@ -463,8 +473,8 @@ class RadarOverlayManager(private val context: Context) {
                     }
                 }
             }
-            start()
         }
+        rippleAnimator?.start()
     }
 
     private fun loadRadarIcon() {

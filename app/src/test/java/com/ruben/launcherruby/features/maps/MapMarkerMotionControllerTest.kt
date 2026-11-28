@@ -147,11 +147,10 @@ class MapMarkerMotionControllerTest {
             val starts = h.animator.startCount
             val cancels = h.animator.cancelCount
 
-            val update = h.controller.update(POSITION, 0f, speed, 950L)
+            h.controller.update(POSITION, 0f, speed, 950L)
 
             assertEquals(starts, h.animator.startCount)
             assertEquals(cancels + 1, h.animator.cancelCount)
-            assertFalse(update.cameraFrameHandledOrPending)
             assertEquals(POSITION, h.markers.single().position)
         }
     }
@@ -165,10 +164,9 @@ class MapMarkerMotionControllerTest {
         val visible = h.markers.single().position
         val starts = h.animator.startCount
 
-        val update = h.controller.update(visible, 0f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(visible, 0f, MOVING_SPEED_MPS, 950L)
 
         assertEquals(starts, h.animator.startCount)
-        assertFalse(update.cameraFrameHandledOrPending)
     }
 
     @Test
@@ -195,6 +193,7 @@ class MapMarkerMotionControllerTest {
 
         assertEquals(90f, h.markers.single().rotation, 0f)
         assertEquals(0, h.animator.startCount)
+        assertEquals(listOf(POSITION), h.initialPositions)
         assertEquals(1L, registry.snapshot(1_000L).counts[MapWorkEvent.MARKER_ROTATION.ordinal])
         h.controller.update(MOVED_POSITION, 91f, MOVING_SPEED_MPS, 950L)
         h.animator.render(0.5f)
@@ -202,7 +201,7 @@ class MapMarkerMotionControllerTest {
     }
 
     @Test
-    fun repeatedTargetKeepsRunningAnimationAndPendingCameraFrameEvenAfterStopping() {
+    fun repeatedRunningTargetKeepsAnimationProgressAfterStopping() {
         val h = MotionHarness()
         val destination = LatLng(POSITION.latitude + 0.0001, POSITION.longitude)
         h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
@@ -211,9 +210,8 @@ class MapMarkerMotionControllerTest {
         val starts = h.animator.startCount
         val cancels = h.animator.cancelCount
 
-        val repeated = h.controller.update(destination, 90f, 0f, 100L)
+        h.controller.update(destination, 90f, 0f, 100L)
 
-        assertTrue(repeated.cameraFrameHandledOrPending)
         assertEquals(starts, h.animator.startCount)
         assertEquals(cancels, h.animator.cancelCount)
         assertEquals(950L, h.animator.duration)
@@ -224,7 +222,7 @@ class MapMarkerMotionControllerTest {
     }
 
     @Test
-    fun repeatedCompletedTargetDoesNotRestartOrPromiseCameraFrame() {
+    fun repeatedCompletedTargetDoesNotRestartAnimation() {
         val h = MotionHarness()
         h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
         h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
@@ -232,24 +230,22 @@ class MapMarkerMotionControllerTest {
         val starts = h.animator.startCount
         val cancels = h.animator.cancelCount
 
-        val repeated = h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
 
-        assertFalse(repeated.cameraFrameHandledOrPending)
         assertEquals(starts, h.animator.startCount)
         assertEquals(cancels, h.animator.cancelCount)
     }
 
     @Test
-    fun repeatedTargetStillPromisesFinalCameraFrameInsideSpatialDeadband() {
+    fun repeatedTargetStillSettlesFinalCameraFrameInsideSpatialDeadband() {
         val h = MotionHarness()
         h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
         h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
         h.animator.render(0.9f)
         val frames = h.cameraFrames.size
 
-        val repeated = h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
 
-        assertTrue(repeated.cameraFrameHandledOrPending)
         h.animator.render(1f)
         assertEquals(frames + 1, h.cameraFrames.size)
         assertEquals(MOVED_POSITION, h.cameraFrames.last())
@@ -257,58 +253,61 @@ class MapMarkerMotionControllerTest {
     }
 
     @Test
-    fun repeatedRunningTargetDoesNotPromiseCameraFrameWhenFollowIsPaused() {
+    fun repeatedRunningTargetDoesNotFollowCameraAfterGesture() {
         val h = MotionHarness()
         h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
         h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
         h.followCamera = false
 
-        val repeated = h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(MOVED_POSITION, 90f, MOVING_SPEED_MPS, 950L)
+        h.animator.render(1f)
 
-        assertFalse(repeated.cameraFrameHandledOrPending)
         assertEquals(1, h.animator.startCount)
+        assertTrue(h.cameraFrames.isEmpty())
     }
 
     @Test
-    fun identicalOrSubthresholdDestinationDoesNotPromiseCameraFrame() {
+    fun identicalTargetDoesNotRestartAndSubthresholdTargetCommitsExactPose() {
         val harness = MotionHarness()
         harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        val starts = harness.animator.startCount
 
-        val identical = harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
-        val subthreshold = harness.controller.update(
-            LatLng(POSITION.latitude + 0.000001, POSITION.longitude + 0.000001),
+        harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        val subthreshold = LatLng(POSITION.latitude + 0.000001, POSITION.longitude + 0.000001)
+        harness.controller.update(
+            subthreshold,
             0f,
             MOVING_SPEED_MPS,
             950L
         )
+        harness.animator.render(1f)
 
-        assertFalse(identical.cameraFrameHandledOrPending)
-        assertFalse(subthreshold.cameraFrameHandledOrPending)
+        assertEquals(starts + 1, harness.animator.startCount)
+        assertEquals(subthreshold, harness.markers.single().position)
     }
 
     @Test
-    fun pausedAutoCenterDoesNotPromiseCameraFrame() {
+    fun pausedAutoCenterDoesNotMoveCamera() {
         val harness = MotionHarness()
         harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
         harness.followCamera = false
 
-        val update = harness.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        harness.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
         harness.animator.render(1f)
 
-        assertFalse(update.cameraFrameHandledOrPending)
         assertFalse(harness.cameraFrameRendered)
     }
 
     @Test
-    fun movingDestinationWithActiveFollowPromisesAndRendersCameraFrame() {
+    fun movingDestinationWithActiveFollowRendersCameraFrame() {
         val harness = MotionHarness()
         harness.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 950L)
 
-        val update = harness.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
+        harness.controller.update(MOVED_POSITION, 0f, MOVING_SPEED_MPS, 950L)
         harness.animator.render(1f)
 
-        assertTrue(update.cameraFrameHandledOrPending)
         assertTrue(harness.cameraFrameRendered)
+        assertEquals(MOVED_POSITION, harness.cameraFrames.last())
     }
 
     @Test
@@ -419,8 +418,8 @@ class MapMarkerMotionControllerTest {
         val frames = h.cameraFrames.size
         val latest = LatLng(40.01, -3.02)
 
-        assertFalse(h.controller.update(MOVED_POSITION, 180f, MOVING_SPEED_MPS, 950L).cameraFrameHandledOrPending)
-        assertFalse(h.controller.update(latest, 270f, MOVING_SPEED_MPS, 950L).cameraFrameHandledOrPending)
+        h.controller.update(MOVED_POSITION, 180f, MOVING_SPEED_MPS, 950L)
+        h.controller.update(latest, 270f, MOVING_SPEED_MPS, 950L)
         h.animator.render(1f)
         assertEquals(writes, marker.positionWrites)
         assertEquals(starts, h.animator.startCount)
@@ -616,7 +615,7 @@ class MapMarkerMotionControllerTest {
         val h = MotionHarness()
         val first = LatLng(POSITION.latitude + 0.001, POSITION.longitude)
         h.controller.update(POSITION, 0f, MOVING_SPEED_MPS, 1_000L)
-        assertTrue(h.controller.update(first, 90f, MOVING_SPEED_MPS, 1_000L).cameraFrameHandledOrPending)
+        h.controller.update(first, 90f, MOVING_SPEED_MPS, 1_000L)
         assertTrue(h.cameraFrames.isEmpty())
         for (timeMs in 50L..1_000L step 50L) h.animator.renderAt(0f, timeMs)
         assertEquals(20, h.cameraFrames.size)
@@ -665,7 +664,7 @@ class MapMarkerMotionControllerTest {
             },
             positionController = positionController(),
             shouldFollowCamera = { false },
-            onInitialPosition = { _, _ -> false },
+            onInitialPosition = { _, _ -> },
             onCameraFrame = { _, _, _ -> },
             movingSpeedThresholdMps = 1.5f,
             defaultAnimationDurationMs = 950L,
@@ -714,7 +713,6 @@ class MapMarkerMotionControllerTest {
             shouldFollowCamera = { followCamera },
             onInitialPosition = { position, _ ->
                 initialPositions += position
-                followCamera
             },
             onCameraFrame = { position, _, settled ->
                 if (!gateCamera || settled || cameraGate.shouldFollowMovingCamera(animator.nowMs, calm, cameraFrames.isNotEmpty())) {

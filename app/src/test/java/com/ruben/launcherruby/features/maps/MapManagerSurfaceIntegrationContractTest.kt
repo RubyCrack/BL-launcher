@@ -15,7 +15,7 @@ class MapManagerSurfaceIntegrationContractTest {
         .substringBefore("private fun detachMap(map: GoogleMap)")
     private val detachBody = source
         .substringAfter("private fun detachMap(map: GoogleMap) {")
-        .substringBefore("fun actualizarPosicion(location: Location)")
+        .substringBefore("fun actualizarPosicion(")
 
     @Test
     fun facadeOwnsNoMapViewOrGoogleMapState() {

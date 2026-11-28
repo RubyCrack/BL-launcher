@@ -149,7 +149,8 @@ class HomeRadarRuntimeIntegrationContractTest {
 
     @Test
     fun gpsExpiryHidesRadarUntilTheNextForwardedPosition() {
-        assertTrue(telemetry.contains("onFixExpired = ::expireRadarPosition"))
+        assertTrue(telemetry.contains("onFixExpired = ::expireGpsPosition"))
+        assertTrue(sourceMethod("private fun expireGpsPosition").contains("expireRadarPosition()"))
         val forwarding = sourceMethod("private fun forwardRadarLocation")
         val freshness = forwarding.indexOf("MapSafetyState.setRadarPositionFresh(true)")
         val selection = forwarding.indexOf("runtime?.onLocation(")

@@ -46,7 +46,7 @@ class MapCameraControllerContractTest {
         assertTrue(text.contains("internal class MapCameraController"))
         assertTrue(text.contains("fun attachMap(map: GoogleMap, fallbackPosition: LatLng)"))
         assertTrue(text.contains("fun detachMap(map: GoogleMap)"))
-        assertTrue(text.contains("fun updateLocation(location: Location)"))
+        assertTrue(text.contains("fun updateLocation(location: Location, isReal: Boolean = true)"))
         assertTrue(text.contains("fun centerOnCurrentLocation()"))
         assertTrue(text.contains("fun release()"))
         assertFalse(text.contains("ProfilePrefsManager"))
