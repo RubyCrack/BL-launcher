@@ -3,6 +3,8 @@ package com.ruben.launcherruby.ui.settings
 import com.ruben.launcherruby.R
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -18,9 +20,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.TabDisplayGpsBinding
+import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
 import com.ruben.launcherruby.features.maps.MapManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -91,12 +95,47 @@ class SettingsGpsController(
     }
 
     private fun setupSwitches(binding: TabDisplayGpsBinding) {
+        fun setEnabledRecursive(view: View, enabled: Boolean) {
+            view.isEnabled = enabled
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
+            }
+        }
+
+        fun updateFreeformCardAvailability(cardMapEnabled: Boolean) {
+            val available = !cardMapEnabled
+            binding.tarjetaCardFreeformMap.alpha = if (available) 1f else 0.4f
+            setEnabledRecursive(binding.tarjetaCardFreeformMap, available)
+        }
+
         // Independent of the GPS master: this controls only Card's map surface.
-        binding.switchCardMap.isChecked =
-            profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
+        val cardMapEnabled = profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
+        binding.switchCardMap.isChecked = cardMapEnabled
+        updateFreeformCardAvailability(cardMapEnabled)
         binding.switchCardMap.setOnCheckedChangeListener { _, enabled ->
             profilePrefs.putBoolean(Prefs.Key.CARD_MAP_ENABLED, enabled)
+            updateFreeformCardAvailability(enabled)
         }
+
+        val freeformInitial = profilePrefs.getBoolean(
+            Prefs.Key.CARD_FREEFORM_MAP_ENABLED,
+            Prefs.Default.CARD_FREEFORM_MAP_ENABLED
+        ) && FreeformMapWindowLauncher.isFreeformSupported(activity)
+        binding.switchCardFreeformMap.isChecked = freeformInitial
+        binding.switchCardFreeformMap.setOnCheckedChangeListener { buttonView, enabled ->
+            if (!enabled) {
+                profilePrefs.putBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, false)
+                return@setOnCheckedChangeListener
+            }
+            if (FreeformMapWindowLauncher.isFreeformSupported(activity)) {
+                profilePrefs.putBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, true)
+            } else {
+                buttonView.isChecked = false
+                profilePrefs.putBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, false)
+                showFreeformSetupDialog()
+            }
+        }
+
         binding.switchDynamicZoom.isChecked =
             profilePrefs.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
         binding.switchDynamicZoom.setOnCheckedChangeListener { _, enabled ->
@@ -110,13 +149,6 @@ class SettingsGpsController(
             binding.tarjetaRadares,
             binding.tarjetaMapFusion
         )
-
-        fun setEnabledRecursive(view: View, enabled: Boolean) {
-            view.isEnabled = enabled
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) setEnabledRecursive(view.getChildAt(i), enabled)
-            }
-        }
 
         fun aplicarEstadoMaster(activo: Boolean) {
             val alpha = if (activo) 1f else 0.4f
@@ -149,6 +181,42 @@ class SettingsGpsController(
         binding.switchMapFusion.setOnCheckedChangeListener { _, activo ->
             profilePrefs.putBoolean(Prefs.Key.MAP_FUSION_ON, activo)
         }
+    }
+
+    private fun showFreeformSetupDialog() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (FreeformMapWindowLauncher.canWriteSecureSettings(activity)) {
+            LauncherDialogBuilder(activity)
+                .setTitle(R.string.card_freeform_map_dialog_title)
+                .setMessage(R.string.card_freeform_map_dialog_grant_message)
+                .setPositiveButton(R.string.card_freeform_map_enable_now) { _, _ ->
+                    if (FreeformMapWindowLauncher.tryEnableFreeformSettings(activity)) {
+                        AlertUtils.show(activity, activity.getString(R.string.card_freeform_map_enabled_reboot))
+                    } else {
+                        AlertUtils.show(activity, activity.getString(R.string.card_freeform_map_enable_failed))
+                        showFreeformAdbInstructionsDialog()
+                    }
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        } else {
+            showFreeformAdbInstructionsDialog()
+        }
+    }
+
+    private fun showFreeformAdbInstructionsDialog() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val commands = FreeformMapWindowLauncher.ADB_ENABLE_COMMANDS
+        LauncherDialogBuilder(activity)
+            .setTitle(R.string.card_freeform_map_dialog_title)
+            .setMessage(activity.getString(R.string.card_freeform_map_dialog_adb_message, commands))
+            .setPositiveButton(R.string.card_freeform_map_copy_commands) { _, _ ->
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("freeform_adb_commands", commands))
+                AlertUtils.show(activity, activity.getString(R.string.card_freeform_map_commands_copied))
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun setupIntervalSeek(binding: TabDisplayGpsBinding) {

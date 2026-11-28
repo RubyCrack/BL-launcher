@@ -37,6 +37,7 @@ object PrefsScope {
         Prefs.Key.MODO_NOCHE,
         Prefs.Key.MAP_STYLE_MODE,
         Prefs.Key.CARD_MAP_ENABLED,
+        Prefs.Key.CARD_FREEFORM_MAP_ENABLED,
         Prefs.Key.MAP_DYNAMIC_ZOOM,
         Prefs.Key.DASHBOARD_TIPO,
         Prefs.Key.PERFORMANCE_TACHO_WIDGET,

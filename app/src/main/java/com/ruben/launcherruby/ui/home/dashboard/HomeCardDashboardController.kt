@@ -165,9 +165,27 @@ class HomeCardDashboardController(
         views.btnCompass?.setOnClickListener { onMapCenter() }
     }
 
-    fun setMapSurfaceEnabled(enabled: Boolean) {
+    val mapContainerView: View get() = binding.mapContainer
+
+    fun setMapSurfaceEnabled(
+        enabled: Boolean,
+        freeformEnabled: Boolean = false,
+        onLaunchFreeform: (() -> Unit)? = null
+    ) {
         mapSurfaceEnabled = enabled
+        val showFreeformPrompt = !enabled && freeformEnabled
         binding.cardMapDisabledMessage.visibility = if (enabled) View.GONE else View.VISIBLE
+        binding.cardMapDisabledMessage.setText(
+            if (showFreeformPrompt) R.string.card_freeform_map_open_prompt
+            else R.string.card_map_disabled_message
+        )
+        val clickAction: View.OnClickListener? =
+            if (showFreeformPrompt && onLaunchFreeform != null) View.OnClickListener { onLaunchFreeform() }
+            else null
+        binding.cardMapDisabledMessage.setOnClickListener(clickAction)
+        binding.cardMapDisabledMessage.isClickable = clickAction != null
+        binding.mapContainer.setOnClickListener(clickAction)
+        binding.mapContainer.isClickable = clickAction != null
         listOf(binding.btnZoomInCard, binding.btnZoomOutCard, binding.btnCompass).forEach {
             it.isEnabled = enabled
             it.alpha = if (enabled) 1f else 0.4f

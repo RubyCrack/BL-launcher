@@ -17,6 +17,9 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeClockFormatter
 import com.ruben.launcherruby.ui.home.telemetry.HomeNeedleSweepController
 import com.ruben.launcherruby.ui.home.telemetry.NeedleSweepReading
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -505,6 +508,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         )
         host.window.ocultarBarrasSistema()
         nightModeController.apply()
+        refreshCardMapSurfaceState()
     }
 
     internal fun initViews() {
@@ -513,13 +517,39 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             route.setThermalLevel(LauncherEventBus.health.value.thermalLevel)
             route.setMotionActive(output?.hostResumed?.invoke() == true)
         }
-        cardDashboard?.setMapSurfaceEnabled(cardMapEnabledActual)
+        refreshCardMapSurfaceState()
         perfDashboard?.let { performance ->
             performance.bindTripReset()
             cruisePanel = HomeCruisePanelController(performance.binding, musicManager).also { panel ->
                 panel.bind()
                 panel.setMusicStripVisibilityListener { output?.onBackdropVisibilityChanged?.invoke() }
             }
+        }
+    }
+
+    private fun refreshCardMapSurfaceState() {
+        val card = cardDashboard ?: return
+        val freeformEnabled = !cardMapEnabledActual &&
+            profilePrefs.getBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, Prefs.Default.CARD_FREEFORM_MAP_ENABLED)
+        card.setMapSurfaceEnabled(
+            enabled = cardMapEnabledActual,
+            freeformEnabled = freeformEnabled,
+            onLaunchFreeform = if (freeformEnabled) {
+                { launchCardFreeformMap(card) }
+            } else null
+        )
+    }
+
+    private fun launchCardFreeformMap(card: HomeCardDashboardController) {
+        val preferredNav = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
+        when (FreeformMapWindowLauncher.launchInViewBounds(host, card.mapContainerView, preferredNav)) {
+            FreeformMapWindowLauncher.LaunchResult.LAUNCHED -> Unit
+            FreeformMapWindowLauncher.LaunchResult.FREEFORM_DISABLED ->
+                AlertUtils.show(host, host.getString(R.string.card_freeform_map_not_ready))
+            FreeformMapWindowLauncher.LaunchResult.APP_NOT_FOUND ->
+                AlertUtils.show(host, host.getString(R.string.card_freeform_map_app_missing))
+            FreeformMapWindowLauncher.LaunchResult.INVALID_BOUNDS,
+            FreeformMapWindowLauncher.LaunchResult.FAILED -> Unit
         }
     }
 

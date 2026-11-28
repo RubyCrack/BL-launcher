@@ -123,6 +123,51 @@
                 android:layout_marginStart="12dp" />
         </LinearLayout>
         <LinearLayout
+            android:id="@+id/tarjetaCardFreeformMap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_settings_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="20dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="16dp"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/card_freeform_map_setting_title"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/card_freeform_map_setting_description"
+                    android:textColor="#DDFFFFFF"
+                    android:textSize="14sp"
+                    android:fontFamily="@font/inter"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchCardFreeformMap"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="64dp"
+                android:minHeight="64dp"
+                android:contentDescription="@string/card_freeform_map_setting_title"
+                android:thumbTint="#FFFFFF"
+                android:trackTint="#40FFFFFF"
+                android:layout_marginStart="12dp" />
+        </LinearLayout>
+        <LinearLayout
             android:id="@+id/tarjetaDynamicZoom"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
