@@ -22,6 +22,14 @@ class FrameSectionPolicyTest {
             FrameSectionPolicy.resolve(phoneCardVisible = false, homeSection = FrameSectionPolicy.SECTION_DASHBOARD)
         )
         assertEquals(
+            FrameSectionPolicy.SECTION_DASHBOARD_FREEFORM,
+            FrameSectionPolicy.resolve(phoneCardVisible = false, homeSection = FrameSectionPolicy.SECTION_DASHBOARD_FREEFORM)
+        )
+        assertEquals(
+            FrameSectionPolicy.SECTION_PHONE_CARD,
+            FrameSectionPolicy.resolve(phoneCardVisible = true, homeSection = FrameSectionPolicy.SECTION_DASHBOARD_FREEFORM)
+        )
+        assertEquals(
             FrameSectionPolicy.SECTION_CLASSIC,
             FrameSectionPolicy.resolve(phoneCardVisible = false, homeSection = FrameSectionPolicy.SECTION_CLASSIC)
         )

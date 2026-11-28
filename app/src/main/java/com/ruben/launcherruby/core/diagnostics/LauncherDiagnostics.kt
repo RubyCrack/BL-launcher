@@ -473,6 +473,8 @@ object LauncherDiagnostics {
     private fun prefStates(profilePrefs: ProfilePrefsManager): List<Pair<String, String>> = listOf(
         "theme" to profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
         "dashboard" to profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO),
+        "cardMapEnabled" to profilePrefs.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED).toString(),
+        "cardFreeformMap" to profilePrefs.getBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, Prefs.Default.CARD_FREEFORM_MAP_ENABLED).toString(),
         "motion" to profilePrefs.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE),
         "mapStyle" to profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE),
         "mapFusion" to profilePrefs.getBoolean(Prefs.Key.MAP_FUSION_ON, Prefs.Default.MAP_FUSION_ON).toString(),

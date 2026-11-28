@@ -32,6 +32,7 @@ object FrameMetricsLogger {
     const val ENABLED = true
 
     const val SECTION_DASHBOARD = FrameSectionPolicy.SECTION_DASHBOARD
+    const val SECTION_DASHBOARD_FREEFORM = FrameSectionPolicy.SECTION_DASHBOARD_FREEFORM
     const val SECTION_CLASSIC = FrameSectionPolicy.SECTION_CLASSIC
     const val SECTION_PERFORMANCE = FrameSectionPolicy.SECTION_PERFORMANCE
     const val SECTION_PHONE_CARD = FrameSectionPolicy.SECTION_PHONE_CARD

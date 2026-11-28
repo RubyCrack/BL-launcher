@@ -78,4 +78,13 @@ class PerformanceFrameDiagnosticsTest {
         assertEquals(0L, snapshot.callbackReportsDropped)
         assertEquals(0, PerformanceFrameDiagnostics(16_666_667L).snapshot().sections.size)
     }
+
+    @Test fun freeformCardSectionIsAttributedSeparatelyFromDefaultDashboard() {
+        val capture = PerformanceFrameDiagnostics(16_666_667L)
+        capture.record("Home", "dashboard", 10L, 12_000_000L, 0, 1_000_000L, 1_000_000L)
+        capture.record("Home", "dashboard_freeform", 20L, 20_000_000L, 0, 2_000_000L, 2_000_000L)
+        val snapshot = capture.snapshot()
+        assertEquals(1L, snapshot.sections.single { it.section == "Home:dashboard" }.frameCount)
+        assertEquals(1L, snapshot.sections.single { it.section == "Home:dashboard_freeform" }.frameCount)
+    }
 }

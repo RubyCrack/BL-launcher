@@ -78,6 +78,7 @@ internal class PerformanceFrameDiagnostics(
         val key = when (activity) {
             "Home" -> when (section) {
                 "dashboard" -> "Home:dashboard"
+                "dashboard_freeform" -> "Home:dashboard_freeform"
                 "classic" -> "Home:classic"
                 "performance" -> "Home:performance"
                 "phone_card" -> "Home:phone_card"

@@ -14,6 +14,7 @@ package com.ruben.launcherruby.core.diagnostics.performance
  */
 internal object FrameSectionPolicy {
     const val SECTION_DASHBOARD = "dashboard"   // modo Card
+    const val SECTION_DASHBOARD_FREEFORM = "dashboard_freeform" // modo Card con mapa externo Freeform
     const val SECTION_CLASSIC = "classic"
     const val SECTION_PERFORMANCE = "performance"
     const val SECTION_PHONE_CARD = "phone_card"

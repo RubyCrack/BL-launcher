@@ -128,12 +128,12 @@ internal object PerformanceRuntimeReport {
         val cpuTotal = if (cpuLast == null || cpuBase < 0L) "n/a" else (cpuLast - cpuBase).coerceAtLeast(0L)
         appendLine("SUMMARY retainedPreview javaKb=$javaMin..$javaMax nativePeakKb=$nativePeak pssKb=$pssMin..$pssMax pssDeltaKb=$pssDelta gcSinceStart=$gcSinceStart cpuJ=$cpuTotal thermal=$thermalRange thermalLevels=$thermalLevels")
         appendLine("cpuJ = process CPU jiffies since previous retained sample (no system total on API 28, so not a %; n/a = unreadable).")
-        appendLine("t(ms) javaU javaMax native pss gcSinceStart cpuJ thermal level fxMs activity")
+        appendLine("t(ms) javaU javaMax native pss gcSinceStart cpuJ thermal level fxMs activity section")
         var previousCpu = cpuBase
         samples.forEach { sample ->
             val cpu = if (sample.cpuJiffies < 0L || previousCpu < 0L) "n/a" else (sample.cpuJiffies - previousCpu).coerceAtLeast(0L)
             if (sample.cpuJiffies >= 0L) previousCpu = sample.cpuJiffies
-            appendLine("${sample.elapsedMs} ${sample.javaUsedKb} ${sample.javaMaxKb} ${sample.nativeKb} ${sample.pssKb} ${sample.gcSinceStart} $cpu ${sample.thermal} ${sample.thermalLevel} fxMs=${sample.decorativeFrameInterval} activity=${sample.activity}")
+            appendLine("${sample.elapsedMs} ${sample.javaUsedKb} ${sample.javaMaxKb} ${sample.nativeKb} ${sample.pssKb} ${sample.gcSinceStart} $cpu ${sample.thermal} ${sample.thermalLevel} fxMs=${sample.decorativeFrameInterval} activity=${sample.activity} section=${sample.homeSection}")
         }
         appendLine("=== RUNTIME CONTEXT / THERMAL WATCHDOG ===")
         samples.forEach { sample ->

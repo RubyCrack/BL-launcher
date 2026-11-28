@@ -34,6 +34,7 @@ class PerformanceRuntimeReportTest {
         assertTrue(text.contains("thermalLevels="))
         assertTrue(text.contains("thermal=30..31C"))
         assertTrue(text.contains("t(ms) javaU"))
+        assertTrue(text.contains("section=dashboard_freeform"))
         assertTrue(text.contains("RUNTIME CONTEXT / THERMAL WATCHDOG"))
         assertTrue(text.contains("watchdogAgeMs=120"))
         assertFalse(text.contains("watchdogReadingAgeMs="))
@@ -82,7 +83,7 @@ class PerformanceRuntimeReportTest {
 
     private fun sample(elapsed: Long, native: Long, pss: Long, temperature: Int) = PerformanceRuntimeReport.Sample(
         elapsed, 100, 200, native, pss, 2, elapsed / 10, "Home", "n/a/${temperature}C", "NONE",
-        "off", "home", true, ThermalWatchdogDiagnostics.Reading(temperature, "cpu", 10L), 120L,
+        "off", "dashboard_freeform", true, ThermalWatchdogDiagnostics.Reading(temperature, "cpu", 10L), 120L,
         PerformanceRuntimeReport.Sensors(temperature, "thermal_zone0:cpu", "thermal_zone0:cpu:${temperature}C"),
         DiagnosticGraphicsSnapshot("configured=x", "applied=x", "runtime=x"),
         MapWorkSnapshot(1, true, true, true, true, false, false, elapsed, List(10) { 0L }), "PERF_CPU none"

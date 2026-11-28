@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 
@@ -81,10 +82,16 @@ internal object DiagnosticGraphicsContext {
         val motion = MotionSettingsManager.config(profile)
         val dashboard = profile.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
         val cardMapEnabled = profile.getBoolean(Prefs.Key.CARD_MAP_ENABLED, Prefs.Default.CARD_MAP_ENABLED)
+        val cardFreeformMap = profile.getBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, Prefs.Default.CARD_FREEFORM_MAP_ENABLED)
+        val freeformSupported = FreeformMapWindowLauncher.isFreeformSupported(context)
+        val cardMapMode = HomeMapSurfacePolicy.cardMapMode(dashboard, cardMapEnabled, cardFreeformMap, freeformSupported)
         val configured = linkedMapOf(
             "profile" to profileId,
             "dashboard" to dashboard,
             "cardMapEnabled" to cardMapEnabled.toString(),
+            "cardFreeformMap" to cardFreeformMap.toString(),
+            "freeformSupported" to freeformSupported.toString(),
+            "cardMapMode" to cardMapMode.wireValue,
             "mapDynamicZoom" to profile.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM).toString(),
             "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboard, cardMapEnabled).toString(),
             "quality" to profile.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY),
