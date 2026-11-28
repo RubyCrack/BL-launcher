@@ -202,10 +202,9 @@ internal object HomeGraphicsQualityStyler {
         }
         root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
             if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
-        styleCardRim(
-            root.findViewById(R.id.mapContainer),
-            enhanced
-        )
+        root.findViewById<MaterialCardView>(R.id.mapContainer)
+            ?.takeIf { it.tag != "freeform_hidden" }
+            ?.let { styleCardRim(it, enhanced) }
         styleCardRim(
             root.findViewById(R.id.weatherWidget),
             enhanced

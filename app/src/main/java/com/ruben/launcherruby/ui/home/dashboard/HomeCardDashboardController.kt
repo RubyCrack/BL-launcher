@@ -165,9 +165,31 @@ class HomeCardDashboardController(
         views.btnCompass?.setOnClickListener { onMapCenter() }
     }
 
-    fun setMapSurfaceEnabled(enabled: Boolean) {
+    val mapContainerView: View get() = binding.mapContainer
+
+    fun setMapSurfaceEnabled(
+        enabled: Boolean,
+        freeformEnabled: Boolean = false,
+        onLaunchFreeform: (() -> Unit)? = null
+    ) {
         mapSurfaceEnabled = enabled
-        binding.cardMapDisabledMessage.visibility = if (enabled) View.GONE else View.VISIBLE
+        val hideCardChrome = !enabled && freeformEnabled
+        binding.cardMapDisabledMessage.visibility = if (!enabled && !freeformEnabled) View.VISIBLE else View.GONE
+        binding.cardMapDisabledMessage.setText(R.string.card_map_disabled_message)
+        if (hideCardChrome) {
+            binding.mapFlashbangShield.visibility = View.GONE
+            binding.mapContainer.tag = "freeform_hidden"
+            binding.mapContainer.setCardBackgroundColor(android.graphics.Color.TRANSPARENT)
+            binding.mapContainer.strokeWidth = 0
+        } else {
+            binding.mapContainer.tag = null
+        }
+        (binding.btnCompass.parent as? View)?.visibility = if (hideCardChrome) View.GONE else View.VISIBLE
+        val clickAction: View.OnClickListener? =
+            if (hideCardChrome && onLaunchFreeform != null) View.OnClickListener { onLaunchFreeform() }
+            else null
+        binding.mapContainer.setOnClickListener(clickAction)
+        binding.mapContainer.isClickable = clickAction != null
         listOf(binding.btnZoomInCard, binding.btnZoomOutCard, binding.btnCompass).forEach {
             it.isEnabled = enabled
             it.alpha = if (enabled) 1f else 0.4f
