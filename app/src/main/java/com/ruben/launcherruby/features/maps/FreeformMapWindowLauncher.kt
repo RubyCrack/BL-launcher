@@ -62,11 +62,13 @@ internal object FreeformMapWindowLauncher {
         if (view.width <= 0 || view.height <= 0) return null
         val location = IntArray(2)
         view.getLocationOnScreen(location)
+        val bottomGapPx = (6f * view.resources.displayMetrics.density).toInt()
+        val bottom = (location[1] + view.height - bottomGapPx).coerceAtLeast(location[1] + 1)
         return Rect(
             location[0],
-            location[1],
+            0,
             location[0] + view.width,
-            location[1] + view.height
+            bottom
         )
     }
 

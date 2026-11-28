@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.maps
 
 import android.content.Intent
 import android.graphics.Rect
+import android.view.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -9,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class FreeformMapWindowLauncherTest {
@@ -50,7 +52,18 @@ class FreeformMapWindowLauncherTest {
 
     @Test
     fun buildFreeformOptionsBundleReturnsBundleForBounds() {
-        val bundle = FreeformMapWindowLauncher.buildFreeformOptionsBundle(Rect(6, 6, 824, 640))
+        val bundle = FreeformMapWindowLauncher.buildFreeformOptionsBundle(Rect(6, 0, 828, 620))
         assertNotNull(bundle)
+    }
+
+    @Test
+    fun computeTargetBoundsStartsAtTopZeroAndLeavesBottomClearance() {
+        val view = View(RuntimeEnvironment.getApplication())
+        view.layout(6, 6, 828, 626)
+        val bounds = FreeformMapWindowLauncher.computeTargetBounds(view)
+        assertNotNull(bounds)
+        assertEquals(0, bounds!!.top)
+        assertTrue(bounds.bottom < 626)
+        assertEquals(822, bounds.width())
     }
 }
