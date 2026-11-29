@@ -76,7 +76,7 @@ public class MainSelectionFailureRegressionTest {
         try {
             if (!directLaunch) {
                 app.fail = true;
-                main.findViewById(R.id.btnPapa).performClick();
+                main.findViewById(R.id.profilePapaContent).performClick();
             }
             Job failedJob = awaitLaunch(main);
             assertTrue("The failed save must be exercised", app.failedWrites.get() > 0);
@@ -86,7 +86,7 @@ public class MainSelectionFailureRegressionTest {
             assertEquals("Carlos", ((android.widget.TextView) main.findViewById(R.id.txtNombrePapa)).getText().toString());
 
             app.fail = false;
-            main.findViewById(R.id.btnRuben).performClick();
+            main.findViewById(R.id.profileRubenContent).performClick();
             Job retry = awaitLaunch(main);
             assertNotSame("Retry must create another launch", failedJob, retry);
             assertEquals("RUBEN", app.getSharedPreferences(Prefs.FILE, 0)
