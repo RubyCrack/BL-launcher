@@ -38,7 +38,7 @@ internal class SpotifyPlaylistAdapter(
     }
     private fun tileBackground(selected: Boolean): RippleDrawable {
         val shape=GradientDrawable().apply {
-            setColor(if(selected) selectedSurface else themeColors.secondary); cornerRadius=dp(12).toFloat()
+            setColor(if(selected) selectedSurface else ColorUtils.setAlphaComponent(themeColors.secondary,0xB3)); cornerRadius=dp(12).toFloat()
             setStroke(dp(1),ColorUtils.blendARGB(themeColors.secondary,foreground,if(selected) .6f else .18f))
         }
         return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(foreground,24)),shape,null)

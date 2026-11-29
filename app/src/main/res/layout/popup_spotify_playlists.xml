@@ -1,225 +1,238 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical" android:padding="8dp">
+    android:layout_height="match_parent">
+
+    <com.ruben.launcherruby.ui.views.AnimatedGradientView
+        android:id="@+id/spotifyPlaylistBackdrop"
+        android:layout_margin="1dp"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <LinearLayout
-        android:id="@+id/spotifyBrowserNavigation"
-        android:layout_marginBottom="8dp"
+        android:id="@+id/spotifyBrowserContent"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp">
-
-        <ImageView
-            android:id="@+id/spotifyBrowserBrand"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="8dp"
-            android:padding="2dp"
-            android:contentDescription="Spotify" />
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="8dp">
 
         <LinearLayout
-            android:id="@+id/spotifyBrowserTabs"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:orientation="horizontal">
+            android:id="@+id/spotifyBrowserNavigation"
+            android:layout_marginBottom="8dp"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp">
 
-            <TextView
-                android:id="@+id/spotifyLibraryTab"
+            <ImageView
+                android:id="@+id/spotifyBrowserBrand"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="8dp"
+                android:padding="2dp"
+                android:contentDescription="Spotify" />
+
+            <LinearLayout
+                android:id="@+id/spotifyBrowserTabs"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="match_parent"
-                android:gravity="center"
-                android:fontFamily="@font/inter"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="@string/spotify_library_tab"
-                android:textSize="16sp" />
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/spotifyQueueTab"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                <TextView
+                    android:id="@+id/spotifyLibraryTab"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:fontFamily="@font/inter"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="@string/spotify_library_tab"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/spotifyQueueTab"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:fontFamily="@font/inter"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="@string/spotify_queue_tab"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/spotifyPlaylistClose"
+                android:layout_width="48dp"
                 android:layout_height="match_parent"
-                android:gravity="center"
-                android:fontFamily="@font/inter"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="@string/spotify_queue_tab"
-                android:textSize="16sp" />
+                android:layout_marginStart="8dp"
+                android:padding="13dp"
+                android:src="@drawable/ic_close"
+                android:contentDescription="@string/spotify_close"
+                android:background="?attr/selectableItemBackgroundBorderless" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/spotifyPlaylistClose"
-            android:layout_width="48dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
-            android:padding="13dp"
-            android:src="@drawable/ic_close"
-            android:contentDescription="@string/spotify_close"
-            android:background="?attr/selectableItemBackgroundBorderless" />
-    </LinearLayout>
+        <LinearLayout
+            android:id="@+id/spotifyBrowserHeader"
+            android:layout_width="match_parent"
+            android:layout_height="84dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="6dp" android:paddingBottom="6dp"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
 
-    <LinearLayout
-        android:id="@+id/spotifyBrowserHeader"
-        android:layout_width="match_parent"
-        android:layout_height="84dp"
-        android:layout_marginStart="14dp"
-        android:layout_marginEnd="14dp"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:paddingTop="6dp" android:paddingBottom="6dp"
-        android:gravity="center_vertical"
-        android:orientation="vertical">
+            <TextView
+                android:id="@+id/spotifyCurrentLabel"
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:gravity="center_vertical"
+                android:fontFamily="@font/inter"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06"
+                android:includeFontPadding="false"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/spotifyPlaylistContext"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:fontFamily="@font/inter_bold"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textSize="19sp"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/spotifyQueueArtist"
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:gravity="center_vertical"
+                android:fontFamily="@font/inter"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textSize="14sp"
+                android:includeFontPadding="false"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/spotifyDetailHeader" android:layout_width="match_parent" android:layout_height="72dp"
+            android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp" android:visibility="gone">
+            <ImageButton android:id="@+id/spotifyDetailBack" android:layout_width="48dp" android:layout_height="48dp"
+                android:src="@drawable/ic_arrow_back" android:padding="13dp" android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/spotify_detail_back" />
+            <ImageView android:id="@+id/spotifyDetailArt" android:layout_width="48dp" android:layout_height="48dp"
+                android:layout_marginEnd="8dp" android:scaleType="centerCrop" android:src="@drawable/ic_music_note" android:importantForAccessibility="no" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:orientation="vertical" android:gravity="center_vertical">
+                <TextView android:id="@+id/spotifyDetailTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:fontFamily="@font/inter" android:textSize="18sp" android:textStyle="bold" android:includeFontPadding="false"
+                    android:maxLines="2" android:ellipsize="end" />
+                <TextView android:id="@+id/spotifyDetailDescription" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp" android:fontFamily="@font/inter" android:textSize="12sp" android:includeFontPadding="false"
+                    android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+            <ImageButton android:id="@+id/spotifyDetailPlay" android:layout_width="48dp" android:layout_height="48dp"
+                android:layout_marginStart="4dp" android:src="@drawable/ic_media_play" android:padding="12dp"
+                android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/spotify_detail_play" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/spotifyCurrentLabel"
+            android:id="@+id/spotifyPlaylistStatus"
+            android:layout_marginTop="6dp"
             android:layout_width="match_parent"
-            android:layout_height="18dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:paddingStart="2dp"
+            android:paddingEnd="2dp"
             android:gravity="center_vertical"
             android:fontFamily="@font/inter"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.06"
-            android:includeFontPadding="false"
-            android:visibility="gone" />
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/spotifyPlaylistContext"
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/spotifyPlaylistRows"
+            android:layout_marginTop="8dp"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:fontFamily="@font/inter_bold"
-            android:maxLines="2"
-            android:ellipsize="end"
-            android:textSize="19sp"
-            android:includeFontPadding="false" />
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:scrollbars="vertical"
+            android:overScrollMode="never" />
 
-        <TextView
-            android:id="@+id/spotifyQueueArtist"
+        <LinearLayout
+            android:id="@+id/spotifyPlaylistActions"
+            android:layout_marginTop="12dp"
             android:layout_width="match_parent"
-            android:layout_height="18dp"
-            android:gravity="center_vertical"
-            android:fontFamily="@font/inter"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:textSize="14sp"
-            android:includeFontPadding="false"
-            android:visibility="gone" />
-    </LinearLayout>
+            android:layout_height="60dp"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp">
 
-    <LinearLayout android:id="@+id/spotifyDetailHeader" android:layout_width="match_parent" android:layout_height="72dp"
-        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp" android:visibility="gone">
-        <ImageButton android:id="@+id/spotifyDetailBack" android:layout_width="48dp" android:layout_height="48dp"
-            android:src="@drawable/ic_arrow_back" android:padding="13dp" android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/spotify_detail_back" />
-        <ImageView android:id="@+id/spotifyDetailArt" android:layout_width="48dp" android:layout_height="48dp"
-            android:layout_marginEnd="8dp" android:scaleType="centerCrop" android:src="@drawable/ic_music_note" android:importantForAccessibility="no" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-            android:orientation="vertical" android:gravity="center_vertical">
-            <TextView android:id="@+id/spotifyDetailTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:fontFamily="@font/inter" android:textSize="18sp" android:textStyle="bold" android:includeFontPadding="false"
-                android:maxLines="2" android:ellipsize="end" />
-            <TextView android:id="@+id/spotifyDetailDescription" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="2dp" android:fontFamily="@font/inter" android:textSize="12sp" android:includeFontPadding="false"
-                android:maxLines="1" android:ellipsize="end" />
+            <Button
+                android:id="@+id/spotifyPlaylistRefresh"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:textAllCaps="false"
+                android:includeFontPadding="false"
+                android:backgroundTint="@null"
+                android:stateListAnimator="@null"
+                android:elevation="0dp"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:fontFamily="@font/inter_medium"
+                android:text="@string/spotify_refresh"
+                android:textSize="16sp"
+                android:contentDescription="@string/spotify_refresh" />
+
+            <Button
+                android:id="@+id/spotifyOpenApp"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                android:layout_marginStart="10dp" android:minWidth="0dp" android:minHeight="0dp"
+                android:paddingStart="8dp" android:paddingEnd="8dp" android:maxLines="2"
+                android:textAllCaps="false" android:includeFontPadding="false"
+                android:backgroundTint="@null" android:stateListAnimator="@null" android:elevation="0dp"
+                android:gravity="center" android:fontFamily="@font/inter_medium"
+                android:text="@string/spotify_open_app" android:textSize="16sp" android:visibility="gone" />
+
+            <Button
+                android:id="@+id/spotifyQueueNext"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:textAllCaps="false"
+                android:includeFontPadding="false"
+                android:backgroundTint="@null"
+                android:stateListAnimator="@null"
+                android:elevation="0dp"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:layout_marginStart="10dp"
+                android:gravity="center"
+                android:fontFamily="@font/inter_medium"
+                android:text="@string/spotify_queue_next_short"
+                android:textSize="16sp"
+                android:contentDescription="@string/spotify_queue_next"
+                android:visibility="gone" />
         </LinearLayout>
-        <ImageButton android:id="@+id/spotifyDetailPlay" android:layout_width="48dp" android:layout_height="48dp"
-            android:layout_marginStart="4dp" android:src="@drawable/ic_media_play" android:padding="12dp"
-            android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/spotify_detail_play" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/spotifyPlaylistStatus"
-        android:layout_marginTop="6dp"
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_marginStart="14dp"
-        android:layout_marginEnd="14dp"
-        android:paddingStart="2dp"
-        android:paddingEnd="2dp"
-        android:gravity="center_vertical"
-        android:fontFamily="@font/inter"
-        android:maxLines="2"
-        android:ellipsize="end"
-        android:textSize="14sp" />
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/spotifyPlaylistRows"
-        android:layout_marginTop="8dp"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:scrollbars="vertical"
-        android:overScrollMode="never" />
-
-    <LinearLayout
-        android:id="@+id/spotifyPlaylistActions"
-        android:layout_marginTop="12dp"
-        android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp">
-
-        <Button
-            android:id="@+id/spotifyPlaylistRefresh"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:textAllCaps="false"
-            android:includeFontPadding="false"
-            android:backgroundTint="@null"
-            android:stateListAnimator="@null"
-            android:elevation="0dp"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:fontFamily="@font/inter_medium"
-            android:text="@string/spotify_refresh"
-            android:textSize="16sp"
-            android:contentDescription="@string/spotify_refresh" />
-
-        <Button
-            android:id="@+id/spotifyOpenApp"
-            android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-            android:layout_marginStart="10dp" android:minWidth="0dp" android:minHeight="0dp"
-            android:paddingStart="8dp" android:paddingEnd="8dp" android:maxLines="2"
-            android:textAllCaps="false" android:includeFontPadding="false"
-            android:backgroundTint="@null" android:stateListAnimator="@null" android:elevation="0dp"
-            android:gravity="center" android:fontFamily="@font/inter_medium"
-            android:text="@string/spotify_open_app" android:textSize="16sp" android:visibility="gone" />
-
-        <Button
-            android:id="@+id/spotifyQueueNext"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:textAllCaps="false"
-            android:includeFontPadding="false"
-            android:backgroundTint="@null"
-            android:stateListAnimator="@null"
-            android:elevation="0dp"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="match_parent"
-            android:layout_marginStart="10dp"
-            android:gravity="center"
-            android:fontFamily="@font/inter_medium"
-            android:text="@string/spotify_queue_next_short"
-            android:textSize="16sp"
-            android:contentDescription="@string/spotify_queue_next"
-            android:visibility="gone" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

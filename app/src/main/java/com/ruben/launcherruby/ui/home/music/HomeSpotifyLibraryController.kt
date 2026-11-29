@@ -102,6 +102,10 @@ internal class HomeSpotifyLibraryController(
         val foreground=if(theme=="Light") Color.BLACK else Color.WHITE
         val background=GradientDrawable().apply { setColor(colors.primary); cornerRadius=dp(16).toFloat(); setStroke(dp(1),ColorUtils.blendARGB(colors.primary,foreground,.18f)) }
         ui.root.background=background; ui.root.clipToOutline=true
+        ui.spotifyPlaylistBackdrop.apply {
+            setStaticPresentation(true)
+            setColores(ColorUtils.blendARGB(colors.primary,colors.accent,.35f),colors.primary)
+        }
         listOf(ui.spotifyPlaylistContext,ui.spotifyPlaylistStatus,ui.spotifyLibraryTab,ui.spotifyQueueTab).forEach { it.setTextColor(foreground) }
         val secondaryText=ColorUtils.blendARGB(colors.primary,foreground,.8f)
         ui.spotifyPlaylistStatus.setTextColor(secondaryText)
@@ -162,7 +166,7 @@ internal class HomeSpotifyLibraryController(
             playlists.clear(); tracks.clear(); queue.clear()
             ui.root.tag=size.compact
             val verticalPadding=dp(if(size.compact) 4 else 8)
-            ui.root.setPadding(dp(8),verticalPadding,dp(8),verticalPadding)
+            ui.spotifyBrowserContent.setPadding(dp(8),verticalPadding,dp(8),verticalPadding)
             ui.spotifyBrowserNavigation.layoutParams=(ui.spotifyBrowserNavigation.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
                 height=dp(if(isQueue && !size.compact) 56 else 48); bottomMargin=dp(if(size.compact) 4 else 8)
             }
