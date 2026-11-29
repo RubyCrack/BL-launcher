@@ -517,7 +517,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             showSpeed = prefsCache.velocimetroVisible
         )
         host.telemetryCoordinator.applyRadarPreference()
-        val showSpeed = prefsCache.velocimetroVisible && !prefsCache.isCardFreeformActive &&
+        val showSpeed = prefsCache.velocimetroVisible && !isCardFreeformActive &&
             !(perfDashboard != null && performanceSafetyController.isActive)
         activeDashboard?.setSpeedUnit(prefsCache.velocidadEsKm)
         classicDashboard?.setSpeedVisible(showSpeed)
