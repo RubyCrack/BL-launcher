@@ -5,6 +5,8 @@ import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -35,7 +37,8 @@ import kotlinx.coroutines.withContext
 class HomeAppFallbackController(
     private val activity: AppCompatActivity,
     private val lifecycleScope: CoroutineScope,
-    private val profilePrefs: ProfilePrefsManager
+    private val profilePrefs: ProfilePrefsManager,
+    private val freeformSelectorWidth: () -> Int? = { null }
 ) {
 
     // FIX-AUDIT-4: diálogo modal rastreado para cerrarlo en onDestroy (WindowLeaked).
@@ -119,7 +122,14 @@ class HomeAppFallbackController(
         // Cerrar cualquier selector previo antes de abrir otro (defensa extra ante reentradas).
         activeDialog?.dismiss()
         val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
-        val dialog = LauncherDialogBuilder(activity).setView(binding.root).create()
+        val dialog = LauncherDialogBuilder(activity) { shown ->
+            freeformSelectorWidth()?.let { width ->
+                shown.window?.apply {
+                    setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+                    setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+            }
+        }.setView(binding.root).create()
         AppSelectionDialogStyler.apply(binding)
         binding.dialogHeader.txtTitle.text = title
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)

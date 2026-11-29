@@ -27,6 +27,17 @@ class LauncherDialogBuilderTest {
         try { test(host.get()) } finally { host.pause().stop().destroy() }
     }
 
+    @Test fun afterShowCanOverrideSharedWindowWidth() = withActivity { activity ->
+        val dialog = LauncherDialogBuilder(activity) { shown ->
+            shown.window!!.setLayout(321, 400)
+        }.setMessage("Selector").create()
+        dialog.show()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(321, dialog.window!!.attributes.width)
+        assertEquals(400, dialog.window!!.attributes.height)
+        dialog.dismiss()
+    }
+
     @Test fun sharedHeaderKeepsConfirmationAndDismissCallbacks() = withActivity { activity ->
         var accepted = false
         var dismissed = false

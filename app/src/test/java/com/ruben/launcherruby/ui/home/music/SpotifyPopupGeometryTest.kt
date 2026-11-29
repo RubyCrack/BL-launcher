@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpotifyPopupGeometryTest {
+    @Test fun freeformColumnFitsQueueAndPlaylistDetailsWithoutCoveringMap() {
+        val viewport = SpotifyPopupRect(675, 0, 1024, 600)
+        val anchor = SpotifyPopupRect(710, 180, 758, 228)
+        for ((tab, detail) in listOf(SpotifyLibraryTab.QUEUE to false, SpotifyLibraryTab.PLAYLISTS to true)) {
+            val bounds = SpotifyPopupGeometry.calculate(anchor, viewport, SpotifyPopupDirection.COLUMN, 1f, tab, detail)!!
+            assertTrue(bounds.x >= viewport.left)
+            assertTrue(bounds.x + bounds.width <= viewport.right)
+            assertTrue(bounds.visibleRowCount >= 2)
+        }
+    }
+    @Test fun freeformColumnStillOpensOnAn800By480Display() {
+        val viewport = SpotifyPopupRect(526, 0, 800, 480)
+        val anchor = SpotifyPopupRect(550, 140, 598, 188)
+        for ((tab, detail) in listOf(SpotifyLibraryTab.PLAYLISTS to false, SpotifyLibraryTab.QUEUE to false,
+                SpotifyLibraryTab.PLAYLISTS to true)) {
+            val bounds = SpotifyPopupGeometry.calculate(anchor, viewport, SpotifyPopupDirection.COLUMN, 1f, tab, detail)!!
+            assertTrue(bounds.x >= viewport.left)
+            assertTrue(bounds.x + bounds.width <= viewport.right)
+            assertTrue(bounds.visibleRowCount >= 1)
+        }
+    }
     @Test fun cardOpensLeftAndClassicBelowWithoutLeavingViewport() {
         val viewport=SpotifyPopupRect(0,0,1280,720); val anchor=SpotifyPopupRect(1052,84,1100,132)
         val left=SpotifyPopupGeometry.calculate(anchor,viewport,SpotifyPopupDirection.LEFT,1f)!!

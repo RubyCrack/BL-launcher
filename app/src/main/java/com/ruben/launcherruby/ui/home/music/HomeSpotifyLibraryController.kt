@@ -45,6 +45,7 @@ internal class HomeSpotifyLibraryController(
     private val modelProvider: () -> HomeSpotifyLibraryModel,
     private val themeName: () -> String,
     private val openApp: (String) -> Boolean = { false },
+    private val allowVisibleCard: () -> Boolean = { false },
     private val artwork: suspend (String, String, Int) -> android.graphics.Bitmap? = { profile, url, size ->
         val services=com.ruben.launcherruby.features.spotify.SpotifyServices.get(activity)
         services.artwork.load(profile,services.accounts.generation(profile),url,size)
@@ -79,7 +80,8 @@ internal class HomeSpotifyLibraryController(
         val profile=profileId(); val packageName=source
         guard.runWhenStationary {
             if(destroyed || source!=packageName || profile!=profileId() ||
-                !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runWhenStationary
+                !(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                    (allowVisibleCard() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)))) return@runWhenStationary
             open(profile)
         }
     }
@@ -91,8 +93,16 @@ internal class HomeSpotifyLibraryController(
         decor.getLocationOnScreen(screen); decor.getLocationInWindow(window)
         frame.offset(window[0]-screen[0],window[1]-screen[1])
         val location=IntArray(2); anchor.getLocationInWindow(location)
+        val popupDirection = if (allowVisibleCard()) {
+            val panel = views.musicWidget ?: return null
+            val panelLocation = IntArray(2).also(panel::getLocationInWindow)
+            frame.left = maxOf(frame.left, panelLocation[0])
+            frame.right = minOf(frame.right, panelLocation[0] + panel.width)
+            if (frame.width() <= 0) return null
+            SpotifyPopupDirection.COLUMN
+        } else direction
         return SpotifyPopupGeometry.calculate(SpotifyPopupRect(location[0],location[1],location[0]+anchor.width,location[1]+anchor.height),
-            SpotifyPopupRect(frame.left,frame.top,frame.right,frame.bottom),direction,activity.resources.displayMetrics.density,tab,detail)
+            SpotifyPopupRect(frame.left,frame.top,frame.right,frame.bottom),popupDirection,activity.resources.displayMetrics.density,tab,detail)
     }
     private fun open(profile: String) {
         if(popup!=null || DrivingActionSignals.currentState()==DrivingState.MOVING) return

@@ -13,7 +13,10 @@ import androidx.core.content.res.ResourcesCompat
 import com.ruben.launcherruby.R
 
 /** Shared privacy-dialog presentation; AlertDialog still owns choices, callbacks and dismissal. */
-class LauncherDialogBuilder(context: Context) : AlertDialog.Builder(context, R.style.ThemeOverlay_BL_Dialog) {
+class LauncherDialogBuilder(
+    context: Context,
+    private val afterShow: (AlertDialog) -> Unit = {}
+) : AlertDialog.Builder(context, R.style.ThemeOverlay_BL_Dialog) {
     private var heading: CharSequence? = null
 
     override fun setTitle(title: CharSequence?): AlertDialog.Builder {
@@ -72,6 +75,7 @@ class LauncherDialogBuilder(context: Context) : AlertDialog.Builder(context, R.s
                         params.marginEnd = (4 * metrics.density).toInt()
                     }
                 }
+                afterShow(dialog)
             }
         }
     }
