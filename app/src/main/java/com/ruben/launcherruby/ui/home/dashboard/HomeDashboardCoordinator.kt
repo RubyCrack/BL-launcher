@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.View
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.ui.home.TelemetryUiState
@@ -19,6 +20,7 @@ import com.ruben.launcherruby.ui.home.telemetry.HomeNeedleSweepController
 import com.ruben.launcherruby.ui.home.telemetry.NeedleSweepReading
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
+import com.ruben.launcherruby.features.maps.FreeformTapExclusion
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.HomePhoneCardController
@@ -77,6 +79,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val thermalLevel: () -> ThermalLevel = { ThermalLevel.NORMAL }
     )
     private var output: Output? = null
+    private var freeformTapExclusion: FreeformTapExclusion? = null
+    internal val hasFreeformTapExclusion: Boolean get() = freeformTapExclusion?.isActive == true
 
     internal var activity: HomeActivity? = null
 
@@ -282,7 +286,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
         ) == HomeMapSurfacePolicy.CardMapMode.FREEFORM
 
-    private var lastFreeformLaunchAtMs = -1L
 
     internal var needleSweepControllerRef: HomeNeedleSweepController? = null
     private val needleSweepReading = NeedleSweepReading(0, 0)
@@ -560,6 +563,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val freeformEnabled = HomeMapSurfacePolicy.cardMapMode(
             dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
         ) == HomeMapSurfacePolicy.CardMapMode.FREEFORM
+        if (!freeformEnabled) clearFreeformTapExclusion()
         card.setMapSurfaceEnabled(
             enabled = cardMapEnabledActual,
             freeformEnabled = freeformEnabled,
@@ -570,12 +574,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         publishFrameMetricsSection()
     }
 
-    private fun launchCardFreeformMap(card: HomeCardDashboardController) {
-        val now = uptimeMillis()
-        if (lastFreeformLaunchAtMs >= 0L && now - lastFreeformLaunchAtMs < 700L) return
-        lastFreeformLaunchAtMs = now
+    private fun launchCardFreeformMap(card: HomeCardDashboardController): Boolean {
+        val mcu = JancarMcuEventMonitor.state.value
+        if (!mcu.powerAwake || mcu.reverseActive || !isCardFreeformActive ||
+            card !== cardDashboard || host.isFinishing || host.isDestroyed) return false
+        if (!hasFreeformTapExclusion) {
+            val exclusion = FreeformTapExclusion(host.window.decorView, card.mapContainerView)
+            if (exclusion.start()) freeformTapExclusion = exclusion
+        }
         val preferredNav = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
         val result = FreeformMapWindowLauncher.launchInViewBounds(host, card.mapContainerView, preferredNav)
+        if (result != FreeformMapWindowLauncher.LaunchResult.LAUNCHED) clearFreeformTapExclusion()
         if (PerfProbe.isActive) PerfProbe.mark("Home.card.freeform.${result.name.lowercase()}")
         when (result) {
             FreeformMapWindowLauncher.LaunchResult.LAUNCHED -> Unit
@@ -585,6 +594,29 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 AlertUtils.show(host, host.getString(R.string.card_freeform_map_app_missing))
             FreeformMapWindowLauncher.LaunchResult.INVALID_BOUNDS,
             FreeformMapWindowLauncher.LaunchResult.FAILED -> Unit
+        }
+        return result == FreeformMapWindowLauncher.LaunchResult.LAUNCHED
+    }
+
+    internal fun clearFreeformTapExclusion() {
+        freeformTapExclusion?.stop()
+        freeformTapExclusion = null
+    }
+
+    internal fun restoreCardFreeformMap(onAttempt: (Boolean) -> Unit = {}) {
+        val card = cardDashboard
+        if (card == null || !isCardFreeformActive || host.isFinishing || host.isDestroyed) {
+            onAttempt(false)
+            return
+        }
+        card.mapContainerView.doOnPreDraw {
+            val launched = if (card === cardDashboard && isCardFreeformActive &&
+                !host.isFinishing && !host.isDestroyed &&
+                host.hasWindowFocus() && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
+                launchCardFreeformMap(card)
+            } else false
+            onAttempt(launched)
         }
     }
 
@@ -839,6 +871,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         if (destructionPrepared) return
         destructionPrepared = true
         com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+            { clearFreeformTapExclusion() },
             { phoneCardControllerRef?.onDestroy() },
             { themeMotionControllerRef?.onDestroy() },
             { needleSweepControllerRef?.cancel() },

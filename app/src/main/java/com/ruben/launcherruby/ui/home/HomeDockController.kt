@@ -78,6 +78,10 @@ internal class HomeDockController(activity: HomeActivity) {
         }
         activity.views.btnMusic.setBounceClickListener { activity.mediaCoordinator.musicAppSelectorController.openActiveOrSelector(it) }
         activity.views.btnNav.setBounceClickListener {
+            if (activity.dashboardCoordinator.isCardFreeformActive) {
+                activity.dashboardCoordinator.restoreCardFreeformMap()
+                return@setBounceClickListener
+            }
             val p = activity.profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
             activity.appFallbackController.launchOrSelect(
                 title = "Seleccionar navegación",

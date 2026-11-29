@@ -134,6 +134,7 @@ internal class HomeStartupTasks(activity: HomeActivity) {
                     PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
                     PerfProbe.mark("Home.startup.complete")
                     activity.autoLaunchController.schedulePostStartup()
+                    activity.restoreCardFreeformIfReady()
                 }
             ).also { stagesRef = it }
         }

@@ -63,13 +63,13 @@ class FreeformMapWindowLauncherTest {
     }
 
     @Test
-    fun computeTargetBoundsStartsAtTopZeroAndLeavesBottomClearance() {
+    fun computeTargetBoundsUsesScreenPositionAndMeasuredSize() {
         val view = View(RuntimeEnvironment.getApplication())
         view.layout(6, 6, 828, 626)
         val bounds = FreeformMapWindowLauncher.computeTargetBounds(view)
         assertNotNull(bounds)
         assertEquals(0, bounds!!.top)
-        assertTrue(bounds.bottom < 626)
+        assertEquals(620, bounds.bottom)
         assertEquals(822, bounds.width())
     }
 
