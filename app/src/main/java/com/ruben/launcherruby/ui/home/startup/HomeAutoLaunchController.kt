@@ -66,7 +66,8 @@ class HomeAutoLaunchController(
     private val isUserBusyInSettings: () -> Boolean = { false },
     private val stayedInApp: ((String, Long) -> Boolean?)? = null,
     private val isStartupUiReady: () -> Boolean = { true },
-    private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state
+    private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state,
+    private val onStartupLaunchSettled: () -> Unit = {}
 ) {
     private var observedPowerState = powerState.value
     private val bootIdActual: String? by lazy(LazyThreadSafetyMode.NONE) {
@@ -75,6 +76,7 @@ class HomeAutoLaunchController(
     private val autoReturnHandler = Handler(Looper.getMainLooper())
     private var destroyed = false
     private var launchJob: kotlinx.coroutines.Job? = null
+    val isStartupLaunchPending: Boolean get() = launchJob?.isActive == true
     private var launchDelayPending = false
     private var returnJob: kotlinx.coroutines.Job? = null
     private var selectionTarget: AutoLaunchTarget? = null
@@ -182,6 +184,7 @@ class HomeAutoLaunchController(
                 scheduleReturnAfterAutoResume(target.packageName)
             }
         }
+        launchJob?.invokeOnCompletion { onStartupLaunchSettled() }
     }
 
     /** Home returning invalidates the whole sequence, including delayed music confirmation. */

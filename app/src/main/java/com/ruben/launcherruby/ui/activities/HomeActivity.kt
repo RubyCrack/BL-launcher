@@ -100,7 +100,8 @@ class HomeActivity : AppCompatActivity() {
             isStartupUiReady = {
                 dashboardCoordinator.isAttached && !dashboardCoordinator.destructionPrepared &&
                     hasWindowFocus() && startupPermissionsControllerRef?.isPending != true && startupTasks.stages.isSettled
-            }
+            },
+            onStartupLaunchSettled = { window.decorView.post { restoreCardFreeformIfReady() } }
         )
     }
 
@@ -137,7 +138,15 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (dashboardCoordinator.isAttached) restoreFreeformOnResume = true
         routeSystemEntry(initialCreate = false)
+    }
+
+    override fun startActivity(intent: Intent) {
+        super.startActivity(intent)
+        if (dashboardCoordinator.isAttached && dashboardCoordinator.isCardFreeformActive) {
+            restoreFreeformOnResume = true
+        }
     }
 
     private fun routeSystemEntry(initialCreate: Boolean): Boolean {
@@ -270,9 +279,13 @@ class HomeActivity : AppCompatActivity() {
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
                     mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
+                    restoreCardFreeformIfReady()
                 }
             },
-            onReverseChanged = dashboardCoordinator::aplicarEstadoMarchaAtras))
+            onReverseChanged = { reverse ->
+                dashboardCoordinator.aplicarEstadoMarchaAtras(reverse)
+                if (!reverse) restoreCardFreeformIfReady()
+            }))
         bindDashboardPresentation(savedInstanceState)
     }
 
@@ -322,6 +335,8 @@ class HomeActivity : AppCompatActivity() {
         if (!startupTasks.stages.isSettled) return false
         PerfProbe.mark("Home.dashboard.replace.start")
         return try {
+            restoreFreeformGeneration++
+            restoreFreeformScheduled = false
             observersJob?.cancel()
             observersJob = null
             obdObserverJob?.cancel()
@@ -337,6 +352,7 @@ class HomeActivity : AppCompatActivity() {
             mapPresentationController = HomeMapPresentationController()
             attachDashboard()
             bindDashboardPresentation(null)
+            if (dashboardCoordinator.isCardFreeformActive) restoreFreeformOnResume = true
             telemetryCoordinator.applyRadarPreference()
             dashboardCoordinator.finishDeferredViewBindings()
             dock.bind()
@@ -411,7 +427,11 @@ class HomeActivity : AppCompatActivity() {
 
     internal val appFallbackController: HomeAppFallbackController
         get() = appFallbackControllerRef ?: run {
-            HomeAppFallbackController(this, homeScope, profilePrefs)
+            HomeAppFallbackController(this, homeScope, profilePrefs) {
+                if (dashboardCoordinator.isCardFreeformActive && dashboardCoordinator.hasFreeformTapExclusion) {
+                    views.musicWidget?.width?.takeIf { it > 0 }
+                } else null
+            }
 
         }.also { appFallbackControllerRef = it }
 
@@ -601,8 +621,13 @@ class HomeActivity : AppCompatActivity() {
         dashboardCoordinator.applyThemeAccents()
         dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = false)
     }
+    private var restoreFreeformOnResume = false
+    private var restoreFreeformScheduled = false
+    private var restoreFreeformGeneration = 0
+
     override fun onStart() {
         super.onStart()
+        restoreFreeformOnResume = true
         if (!dashboardCoordinator.isAttached) return
         dashboardCoordinator.activeDashboard?.start()
         startupTasks.stages.onStarted()
@@ -640,6 +665,7 @@ class HomeActivity : AppCompatActivity() {
                 dashboardCoordinator.themeMotionController.onResume()
                 dashboardCoordinator.phoneCardController.onResume()
                 dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = true)
+                restoreCardFreeformIfReady()
             } else {
                 mediaCoordinator.hostResumed = false
                 mediaCoordinator.updateMiniEqualizerMotion()
@@ -659,9 +685,30 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    internal fun restoreCardFreeformIfReady() {
+        if (!restoreFreeformOnResume || restoreFreeformScheduled || !dashboardCoordinator.isAttached ||
+            dashboardCoordinator.destructionPrepared || !dashboardCoordinator.isCardFreeformActive ||
+            !startupTasks.stages.isSettled || startupPermissionsControllerRef?.isPending == true ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !hasWindowFocus() ||
+            autoLaunchController.isStartupLaunchPending || SettingsActivity.enPrimerPlano
+        ) return
+        val mcu = JancarMcuEventMonitor.state.value
+        if (!mcu.powerAwake || mcu.reverseActive) return
+        restoreFreeformScheduled = true
+        val generation = ++restoreFreeformGeneration
+        dashboardCoordinator.restoreCardFreeformMap { launched ->
+            if (generation == restoreFreeformGeneration) {
+                restoreFreeformScheduled = false
+                if (launched) restoreFreeformOnResume = false
+            }
+        }
+    }
+
     override fun onPause() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onPause(); return }
-        mediaCoordinator.pauseLibrary()
+        val keepVisibleCardMusic = dashboardCoordinator.isCardFreeformActive &&
+            dashboardCoordinator.hasFreeformTapExclusion
+        if (!keepVisibleCardMusic) mediaCoordinator.pauseLibrary()
         mediaCoordinator.hostResumed = false
         dashboardCoordinator.cancelDecorativeTransitions()
         mediaCoordinator.updateMiniEqualizerMotion()
@@ -675,7 +722,7 @@ class HomeActivity : AppCompatActivity() {
         startupTasks.stages.onPaused()
         musicManager.onHomeForegroundChanged(false)
         dashboardCoordinator.activeDashboard?.pause()
-        mediaCoordinator.albumArtController.onPause()
+        if (!keepVisibleCardMusic) mediaCoordinator.albumArtController.onPause()
         super.onPause()
 
         if (!dashboardCoordinator.isAttached) return
@@ -696,6 +743,12 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
+        restoreFreeformGeneration++
+        restoreFreeformScheduled = false
+        dashboardCoordinator.clearFreeformTapExclusion()
+        mediaCoordinator.pauseLibrary()
+        musicManager.onHomeForegroundChanged(false)
+        mediaCoordinator.albumArtController.onPause()
         startupTasks.stages.onStopped()
         mediaCoordinator.musicProgressController.detener()
         telemetryCoordinator.stopSensors()
@@ -757,6 +810,7 @@ class HomeActivity : AppCompatActivity() {
     private fun refreshStartupAutoLaunchFocus() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared || !autoLaunchDelegate.isInitialized()) return
         autoLaunchController.onStartupFocusChanged(hasWindowFocus() && startupPermissionsControllerRef?.isPending != true)
+        if (hasWindowFocus()) restoreCardFreeformIfReady()
     }
 
     private var homeDestroyPrepared = false

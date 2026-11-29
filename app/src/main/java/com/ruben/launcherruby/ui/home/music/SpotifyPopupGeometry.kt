@@ -3,7 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import kotlin.math.roundToInt
 
 internal data class SpotifyPopupRect(val left: Int, val top: Int, val right: Int, val bottom: Int)
-internal enum class SpotifyPopupDirection { LEFT, BELOW }
+internal enum class SpotifyPopupDirection { LEFT, BELOW, COLUMN }
 internal data class SpotifyPopupBounds(val x: Int, val y: Int, val width: Int, val height: Int, val visibleRowCount: Int,
     val compact: Boolean = false)
 internal object SpotifyPopupGeometry {
@@ -22,7 +22,8 @@ internal object SpotifyPopupGeometry {
         // Reserve the measured headers, two-line status and 60dp recovery actions before counting full rows.
         val fixed=dp(if(queue) { if(compact) 240 else 286 } else if(detail) { if(compact) 240 else 258 } else if(compact) 176 else 196)
         val row=dp(64)
-        if(width<dp(if(queue) 312 else 280) || row<=0) return null
+        val minimumWidth = if (direction == SpotifyPopupDirection.COLUMN) 208 else if (queue) 312 else 280
+        if(width<dp(minimumWidth) || row<=0) return null
         val maxRows=if(queue) { if(compact) 3 else 4 } else 6
         val rows=((availableHeight-fixed)/row).coerceAtMost(maxRows)
         if(rows<1) return null
