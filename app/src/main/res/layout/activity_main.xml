@@ -85,13 +85,23 @@
             android:layout_marginEnd="16dp"
             android:gravity="center"
             android:orientation="vertical"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
+            android:clickable="false"
+            android:focusable="false"
             android:alpha="0"
             android:padding="8dp"
             android:clipChildren="false"
             android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/profilePapaContent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="8dp">
 
             <FrameLayout
                 android:layout_width="200dp"
@@ -145,6 +155,8 @@
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
+            </LinearLayout>
+
         </LinearLayout>
 
         <!-- Rubén -->
@@ -156,13 +168,23 @@
             android:layout_marginStart="16dp"
             android:gravity="center"
             android:orientation="vertical"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
+            android:clickable="false"
+            android:focusable="false"
             android:alpha="0"
             android:padding="8dp"
             android:clipChildren="false"
             android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/profileRubenContent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="8dp">
 
             <FrameLayout
                 android:layout_width="200dp"
@@ -215,6 +237,8 @@
                 android:textColor="#FFFFFF"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            </LinearLayout>
 
         </LinearLayout>
 

@@ -238,12 +238,16 @@ class MainActivity : AppCompatActivity() {
         }
         binding.imgPerfilPapa.outlineProvider = redondeo; binding.imgPerfilPapa.clipToOutline = true
         binding.imgPerfilRuben.outlineProvider = redondeo; binding.imgPerfilRuben.clipToOutline = true
-        binding.btnPapa.setOnClickListener {
-            beginProfileSelection(it, binding.btnRuben, binding.glowPapa, "PAPA")
+        binding.profilePapaContent.setOnClickListener {
+            beginProfileSelection(binding.profilePapaContent, binding.btnRuben, binding.glowPapa, "PAPA")
         }
-        binding.btnRuben.setOnClickListener {
-            beginProfileSelection(it, binding.btnPapa, binding.glowRuben, "RUBEN")
+        binding.profileRubenContent.setOnClickListener {
+            beginProfileSelection(binding.profileRubenContent, binding.btnPapa, binding.glowRuben, "RUBEN")
         }
+        val glowColor = if (profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) == "Light")
+            android.graphics.Color.rgb(35, 39, 44) else android.graphics.Color.WHITE
+        binding.glowPapa.setColorFilter(glowColor, android.graphics.PorterDuff.Mode.SRC_IN)
+        binding.glowRuben.setColorFilter(glowColor, android.graphics.PorterDuff.Mode.SRC_IN)
         binding.adminPerfiles.setOnClickListener {
             cancelarNavegacionPendiente()
             startActivity(Intent(this, AdminActivity::class.java))
