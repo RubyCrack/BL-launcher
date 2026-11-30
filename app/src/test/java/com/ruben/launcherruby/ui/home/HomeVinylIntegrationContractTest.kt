@@ -37,6 +37,18 @@ class HomeVinylIntegrationContractTest {
     }
 
     @Test
+    fun freeformCardKeepsVisibleMusicMotionUntilHomeIsStopped() {
+        val home = java.io.File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        val pause = home.substringAfter("override fun onPause() {").substringBefore("override fun onStop() {")
+        val stop = home.substringAfter("override fun onStop() {").substringBefore("@Suppress(\"DEPRECATION\")")
+
+        assertTrue(pause.contains("if (!keepVisibleCardMusic) {\n            mediaCoordinator.vinylController.onPause()"))
+        assertTrue(pause.contains("dashboardCoordinator.themeMotionController.onPause()\n        }"))
+        assertTrue(stop.indexOf("mediaCoordinator.vinylController.onPause()") < stop.lastIndexOf("super.onStop()"))
+        assertTrue(stop.indexOf("dashboardCoordinator.themeMotionController.onPause()") < stop.lastIndexOf("super.onStop()"))
+    }
+
+    @Test
     fun vinylMotionProviderReadsStartupSpeedAndLiveReverseState() {
         JavapBytecode.assertInOrder(
             JavapBytecode.method(MEDIA, "private final boolean vinylMotionAllowed();"),

@@ -19,6 +19,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class TripBackgroundLifecycleTest {
+    @Test fun cardTicksWhileStartedOnlyWhenPoweredAndStopsOnDashboardChange() = runTest {
+        var awake = true
+        val pulses = Channel<Unit>(Channel.UNLIMITED)
+        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        val port = mockk<HomePeriodicTasksController.Port>(relaxed = true)
+        var enabled = true
+        every { port.shouldUpdateCard() } answers { enabled }
+        val controller = HomePeriodicTasksController(owner, port, { 1000L }, { pulses.receive() }, { awake })
+        try {
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { port.updateCard(1000L) }
+
+            awake = false
+            pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { port.updateCard(any()) }
+            awake = true
+            pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 2) { port.updateCard(any()) }
+            enabled = false
+            pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 2) { port.updateCard(any()) }
+
+            controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 2) { port.updateCard(any()) }
+            verify(exactly = 0) { port.updateClassic(any()) }
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { port.updateClassic(any()) }
+            pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 2) { port.updateClassic(any()) }
+            verify(exactly = 2) { port.updateCard(any()) }
+        } finally {
+            controller.detach()
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            shadowOf(Looper.getMainLooper()).idle()
+            pulses.close()
+        }
+    }
+
     @Test fun theRealPeriodicLifecycleCutsTimeSpentInTheBackground() = runTest {
         var nowMillis = 1000L
         val pulses = Channel<Unit>(Channel.UNLIMITED)

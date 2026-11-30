@@ -11,6 +11,10 @@ import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
+import com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionReading
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
+import com.ruben.launcherruby.ui.home.telemetry.VehicleReadingsFormatter
+import com.ruben.launcherruby.ui.views.SafeRouteLogBadgeState
 
 /** Owns Card view binding; panel controls remain independent of the optional MapView. */
 class HomeCardDashboardController(
@@ -52,6 +56,16 @@ class HomeCardDashboardController(
     private var mapContentInflated = false
     private var mapSurfaceEnabled = true
     private var freeformModeActive = false
+    private var safetyModeActive = false
+    private var wazeFuelPanelEnabled = false
+    private var onRecordingClick: (() -> Unit)? = null
+    private var recordingState = SafeRouteLogBadgeState.resolve(false, false, false)
+    private var hasFuelReadings = false
+    private var lastFuelRange: Int? = null
+    private var lastFuelInstant: InstantConsumptionReading? = null
+    private var lastFuelAverage: AverageConsumptionReading? = null
+    val isWazeFuelPanelVisible: Boolean get() = safetyModeActive && wazeFuelPanelEnabled
+    val isRecordingCardVisible: Boolean get() = onRecordingClick != null && (!safetyModeActive || isWazeFuelPanelVisible)
     private val defaultMapCardBgColor = binding.mapContainer.cardBackgroundColor
     private val defaultMapCardStrokeWidth = binding.mapContainer.strokeWidth
     private var cachedRpmText: String? = null
@@ -248,12 +262,72 @@ class HomeCardDashboardController(
     }
 
     fun setSafetyMode(active: Boolean) {
+        safetyModeActive = active
+        updateTopPanel()
+    }
+
+    fun setWazeFuelPanel(enabled: Boolean) {
+        wazeFuelPanelEnabled = enabled
+        updateTopPanel()
+    }
+
+    fun setOnRecordingClick(callback: (() -> Unit)?) {
+        onRecordingClick = callback
+        updateTopPanel()
+    }
+
+    private fun updateTopPanel() {
+        val active = safetyModeActive
+        val showFuel = isWazeFuelPanelVisible
         binding.tachoViewCard.visibility = if (active) View.GONE else View.VISIBLE
-        binding.safeRouteViewCard.visibility = if (active) View.VISIBLE else View.GONE
+        binding.safeRouteViewCard.visibility = if (active && !showFuel) View.VISIBLE else View.GONE
         binding.txtRpmCard.visibility = if (active) View.GONE else View.VISIBLE
+        binding.cardFuelPanel.visibility = if (showFuel) View.VISIBLE else View.GONE
+        binding.cardRecordingStatus.visibility = if (isRecordingCardVisible) View.VISIBLE else View.GONE
+        val click = onRecordingClick.takeIf { isRecordingCardVisible }
+        binding.rpmWidget.setOnClickListener(if (click == null) null else View.OnClickListener { click() })
+        binding.rpmWidget.isClickable = click != null
+        binding.rpmWidget.contentDescription = if (click == null) null else
+            binding.root.context.getString(R.string.card_recording_action, recordingState.description, recordingState.actionDescription)
+    }
+
+    fun renderRecordingState(snapshot: HomePerformanceSafetyController.Snapshot) {
+        recordingState = SafeRouteLogBadgeState.resolve(
+            snapshot.canLogActive, snapshot.perfLogActive, snapshot.fpsLogActive, snapshot.combinedPhase
+        )
+        binding.cardRecordingStatus.setTextIfChanged(recordingState.label)
+        if (binding.rpmWidget.isClickable) {
+            binding.rpmWidget.contentDescription = binding.root.context.getString(
+                R.string.card_recording_action, recordingState.description, recordingState.actionDescription
+            )
+        }
+    }
+
+    fun renderVehicleReadings(rangeKm: Int, consumption: InstantConsumptionReading?, average: AverageConsumptionReading?) {
+        val context = binding.root.context
+        if (!hasFuelReadings || lastFuelRange != rangeKm) {
+            lastFuelRange = rangeKm
+            binding.cardFuelRange.setTextIfChanged(VehicleReadingsFormatter.formatRange(rangeKm, compact = true))
+        }
+        if (!hasFuelReadings || lastFuelInstant != consumption) {
+            lastFuelInstant = consumption
+            binding.cardFuelInstant.setTextIfChanged(VehicleReadingsFormatter.formatInstant(consumption, compact = true))
+            binding.cardFuelInstant.tooltipText = context.getString(VehicleReadingsFormatter.instantHelpRes(consumption))
+        }
+        if (!hasFuelReadings || lastFuelAverage != average) {
+            lastFuelAverage = average
+            val averageTitle = context.getString(VehicleReadingsFormatter.averageLabelRes(average))
+            binding.cardFuelAverageLabel.setTextIfChanged(context.getString(R.string.card_fuel_average_label, averageTitle))
+            val mean = VehicleReadingsFormatter.formatAverage(context, average, compact = true)
+            binding.cardFuelAverage.setTextIfChanged(mean)
+            binding.cardFuelAverage.contentDescription =
+                VehicleReadingsFormatter.formatAverageContentDescription(context, average, mean)
+        }
+        hasFuelReadings = true
     }
 
     override fun invalidateTelemetryCache() {
+        hasFuelReadings = false
         cachedRpmText = null
         cachedRpmBorderColor = null
         lastRenderedSpeedInKm = null

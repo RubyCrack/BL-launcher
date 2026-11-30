@@ -138,14 +138,14 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (dashboardCoordinator.isAttached) restoreFreeformOnResume = true
+        if (dashboardCoordinator.isAttached) dashboardCoordinator.freeformController.markNeedsRestore()
         routeSystemEntry(initialCreate = false)
     }
 
     override fun startActivity(intent: Intent) {
         super.startActivity(intent)
         if (dashboardCoordinator.isAttached && dashboardCoordinator.isCardFreeformActive) {
-            restoreFreeformOnResume = true
+            dashboardCoordinator.freeformController.markNeedsRestore()
         }
     }
 
@@ -335,8 +335,7 @@ class HomeActivity : AppCompatActivity() {
         if (!startupTasks.stages.isSettled) return false
         PerfProbe.mark("Home.dashboard.replace.start")
         return try {
-            restoreFreeformGeneration++
-            restoreFreeformScheduled = false
+            dashboardCoordinator.freeformController.cancelPendingRestore()
             observersJob?.cancel()
             observersJob = null
             obdObserverJob?.cancel()
@@ -352,7 +351,7 @@ class HomeActivity : AppCompatActivity() {
             mapPresentationController = HomeMapPresentationController()
             attachDashboard()
             bindDashboardPresentation(null)
-            if (dashboardCoordinator.isCardFreeformActive) restoreFreeformOnResume = true
+            if (dashboardCoordinator.isCardFreeformActive) dashboardCoordinator.freeformController.markNeedsRestore()
             telemetryCoordinator.applyRadarPreference()
             dashboardCoordinator.finishDeferredViewBindings()
             dock.bind()
@@ -412,6 +411,21 @@ class HomeActivity : AppCompatActivity() {
                     val reading = viewModel.carManager.resolvedInstantConsumption(nowMillis)
                     dashboardCoordinator.classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading,
                         viewModel.carManager.averageConsumption)
+                }
+                override fun shouldUpdateCard(): Boolean = dashboardCoordinator.isCardFreeformActive
+                override fun updateCard(nowMillis: Long) {
+                    val card = dashboardCoordinator.cardDashboard ?: return
+                    card.renderRecordingState(com.ruben.launcherruby.ui.home.dashboard.HomePerformanceSafetyController.Snapshot(
+                        canLogActive = CanBusDiagnosticLogger.state.value.active,
+                        perfLogActive = PerfProbe.isActive,
+                        fpsLogActive = FrameMetricsLogger.isActive,
+                        combinedPhase = CombinedDiagnosticRecording.state.value.phase.name.takeUnless { it == "IDLE" }
+                    ))
+                    if (!card.isWazeFuelPanelVisible) return
+                    val gps = telemetryCoordinator.speedSnapshot
+                    val car = viewModel.carManager
+                    car.sampleAverageConsumption(nowMillis, gps.speedKmh?.toDouble(), gps.lastFixAtMs)
+                    card.renderVehicleReadings(car.state.value.rangeKm, car.resolvedInstantConsumption(nowMillis).reading, car.averageConsumption)
                 }
                 override fun updatePerformanceTrip(nowMillis: Long) {
                     val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)
@@ -621,13 +635,9 @@ class HomeActivity : AppCompatActivity() {
         dashboardCoordinator.applyThemeAccents()
         dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = false)
     }
-    private var restoreFreeformOnResume = false
-    private var restoreFreeformScheduled = false
-    private var restoreFreeformGeneration = 0
-
     override fun onStart() {
         super.onStart()
-        restoreFreeformOnResume = true
+        dashboardCoordinator.freeformController.markNeedsRestore()
         if (!dashboardCoordinator.isAttached) return
         dashboardCoordinator.activeDashboard?.start()
         startupTasks.stages.onStarted()
@@ -638,6 +648,9 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (dashboardCoordinator.isAttached && dashboardCoordinator.isCardFreeformActive) {
+            dashboardCoordinator.freeformController.markNeedsRestore()
+        }
         ScreenBrightnessPolicy.apply(window, profilePrefs)
         if (!dashboardCoordinator.isAttached) return
         if (!isFinishing) {
@@ -686,23 +699,23 @@ class HomeActivity : AppCompatActivity() {
     }
 
     internal fun restoreCardFreeformIfReady() {
-        if (!restoreFreeformOnResume || restoreFreeformScheduled || !dashboardCoordinator.isAttached ||
-            dashboardCoordinator.destructionPrepared || !dashboardCoordinator.isCardFreeformActive ||
-            !startupTasks.stages.isSettled || startupPermissionsControllerRef?.isPending == true ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !hasWindowFocus() ||
-            autoLaunchController.isStartupLaunchPending || SettingsActivity.enPrimerPlano
-        ) return
-        val mcu = JancarMcuEventMonitor.state.value
-        if (!mcu.powerAwake || mcu.reverseActive) return
-        restoreFreeformScheduled = true
-        val generation = ++restoreFreeformGeneration
-        dashboardCoordinator.restoreCardFreeformMap { launched ->
-            if (generation == restoreFreeformGeneration) {
-                restoreFreeformScheduled = false
-                if (launched) restoreFreeformOnResume = false
-            }
-        }
+        dashboardCoordinator.freeformController.restoreIfReady(
+            host = this,
+            canRestoreReady = ::canRestoreCardFreeform,
+            scheduleRestore = dashboardCoordinator::restoreCardFreeformMap
+        )
     }
+
+    private fun canRestoreCardFreeform(): Boolean =
+        dashboardCoordinator.isAttached &&
+            !dashboardCoordinator.destructionPrepared &&
+            dashboardCoordinator.isCardFreeformActive &&
+            startupTasks.stages.isSettled &&
+            startupPermissionsControllerRef?.isPending != true &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            hasWindowFocus() &&
+            !autoLaunchController.isStartupLaunchPending &&
+            !SettingsActivity.enPrimerPlano
 
     override fun onPause() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onPause(); return }
@@ -716,8 +729,10 @@ class HomeActivity : AppCompatActivity() {
         if (dashboardCoordinator.isAttached) views.tachoViewCard?.setMotionActive(false)
         views.activeSafeRouteView?.setMotionActive(false)
         mediaCoordinator.radioWaveController.detener()
-        mediaCoordinator.vinylController.onPause()
-        dashboardCoordinator.themeMotionController.onPause()
+        if (!keepVisibleCardMusic) {
+            mediaCoordinator.vinylController.onPause()
+            dashboardCoordinator.themeMotionController.onPause()
+        }
         dashboardCoordinator.phoneCardController.stop()
         startupTasks.stages.onPaused()
         musicManager.onHomeForegroundChanged(false)
@@ -743,8 +758,9 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
-        restoreFreeformGeneration++
-        restoreFreeformScheduled = false
+        mediaCoordinator.vinylController.onPause()
+        dashboardCoordinator.themeMotionController.onPause()
+        dashboardCoordinator.freeformController.cancelPendingRestore()
         dashboardCoordinator.clearFreeformTapExclusion()
         mediaCoordinator.pauseLibrary()
         musicManager.onHomeForegroundChanged(false)

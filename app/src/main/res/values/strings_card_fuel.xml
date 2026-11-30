@@ -1,0 +1,5 @@
+<resources>
+    <string name="card_fuel_instant_label">Instant. L/100 km</string>
+    <string name="card_fuel_average_label">%1$s · L/100 km</string>
+    <string name="card_recording_action">%1$s. Toca para %2$s.</string>
+</resources>

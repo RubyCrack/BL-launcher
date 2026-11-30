@@ -48,13 +48,17 @@ class HomePeriodicTasksControllerTest {
         var thermalRead: suspend () -> Unit = {}
         var tripPauses = 0
         var weatherRefreshes = 0
+        var cardEnabled = true
         val classicTicks = mutableListOf<Long>()
+        val cardTicks = mutableListOf<Long>()
         val tripTicks = mutableListOf<Long>()
         override fun updateClockNightModeAndMap() { clockTicks++ }
         override suspend fun checkThermalHealth() {
             if (thermalEnabled) { thermalRead(); thermalTicks++ }
         }
         override fun updateClassic(nowMillis: Long) { classicTicks += nowMillis }
+        override fun shouldUpdateCard() = cardEnabled
+        override fun updateCard(nowMillis: Long) { cardTicks += nowMillis }
         override fun updatePerformanceTrip(nowMillis: Long) { tripTicks += nowMillis }
         override fun pausePerformanceTrip() { tripPauses++ }
         override fun refreshWeather() { weatherRefreshes++ }
@@ -199,10 +203,14 @@ class HomePeriodicTasksControllerTest {
         assertTrue(f.port.classicTicks.isEmpty())
     }
 
-    @Test fun cardNeverStartsOneSecondVehiclePolling() {
+    @Test fun cardTicksWhileStartedAndStopsWhenHidden() {
         val f = fixture()
-        onMain { f.startCommon(); f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD); f.state(Lifecycle.State.RESUMED) }
-        assertFalse(f.waits.contains(1_000L))
+        onMain { f.startCommon(); f.controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD); f.state(Lifecycle.State.STARTED) }
+        assertEquals(listOf(100_000L), f.port.cardTicks)
+        onMain { f.now = 101_000L; f.pulse(1_000L) }
+        assertEquals(listOf(100_000L, 101_000L), f.port.cardTicks)
+        onMain { f.state(Lifecycle.State.CREATED); f.pulse(1_000L) }
+        assertEquals(2, f.port.cardTicks.size)
         assertTrue(f.port.classicTicks.isEmpty())
         assertTrue(f.port.tripTicks.isEmpty())
         assertEquals(1, f.port.clockTicks)

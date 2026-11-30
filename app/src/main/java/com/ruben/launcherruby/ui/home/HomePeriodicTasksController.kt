@@ -25,6 +25,8 @@ internal class HomePeriodicTasksController(
         fun updateClockNightModeAndMap()
         suspend fun checkThermalHealth()
         fun updateClassic(nowMillis: Long)
+        fun shouldUpdateCard(): Boolean = false
+        fun updateCard(nowMillis: Long) {}
         fun updatePerformanceTrip(nowMillis: Long)
         fun pausePerformanceTrip()
         fun refreshWeather()
@@ -88,19 +90,25 @@ internal class HomePeriodicTasksController(
     /** Replace only the dashboard cadence; clock, thermal and weather keep their owners. */
     fun startDashboard(dashboard: Dashboard) {
         if (detached || this.dashboard == dashboard) return
+        if (dashboard == Dashboard.CARD && !port.shouldUpdateCard()) {
+            this.dashboard = null
+            dashboardJob?.cancel()
+            dashboardJob = null
+            return
+        }
         this.dashboard = dashboard
         dashboardJob?.cancel()
         dashboardJob = null
-        if (dashboard == Dashboard.CARD) return
         dashboardJob = owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val minimumState = if (dashboard == Dashboard.CARD) Lifecycle.State.STARTED else Lifecycle.State.RESUMED
+            owner.repeatOnLifecycle(minimumState) {
                 try {
                     while (isActive) {
                         val now = nowMillis()
                         when (dashboard) {
                             Dashboard.CLASSIC -> if (isPowerAwake()) port.updateClassic(now)
                             Dashboard.PERFORMANCE -> port.updatePerformanceTrip(now)
-                            Dashboard.CARD -> Unit
+                            Dashboard.CARD -> if (isPowerAwake() && port.shouldUpdateCard()) port.updateCard(now)
                         }
                         waitForNextTick(DASHBOARD_INTERVAL_MS)
                     }

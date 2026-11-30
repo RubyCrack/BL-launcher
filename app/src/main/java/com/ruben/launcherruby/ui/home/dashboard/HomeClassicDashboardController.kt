@@ -17,9 +17,8 @@ import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
-import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
-import com.ruben.launcherruby.hardware.canbus.state.ConsumptionValidation
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
+import com.ruben.launcherruby.ui.home.telemetry.VehicleReadingsFormatter
 import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
@@ -98,37 +97,24 @@ class HomeClassicDashboardController(
     ) {
         if (!hasRenderedVehicleReadings || lastRangeKm != rangeKm) {
             lastRangeKm = rangeKm
-            val range = com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter.formatRange(rangeKm).takeUnless { it == "--" } ?: "— km"
+            val range = VehicleReadingsFormatter.formatRange(rangeKm, compact = false)
             if (binding.txtClassicRange.text.toString() != range) binding.txtClassicRange.text = range
         }
         val context = binding.root.context
         if (!hasRenderedVehicleReadings || lastConsumption != consumption) {
             lastConsumption = consumption
-            val fuel = consumption?.let {
-                (if (it.validation == ConsumptionValidation.UNVALIDATED) "≈ " else "") +
-                    String.format(java.util.Locale.getDefault(), "%.1f L/100 km", it.litersPer100Km)
-            } ?: "— L/100 km"
+            val fuel = VehicleReadingsFormatter.formatInstant(consumption, compact = false)
             if (binding.txtClassicConsumption.text.toString() != fuel) binding.txtClassicConsumption.text = fuel
-            val help = context.getString(when (consumption?.source) {
-                ConsumptionSource.RAISE_PSA -> R.string.classic_consumption_can_help
-                null -> R.string.classic_consumption_unavailable_help
-            })
+            val help = context.getString(VehicleReadingsFormatter.instantHelpRes(consumption))
             if (binding.classicConsumptionCell.tooltipText != help) binding.classicConsumptionCell.tooltipText = help
         }
         if (!hasRenderedVehicleReadings || lastAverage != average) {
             lastAverage = average
-            binding.txtClassicAverageLabel.setText(when {
-                average?.historical == true -> R.string.classic_average_historical
-                average?.estimated == true -> R.string.classic_average_estimated
-                else -> R.string.classic_average_title
-            })
-            val mean = average?.let { context.getString(if (it.estimated) R.string.classic_average_value else R.string.classic_average_reported_value, it.litersPer100Km) }
-                ?: context.getString(R.string.classic_average_empty)
+            binding.txtClassicAverageLabel.setText(VehicleReadingsFormatter.averageLabelRes(average))
+            val mean = VehicleReadingsFormatter.formatAverage(context, average, compact = false)
             if (binding.txtClassicAverage.text.toString() != mean) binding.txtClassicAverage.text = mean
-            binding.txtClassicAverage.contentDescription = average?.let {
-                context.getString(if (it.estimated) R.string.classic_average_description else R.string.classic_average_reported_description, mean,
-                    java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.recordedAtMs)))
-            } ?: context.getString(R.string.classic_average_unavailable)
+            binding.txtClassicAverage.contentDescription =
+                VehicleReadingsFormatter.formatAverageContentDescription(context, average, mean)
         }
         hasRenderedVehicleReadings = true
     }

@@ -1,0 +1,142 @@
+package com.ruben.launcherruby.ui.home.dashboard
+
+import android.content.Context
+import androidx.core.view.doOnPreDraw
+import androidx.lifecycle.Lifecycle
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
+import com.ruben.launcherruby.features.maps.FreeformTapExclusion
+import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.common.AlertUtils
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+
+/** Encapsulates Card Freeform tap-exclusion, launch, and guarded restore state. */
+internal class HomeFreeformController {
+    private var tapExclusion: FreeformTapExclusion? = null
+    private var restoreOnResume = false
+    private var restoreScheduled = false
+    private var restoreGeneration = 0
+
+    val hasTapExclusion: Boolean
+        get() = tapExclusion?.isActive == true
+
+    fun markNeedsRestore() {
+        restoreOnResume = true
+    }
+
+    fun cancelPendingRestore() {
+        restoreGeneration++
+        restoreScheduled = false
+    }
+
+    fun clearTapExclusion() {
+        tapExclusion?.stop()
+        tapExclusion = null
+    }
+
+    fun launch(
+        host: HomeActivity,
+        card: HomeCardDashboardController,
+        isFreeformActive: Boolean,
+        isCurrentCard: Boolean,
+        preferredNav: String?
+    ): Boolean {
+        val mcu = JancarMcuEventMonitor.state.value
+        if (!mcu.powerAwake || mcu.reverseActive || !isFreeformActive ||
+            !isCurrentCard || host.isFinishing || host.isDestroyed
+        ) return false
+        if (!hasTapExclusion) {
+            val exclusion = FreeformTapExclusion(host.window.decorView, card.mapContainerView)
+            if (exclusion.start()) tapExclusion = exclusion
+        }
+        val result = FreeformMapWindowLauncher.launchInViewBounds(host, card.mapContainerView, preferredNav)
+        if (result != FreeformMapWindowLauncher.LaunchResult.LAUNCHED) clearTapExclusion()
+        if (PerfProbe.isActive) PerfProbe.mark("Home.card.freeform.${result.name.lowercase()}")
+        when (result) {
+            FreeformMapWindowLauncher.LaunchResult.LAUNCHED -> Unit
+            FreeformMapWindowLauncher.LaunchResult.FREEFORM_DISABLED ->
+                AlertUtils.show(host, host.getString(R.string.card_freeform_map_not_ready))
+            FreeformMapWindowLauncher.LaunchResult.APP_NOT_FOUND ->
+                AlertUtils.show(host, host.getString(R.string.card_freeform_map_app_missing))
+            FreeformMapWindowLauncher.LaunchResult.INVALID_BOUNDS,
+            FreeformMapWindowLauncher.LaunchResult.FAILED -> Unit
+        }
+        return result == FreeformMapWindowLauncher.LaunchResult.LAUNCHED
+    }
+
+    fun restoreOnPreDraw(
+        host: HomeActivity,
+        card: HomeCardDashboardController?,
+        isFreeformActive: Boolean,
+        isCurrentCard: (HomeCardDashboardController) -> Boolean,
+        preferredNavProvider: () -> String?,
+        canAttempt: () -> Boolean = { true },
+        onAttempt: (Boolean) -> Unit = {}
+    ) {
+        if (card == null || !isFreeformActive || host.isFinishing || host.isDestroyed) {
+            onAttempt(false)
+            return
+        }
+        card.mapContainerView.doOnPreDraw {
+            val launched = if (isCurrentCard(card) && isFreeformActive &&
+                !host.isFinishing && !host.isDestroyed &&
+                host.hasWindowFocus() && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                canAttempt()
+            ) {
+                launch(host, card, isFreeformActive = true, isCurrentCard = true, preferredNav = preferredNavProvider())
+            } else {
+                false
+            }
+            onAttempt(launched)
+        }
+    }
+
+    fun restoreIfReady(
+        host: HomeActivity,
+        canRestoreReady: () -> Boolean,
+        scheduleRestore: (canAttempt: () -> Boolean, onAttempt: (Boolean) -> Unit) -> Unit
+    ) {
+        if (restoreScheduled || !restoreOnResume || !canRestoreReady()) return
+        val mcu = JancarMcuEventMonitor.state.value
+        if (!mcu.powerAwake || mcu.reverseActive) return
+        val powerRevision = mcu.powerRevision
+        restoreScheduled = true
+        val generation = ++restoreGeneration
+        var vetoed = false
+        scheduleRestore(
+            {
+                val currentMcu = JancarMcuEventMonitor.state.value
+                val allowed = generation == restoreGeneration &&
+                    currentMcu.powerRevision == powerRevision &&
+                    currentMcu.powerAwake && !currentMcu.reverseActive &&
+                    restoreOnResume && canRestoreReady()
+                vetoed = !allowed
+                allowed
+            }
+        ) { launched ->
+            if (generation == restoreGeneration) {
+                restoreScheduled = false
+                if (launched) restoreOnResume = false
+                else if (vetoed && restoreOnResume && canRestoreReady()) {
+                    val mcuNow = JancarMcuEventMonitor.state.value
+                    if (mcuNow.powerAwake && !mcuNow.reverseActive) {
+                        host.window.decorView.post {
+                            restoreIfReady(host, canRestoreReady, scheduleRestore)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun isWazeFreeformActive(context: Context, freeformEnabled: Boolean, preferredNav: String?): Boolean {
+            if (!freeformEnabled) return false
+            val pkg = FreeformMapWindowLauncher.resolveNavigationIntent(preferredNav) {
+                context.packageManager.getLaunchIntentForPackage(it)
+            }?.component?.packageName
+            return pkg == "com.waze"
+        }
+    }
+}

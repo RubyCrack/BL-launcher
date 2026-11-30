@@ -410,6 +410,68 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintVertical_bias="0.65" />
+                <LinearLayout
+                    android:id="@+id/cardFuelPanel"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="14dp"
+                    android:background="#E6001010"
+                    android:visibility="gone"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent">
+                    <LinearLayout
+                        android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        <TextView android:id="@+id/cardFuelRange" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" android:gravity="center" android:singleLine="true"
+                            android:text="--" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:singleLine="true" android:ellipsize="end"
+                            android:text="@string/classic_vehicle_range" android:textColor="#DDFFFFFF" android:textSize="11sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        <TextView android:id="@+id/cardFuelInstant" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" android:gravity="center" android:singleLine="true"
+                            android:text="--" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:gravity="center" android:singleLine="true" android:ellipsize="end"
+                            android:text="@string/card_fuel_instant_label" android:textColor="#DDFFFFFF" android:textSize="11sp" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        <TextView android:id="@+id/cardFuelAverage" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" android:gravity="center" android:singleLine="true"
+                            android:text="--" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+                        <TextView android:id="@+id/cardFuelAverageLabel" android:layout_width="match_parent"
+                            android:layout_height="wrap_content" android:gravity="center" android:singleLine="true" android:ellipsize="end"
+                            android:text="@string/classic_average_title" android:textColor="#DDFFFFFF" android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+                <TextView
+                    android:id="@+id/cardRecordingStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginEnd="8dp"
+                    android:importantForAccessibility="no"
+                    android:background="#CC001010"
+                    android:paddingHorizontal="4dp"
+                    android:text="LOG OFF"
+                    android:textColor="#DDFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent" />
             </androidx.constraintlayout.widget.ConstraintLayout>
         </com.google.android.material.card.MaterialCardView>
         <com.google.android.material.card.MaterialCardView
