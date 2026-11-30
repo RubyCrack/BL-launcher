@@ -7,8 +7,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.WorkerThread
 import androidx.core.content.edit
-import java.io.File
-import java.io.IOException
 
 class ProfilePrefsManager(context: Context) {
 
@@ -86,13 +84,17 @@ class ProfilePrefsManager(context: Context) {
     }
 
     internal fun putString(key: String, value: String?, profileId: String?) {
-        prefsForKey(key, profileId).edit { putString(key, value) }
+        if (OwnedImages.isImageKey(key)) {
+            OwnedImages.synchronized { prefsForKey(key, profileId).edit { putString(key, value) } }
+        } else prefsForKey(key, profileId).edit { putString(key, value) }
     }
 
     /** Persiste una marca cuyo valor debe sobrevivir a la muerte inmediata del proceso. */
     @WorkerThread
     fun putStringSync(key: String, value: String, profileId: String? = null): Boolean =
-        prefsForKey(key, profileId).edit().putString(key, value).commit()
+        if (OwnedImages.isImageKey(key)) {
+            OwnedImages.synchronized { prefsForKey(key, profileId).edit().putString(key, value).commit() }
+        } else prefsForKey(key, profileId).edit().putString(key, value).commit()
 
     fun putBoolean(key: String, value: Boolean) {
         prefsForKey(key).edit { putBoolean(key, value) }
@@ -117,36 +119,25 @@ class ProfilePrefsManager(context: Context) {
     // FIX: remove() elimina clave real en lugar de escribir string vacío.
     // Bug anterior: putString(key, "") dejaba contains(key)==true → fallback a globalPrefs nunca ejecutaba.
     fun remove(key: String) {
-        prefsForKey(key).edit { remove(key) }
+        if (OwnedImages.isImageKey(key)) {
+            OwnedImages.synchronized { prefsForKey(key).edit { remove(key) } }
+        } else prefsForKey(key).edit { remove(key) }
     }
 
     @WorkerThread
     fun clearAllSettings(): Boolean {
-        val stores = PROFILES.map {
-            appContext.getSharedPreferences(profilePrefsFile(it), Context.MODE_PRIVATE)
-        } + globalPrefs
-        val imageKeys = listOf(Prefs.Key.FOTO_PAPA, Prefs.Key.FOTO_RUBEN,
-            Prefs.Key.WALLPAPER_PATH, Prefs.Key.WALLPAPER_PREPARED_PATH)
-        for (store in stores) {
-            if (!store.edit().clear().commit()) return false
-        }
-        val retained = stores.flatMap { store -> imageKeys.mapNotNull {
-            store.getSafeString(it, "").takeIf(String::isNotBlank)
-        } }.toSet()
-        // A previous partial reset may already have forgotten the paths of its images.
-        appContext.filesDir.listFiles().orEmpty().filterNot { it.absolutePath in retained }.forEach { candidate ->
-            try {
-                val file = candidate.absoluteFile
-                val directory = appContext.filesDir.canonicalFile
-                if (file.parentFile?.canonicalFile == directory &&
-                    file.canonicalFile == File(directory, file.name) &&
-                    ownedImageName.matches(file.name) && file.isFile && !file.delete()) {
-                    android.util.Log.w("ProfilePrefs", "No se pudo eliminar la imagen: ${file.name}")
-                }
-            } catch (error: IOException) {
-                android.util.Log.w("ProfilePrefs", "No se pudo limpiar una imagen del perfil", error)
+        val toDelete = OwnedImages.synchronized {
+            OwnedImages.invalidateImports()
+            val stores = PROFILES.map {
+                appContext.getSharedPreferences(profilePrefsFile(it), Context.MODE_PRIVATE)
+            } + globalPrefs
+            for (store in stores) {
+                if (!store.edit().clear().commit()) return@synchronized null
             }
-        }
+            // A previous partial reset may already have forgotten the paths of its images.
+            OwnedImages.collectUnreferencedLocked(appContext, appContext.filesDir.listFiles().orEmpty().toList())
+        } ?: return false
+        OwnedImages.deleteFiles(toDelete)
         return true
     }
 
@@ -163,14 +154,13 @@ class ProfilePrefsManager(context: Context) {
 
     @WorkerThread
     internal fun replaceProfileStringsSync(profileId: String, values: Map<String, String?>): Map<String, String?>? =
-        appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
-            .replaceStringsSync(values)
+        OwnedImages.synchronized {
+            appContext.getSharedPreferences(profilePrefsFile(normalizeProfile(profileId)), Context.MODE_PRIVATE)
+                .replaceStringsSync(values)
+        }
 
     companion object {
         private val lock = Any()
-        private val ownedImageName = Regex(
-            "(foto_(papa|ruben)_perfil|((papa|ruben)_)?wallpaper_custom)(_[0-9a-f-]+)?(_fb)?\\.jpg"
-        )
         const val PROFILE_PAPA  = "PAPA"
         const val PROFILE_RUBEN = "RUBEN"
         const val PROFILE_NONE  = "NONE"

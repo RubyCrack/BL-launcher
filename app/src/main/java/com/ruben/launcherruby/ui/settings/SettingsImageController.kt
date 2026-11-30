@@ -17,6 +17,7 @@ import com.ruben.launcherruby.ui.common.image.ImageDecode
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.OwnedImages
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -96,13 +97,19 @@ class SettingsImageController(
             try {
                 wallpaperMutex.withLock {
                     if (!isCurrentWallpaper(profile, request)) return@withLock
-                    withContext(ioDispatcher) {
-                        // Empty profile values suppress legacy global wallpaper fallback.
-                        profilePrefs.replaceProfileStringsSync(profile, mapOf(
-                            Prefs.Key.WALLPAPER_PATH to "",
-                            Prefs.Key.WALLPAPER_PREPARED_PATH to ""
-                        ))
+                    val toDelete = withContext(ioDispatcher) {
+                        OwnedImages.synchronized {
+                            // Empty profile values suppress legacy global wallpaper fallback.
+                            profilePrefs.replaceProfileStringsSync(profile, mapOf(
+                                Prefs.Key.WALLPAPER_PATH to "",
+                                Prefs.Key.WALLPAPER_PREPARED_PATH to ""
+                            ))?.let { replaced ->
+                                OwnedImages.collectUnreferencedLocked(context.applicationContext,
+                                    replaced.values.filterNotNull().map(::File))
+                            }
+                        }
                     } ?: throw IOException("No se pudo retirar el fondo")
+                    withContext(ioDispatcher) { OwnedImages.deleteFiles(toDelete) }
                     LauncherBackgrounds.invalidateWallpaperCache()
                     if (isCurrentWallpaper(profile, request)) onWallpaperSaved()
                 }
@@ -116,18 +123,28 @@ class SettingsImageController(
     }
 
     fun processSelectedWallpaper(uri: Uri, name: String) {
+        val imageGeneration = OwnedImages.generation()
         val profile = profilePrefs.activeProfile
         val request = ++wallpaperGeneration
         wallpaperJob?.cancel()
+        val stem = File(name).nameWithoutExtension
+        val uniqueName = "${stem}_${UUID.randomUUID()}.jpg"
         wallpaperJob = lifecycleScope.launch {
             // Each selection owns its files until both paths can be published together.
-            val stem = File(name).nameWithoutExtension
-            val uniqueName = "${stem}_${UUID.randomUUID()}.jpg"
+            var reservation: OwnedImages.Reservation? = null
             var path: String? = null
             var prepared: String? = null
             var replaced: Map<String, String?>? = null
             var persistenceAttempted = false
+            var invalidated = false
             try {
+                withContext(DispatcherProvider.storage) {
+                    reservation = OwnedImages.reserve(listOf(
+                        File(context.filesDir, uniqueName),
+                        File(context.filesDir, "${File(uniqueName).nameWithoutExtension}_fb.jpg")
+                    ), imageGeneration)
+                }
+                if (reservation == null) return@launch
                 wallpaperMutex.withLock {
                     if (request != wallpaperGeneration) return@withLock
                     path = FileUtils.guardarImagenLocal(context.applicationContext, uri, uniqueName)
@@ -139,12 +156,18 @@ class SettingsImageController(
                     currentCoroutineContext().ensureActive()
                     if (request != wallpaperGeneration || isActivityDestroyed()) return@withLock
                     withContext(ioDispatcher) {
-                        persistenceAttempted = true
-                        replaced = profilePrefs.replaceProfileStringsSync(profile, mapOf(
-                            Prefs.Key.WALLPAPER_PATH to path,
-                            Prefs.Key.WALLPAPER_PREPARED_PATH to prepared
-                        ))
+                        OwnedImages.synchronized {
+                            if (!OwnedImages.isCurrent(checkNotNull(reservation))) invalidated = true
+                            else {
+                                persistenceAttempted = true
+                                replaced = profilePrefs.replaceProfileStringsSync(profile, mapOf(
+                                    Prefs.Key.WALLPAPER_PATH to path,
+                                    Prefs.Key.WALLPAPER_PREPARED_PATH to prepared
+                                ))
+                            }
+                        }
                     }
+                    if (invalidated) return@withLock
                     if (replaced == null) throw IOException("No se pudo guardar la selección")
                     LauncherBackgrounds.invalidateWallpaperCache()
                     // A profile switch during decoding must not apply the old profile to this screen.
@@ -168,10 +191,14 @@ class SettingsImageController(
                         File(context.filesDir, "${File(uniqueName).nameWithoutExtension}_fb.jpg").absolutePath
                     )
                     val retained = if (replaced != null) listOfNotNull(path, prepared) else emptyList()
-                    obsolete.map(::File).filter {
-                        it.parentFile == context.filesDir && it.name.startsWith("${stem}_") &&
-                            it.absolutePath !in retained
-                    }.forEach { it.delete() }
+                    val toDelete = reservation?.let { reserved ->
+                        OwnedImages.releaseAndCollect(
+                            context.applicationContext,
+                            reserved,
+                            obsolete.filterNot { it in retained }.map(::File)
+                        )
+                    }.orEmpty()
+                    OwnedImages.deleteFiles(toDelete)
                 }
             }
         }

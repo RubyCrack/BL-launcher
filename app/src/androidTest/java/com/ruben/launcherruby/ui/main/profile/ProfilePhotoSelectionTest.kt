@@ -10,6 +10,7 @@ import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,52 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class ProfilePhotoSelectionTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun resetDuringImportKeepsTheFileUntilTheStaleImportIsDiscarded() {
+        val target = instrumentation.targetContext
+        val prefix = "photo-reset-${UUID.randomUUID()}-"
+        val directory = File(target.cacheDir, prefix).apply { mkdirs() }
+        val context = object : ContextWrapper(target) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir() = directory
+            override fun getSharedPreferences(name: String, mode: Int) = target.getSharedPreferences(prefix + name, mode)
+        }
+        val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val copied = CountDownLatch(1)
+        val resume = CompletableDeferred<Unit>()
+        lateinit var destination: File
+        lateinit var controller: ProfilePhotoSelectionController
+        var saved = 0
+        try {
+            instrumentation.runOnMainSync {
+                controller = ProfilePhotoSelectionController(context, prefs, scope, { _, _ -> saved++ }) { _, name ->
+                    withContext(Dispatchers.IO + NonCancellable) {
+                        destination = File(directory, name).also { writeImage(it, Color.RED) }
+                        copied.countDown()
+                        resume.await()
+                        destination.path
+                    }
+                }
+                controller.select(ProfilePhotoSlot.PAPA, Uri.parse("photo"))
+            }
+            assertTrue(copied.await(5, TimeUnit.SECONDS))
+            assertTrue(ProfilePrefsManager(context).clearAllSettings())
+            assertTrue(destination.isFile)
+            resume.complete(Unit)
+            await { scope.coroutineContext[Job]!!.children.none() }
+            assertNull(prefs.getString(Prefs.Key.FOTO_PAPA, null))
+            assertFalse(destination.exists())
+            assertEquals(0, saved)
+        } finally {
+            resume.complete(Unit)
+            instrumentation.runOnMainSync { controller.release(); scope.cancel() }
+            await { scope.coroutineContext[Job]!!.children.none() }
+            directory.deleteRecursively()
+            listOf(Prefs.FILE, "${Prefs.FILE}_profile_papa", "${Prefs.FILE}_profile_ruben")
+                .forEach { target.deleteSharedPreferences(prefix + it) }
+        }
+    }
 
     @Test fun anOldImportFinishingLastCannotReplaceTheLatestSelectionOrTheOtherProfile() {
         val target = instrumentation.targetContext

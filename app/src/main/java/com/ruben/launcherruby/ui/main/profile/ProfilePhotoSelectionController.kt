@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.OwnedImages
 import com.ruben.launcherruby.core.prefs.replaceStringsSync
 import com.ruben.launcherruby.core.storage.FileUtils
 import com.ruben.launcherruby.ui.common.image.ImageDecode
@@ -37,15 +38,22 @@ internal class ProfilePhotoSelectionController(
     private val jobs = arrayOfNulls<Job>(ProfilePhotoSlot.values().size)
 
     fun select(slot: ProfilePhotoSlot, uri: Uri) {
+        val imageGeneration = OwnedImages.generation()
         val request = ++generations[slot.ordinal]
         jobs[slot.ordinal]?.cancel()
         val stem = "foto_${slot.name.lowercase()}_perfil"
         val destination = File(appContext.filesDir, "${stem}_${UUID.randomUUID()}.jpg")
         val key = if (slot == ProfilePhotoSlot.PAPA) Prefs.Key.FOTO_PAPA else Prefs.Key.FOTO_RUBEN
         jobs[slot.ordinal] = scope.launch {
+            var reservation: OwnedImages.Reservation? = null
             var replaced: Map<String, String?>? = null
             var persistenceAttempted = false
+            var invalidated = false
             try {
+                withContext(DispatcherProvider.storage) {
+                    reservation = OwnedImages.reserve(listOf(destination), imageGeneration)
+                }
+                if (reservation == null) return@launch
                 val path = copyImage(uri, destination.name) ?: throw IOException("No se pudo copiar la imagen")
                 val valid = withContext(DispatcherProvider.artwork) {
                     ImageDecode.decodeForDisplay(path, 128)?.let { it.recycle(); true } ?: false
@@ -56,9 +64,15 @@ internal class ProfilePhotoSelectionController(
                     currentCoroutineContext().ensureActive()
                     if (request != generations[slot.ordinal]) return@withLock
                     withContext(DispatcherProvider.storage) {
-                        persistenceAttempted = true
-                        replaced = prefs.replaceStringsSync(mapOf(key to path))
+                        OwnedImages.synchronized {
+                            if (!OwnedImages.isCurrent(checkNotNull(reservation))) invalidated = true
+                            else {
+                                persistenceAttempted = true
+                                replaced = prefs.replaceStringsSync(mapOf(key to path))
+                            }
+                        }
                     }
+                    if (invalidated) return@withLock
                     if (replaced == null) throw IOException("No se pudo guardar la selección")
                     if (request == generations[slot.ordinal]) onSaved(slot, path)
                 }
@@ -71,11 +85,12 @@ internal class ProfilePhotoSelectionController(
                 withContext(DispatcherProvider.storage + NonCancellable) {
                     val obsolete = replaced?.get(key)?.let(::File)
                         ?: destination.takeIf { !persistenceAttempted }
-                    obsolete?.takeUnless { it == destination && replaced != null }
-                        ?.takeIf {
-                            it.parentFile == appContext.filesDir &&
-                                (it.name == "$stem.jpg" || it.name.startsWith("${stem}_"))
-                        }?.delete()
+                    val candidates = obsolete?.takeUnless { it == destination && replaced != null }
+                        ?.let(::listOf).orEmpty()
+                    val toDelete = reservation?.let { reserved ->
+                        OwnedImages.releaseAndCollect(appContext, reserved, candidates)
+                    }.orEmpty()
+                    OwnedImages.deleteFiles(toDelete)
                 }
             }
         }

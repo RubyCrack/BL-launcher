@@ -126,6 +126,23 @@ class SettingsWallpaperSelectionTest {
         }
     }
 
+    @Test fun resetDuringImportPreventsPublicationAndPreservesInFlightFiles() {
+        Fixture().use { f ->
+            val source = f.image("pending.png", Color.RED)
+            onMain { f.controller.processSelectedWallpaper(source, "papa_wallpaper_custom.jpg") }
+            f.await(drain = false) { f.io.tasks.isNotEmpty() }
+            val pending = f.directory.listFiles()!!.filter { it.name.startsWith("papa_wallpaper_custom_") }
+            assertTrue(pending.isNotEmpty())
+            assertTrue(f.prefs.clearAllSettings())
+            assertTrue(pending.all(File::isFile))
+            f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            assertNull(f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertTrue(pending.none(File::exists))
+            assertEquals(0, f.callbacks.get())
+            assertEquals(0, f.systemWrites.get())
+        }
+    }
+
     @Test fun defaultChoiceSuppressesLegacyFallbackAndKeepsOtherProfile() {
         Fixture().use { f ->
             f.context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
@@ -147,17 +164,37 @@ class SettingsWallpaperSelectionTest {
         }
     }
 
+    @Test fun defaultChoiceDeletesOnlyWallpaperFilesNotReferencedByAnotherProfile() {
+        Fixture().use { f ->
+            val shared = File(f.directory, "papa_wallpaper_custom_${UUID.randomUUID()}.jpg").apply { writeText("shared") }
+            val prepared = File(f.directory, "papa_wallpaper_custom_${UUID.randomUUID()}_fb.jpg").apply { writeText("prepared") }
+            f.context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE).edit()
+                .putString(Prefs.Key.WALLPAPER_PATH, shared.path).commit()
+            onMain {
+                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, shared.path)
+                f.prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, prepared.path)
+                f.controller.restoreDefaultWallpaper()
+            }
+            f.await { f.callbacks.get() == 1 }
+            assertTrue(shared.isFile)
+            assertFalse(prepared.exists())
+        }
+    }
+
     @Test fun failedDefaultChoicePreservesSavedWallpaper() {
         Fixture().use { f ->
+            val saved = File(f.directory, "papa_wallpaper_custom_${UUID.randomUUID()}.jpg").apply { writeText("saved") }
+            val prepared = File(f.directory, "papa_wallpaper_custom_${UUID.randomUUID()}_fb.jpg").apply { writeText("prepared") }
             onMain {
-                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, "saved")
-                f.prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, "saved-prepared")
+                f.prefs.putString(Prefs.Key.WALLPAPER_PATH, saved.path)
+                f.prefs.putString(Prefs.Key.WALLPAPER_PREPARED_PATH, prepared.path)
             }
             f.failProfileWrites = true
             onMain { f.controller.restoreDefaultWallpaper() }
             f.await { f.owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
-            assertEquals("saved", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
-            assertEquals("saved-prepared", f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            assertEquals(saved.path, f.prefs.getNullableString(Prefs.Key.WALLPAPER_PATH))
+            assertEquals(prepared.path, f.prefs.getNullableString(Prefs.Key.WALLPAPER_PREPARED_PATH))
+            assertTrue(saved.isFile && prepared.isFile)
             assertEquals(0, f.callbacks.get())
         }
     }
