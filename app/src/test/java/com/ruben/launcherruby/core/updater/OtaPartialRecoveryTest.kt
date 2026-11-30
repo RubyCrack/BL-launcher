@@ -183,6 +183,37 @@ class OtaPartialRecoveryTest {
         assertArrayEquals(bytes.copyOf(25000), partial.readBytes())
     }
 
+    @Test fun pauseDoesNotAllowResumeUntilInterruptedDownloadPublishesPaused() = runTest {
+        var calls = 0
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            calls++
+            val offset = chain.request().header("Range")?.removePrefix("bytes=")
+                ?.removeSuffix("-")?.toInt() ?: 0
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(if (offset > 0) 206 else 200).message("fixture")
+                .apply { if (offset > 0) header("Content-Range", "bytes $offset-${bytes.lastIndex}/${bytes.size}") }
+                .body(bytes.copyOfRange(offset, bytes.size).toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        var earlyStarts = 0
+
+        OtaUpdater.download(context, release.sha256) {
+            OtaUpdater.pauseActiveDownload()
+            OtaUpdater.requestDownload { earlyStarts++ }
+            throw java.io.IOException("cancelled call")
+        }
+
+        assertEquals(0, earlyStarts)
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        var resumes = 0
+        OtaUpdater.requestDownload { resumes++ }
+        assertEquals(1, resumes)
+        OtaUpdater.download(context, release.sha256) { OtaUpdater.pauseActiveDownload() }
+        assertEquals(2, calls)
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+    }
+
     @Test fun rangeResetRechecksSpaceWithoutDeletingThePartial() = runTest {
         val large = release.copy(size = cache.usableSpace - 64L * 1024 * 1024)
         val partial = File(cache, "${large.sha256}.part")

@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -56,6 +57,8 @@ internal class OtaDownloadService : Service() {
                         OtaUpdateNotifications.updateProgress(applicationContext, percent)
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 OtaUpdater.reportDownloadFailure(digest, failure.message ?: "No se pudo descargar el APK")
             } finally {

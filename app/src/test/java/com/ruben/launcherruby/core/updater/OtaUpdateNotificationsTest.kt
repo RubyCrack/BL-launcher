@@ -9,6 +9,8 @@ import android.os.Looper
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,6 +85,43 @@ class OtaUpdateNotificationsTest {
             verify(exactly = 1) { OtaUpdateNotifications.download(any(), 0) }
             assertTrue(shadowOf(service).isForegroundStopped)
         } finally {
+            unmockkObject(OtaUpdater, OtaUpdateNotifications)
+        }
+    }
+
+    @Test fun cancelledDownloadDoesNotFailQueuedResumeOfSameRelease() {
+        mockkObject(OtaUpdater, OtaUpdateNotifications)
+        val state = MutableStateFlow(OtaState(OtaState.Phase.AVAILABLE, release = release))
+        val finishOldDownload = CompletableDeferred<Unit>()
+        var downloads = 0
+        every { OtaUpdater.state } returns state
+        every { OtaUpdater.reportDownloadFailure(any(), any()) } answers {
+            state.value = state.value.copy(phase = OtaState.Phase.ERROR)
+        }
+        coEvery { OtaUpdater.download(any(), release.sha256, any()) } coAnswers {
+            if (++downloads == 1) {
+                finishOldDownload.await()
+                throw CancellationException("old download cancelled")
+            }
+            state.value = state.value.copy(phase = OtaState.Phase.READY)
+        }
+        val owner = Robolectric.buildService(OtaDownloadService::class.java).create()
+        try {
+            val service = owner.get()
+            val intent = Intent(service, OtaDownloadService::class.java).setAction(OtaDownloadService.ACTION_START)
+                .putExtra(OtaDownloadService.EXTRA_SHA256, release.sha256)
+            service.onStartCommand(intent, 0, 1)
+            shadowOf(Looper.getMainLooper()).idle()
+            state.value = state.value.copy(phase = OtaState.Phase.PAUSED)
+            service.onStartCommand(intent, 0, 2)
+            finishOldDownload.complete(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(2, downloads)
+            assertEquals(OtaState.Phase.READY, state.value.phase)
+            verify(exactly = 0) { OtaUpdater.reportDownloadFailure(any(), any()) }
+        } finally {
+            owner.destroy()
             unmockkObject(OtaUpdater, OtaUpdateNotifications)
         }
     }
