@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.views
 
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -8,6 +9,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.media.audiofx.Visualizer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
@@ -140,6 +145,22 @@ class RadioWaveView @JvmOverloads constructor(
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
     private var lastSmoothTimeMs = 0L
     private var pendingVisualizerFrame = false
+    private var animatorScaleChangeListener: ((Boolean) -> Unit)? = null
+    private var animatorScaleObserverRegistered = false
+    private val animatorScaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            dispatchAnimatorScaleChange()
+        }
+
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            dispatchAnimatorScaleChange()
+        }
+    }
+    private val animatorScaleChangedRunnable = Runnable {
+        if (isAttachedToWindow && animatorScaleObserverRegistered) {
+            animatorScaleChangeListener?.invoke(android.animation.ValueAnimator.areAnimatorsEnabled())
+        }
+    }
     private val visualizerFrameRunnable = Runnable {
         pendingVisualizerFrame = false
         if (mode == Mode.VISUALIZER && isRenderingVisible()) invalidate()
@@ -224,6 +245,17 @@ class RadioWaveView @JvmOverloads constructor(
         isThermalGlowEnabled = enabled
         updateShader()
         invalidate()
+    }
+
+    /** The owner re-evaluates wave eligibility when Android's animator scale changes. */
+    internal fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) {
+        if (animatorScaleChangeListener === listener) return
+        animatorScaleChangeListener = listener
+        if (listener == null) {
+            removeCallbacks(animatorScaleChangedRunnable)
+            unregisterAnimatorScaleObserver()
+        }
+        else if (isAttachedToWindow) registerAnimatorScaleObserver()
     }
 
     /**
@@ -391,6 +423,7 @@ class RadioWaveView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        registerAnimatorScaleObserver()
         syncRenderingVisibility()
     }
 
@@ -454,7 +487,9 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(animatorScaleChangedRunnable)
         detener()
+        unregisterAnimatorScaleObserver()
         super.onDetachedFromWindow()
     }
 
@@ -563,6 +598,28 @@ class RadioWaveView @JvmOverloads constructor(
         android.animation.ValueAnimator.areAnimatorsEnabled() &&
             com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake &&
             isAttachedToWindow && windowVisibility == VISIBLE && isShown
+
+    private fun registerAnimatorScaleObserver() {
+        if (animatorScaleObserverRegistered || animatorScaleChangeListener == null) return
+        context.contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+            false,
+            animatorScaleObserver
+        )
+        animatorScaleObserverRegistered = true
+    }
+
+    private fun dispatchAnimatorScaleChange() {
+        if (!isAttachedToWindow || !animatorScaleObserverRegistered) return
+        removeCallbacks(animatorScaleChangedRunnable)
+        post(animatorScaleChangedRunnable)
+    }
+
+    private fun unregisterAnimatorScaleObserver() {
+        if (!animatorScaleObserverRegistered) return
+        context.contentResolver.unregisterContentObserver(animatorScaleObserver)
+        animatorScaleObserverRegistered = false
+    }
 
     private fun scheduleNextVisualizerFrame(now: Long) {
         if (pendingVisualizerFrame) return

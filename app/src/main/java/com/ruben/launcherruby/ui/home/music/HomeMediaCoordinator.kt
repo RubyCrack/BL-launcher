@@ -495,7 +495,7 @@ internal class HomeMediaCoordinator {
         try { vinyl?.onDestroy() } finally {
             try { album?.onDestroy() } finally {
                 try { progress?.detach() } finally {
-                    try { wave?.detener() } finally { icon?.onDestroy() }
+                    try { wave?.onDestroy() } finally { icon?.onDestroy() }
                 }
             }
         }

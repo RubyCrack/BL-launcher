@@ -4,6 +4,7 @@ import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -257,6 +258,69 @@ class HomeRadioWaveControllerTest {
     }
 
     @Test
+    fun animatorScaleReenableReevaluatesTheCurrentWaveRequest() {
+        val port = FakePort().apply {
+            currentState = playingState()
+            animatorsEnabled = false
+        }
+        val controller = HomeRadioWaveController(port) { port.environment }
+        assertTrue("scale listener should be installed before the disabled-motion early return", port.scaleChangeCallback != null)
+        controller.onResume()
+        assertEquals(listOf("stop", "hide"), port.events)
+
+        port.events.clear()
+        port.animatorsEnabled = true
+        port.scaleChangeCallback?.invoke(true)
+        assertEquals(listOf("show", "start:simulated"), port.events)
+        assertTrue(port.started)
+    }
+
+    @Test
+    fun destroyingControllerUnregistersItsScaleCallback() {
+        val port = FakePort().apply { currentState = playingState() }
+        val controller = HomeRadioWaveController(port) { port.environment }
+        controller.onResume()
+        assertTrue(port.scaleChangeCallback != null)
+
+        controller.onDestroy()
+
+        assertNull(port.scaleChangeCallback)
+        assertFalse(port.started)
+    }
+
+    @Test
+    fun animatorScaleReenableCannotBypassControllerSuppressionOrStop() {
+        val port = FakePort().apply { currentState = playingState() }
+        val controller = HomeRadioWaveController(port) { port.environment }
+        controller.onResume()
+
+        port.events.clear()
+        port.animatorsEnabled = false
+        port.scaleChangeCallback?.invoke(false)
+        assertEquals(listOf("stop", "hide"), port.events)
+
+        port.events.clear()
+        port.animatorsEnabled = true
+        port.environment = port.environment.copy(hostAvailable = false)
+        port.scaleChangeCallback?.invoke(true)
+        assertEquals(listOf("stop", "hide"), port.events)
+        assertFalse(port.started)
+
+        port.events.clear()
+        port.environment = port.environment.copy(hostAvailable = true, reverseActive = true)
+        port.scaleChangeCallback?.invoke(true)
+        assertEquals(listOf("stop", "hide"), port.events)
+        assertFalse(port.started)
+
+        controller.detener()
+        port.events.clear()
+        port.environment = port.environment.copy(reverseActive = false)
+        port.scaleChangeCallback?.invoke(true)
+        assertEquals(listOf("stop", "hide"), port.events)
+        assertFalse(port.started)
+    }
+
+    @Test
     fun startupSpeedAndHostSuppressionAllFailClosed() {
         listOf(
             HomeRadioWaveController.Environment(startupMotionAllowed = false),
@@ -407,6 +471,7 @@ class HomeRadioWaveControllerTest {
         var permissionRequests = 0
         var lastFrameIntervalMs = 0L
         var started = false
+        var scaleChangeCallback: ((Boolean) -> Unit)? = null
         val events = mutableListOf<String>()
         val scheduledCallbacks = mutableListOf<() -> Unit>()
 
@@ -456,6 +521,9 @@ class HomeRadioWaveControllerTest {
         }
         override fun cancelDelayedStop() {
             events += "cancelGrace"
+        }
+        override fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) {
+            scaleChangeCallback = listener
         }
     }
 }

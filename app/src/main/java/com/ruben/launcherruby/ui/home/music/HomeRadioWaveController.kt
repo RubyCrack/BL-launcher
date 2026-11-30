@@ -31,6 +31,7 @@ interface HomeRadioWavePort {
     fun startVisualizer(audioSessionId: Int)
     fun scheduleDelayedStop(delayMs: Long, onExpired: () -> Unit)
     fun cancelDelayedStop()
+    fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) = Unit
 }
 
 /**
@@ -42,6 +43,10 @@ class HomeRadioWaveController(
     private val port: HomeRadioWavePort,
     private val environment: () -> Environment
 ) {
+    init {
+        port.setAnimatorScaleChangeListener(::onAnimatorScaleChanged)
+    }
+
     constructor(
         views: HomeViews,
         scope: LifecycleCoroutineScope,
@@ -113,6 +118,10 @@ class HomeRadioWaveController(
         }
     }
 
+    private fun onAnimatorScaleChanged(enabled: Boolean) {
+        if (enabled) gestionar(port.currentMusicState()) else ocultar()
+    }
+
     /** Suppression keeps lifecycle eligibility so a later safe state can recover. */
     fun ocultar() {
         cancelPendingStop()
@@ -136,6 +145,11 @@ class HomeRadioWaveController(
     fun detener() {
         resumed = false
         ocultar()
+    }
+
+    fun onDestroy() {
+        port.setAnimatorScaleChangeListener(null)
+        detener()
     }
 
     private fun allowsWave(): Boolean {
@@ -183,25 +197,34 @@ private class AndroidHomeRadioWavePort(
     private val requestPermission: () -> Unit
 ) : HomeRadioWavePort {
     private var stopJob: Job? = null
+    private var animatorScaleChangeListener: ((Boolean) -> Unit)? = null
+
+    private fun wave() = views.radioWaveView?.also {
+        it.setAnimatorScaleChangeListener(animatorScaleChangeListener)
+    }
 
     override fun currentMusicState() = musicManager.state.value
-    override fun isWaveAvailable() = views.radioWaveView != null
+    override fun isWaveAvailable() = wave() != null
     override fun isRadioActive() = musicManager.esRadioActiva() || JancarMediaSourceClient.isRadioActive
     override fun isNativeRadioSourceActive() = JancarMediaSourceClient.isRadioActive
     override fun waveMode() = mode()
     override fun hasAudioPermission() = permission()
     override fun audioSessionId() = sessionId()
     override fun requestAudioPermissionOnce() = requestPermission()
-    override fun show() { views.radioWaveView?.visibility = View.VISIBLE }
-    override fun hide() { views.radioWaveView?.visibility = View.GONE }
-    override fun stop() { views.radioWaveView?.detener() }
+    override fun show() { wave()?.visibility = View.VISIBLE }
+    override fun hide() { wave()?.visibility = View.GONE }
+    override fun stop() { wave()?.detener() }
     override fun setFrameIntervalMs(intervalMs: Long) {
-        views.radioWaveView?.setFrameIntervalMs(intervalMs)
+        wave()?.setFrameIntervalMs(intervalMs)
     }
     override fun areAnimatorsEnabled(): Boolean = ValueAnimator.areAnimatorsEnabled()
-    override fun startSimulated() { views.radioWaveView?.iniciar() }
+    override fun startSimulated() { wave()?.iniciar() }
     override fun startVisualizer(audioSessionId: Int) {
-        views.radioWaveView?.iniciarConVisualizer(audioSessionId)
+        wave()?.iniciarConVisualizer(audioSessionId)
+    }
+    override fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) {
+        animatorScaleChangeListener = listener
+        wave()
     }
     override fun scheduleDelayedStop(delayMs: Long, onExpired: () -> Unit) {
         stopJob = scope.launch {

@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** Compiled wiring checks for the lifecycle and safety boundary around the radio wave. */
 class HomeRadioWaveIntegrationContractTest {
@@ -31,8 +32,10 @@ class HomeRadioWaveIntegrationContractTest {
     }
 
     @Test
-    fun radioWaveStopsBeforeAnyPauseCallbacksCanPublishState() {
+    fun freeformPauseKeepsWaveEligibleButOtherPauseCallbacksStillRun() {
         val method = JavapBytecode.homePresentationMethod("protected void onPause();")
+        val source = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        val pause = source.substringAfter("override fun onPause() {").substringBefore("override fun onStop() {")
 
         JavapBytecode.assertInOrder(
             method,
@@ -40,6 +43,39 @@ class HomeRadioWaveIntegrationContractTest {
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:")
         )
+        assertTrue(pause.contains("dashboardCoordinator.isCardFreeformActive &&\n            dashboardCoordinator.hasFreeformTapExclusion"))
+        assertTrue(pause.contains("if (!keepVisibleCardMusic) mediaCoordinator.radioWaveController.detener()"))
+        assertTrue(pause.contains("if (!keepVisibleCardMusic) mediaCoordinator.pauseLibrary()"))
+    }
+
+    @Test
+    fun stoppedHomeClosesWaveBeforeFreeformStateIsCleared() {
+        val method = JavapBytecode.homePresentationMethod("protected void onStop();")
+
+        JavapBytecode.assertInOrder(
+            method,
+            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("HomeDashboardCoordinator.clearFreeformTapExclusion\$app:"),
+            JavapBytecode.invocation("AppCompatActivity.onStop:")
+        )
+    }
+
+    @Test
+    fun powerOnWhileVisibleStartedFreeformRestoresCardMusicWithoutDashboardMotion() {
+        val source = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
+        val powerChanged = source.substringAfter("onPowerChanged = { awake ->")
+            .substringBefore("onMapSafetyStateChanged =")
+        val startedBranch = powerChanged.substringAfter("lifecycle.currentState == Lifecycle.State.STARTED\n                ) {")
+            .substringBefore("} else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)")
+
+        assertTrue(powerChanged.contains("dashboardCoordinator.isCardFreeformActive &&"))
+        assertTrue(powerChanged.contains("dashboardCoordinator.hasFreeformTapExclusion &&"))
+        assertTrue(startedBranch.contains("mediaCoordinator.resumeVinylIfBound()"))
+        assertTrue(startedBranch.contains("mediaCoordinator.resumeArtworkIfBound()"))
+        assertTrue(startedBranch.contains("mediaCoordinator.syncProgressIfBound(musicManager.state.value)"))
+        assertTrue(startedBranch.contains("mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)"))
+        assertFalse(startedBranch.contains("activeDashboard"))
+        assertFalse(startedBranch.contains(".resume()"))
     }
 
     @Test
@@ -63,15 +99,22 @@ class HomeRadioWaveIntegrationContractTest {
 
     @Test
     fun androidWaveAdapterStopsTheViewAndReleasesVisualizer() {
-        val method = JavapBytecode.method(
-            "com.ruben.launcherruby.ui.home.music.AndroidHomeRadioWavePort",
-            "public void stop();"
+        val portClass = "com.ruben.launcherruby.ui.home.music.AndroidHomeRadioWavePort"
+        val stopMethod = JavapBytecode.method(portClass, "public void stop();")
+        val waveMethod = JavapBytecode.method(
+            portClass,
+            "private final com.ruben.launcherruby.ui.views.RadioWaveView wave();"
         )
 
         JavapBytecode.assertInOrder(
-            method,
-            JavapBytecode.invocation("HomeViews.getRadioWaveView:"),
+            stopMethod,
+            JavapBytecode.invocation("wave:"),
             JavapBytecode.invocation("RadioWaveView.detener:")
+        )
+        JavapBytecode.assertInOrder(
+            waveMethod,
+            JavapBytecode.invocation("HomeViews.getRadioWaveView:"),
+            JavapBytecode.invocation("RadioWaveView.setAnimatorScaleChangeListener")
         )
     }
 
