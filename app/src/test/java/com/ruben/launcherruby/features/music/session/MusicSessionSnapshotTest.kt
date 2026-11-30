@@ -139,17 +139,18 @@ class MusicSessionSnapshotTest {
         val remote = spyk(MediaController(context, session.sessionToken))
         val reads = AtomicInteger()
         every { remote.playbackState } answers {
-            if (reads.incrementAndGet() == 1) error("First read failed")
+            if (reads.incrementAndGet() <= 2) error("Read failed")
             null
         }
         var observedEmptySelection = false
+        val selected = CountDownLatch(1)
         val connection = MusicSessionConnectionController(
             context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
             selectController = {
                 if (it.isEmpty()) observedEmptySelection = true
                 it.firstOrNull()
             },
-            onControllerChanged = {}, onMetadataChanged = {}, onPlaybackChanged = {}, onQueueChanged = {},
+            onControllerChanged = { if (it != null) selected.countDown() }, onMetadataChanged = {}, onPlaybackChanged = {}, onQueueChanged = {},
             onShuffleChanged = {}, onRepeatChanged = {}, registerNative = { _, _ -> }, registerCompat = { _, _ -> }
         )
         try {
@@ -167,12 +168,147 @@ class MusicSessionSnapshotTest {
             deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
             while (connection.activeController == null && System.nanoTime() < deadline) {
                 runCurrent()
-                if (connection.activeController == null) Thread.sleep(5)
+                if (reads.get() < 3) advanceTimeBy(100L)
+                if (connection.activeController == null) selected.await(5, TimeUnit.MILLISECONDS)
             }
+            assertTrue(reads.get() >= 3)
             assertSame(remote, connection.activeController)
         } finally {
             connection.stop()
             session.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun failedSnapshotRetriesWithoutOverwritingInterveningCallback() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = RuntimeEnvironment.getApplication()
+        val session = MediaSession(context, "snapshot retry")
+        val remote = spyk(MediaController(context, session.sessionToken))
+        val attempts = AtomicInteger()
+        val stale = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "stale").build()
+        val current = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "current").build()
+        every { remote.metadata } answers {
+            if (attempts.incrementAndGet() == 1) error("Read failed")
+            stale
+        }
+        lateinit var callback: MediaController.Callback
+        var seeded = false
+        val snapshotSeeded = CountDownLatch(1)
+        val connection = MusicSessionConnectionController(
+            context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
+            selectController = { it.firstOrNull() }, onControllerChanged = {}, onMetadataChanged = {},
+            onPlaybackChanged = {}, onQueueChanged = {}, onShuffleChanged = {}, onRepeatChanged = {},
+            onSnapshotSeeded = { seeded = true; snapshotSeeded.countDown() }, registerNative = { _, cb -> callback = cb }, registerCompat = { _, _ -> }
+        )
+        try {
+            connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
+                .invoke(connection, listOf(remote))
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (attempts.get() < 1 && System.nanoTime() < deadline) { runCurrent(); Thread.sleep(5) }
+            runCurrent()
+            callback.onMetadataChanged(current)
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!seeded && System.nanoTime() < deadline) {
+                runCurrent()
+                if (attempts.get() < 2) advanceTimeBy(100L)
+                if (!seeded) snapshotSeeded.await(5, TimeUnit.MILLISECONDS)
+            }
+            assertTrue(seeded)
+            assertSame(current, connection.snapshot.metadata)
+        } finally {
+            connection.stop()
+            session.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun failedCandidateRegistrationRetriesAndStopsWithConnection() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = RuntimeEnvironment.getApplication()
+        val firstSession = MediaSession(context, "selected")
+        val secondSession = MediaSession(context, "candidate")
+        val first = MediaController(context, firstSession.sessionToken)
+        val second = MediaController(context, secondSession.sessionToken)
+        var attempts = 0
+        val connection = MusicSessionConnectionController(
+            context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
+            selectController = { it.firstOrNull() }, onControllerChanged = {}, onMetadataChanged = {},
+            onPlaybackChanged = {}, onQueueChanged = {}, onShuffleChanged = {}, onRepeatChanged = {},
+            registerNative = { controller, _ ->
+                if (controller === second && ++attempts < 3) error("Registration failed")
+            }, registerCompat = { _, _ -> }
+        )
+        try {
+            connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
+                .invoke(connection, listOf(first, second))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (attempts == 0 && System.nanoTime() < deadline) { runCurrent(); Thread.sleep(5) }
+            runCurrent()
+            advanceTimeBy(1_001L)
+            runCurrent()
+            advanceTimeBy(5_001L)
+            runCurrent()
+            assertTrue(attempts >= 3)
+            connection.stop()
+            val stoppedAttempts = attempts
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(stoppedAttempts, attempts)
+        } finally {
+            connection.stop()
+            firstSession.release()
+            secondSession.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun persistentCandidateFailureDoesNotRetrySelectedCallbacksAndStopCancelsRecovery() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = RuntimeEnvironment.getApplication()
+        val firstSession = MediaSession(context, "selected retry")
+        val secondSession = MediaSession(context, "candidate retry")
+        val first = MediaController(context, firstSession.sessionToken)
+        val second = MediaController(context, secondSession.sessionToken)
+        var candidateAttempts = 0
+        var selectedCompatAttempts = 0
+        val connection = MusicSessionConnectionController(
+            context, ComponentName(context, "Listener"), Handler(Looper.getMainLooper()),
+            selectController = { it.firstOrNull() }, onControllerChanged = {}, onMetadataChanged = {},
+            onPlaybackChanged = {}, onQueueChanged = {}, onShuffleChanged = {}, onRepeatChanged = {},
+            registerNative = { controller, _ ->
+                if (controller === second) {
+                    candidateAttempts++
+                    error("Candidate registration failed")
+                }
+            }, registerCompat = { _, _ ->
+                selectedCompatAttempts++
+                error("Selected registration failed")
+            }
+        )
+        try {
+            connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
+                .invoke(connection, listOf(first, second))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (candidateAttempts == 0 && System.nanoTime() < deadline) { runCurrent(); Thread.sleep(5) }
+            runCurrent()
+            val selectedAttempts = selectedCompatAttempts
+            val initialCandidateAttempts = candidateAttempts
+            advanceTimeBy(1_001L)
+            runCurrent()
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertTrue(candidateAttempts > initialCandidateAttempts)
+            assertEquals(selectedAttempts, selectedCompatAttempts)
+            connection.stop()
+            val stoppedAttempts = candidateAttempts
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(stoppedAttempts, candidateAttempts)
+        } finally {
+            connection.stop()
+            firstSession.release()
+            secondSession.release()
             Dispatchers.resetMain()
         }
     }

@@ -205,16 +205,8 @@ internal class MusicSessionConnectionController(
         candidateRead = reads.launch {
             warmCandidates(missing)
             candidateRead = null
-            val failed = missing.filterNot { it.sessionToken in warmedTokens }
-            if (failed.isNotEmpty()) {
-                candidateRetry = reads.launch {
-                    delay(CANDIDATE_RETRY_DELAY_MS)
-                    warmCandidates(failed)
-                    candidateRetry = null
-                    selectFromCandidates()
-                }
-            }
             selectFromCandidates()
+            scheduleCandidateRetry()
         }
     }
 
@@ -292,10 +284,18 @@ internal class MusicSessionConnectionController(
     private fun seedSnapshot(controller: MediaController) {
         val lease = callbackLeaseGate.leaseFor(controller.sessionToken) ?: return
         val compat = compatController
+        val continuingRead = snapshotRead?.isActive == true
         snapshotRead?.cancel()
-        receivedDuringRead = 0
+        if (!continuingRead) receivedDuringRead = 0
         snapshotRead = reads.launch {
-            val seed = read { MusicSessionSnapshot.read(controller, compat) } ?: return@launch
+            var seed = read { MusicSessionSnapshot.read(controller, compat) }
+            var attempts = 0
+            while (seed == null && attempts < MAX_RECOVERY_RETRIES) {
+                attempts++
+                delay(RECOVERY_RETRY_DELAY_MS)
+                seed = read { MusicSessionSnapshot.read(controller, compat) }
+            }
+            if (seed == null) return@launch
             if (!callbackLeaseGate.isCurrent(lease, controller.sessionToken)) return@launch
             val previousPlayback = snapshot.playback?.state
             val previousMetadata = snapshot.metadata
@@ -410,6 +410,27 @@ internal class MusicSessionConnectionController(
                     candidateCallbacks[controller.sessionToken] = observed
                 }
             }
+        }
+        scheduleCandidateRetry()
+    }
+
+    private fun scheduleCandidateRetry() {
+        if (candidateRetry?.isActive == true || candidateRead?.isActive == true) return
+        if (candidates.none { it.sessionToken !in warmedTokens ||
+                (it.sessionToken != activeController?.sessionToken && it.sessionToken !in candidateCallbacks) }) return
+        candidateRetry = reads.launch {
+            var retryDelay = CANDIDATE_RETRY_DELAY_MS
+            for (attempt in 0 until MAX_RECOVERY_RETRIES) {
+                delay(retryDelay)
+                val warmedBefore = warmedTokens.size
+                warmCandidates(candidates.filterNot { it.sessionToken in warmedTokens })
+                if (warmedTokens.size != warmedBefore) selectFromCandidates()
+                else synchronizeCandidateCallbacks()
+                if (candidates.none { it.sessionToken !in warmedTokens ||
+                        (it.sessionToken != activeController?.sessionToken && it.sessionToken !in candidateCallbacks) }) break
+                retryDelay = RECOVERY_RETRY_DELAY_MS
+            }
+            candidateRetry = null
         }
     }
 
@@ -527,6 +548,8 @@ internal class MusicSessionConnectionController(
         private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = READ_WORKERS)
         private const val READ_TIMEOUT_MS = 1_000L
         private const val CANDIDATE_RETRY_DELAY_MS = 1_000L
+        private const val RECOVERY_RETRY_DELAY_MS = 5_000L
+        private const val MAX_RECOVERY_RETRIES = 6
         private const val MAX_CALLBACK_RETRIES = 3
         private const val CALLBACK_REGISTRATION_RETRY_MS = 1_000L
     }
