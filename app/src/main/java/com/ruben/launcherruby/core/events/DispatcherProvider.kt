@@ -24,8 +24,10 @@ object DispatcherProvider {
     val telemetry: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
     // Partition blocking OEM Binder IPC by target process so a wedged daemon cannot starve peers.
     val canBusIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    val externCanIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val carServiceIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val oemMediaIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    val oemRadioIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val oemBluetoothIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val oemSystemIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 }

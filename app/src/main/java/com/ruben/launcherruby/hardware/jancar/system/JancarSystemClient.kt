@@ -97,11 +97,8 @@ object JancarSystemClient {
                     reconnect.schedule()
                     return
                 }
-                reconnect.connected()
                 captureMemoryAppPackage {
-                    synchronized(bindingLock) {
-                        if (connectionGeneration == generation && binder === service) initialReadCompleted = true
-                    }
+                    // Completion tracked under bindingLock when readMemoryAppPackage succeeds.
                 }
             }
         }
@@ -235,24 +232,41 @@ object JancarSystemClient {
         powerAwake && binder === service && connectionGeneration == generation
     }
 
+    private data class MemoryAppRead(val succeeded: Boolean, val packageName: String?)
+
     /** Lee getMemoryAppPackageName y lo publica en [memoryAppPackage]. */
     fun captureMemoryAppPackage(onResult: (String?) -> Unit = {}) {
         val (capturedBinder, generation) = synchronized(bindingLock) { binder to connectionGeneration }
         scope.launch {
-            val pkg = readMemoryAppPackage(capturedBinder.takeIf { powerAwake })
+            val read = readMemoryAppPackage(capturedBinder.takeIf { powerAwake })
             val currentPackage = synchronized(bindingLock) {
                 if (binder === capturedBinder && connectionGeneration == generation) {
-                    _memoryAppPackage.value = pkg
-                    pkg
+                    _memoryAppPackage.value = read.packageName
+                    if (read.succeeded) {
+                        initialReadCompleted = true
+                        reconnect.connected()
+                    } else if (capturedBinder != null && powerAwake) {
+                        reconnect.schedule("memory app read failed")
+                    }
+                    read.packageName
                 } else null
             }
-            CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${currentPackage ?: "--"}")
+            CanBusDiagnosticLogger.log("ISYSTEM_MEMORY_APP pkg=${currentPackage ?: "--"} ok=${read.succeeded}")
             deliverResult {
                 val result = synchronized(bindingLock) {
                     currentPackage.takeIf { binder === capturedBinder && connectionGeneration == generation }
                 }
                 onResult(result)
             }
+        }
+    }
+
+    private fun handleDeadBinder(deadBinder: IBinder) {
+        synchronized(bindingLock) {
+            if (binder !== deadBinder) return
+            CanBusDiagnosticLogger.log("ISYSTEM_DEAD_OBJECT")
+            clearConnection()
+            reconnect.schedule()
         }
     }
 
@@ -273,18 +287,28 @@ object JancarSystemClient {
         currentBinder.transactParcel(
             descriptor = SYSTEM_DESCRIPTOR,
             code = code,
+            onDeadObject = { handleDeadBinder(currentBinder) },
             onError = { error -> CanBusDiagnosticLogger.log("ISYSTEM_TRANSACT_ERROR code=$code ${error.javaClass.simpleName}:${error.message}") },
             write = { data -> if (arg != null) data.writeString(arg) },
             read = { true }
         ) == true
 
-    private fun readMemoryAppPackage(currentBinder: IBinder?): String? =
-        currentBinder?.transactParcel(
+    private fun readMemoryAppPackage(currentBinder: IBinder?): MemoryAppRead {
+        currentBinder ?: return MemoryAppRead(succeeded = false, packageName = null)
+        var succeeded = false
+        val pkg = currentBinder.transactParcel(
             descriptor = SYSTEM_DESCRIPTOR,
             code = TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME,
+            onDeadObject = { handleDeadBinder(currentBinder) },
             onError = { error -> CanBusDiagnosticLogger.log("ISYSTEM_READ_MEMORY_APP_ERROR ${error.javaClass.simpleName}:${error.message}") },
-            read = { it.readString() }
+            read = {
+                val value = it.readString()
+                succeeded = true
+                value
+            }
         )
+        return MemoryAppRead(succeeded = succeeded, packageName = pkg)
+    }
 
     private const val SERVICE_PACKAGE = "com.jancar.services"
     private const val SERVICE_ACTION = "com.jancar.services.action.system"

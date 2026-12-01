@@ -2,6 +2,7 @@ package com.ruben.launcherruby.hardware.jancar.media
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import android.content.ComponentName
 import android.content.Context
@@ -26,7 +27,7 @@ internal class JancarMediaConnectionController(
     private val onBinderLost: (String) -> Unit,
     private val onPoll: (IBinder) -> Unit,
     private val onDiagnostic: (String) -> Unit,
-    private val wakeContext: CoroutineContext = DispatcherProvider.io.limitedParallelism(1),
+    private val wakeContext: CoroutineContext = DispatcherProvider.io,
     private val binderLock: Any = Any(),
     private val onPowerSuspended: () -> Unit = {}
 ) {
@@ -138,7 +139,7 @@ internal class JancarMediaConnectionController(
             binder === service && connectionGeneration == token
         wakeProbe = scope.launch(wakeContext) {
             if (!synchronized(binderLock) { isCurrentWake() }) return@launch
-            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            val alive = service.pingBinderBounded()
             synchronized(binderLock) {
                 if (!isCurrentWake()) return@launch
                 if (!alive) rebind(targetContext, "wake_rebind")
@@ -161,6 +162,11 @@ internal class JancarMediaConnectionController(
         bound = false
         runCatching { appContext?.unbindService(connection) }
     }
+
+    fun <T> withCurrentBinder(service: IBinder, generation: Long, block: () -> T): T? =
+        synchronized(binderLock) {
+            if (!powerAwake || binder !== service || connectionGeneration != generation) null else block()
+        }
 
     fun generationFor(service: IBinder): Long? = synchronized(binderLock) {
         connectionGeneration.takeIf { powerAwake && binder === service }

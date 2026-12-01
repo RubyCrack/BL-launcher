@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
@@ -36,17 +37,25 @@ internal suspend fun captureOemLogcatFor(
             delay(durationMs)
         } finally {
             withContext(NonCancellable) {
-                val stopping = stopScope.async {
+                result = if (stopScope.isActive) {
+                    val stopping = stopScope.async {
+                        try {
+                            stop()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            OemCaptureResult.STOP_FAILED
+                        }
+                    }
+                    pendingStop = stopping
                     try {
-                        stop()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
+                        withTimeoutOrNull(2_000L) { stopping.await() } ?: OemCaptureResult.STOP_FAILED
+                    } catch (_: CancellationException) {
                         OemCaptureResult.STOP_FAILED
                     }
+                } else {
+                    runCatching { stop() }.getOrDefault(OemCaptureResult.STOP_FAILED)
                 }
-                pendingStop = stopping
-                result = withTimeoutOrNull(2_000L) { stopping.await() } ?: OemCaptureResult.STOP_FAILED
                 afterStop(result)
             }
         }

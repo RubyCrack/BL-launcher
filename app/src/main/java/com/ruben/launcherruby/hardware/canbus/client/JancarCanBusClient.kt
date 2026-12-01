@@ -175,6 +175,7 @@ object JancarCanBusClient {
 
             return runCatching {
                 var handled = true
+                var writeReply = true
                 if (code == CALLBACK_ALARM) {
                     val active = connectionController.activeConnection()
                     if (active != null && active.second == generation) {
@@ -204,11 +205,14 @@ object JancarCanBusClient {
                             CALLBACK_PROPERTY_LIST -> logUnsupportedCallback("PROPERTY_LIST", data)
                             CALLBACK_DIAGNOSE -> logUnsupportedCallback("DIAGNOSE", data)
                             CALLBACK_CAR_PROPERTIES -> logUnsupportedCallback("CAR_PROPERTIES", data)
-                            else -> handled = super.onTransact(code, data, reply, flags)
+                            else -> {
+                                writeReply = false
+                                handled = super.onTransact(code, data, reply, flags)
+                            }
                         }
                     }
                 }
-                reply?.writeNoException()
+                if (writeReply) reply?.writeNoException()
                 handled
             }.getOrElse { error ->
                 CanBusDiagnosticLogger.log("CALLBACK_ERROR code=$code error=${error.javaClass.simpleName}:${error.message}")
@@ -218,14 +222,13 @@ object JancarCanBusClient {
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private val connectionController = JancarCanBusConnectionController(
         scope = scope,
         resolveCanBusBinder = ::getCanService,
         onBinderReady = ::onBinderReady,
         onConnectionChanged = ::publishConnection,
         onDiagnostic = CanBusDiagnosticLogger::log,
-        wakeContext = DispatcherProvider.io.limitedParallelism(1),
+        wakeContext = DispatcherProvider.io,
         onBinderResumed = ::readInitialState
     )
 

@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -43,8 +44,7 @@ import kotlinx.coroutines.withContext
  */
 object JancarBluetoothClient {
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.oemBluetoothIpc)
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
+    private val wakeDispatcher = DispatcherProvider.io
 
     data class BtSnapshot(
         val callStatus: Int = UNKNOWN_INT,
@@ -124,6 +124,9 @@ object JancarBluetoothClient {
             if (code == INTERFACE_TRANSACTION) {
                 reply?.writeString(CALLBACK_DESCRIPTOR)
                 return true
+            }
+            if (code !in CB_ON_CONNECT_STATUS..CB_ON_POWER_STATUS) {
+                return super.onTransact(code, data, reply, flags)
             }
             return runCatching {
                 synchronized(snapshotLock) {
@@ -244,7 +247,7 @@ object JancarBluetoothClient {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             log("IBLUETOOTH_SERVICE_CONNECTED component=$name")
             synchronized(snapshotLock) {
-                if (!powerAwake) return
+                if (!bound || !powerAwake) return
                 registrationJob?.cancel()
                 registrationJob = null
                 deathRecipient?.let { recipient -> runCatching { serviceBinder?.unlinkToDeath(recipient, 0) } }
@@ -339,10 +342,15 @@ object JancarBluetoothClient {
             serviceBinder === service && callbackGeneration == generation
         wakeProbe = scope.launch(wakeDispatcher) {
             if (!synchronized(snapshotLock) { isCurrentWake() }) return@launch
-            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            val alive = service.pingBinderBounded()
             synchronized(snapshotLock) {
                 if (!isCurrentWake()) return@launch
-                if (!alive) rebind(context.applicationContext, "powerResumedRebind")
+                if (alive) {
+                    listenerReady = false
+                    registerCallback(service)
+                } else {
+                    rebind(context.applicationContext, "powerResumedRebind")
+                }
             }
         }
     }

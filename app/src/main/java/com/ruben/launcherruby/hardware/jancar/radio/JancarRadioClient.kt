@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
@@ -93,9 +94,8 @@ object JancarRadioClient {
         private fun Int.orDash(): String = if (this == UNKNOWN_INT) "--" else toString()
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.oemMediaIpc)
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.oemRadioIpc)
+    private val wakeDispatcher = DispatcherProvider.io
     private val _snapshot = MutableStateFlow(RadioSnapshot())
     val snapshot: StateFlow<RadioSnapshot> = _snapshot.asStateFlow()
     private val metadataStabilizer = RadioMetadataStabilizer(UNKNOWN_INT)
@@ -163,7 +163,7 @@ object JancarRadioClient {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_CONNECTED component=$name")
             synchronized(bindingLock) {
-                if (!powerAwake) return
+                if (!bound || !powerAwake) return
                 clearConnection("service_connected")
                 binder = service
                 val generation = connectionGeneration
@@ -251,7 +251,7 @@ object JancarRadioClient {
             binder === service && connectionGeneration == generation
         wakeProbe = scope.launch(wakeDispatcher) {
             if (!synchronized(bindingLock) { isCurrentWake() }) return@launch
-            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            val alive = service.pingBinderBounded()
             synchronized(bindingLock) {
                 if (!isCurrentWake()) return@launch
                 if (alive) {
@@ -296,20 +296,26 @@ object JancarRadioClient {
     /** Recupera la fuente FM que la Activity OEM apaga al destruirse. */
     suspend fun reopenForContinuity(packageName: String, frequency: Int): Boolean {
         val power = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value
-        if (!power.powerAwake) return false
-        return withContext(DispatcherProvider.oemMediaIpc) {
-            fun recoveryStillAllowed(): Boolean = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.let {
-                it.powerAwake && it.powerRevision == power.powerRevision &&
-                    !com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient.snapshot.value.isCallActive
+        if (!power.powerAwake || !powerAwake || packageName.isBlank()) return false
+        return withContext(DispatcherProvider.oemRadioIpc) {
+            val (currentBinder, generation) = synchronized(bindingLock) {
+                if (!powerAwake) return@withContext false
+                val owner = binder ?: return@withContext false
+                owner to connectionGeneration
             }
+            fun recoveryStillAllowed(): Boolean =
+                com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.let {
+                    it.powerAwake && it.powerRevision == power.powerRevision &&
+                        !com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient.snapshot.value.isCallActive
+                } && synchronized(bindingLock) {
+                    powerAwake && binder === currentBinder && connectionGeneration == generation
+                }
             if (!recoveryStillAllowed()) return@withContext false
-            val currentBinder = binder ?: return@withContext false
-            if (packageName.isBlank()) return@withContext false
             val opened = transactUnit(currentBinder, TRANSACTION_OPEN) { data ->
                 data.writeStrongBinder(continuityCallback)
                 data.writeString(packageName)
             }
-            if (!recoveryStillAllowed() || binder !== currentBinder) return@withContext false
+            if (!recoveryStillAllowed()) return@withContext false
             val frequencyRestored = if (opened && frequency != UNKNOWN_INT) {
                 transactUnit(currentBinder, TRANSACTION_SET_FREQ) { data -> data.writeInt(frequency) }
             } else {
@@ -346,7 +352,7 @@ object JancarRadioClient {
                 "IRADIO_SEEK direction=${if (forward) "next" else "previous"} " +
                     "freq=$frequency accepted=$accepted"
             )
-            if (accepted) readRadio() else onFailure()
+            if (accepted) readRadio() else withContext(DispatcherProvider.main) { onFailure() }
         }
         return true
     }

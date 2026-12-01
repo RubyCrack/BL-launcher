@@ -10,6 +10,7 @@ import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -136,7 +137,7 @@ internal class JancarCanBusConnectionController(
         fun isCurrentWake() = powerAwake && powerRevision == revision && binder === service && generation.isCurrent(token)
         wakeProbe = scope.launch(wakeContext) {
             if (!synchronized(binderLock) { isCurrentWake() }) return@launch
-            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            val alive = service.pingBinderBounded()
             val resumed = synchronized(binderLock) {
                 if (!isCurrentWake()) return@launch
                 if (alive) onConnectionChanged(true, "power_resumed") else rebind()

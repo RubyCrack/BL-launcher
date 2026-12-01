@@ -186,69 +186,75 @@ object JancarMediaSourceClient {
             if (code !in CALLBACK_FIRST_TRANSACTION..CALLBACK_LAST_TRANSACTION) {
                 return super.onTransact(code, data, reply, flags)
             }
-            return synchronized(metadataLock) {
-                if (!JancarMcuEventMonitor.state.value.powerAwake ||
-                    callbackGeneration != generation ||
-                    connectionController.generationFor(owner) != ownerGeneration) {
-                    reply?.writeNoException()
-                    return@synchronized true
-                }
-                runCatching {
-                    data.enforceInterface(MEDIA_CALLBACK_DESCRIPTOR)
-                    when (code) {
-                        CALLBACK_ON_MEDIA_CHANGE -> {
-                            val mediaType = data.readInt()
-                            val name = data.readString().orEmpty()
-                            val info = data.readString().orEmpty()
-                            val rawArtWidth = data.readInt()
-                            val rawArtHeight = data.readInt()
-                            val rawArtPixels = data.createByteArray()
-                            val artAccepted = rawArtPixels != null && rawArtPixels.size <= MAX_ART_BYTES
-                            val artWidth = if (artAccepted) rawArtWidth else 0
-                            val artHeight = if (artAccepted) rawArtHeight else 0
-                            val artPixels = if (artAccepted) rawArtPixels else null
-                            val index = data.readInt()
-                            val totalCount = data.readInt()
-                            val popup = data.readInt() != 0
-                            onMediaChange(
-                                MediaChangeEvent(
-                                    mediaType = mediaType,
-                                    name = name,
-                                    info = info,
-                                    artWidth = artWidth,
-                                    artHeight = artHeight,
-                                    artPixels = artPixels,
-                                    index = index,
-                                    totalCount = totalCount,
-                                    popup = popup
-                                )
-                            )
-                        }
-                        CALLBACK_ON_PLAY_STATE_CHANGE -> {
-                            val mediaType = data.readInt()
-                            val playState = data.readInt()
-                            val position = data.readInt()
-                            val duration = data.readInt()
-                            onPlayStateChange(mediaType, playState, position, duration)
-                        }
-                        CALLBACK_ON_MEDIA_ZONE_CHANGED -> {
-                            val mediaType = data.readInt()
-                            val zone = data.readInt()
-                            CanBusDiagnosticLogger.log("IMEDIA_CB_ZONE type=$mediaType zone=$zone")
-                        }
-                        CALLBACK_ON_SHOWN_TYPE_CHANGED -> {
-                            val mediaType = data.readInt()
-                            CanBusDiagnosticLogger.log("IMEDIA_CB_SHOWN type=$mediaType")
+            if (!JancarMcuEventMonitor.state.value.powerAwake ||
+                connectionController.generationFor(owner) != ownerGeneration) {
+                reply?.writeNoException()
+                return true
+            }
+            var diagLog: String? = null
+            runCatching {
+                data.enforceInterface(MEDIA_CALLBACK_DESCRIPTOR)
+                when (code) {
+                    CALLBACK_ON_MEDIA_CHANGE -> {
+                        val mediaType = data.readInt()
+                        val name = data.readString().orEmpty()
+                        val info = data.readString().orEmpty()
+                        val rawArtWidth = data.readInt()
+                        val rawArtHeight = data.readInt()
+                        val rawArtPixels = data.createByteArray()
+                        val artAccepted = rawArtWidth > 0 && rawArtHeight > 0 &&
+                            rawArtPixels != null && rawArtPixels.size in 1..MAX_ART_BYTES
+                        val event = MediaChangeEvent(
+                            mediaType = mediaType,
+                            name = name,
+                            info = info,
+                            artWidth = if (artAccepted) rawArtWidth else 0,
+                            artHeight = if (artAccepted) rawArtHeight else 0,
+                            artPixels = if (artAccepted) rawArtPixels else null,
+                            index = data.readInt(),
+                            totalCount = data.readInt(),
+                            popup = data.readInt() != 0
+                        )
+                        val applied = connectionController.withCurrentBinder(owner, ownerGeneration) {
+                            synchronized(metadataLock) { callbackGeneration == generation && onMediaChange(event) }
+                        } == true
+                        if (applied && CanBusDiagnosticLogger.state.value.active) {
+                            diagLog = "IMEDIA_CB_MEDIA type=${event.mediaType} name=${event.name.ifBlank { "--" }} " +
+                                "info=${event.info.ifBlank { "--" }} art=${event.artPixels?.size ?: 0}B " +
+                                "${event.artWidth}x${event.artHeight} idx=${event.index}/${event.totalCount} " +
+                                "popup=${event.popup}"
                         }
                     }
-                    reply?.writeNoException()
-                    true
-                }.getOrElse { error ->
-                    CanBusDiagnosticLogger.log("IMEDIA_CB_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
-                    reply?.writeNoException()
-                    true
+                    CALLBACK_ON_PLAY_STATE_CHANGE -> {
+                        val mediaType = data.readInt()
+                        val playState = data.readInt()
+                        val position = data.readInt()
+                        val duration = data.readInt()
+                        val applied = connectionController.withCurrentBinder(owner, ownerGeneration) {
+                            synchronized(metadataLock) { callbackGeneration == generation && onPlayStateChange(mediaType, playState, position, duration) }
+                        } == true
+                        if (applied && CanBusDiagnosticLogger.state.value.active) {
+                            diagLog = "IMEDIA_CB_STATE type=$mediaType state=${playStateName(playState)} pos=$position dur=$duration"
+                        }
+                    }
+                    CALLBACK_ON_MEDIA_ZONE_CHANGED -> {
+                        val mediaType = data.readInt()
+                        val zone = data.readInt()
+                        val current = synchronized(metadataLock) { callbackGeneration == generation }
+                        if (current) diagLog = "IMEDIA_CB_ZONE type=$mediaType zone=$zone"
+                    }
+                    CALLBACK_ON_SHOWN_TYPE_CHANGED -> {
+                        val mediaType = data.readInt()
+                        val current = synchronized(metadataLock) { callbackGeneration == generation }
+                        if (current) diagLog = "IMEDIA_CB_SHOWN type=$mediaType"
+                    }
                 }
+            }.onFailure { error ->
+                diagLog = "IMEDIA_CB_ERROR code=$code ${error.javaClass.simpleName}:${error.message}"
             }
+            diagLog?.let(CanBusDiagnosticLogger::log)
+            reply?.writeNoException()
+            return true
         }
     }
 
@@ -256,14 +262,15 @@ object JancarMediaSourceClient {
         scope = scope,
         onBinderReady = ::registerInfoCallback,
         onBinderLost = { event ->
-            callbackGeneration++
-            registeredCallback = null
-            clearMedia(event)
+            synchronized(metadataLock) {
+                callbackGeneration++
+                registeredCallback = null
+                clearMedia(event)
+            }
         },
         onPoll = ::readSource,
         onDiagnostic = CanBusDiagnosticLogger::log,
-        binderLock = metadataLock,
-        onPowerSuspended = { clearMedia("power_suspended") }
+        onPowerSuspended = { synchronized(metadataLock) { clearMedia("power_suspended") } }
     )
 
     private fun clearMedia(event: String) {
@@ -290,10 +297,8 @@ object JancarMediaSourceClient {
     private fun readSource(currentBinder: IBinder) {
         val power = JancarMcuEventMonitor.state.value
         if (!power.powerAwake) return
-        val (generation, readGeneration) = synchronized(metadataLock) {
-            val generation = connectionController.generationFor(currentBinder) ?: return
-            generation to ++sourceReadGeneration
-        }
+        val generation = connectionController.generationFor(currentBinder) ?: return
+        val readGeneration = synchronized(metadataLock) { ++sourceReadGeneration }
         val next = currentBinder.transactParcel(
             descriptor = MEDIA_DESCRIPTOR,
             code = TRANSACTION_GET_ACTIVE_MEDIA,
@@ -301,13 +306,12 @@ object JancarMediaSourceClient {
             onError = { error -> CanBusDiagnosticLogger.log("IMEDIA_READ_ERROR ${error.javaClass.simpleName}:${error.message}") },
             read = { it.readInt() }
         ) ?: return
-        val previous = synchronized(metadataLock) {
+        val previous = connectionController.withCurrentBinder(currentBinder, generation) { synchronized(metadataLock) {
             val currentPower = JancarMcuEventMonitor.state.value
             if (!currentPower.powerAwake || currentPower.powerRevision != power.powerRevision ||
-                connectionController.generationFor(currentBinder) != generation ||
-                sourceReadGeneration != readGeneration) return
+                sourceReadGeneration != readGeneration) return@synchronized null
             _source.value.also { publishSource(next, "poll", power.powerRevision) }
-        }
+        } } ?: return
         if (previous != next) {
             transactRegister(currentBinder, TRANSACTION_REQUEST_MEDIA_INFO_AND_STATE, generation) {}
         }
@@ -339,8 +343,8 @@ object JancarMediaSourceClient {
         else -> "UNKNOWN"
     }
 
-    private fun onMediaChange(event: MediaChangeEvent) {
-        if (_source.value != SOURCE_NONE && event.mediaType != _source.value) return
+    private fun onMediaChange(event: MediaChangeEvent): Boolean {
+        if (_source.value != SOURCE_NONE && event.mediaType != _source.value) return false
         _metadata.update { previous ->
             val base = previous.takeIf { it.mediaType == event.mediaType } ?: MediaMetadataSnapshot()
             val trackChanged = base.name != event.name || base.info != event.info || base.index != event.index
@@ -360,18 +364,11 @@ object JancarMediaSourceClient {
                 lastEvent = "media_change"
             )
         }
-        if (CanBusDiagnosticLogger.state.value.active) {
-            CanBusDiagnosticLogger.log(
-                "IMEDIA_CB_MEDIA type=${event.mediaType} name=${event.name.ifBlank { "--" }} " +
-                    "info=${event.info.ifBlank { "--" }} art=${event.artPixels?.size ?: 0}B " +
-                    "${event.artWidth}x${event.artHeight} idx=${event.index}/${event.totalCount} " +
-                    "popup=${event.popup}"
-            )
-        }
+        return true
     }
 
-    private fun onPlayStateChange(mediaType: Int, playState: Int, position: Int, duration: Int) {
-        if (_source.value != SOURCE_NONE && mediaType != _source.value) return
+    private fun onPlayStateChange(mediaType: Int, playState: Int, position: Int, duration: Int): Boolean {
+        if (_source.value != SOURCE_NONE && mediaType != _source.value) return false
         _metadata.update { previous ->
             val base = previous.takeIf { it.mediaType == mediaType } ?: MediaMetadataSnapshot()
             base.copy(
@@ -384,17 +381,13 @@ object JancarMediaSourceClient {
                 lastEvent = "play_state"
             )
         }
-        if (CanBusDiagnosticLogger.state.value.active) {
-            CanBusDiagnosticLogger.log(
-                "IMEDIA_CB_STATE type=$mediaType state=${playStateName(playState)} pos=$position dur=$duration"
-            )
-        }
+        return true
     }
 
     private fun registerInfoCallback(currentBinder: IBinder): Boolean {
-        val (ownerGeneration, generation, previous) = synchronized(metadataLock) {
-            val ownerGeneration = connectionController.generationFor(currentBinder) ?: return false
-            Triple(ownerGeneration, ++callbackGeneration, registeredCallback.also { registeredCallback = null })
+        val ownerGeneration = connectionController.generationFor(currentBinder) ?: return false
+        val (generation, previous) = synchronized(metadataLock) {
+            ++callbackGeneration to registeredCallback.also { registeredCallback = null }
         }
         val callback = createInfoCallback(currentBinder, generation, ownerGeneration)
         previous?.let { (binder, oldCallback) ->
@@ -404,16 +397,23 @@ object JancarMediaSourceClient {
             data.writeStrongBinder(callback)
         }
         CanBusDiagnosticLogger.log("IMEDIA_INFO_CALLBACK_REGISTER accepted=$registered")
-        val accepted = registered && synchronized(metadataLock) {
-            if (callbackGeneration != generation || connectionController.generationFor(currentBinder) != ownerGeneration) false
-            else { registeredCallback = currentBinder to callback; true }
-        }
+        val accepted = registered &&
+            connectionController.generationFor(currentBinder) == ownerGeneration &&
+            synchronized(metadataLock) {
+                if (callbackGeneration != generation) false
+                else { registeredCallback = currentBinder to callback; true }
+            }
         if (accepted) {
             // Pide al servicio que empuje YA la metadata/estado actuales, sin esperar a un cambio.
             val primed = transactRegister(currentBinder, TRANSACTION_REQUEST_MEDIA_INFO_AND_STATE, ownerGeneration) {}
             CanBusDiagnosticLogger.log("IMEDIA_REQUEST_INFO_STATE accepted=$primed")
-        } else if (registered) {
-            transactRegister(currentBinder, TRANSACTION_UNREGISTER_MEDIA_INFO_CALLBACK) { it.writeStrongBinder(callback) }
+        } else {
+            synchronized(metadataLock) {
+                if (registeredCallback?.second === callback) registeredCallback = null
+            }
+            if (registered) {
+                transactRegister(currentBinder, TRANSACTION_UNREGISTER_MEDIA_INFO_CALLBACK) { it.writeStrongBinder(callback) }
+            }
         }
         return accepted
     }

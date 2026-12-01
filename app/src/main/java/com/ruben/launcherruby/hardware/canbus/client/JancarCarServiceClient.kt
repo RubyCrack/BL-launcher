@@ -7,6 +7,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.JancarStatusDiagnostic
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asBatteryVoltageLogValue
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import android.content.ComponentName
 import android.content.Context
@@ -70,8 +71,7 @@ object JancarCarServiceClient {
     private class BinderDeadException : RuntimeException()
 
     private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.carServiceIpc)
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
+    private val wakeDispatcher = DispatcherProvider.io
     private val _state = MutableStateFlow(CarServiceState())
     val state: StateFlow<CarServiceState> = _state.asStateFlow()
     private val snapshotInFlight = AtomicBoolean(false)
@@ -169,8 +169,12 @@ object JancarCarServiceClient {
                 reconnect.cancelPending()
             }
             if (!installBinder(service)) {
-                publishConnection(false, "binder_link_failed")
-                scheduleReconnect("setup_error")
+                synchronized(bindingLock) {
+                    if (powerAwake) {
+                        publishConnection(false, "binder_link_failed")
+                        scheduleReconnect("setup_error")
+                    }
+                }
                 return
             }
             synchronized(bindingLock) {
@@ -189,23 +193,33 @@ object JancarCarServiceClient {
 
         override fun onServiceDisconnected(name: ComponentName) {
             CanBusDiagnosticLogger.log("ICAR_SERVICE_DISCONNECTED component=$name")
-            invalidateBinder()
-            publishConnection(false, "service_disconnected")
-            scheduleReconnect("service_disconnected")
+            synchronized(bindingLock) {
+                generation.invalidate()
+                invalidateBinderLocked()
+                publishConnection(false, "service_disconnected")
+                scheduleReconnect("service_disconnected")
+            }
         }
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("ICAR_BINDING_DIED component=$name")
-            invalidateBinder()
-            publishConnection(false, "binding_died")
-            scheduleReconnect("binding_died")
+            releaseDeadBinding("binding_died")
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("ICAR_NULL_BINDING component=$name")
-            invalidateBinder()
-            publishConnection(false, "null_binding")
-            scheduleReconnect("null_binding")
+            releaseDeadBinding("null_binding")
+        }
+
+        private fun releaseDeadBinding(event: String): Unit = synchronized(bindingLock) {
+            generation.invalidate()
+            invalidateBinderLocked()
+            if (bound) {
+                runCatching { appContext?.unbindService(this) }
+                bound = false
+            }
+            publishConnection(false, event)
+            scheduleReconnect(event)
         }
     }
 
@@ -312,7 +326,7 @@ object JancarCarServiceClient {
         fun isCurrentWake() = powerAwake && powerRevision == revision && binder === service && carCallback === callback
         wakeProbe = scope.launch(wakeDispatcher) {
             if (!synchronized(bindingLock) { isCurrentWake() }) return@launch
-            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            val alive = service.pingBinderBounded()
             synchronized(bindingLock) {
                 if (!isCurrentWake()) return@launch
                 if (alive) {
@@ -572,7 +586,7 @@ object JancarCarServiceClient {
         CanBusDiagnosticLogger.log("ICAR_CANBOX_INFO $info")
     }
 
-    private fun registerCarCallbacks(service: IBinder, callback: IBinder) {
+    private fun registerCarCallbacks(service: IBinder, callback: IBinder, attempt: Int = 0) {
         val revision = synchronized(bindingLock) {
             if (!powerAwake || binder !== service || carCallback !== callback || callbacksRegistered) return
             callbacksRegistered = true
@@ -597,19 +611,30 @@ object JancarCarServiceClient {
                     }
                 }
             }
-            CanBusDiagnosticLogger.log("ICAR_CALLBACKS_REGISTERED")
+            val complete = synchronized(bindingLock) { callbackRegistrationMask == 0b1111 }
+            if (complete) CanBusDiagnosticLogger.log("ICAR_CALLBACKS_REGISTERED")
         }.onFailure { error ->
             CanBusDiagnosticLogger.log(
                 "ICAR_CALLBACK_REGISTER_ERROR ${error.javaClass.simpleName}:${error.message}"
             )
         }
-        val resume = synchronized(bindingLock) {
-            if (binder !== service || carCallback !== callback) false else {
+        val (retryNow, retryDelayed) = synchronized(bindingLock) {
+            if (binder !== service || carCallback !== callback) {
+                false to false
+            } else {
                 callbacksRegistered = callbackRegistrationMask == 0b1111
-                powerAwake && powerRevision != revision && !callbacksRegistered
+                val incomplete = powerAwake && !callbacksRegistered
+                (incomplete && powerRevision != revision) to (incomplete && powerRevision == revision && attempt < 2)
             }
         }
-        if (resume) scope.launch { registerCarCallbacks(service, callback) }
+        if (retryNow) {
+            scope.launch { registerCarCallbacks(service, callback, attempt) }
+        } else if (retryDelayed) {
+            scope.launch {
+                delay(1_000L)
+                registerCarCallbacks(service, callback, attempt + 1)
+            }
+        }
     }
 
     private fun pushRealTime(id: Int, value: Float) {

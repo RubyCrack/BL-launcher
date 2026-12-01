@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
+import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import android.content.ComponentName
 import android.content.Context
@@ -56,9 +57,8 @@ object JancarExternCanClient {
         val lastSampleAtMs: Long = 0L
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.canBusIpc)
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val wakeDispatcher = DispatcherProvider.io.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.externCanIpc)
+    private val wakeDispatcher = DispatcherProvider.io
     private val _state = MutableStateFlow(ExternCanState())
     val state: StateFlow<ExternCanState> = _state.asStateFlow()
 
@@ -66,7 +66,7 @@ object JancarExternCanClient {
     @Volatile private var externBinder: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var appContext: Context? = null
-    private var powerAwake = true
+    @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
     private var wakeProbe: Job? = null
     private var callbackRegistered = false
@@ -89,6 +89,7 @@ object JancarExternCanClient {
             }
             return runCatching {
                 var handled = true
+                var writeReply = true
                 synchronized(bindingLock) {
                     if (!powerAwake || !generation.isCurrent(callbackGeneration) || externBinder == null) {
                         reply?.writeNoException()
@@ -109,10 +110,13 @@ object JancarExternCanClient {
                             data.enforceInterface(EXTERN_CALLBACK_DESCRIPTOR)
                             data.readString(); data.readString(); data.readInt()
                         }
-                        else -> handled = super.onTransact(code, data, reply, flags)
+                        else -> {
+                            writeReply = false
+                            handled = super.onTransact(code, data, reply, flags)
+                        }
                     }
                 }
-                reply?.writeNoException()
+                if (writeReply) reply?.writeNoException()
                 handled
             }.getOrElse { error ->
                 CanBusDiagnosticLogger.log("EXTERN_CALLBACK_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
@@ -160,12 +164,20 @@ object JancarExternCanClient {
 
         override fun onBindingDied(name: ComponentName) {
             CanBusDiagnosticLogger.log("EXTERN_BINDING_DIED component=$name")
-            disconnect("binding_died")
+            releaseDeadBinding("binding_died")
         }
 
         override fun onNullBinding(name: ComponentName) {
             CanBusDiagnosticLogger.log("EXTERN_NULL_BINDING component=$name")
-            disconnect("null_binding")
+            releaseDeadBinding("null_binding")
+        }
+
+        private fun releaseDeadBinding(event: String): Unit = synchronized(bindingLock) {
+            if (bound) {
+                runCatching { appContext?.unbindService(this) }
+                bound = false
+            }
+            disconnect(event)
         }
     }
 
@@ -204,7 +216,7 @@ object JancarExternCanClient {
         fun isCurrentWake() = powerAwake && powerRevision == revision && externBinder === service && callbackRegistered
         wakeProbe = scope.launch(wakeDispatcher) {
             if (!synchronized(bindingLock) { isCurrentWake() }) return@launch
-            val alive = runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+            val alive = service.pingBinderBounded()
             synchronized(bindingLock) {
                 if (!isCurrentWake()) return@launch
                 if (!alive) rebind()

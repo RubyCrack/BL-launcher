@@ -171,6 +171,23 @@ class OemLogcatCaptureTest {
         assertEquals(OemCaptureResult.STOPPED, capture(0L, { true }, { true }))
     }
 
+    @Test fun cancelledStopScopeStillRunsStopAndAfterStop() = runTest {
+        val stopScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
+        stopScope.cancel()
+        var stops = 0
+        var afterStops = 0
+        val result = captureOemLogcatFor(
+            stopScope = stopScope,
+            durationMs = 0L,
+            start = { true },
+            stop = { stops++; OemCaptureResult.STOPPED },
+            afterStop = { afterStops++; assertEquals(OemCaptureResult.STOPPED, it) }
+        )
+        assertEquals(OemCaptureResult.STOPPED, result)
+        assertEquals(1, stops)
+        assertEquals(1, afterStops)
+    }
+
     private suspend fun TestScope.capture(
         durationMs: Long,
         start: suspend () -> Boolean,
