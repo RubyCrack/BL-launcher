@@ -480,7 +480,17 @@ class CarTelemetryManager(
             power.powerAwake && native.rangePowerRevision == power.powerRevision &&
             CarTelemetryStateReducer.isFreshSample(native.lastRangeAtMs, nowMs, SOURCE_TIMEOUT_MS)
         ) NativeCanTelemetryReducer.rangeKm(native) else UNKNOWN_INT
-        return if (reduced.rangeKm == range) reduced else reduced.copy(rangeKm = range)
+        val lightMask = if ((source == SOURCE_AUTO || source == SOURCE_AUTOAI) && native.lastLightAtMs > 0L) {
+            if (native.connected && power.powerAwake && native.lastLightAtMs >= minimumSampleAtMs &&
+                CarTelemetryStateReducer.isFreshSample(native.lastLightAtMs, nowMs, SOURCE_TIMEOUT_MS)) {
+                NativeCanTelemetryReducer.lightMask(native, reduced.lightMask)
+            } else if (source == SOURCE_AUTOAI || !icar.connected || icar.lightMask == UNKNOWN_INT) {
+                UNKNOWN_INT
+            } else {
+                reduced.lightMask
+            }
+        } else reduced.lightMask
+        return reduced.copy(rangeKm = range, lightMask = lightMask)
     }
 
     fun desregistrar() {
@@ -528,7 +538,8 @@ class CarTelemetryManager(
                 acceptSpeed = speedAccepted,
                 acceptRpm = rpmAccepted,
                 acceptAmbient = nativeState.lastAmbientAtMs >= minimumSampleAtMs &&
-                    CarTelemetryStateReducer.isFreshSample(nativeState.lastAmbientAtMs, now, SOURCE_TIMEOUT_MS)
+                    CarTelemetryStateReducer.isFreshSample(nativeState.lastAmbientAtMs, now, SOURCE_TIMEOUT_MS),
+                acceptLights = false
             ) ?: return@updateState applyTelemetryTimeouts(old, now, nativeState)
             nativeCanRecoveryPolicy.observeUsefulData(nativeState.lastDashboardAtMs)
             lastCanEventMs = maxOf(lastCanEventMs, nativeState.lastDashboardAtMs)

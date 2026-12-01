@@ -136,6 +136,22 @@ class CanBroadcastTelemetryReducerTest {
         assertEquals(22.5f, sentinel.tempHvacConductor)
     }
 
+    @Test
+    fun booleanFieldsIgnoreSentinelsAndNonFiniteNumbers() {
+        val old = CarState(lucesEncendidas = 0, frenoActivo = 0, puertaAbierta = 0)
+        val reduced = CanBroadcastTelemetryReducer.reduceCarInfo(
+            old,
+            FakeExtras(
+                "light_near" to -1,
+                "brake" to Float.NaN,
+                "door" to Float.POSITIVE_INFINITY
+            )
+        )
+        assertEquals(0, reduced.lucesEncendidas)
+        assertEquals(0, reduced.frenoActivo)
+        assertEquals(0, reduced.puertaAbierta)
+    }
+
     private class FakeExtras(vararg values: Pair<String, Any?>) : CanTelemetryExtras {
         private val values = mapOf(*values)
 

@@ -113,7 +113,13 @@ internal object CanBroadcastTelemetryReducer {
 
     private fun Any?.toBooleanValue(): Boolean? = when (this) {
         is Boolean -> this
-        is Number -> toInt() != 0
+        is Number -> toDouble().takeIf { it.isFinite() }?.let {
+            when (it) {
+                0.0 -> false
+                1.0 -> true
+                else -> null
+            }
+        }
         is String -> when (trim().lowercase()) {
             "1", "true", "on", "yes" -> true
             "0", "false", "off", "no" -> false

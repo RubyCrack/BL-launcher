@@ -464,19 +464,18 @@ internal object DiagnosticLogStorage {
             DocumentsContract.Document.COLUMN_MIME_TYPE
         )
         return resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val mimeTypeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val idColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeTypeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            if (idColumn < 0 || nameColumn < 0 || mimeTypeColumn < 0) return@use null
             var match: Uri? = null
             while (match == null && cursor.moveToNext()) {
                 if (cursor.getString(nameColumn) == name) {
                     check(cursor.getString(mimeTypeColumn) != DocumentsContract.Document.MIME_TYPE_DIR) {
                         "El destino SAF ya existe como carpeta"
                     }
-                    match = DocumentsContract.buildDocumentUriUsingTree(
-                        treeUri,
-                        cursor.getString(idColumn)
-                    )
+                    val docId = cursor.getString(idColumn) ?: continue
+                    match = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                 }
             }
             match
@@ -506,16 +505,18 @@ internal object DiagnosticLogStorage {
         )
         val documents = mutableListOf<Triple<String, String, Long>>()
         resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val modifiedColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-            val mimeTypeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val idColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val modifiedColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val mimeTypeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            if (idColumn < 0 || nameColumn < 0 || modifiedColumn < 0 || mimeTypeColumn < 0) return@use
             while (cursor.moveToNext()) {
-                val name = cursor.getString(nameColumn)
+                val id = cursor.getString(idColumn) ?: continue
+                val name = cursor.getString(nameColumn) ?: continue
                 if (cursor.getString(mimeTypeColumn) != DocumentsContract.Document.MIME_TYPE_DIR &&
                     name.startsWith(prefix) && name.endsWith(".txt")
                 ) {
-                    documents += Triple(cursor.getString(idColumn), name, cursor.getLong(modifiedColumn))
+                    documents += Triple(id, name, cursor.getLong(modifiedColumn))
                 }
             }
         }
@@ -531,14 +532,12 @@ internal object DiagnosticLogStorage {
 
     private fun pruneCanTreeLogs(context: Context, treeUri: Uri, preserveId: String) {
         val documents = listTreeLogs(context, treeUri, "canbus_")
-        val idsByName = documents.associate { it.second to it.first }
         selectDiagnosticFilesToDelete(
-            files = documents.map { DiagnosticLogFile(it.second, it.third, it.first == preserveId) },
+            files = documents.map { DiagnosticLogFile(it.second, it.third, it.first == preserveId, it.first.toString()) },
             completedLimit = MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
         ).forEach { candidate ->
-            idsByName[candidate.name]?.takeUnless { it == preserveId }
-                ?.let { deleteTreeDocument(context, treeUri, it) }
+            candidate.id?.takeUnless { it == preserveId }?.let { deleteTreeDocument(context, treeUri, it) }
         }
     }
 
@@ -779,36 +778,38 @@ private object MediaStoreExporter {
             selectionArgs,
             "${MediaStore.Downloads.DATE_ADDED} DESC"
         )?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
-            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_ADDED)
+            val idColumn = cursor.getColumnIndex(MediaStore.Downloads._ID)
+            val nameColumn = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+            val dateColumn = cursor.getColumnIndex(MediaStore.Downloads.DATE_ADDED)
+            if (idColumn < 0 || nameColumn < 0 || dateColumn < 0) return@use
             while (cursor.moveToNext()) {
+                val name = cursor.getString(nameColumn) ?: continue
                 documents += Triple(
                     cursor.getLong(idColumn),
-                    cursor.getString(nameColumn),
+                    name,
                     cursor.getLong(dateColumn)
                 )
             }
         }
-        val idsByName = documents.associate { it.second to it.first }
         val canDeletes = selectDiagnosticFilesToDelete(
             files = documents.filter { it.second.startsWith("canbus_") }
-                .map { DiagnosticLogFile(it.second, it.third, it.first == preserveId) },
+                .map { DiagnosticLogFile(it.second, it.third, it.first == preserveId, it.first.toString()) },
             completedLimit = MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
         )
         val perfDeletes = documents.filter { it.second.startsWith("performance_") }
             .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
             .drop(MAX_PERFORMANCE_FILES)
-            .map { DiagnosticLogFile(it.second, it.third) }
+            .map { DiagnosticLogFile(it.second, it.third, id = it.first.toString()) }
         val auxiliaryDeletes = AUXILIARY_LOG_PREFIXES.flatMap { prefix ->
             documents.filter { it.second.startsWith(prefix) && it.second.endsWith(".txt") }
                 .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
                 .drop(MAX_LOG_FILES)
-                .map { DiagnosticLogFile(it.second, it.third) }
+                .map { DiagnosticLogFile(it.second, it.third, id = it.first.toString()) }
         }
         (canDeletes + perfDeletes + auxiliaryDeletes).forEach { candidate ->
-            idsByName[candidate.name]?.takeUnless { it == preserveId }?.let { id ->
+            val id = candidate.id?.toLongOrNull()
+            if (id != null && id != preserveId) {
                 val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
                     .buildUpon()
                     .appendPath(id.toString())

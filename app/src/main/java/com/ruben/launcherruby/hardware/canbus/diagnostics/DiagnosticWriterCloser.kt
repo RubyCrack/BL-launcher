@@ -14,7 +14,7 @@ internal object DiagnosticWriterCloser {
         runCatching { flush(writer) }
             .onFailure { error -> failure = error }
         runCatching { close(writer) }
-            .onFailure { error -> if (failure == null) failure = error }
+            .onFailure { error -> failure?.addSuppressed(error) ?: run { failure = error } }
         failure?.let(reportFailure)
         return failure == null
     }

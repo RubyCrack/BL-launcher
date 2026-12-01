@@ -35,6 +35,25 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CarTelemetryPowerTest {
+    @Test fun lightsUpdateWithoutDashboardAndExpireIndependently() = runTest {
+        Fixture(this).use { f ->
+            val native = nativeStateFlow()
+            val original = native.value
+            try {
+                f.manager.registrar(); runCurrent()
+                val lights = NativeCanState(connected = true, leftTurn = 1, rightTurn = 0,
+                    hazard = 0, lastLightAtMs = 10_000L)
+                native.value = lights
+                f.manager.onNativeCanState(lights)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(CarTelemetryManager.LIGHT_MASK_LEFT, f.manager.state.value.lightMask)
+                advanceTimeBy(20_000); runCurrent()
+                f.manager.onWatchdogTick(10_000L + testScheduler.currentTime)
+                advanceTimeBy(40); runCurrent()
+                assertEquals(CarTelemetryManager.UNKNOWN_INT, f.manager.state.value.lightMask)
+            } finally { native.value = original }
+        }
+    }
     @Test fun delayedNativeCallbackFromBeforeSleepCannotReenterTheNewSession() = runTest {
         Fixture(this).use { f ->
             f.manager.registrar(); runCurrent()

@@ -45,7 +45,6 @@ internal object InstantConsumptionPolicy {
             !canEnabled -> ConsumptionAvailability.DISABLED
             !can.connected -> ConsumptionAvailability.DISCONNECTED
             can.fuelUnit != LITERS_PER_100_KM -> ConsumptionAvailability.UNKNOWN_UNIT
-            can.instantFuelSample > 6553.4f -> ConsumptionAvailability.INVALID_SAMPLE
             else -> sampleStatus(can.instantFuelSample, can.lastFuelSampleAtMs, nowMs)
         }
         val reading = if (canStatus == ConsumptionAvailability.AVAILABLE)
@@ -57,7 +56,7 @@ internal object InstantConsumptionPolicy {
     private fun sampleStatus(value: Float, atMs: Long, nowMs: Long): ConsumptionAvailability = when {
         atMs == 0L -> ConsumptionAvailability.NO_SAMPLE
         atMs < 0L || atMs > nowMs -> ConsumptionAvailability.INVALID_TIMESTAMP
-        !value.isFinite() || value < 0f -> ConsumptionAvailability.INVALID_SAMPLE
+        !value.isFinite() || value < 0f || value > 6553.4f -> ConsumptionAvailability.INVALID_SAMPLE
         nowMs - atMs > 5_000L -> ConsumptionAvailability.STALE
         else -> ConsumptionAvailability.AVAILABLE
     }

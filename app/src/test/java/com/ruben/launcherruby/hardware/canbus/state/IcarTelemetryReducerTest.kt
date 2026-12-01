@@ -89,4 +89,16 @@ class IcarTelemetryReducerTest {
         )!!
         assertEquals(-21, negativeHalfF.state.temperaturaExterior)
     }
+
+    @Test
+    fun rejectedDriveSamplesDoNotRefreshCanHealthWithoutBodyData() {
+        assertNull(
+            IcarTelemetryReducer.reduce(
+                CarState(canTimedOut = true),
+                CarServiceState(rpm = 1_500, speed = 50, batteryVoltage = Float.NaN),
+                acceptSpeed = false,
+                acceptRpm = false
+            )
+        )
+    }
 }

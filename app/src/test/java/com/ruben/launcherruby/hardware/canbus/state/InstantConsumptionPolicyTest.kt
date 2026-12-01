@@ -102,4 +102,10 @@ class InstantConsumptionPolicyTest {
         assertEquals(6f, resolve(native = can(6f), nowMs = 15_000L)
             .reading!!.litersPer100Km, 0f)
     }
+
+    @Test fun sentinelWithoutTimestampReportsNoSampleInsteadOfInvalidSample() {
+        val result = resolve(native = can(6553.5f, at = 0L))
+        assertNull(result.reading)
+        assertEquals(ConsumptionAvailability.NO_SAMPLE, result.canStatus)
+    }
 }

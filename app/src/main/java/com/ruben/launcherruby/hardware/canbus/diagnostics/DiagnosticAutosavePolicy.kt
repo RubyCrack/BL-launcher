@@ -16,7 +16,8 @@ internal data class DiagnosticSessionDisposition(
 internal data class DiagnosticLogFile(
     val name: String,
     val modifiedAt: Long,
-    val protectFromPruning: Boolean = false
+    val protectFromPruning: Boolean = false,
+    val id: String? = null
 )
 
 internal enum class DiagnosticExportDestination {

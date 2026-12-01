@@ -15,20 +15,25 @@ internal object NativeCanTelemetryReducer {
         sample: NativeCanState,
         acceptSpeed: Boolean = sample.speed >= 0,
         acceptRpm: Boolean = sample.rpm >= 0,
-        acceptAmbient: Boolean = true
+        acceptAmbient: Boolean = true,
+        acceptLights: Boolean = true
     ): Result? {
+        val ambient = sample.ambientTemp.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
         val hasDriveData = sample.rpm != CarTelemetryManager.UNKNOWN_INT ||
             sample.speed != CarTelemetryManager.UNKNOWN_INT
+        val hasLights = sample.leftTurn != CarTelemetryManager.UNKNOWN_INT ||
+            sample.rightTurn != CarTelemetryManager.UNKNOWN_INT ||
+            sample.hazard != CarTelemetryManager.UNKNOWN_INT
         val hasAnyData = hasDriveData ||
             sample.rangeKm in 0..MAX_RANGE_KM ||
-            sample.ambientTemp != CarTelemetryManager.UNKNOWN_INT ||
-            sample.coolantTemp != CarTelemetryManager.UNKNOWN_INT
+            ambient != null ||
+            sample.coolantTemp != CarTelemetryManager.UNKNOWN_INT ||
+            hasLights
         if (!hasAnyData) return null
 
         val coolantTemp = sample.coolantTemp
             .takeIf { it != CarTelemetryManager.UNKNOWN_INT }
             ?: state.coolantTemp
-        val ambient = sample.ambientTemp.takeIf { it in EXTERIOR_TEMP_MIN_C..EXTERIOR_TEMP_MAX_C }
         val exterior = when {
             acceptAmbient && ambient != null -> ambient
             !acceptAmbient && state.nativeAmbientAtMs > 0L -> CarTelemetryManager.UNKNOWN_INT
@@ -43,7 +48,7 @@ internal object NativeCanTelemetryReducer {
                     sample.lastAmbientAtMs else state.nativeAmbientAtMs,
                 // AutoAI reports indicators here, not dipped-beam headlights.
                 lucesEncendidas = state.lucesEncendidas,
-                lightMask = buildLightMask(sample, state.lightMask),
+                lightMask = if (acceptLights) lightMask(sample, state.lightMask) else state.lightMask,
                 coolantTemp = coolantTemp,
                 canTimedOut = false,
                 everReceivedCan = true
@@ -54,7 +59,7 @@ internal object NativeCanTelemetryReducer {
     fun rangeKm(sample: NativeCanState): Int =
         sample.rangeKm.takeIf { it in 0..MAX_RANGE_KM } ?: CarTelemetryManager.UNKNOWN_INT
 
-    private fun buildLightMask(sample: NativeCanState, fallback: Int): Int {
+    fun lightMask(sample: NativeCanState, fallback: Int): Int {
         if (
             sample.leftTurn == CarTelemetryManager.UNKNOWN_INT &&
             sample.rightTurn == CarTelemetryManager.UNKNOWN_INT &&

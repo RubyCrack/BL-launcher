@@ -81,6 +81,7 @@ object CanBusDiagnosticLogger {
     val isAcceptingEvents: Boolean get() = sessionAdmission.isAccepting
     val activeSessionToken: Long get() = sessionAdmission.activeToken
 
+    @Volatile
     private var appContext: Context? = null
     private var sessionContext: Context? = null
     private var currentFile: File? = null

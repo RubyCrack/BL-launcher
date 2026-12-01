@@ -43,7 +43,7 @@ internal class DashboardSignalGapTracker(
         if (!firstCallback && activeGapOrigin == null &&
             elapsedSince(callbackElapsedMs, previousCallback) < gapThresholdMs
         ) {
-            lastCallbackElapsedMs = callbackElapsedMs
+            lastCallbackElapsedMs = maxOf(lastCallbackElapsedMs, callbackElapsedMs)
             return emptyList()
         }
 
@@ -69,7 +69,7 @@ internal class DashboardSignalGapTracker(
                 "timeToFirstCallbackMs=${elapsedSince(callbackElapsedMs, sessionStart)} " +
                 "deviceUptimeMs=$callbackElapsedMs"
         }
-        lastCallbackElapsedMs = callbackElapsedMs
+        lastCallbackElapsedMs = maxOf(lastCallbackElapsedMs, callbackElapsedMs)
         return events
     }
 

@@ -17,8 +17,8 @@ internal object IcarTelemetryReducer {
         acceptSpeed: Boolean = sample.speed >= 0,
         acceptRpm: Boolean = sample.rpm >= 0
     ): Result? {
-        val hasDriveData = sample.rpm != CarTelemetryManager.UNKNOWN_INT ||
-            sample.speed != CarTelemetryManager.UNKNOWN_INT
+        val hasDriveData = (acceptRpm && sample.rpm != CarTelemetryManager.UNKNOWN_INT) ||
+            (acceptSpeed && sample.speed != CarTelemetryManager.UNKNOWN_INT)
         val outsideTemp = decodeOutsideTempC(sample.outsideTempRaw)
         val hasCanBodyData = sample.doorMask != CarTelemetryManager.UNKNOWN_INT ||
             sample.lightMask != CarTelemetryManager.UNKNOWN_INT ||

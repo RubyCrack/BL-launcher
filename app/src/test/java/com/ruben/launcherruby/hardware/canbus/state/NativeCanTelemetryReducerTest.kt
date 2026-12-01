@@ -83,4 +83,20 @@ class NativeCanTelemetryReducerTest {
         assertEquals(7, result.state.lightMask)
     }
 
+    @Test
+    fun turnSignalOnlyUpdatesLightMaskAndOutOfRangeAmbientAloneIsIgnored() {
+        val signalResult = NativeCanTelemetryReducer.reduce(
+            CarState(lightMask = 0),
+            NativeCanState(connected = true, leftTurn = 1, rightTurn = 0, hazard = 0)
+        )!!
+        assertEquals(CarTelemetryManager.LIGHT_MASK_LEFT, signalResult.state.lightMask)
+
+        assertNull(
+            NativeCanTelemetryReducer.reduce(
+                CarState(),
+                NativeCanState(connected = true, ambientTemp = -80)
+            )
+        )
+    }
+
 }
