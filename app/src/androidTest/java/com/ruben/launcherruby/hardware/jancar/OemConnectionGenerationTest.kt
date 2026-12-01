@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
@@ -102,9 +103,9 @@ class OemConnectionGenerationTest {
         }
         assertEquals(2, recipients.size)
         old.binderDied()
-        assertSame("An old death recipient must not clear the new connection", service, f.field("binder")!!.get(client))
+        assertSame("An old death recipient must not clear the new connection", service, f.currentBinder())
         recipients.last().binderDied()
-        assertNull(f.field("binder")!!.get(client))
+        assertNull(f.currentBinder())
     }
 
     @Test fun losingTheSystemConnectionClearsItsRememberedPackage() = Fixture(JancarSystemClient).use { f ->
@@ -141,10 +142,17 @@ class OemConnectionGenerationTest {
 
     private inner class Fixture(val client: Any) : AutoCloseable {
         fun field(name: String) = runCatching { client.javaClass.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-        private val binder = field("binder")!!
+        private val isRadio = client === JancarRadioClient
+        private val usesBinderSession = isRadio || client === JancarSystemClient
+        private val binderSession = if (usesBinderSession) {
+            field("binderSession")!!.get(client) as BinderSession
+        } else null
+        private val binder = if (usesBinderSession) null else field("binder")!!
         private val reconnect = field("reconnect")!!.get(client) as ServiceReconnectController
         private val saved = listOf("binder", "bound", "appContext", "deathRecipient", "pollJob", "seekFeedbackJob",
-            "initialReadCompleted", "connectionGeneration").mapNotNull(::field).associateWith { it.get(client) }
+            "initialReadCompleted", "connectionGeneration")
+            .filterNot { usesBinderSession && it in setOf("binder", "deathRecipient", "connectionGeneration") }
+            .mapNotNull(::field).associateWith { it.get(client) }
         @Suppress("UNCHECKED_CAST")
         private val state = (field("_snapshot") ?: field("_memoryAppPackage"))!!.get(client) as MutableStateFlow<Any?>
         private val previous = state.value
@@ -154,15 +162,17 @@ class OemConnectionGenerationTest {
         private val previousSource = source.value
         val connection = field("connection")!!.get(client) as ServiceConnection
         init {
-            assumeTrue("Never replace a real OEM connection", binder.get(client) == null && field("bound")!!.getBoolean(client).not())
+            assumeTrue("Never replace a real OEM connection", currentBinder() == null && field("bound")!!.getBoolean(client).not())
             main { reconnect.connected(); source.value = -1 }
         }
+        fun currentBinder(): IBinder? = binderSession?.binder ?: binder?.get(client) as IBinder?
         fun children() = (field("scope")!!.get(client) as CoroutineScope).coroutineContext[Job]!!.children.toList()
         override fun close() {
             val jobs = children()
             main { reconnect.connected(); jobs.forEach(Job::cancel) }
             join(jobs)
             main {
+                binderSession?.invalidate()
                 saved.forEach { (field, value) -> field.set(client, value) }
                 state.value = previous
                 source.value = previousSource

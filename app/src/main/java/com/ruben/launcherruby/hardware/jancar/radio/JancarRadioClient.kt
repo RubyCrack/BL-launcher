@@ -14,6 +14,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
 import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CoroutineScope
@@ -102,11 +103,12 @@ object JancarRadioClient {
     private val seekTracker = RadioSeekTracker(SEEK_TIMEOUT_MS, UNKNOWN_INT)
 
     @Volatile private var bound = false
-    @Volatile private var binder: IBinder? = null
     @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
     private val bindingLock = Any()
-    private var connectionGeneration = 0L
+    private val binderSession = BinderSession(bindingLock)
+    private val binder: IBinder? get() = binderSession.binder
+    private val connectionGeneration: Long get() = binderSession.generation
     internal val isStartupReady: Boolean get() = synchronized(bindingLock) {
         binder != null && _snapshot.value.lastSampleAtMs > 0L
     }
@@ -157,28 +159,19 @@ object JancarRadioClient {
         }
     }
 
-    private var deathRecipient: IBinder.DeathRecipient? = null
-
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_CONNECTED component=$name")
             synchronized(bindingLock) {
                 if (!bound || !powerAwake) return
                 clearConnection("service_connected")
-                binder = service
                 val generation = connectionGeneration
-                val recipient = IBinder.DeathRecipient {
-                    synchronized(bindingLock) {
-                        if (connectionGeneration != generation || binder !== service) return@DeathRecipient
-                        CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
-                        clearConnection("binder_died")
+                val identity = binderSession.attach(service) { onBinderDied() }
+                if (identity == null) {
+                    if (connectionGeneration == generation) {
+                        clearConnection("link_death_failed")
                         reconnect.schedule()
                     }
-                }
-                deathRecipient = recipient
-                if (runCatching { service.linkToDeath(recipient, 0) }.isFailure) {
-                    clearConnection("link_death_failed")
-                    reconnect.schedule()
                     return
                 }
                 reconnect.connected()
@@ -311,13 +304,13 @@ object JancarRadioClient {
                     powerAwake && binder === currentBinder && connectionGeneration == generation
                 }
             if (!recoveryStillAllowed()) return@withContext false
-            val opened = transactUnit(currentBinder, TRANSACTION_OPEN) { data ->
+            val opened = transactUnit(currentBinder, generation, TRANSACTION_OPEN) { data ->
                 data.writeStrongBinder(continuityCallback)
                 data.writeString(packageName)
             }
             if (!recoveryStillAllowed()) return@withContext false
             val frequencyRestored = if (opened && frequency != UNKNOWN_INT) {
-                transactUnit(currentBinder, TRANSACTION_SET_FREQ) { data -> data.writeInt(frequency) }
+                transactUnit(currentBinder, generation, TRANSACTION_SET_FREQ) { data -> data.writeInt(frequency) }
             } else {
                 opened
             }
@@ -347,7 +340,7 @@ object JancarRadioClient {
             }
             if (!stillCurrent) return@launch
             val code = if (forward) TRANSACTION_SCAN_UP else TRANSACTION_SCAN_DOWN
-            val accepted = transactUnit(currentBinder, code) { data -> data.writeInt(frequency) }
+            val accepted = transactUnit(currentBinder, generation, code) { data -> data.writeInt(frequency) }
             CanBusDiagnosticLogger.log(
                 "IRADIO_SEEK direction=${if (forward) "next" else "previous"} " +
                     "freq=$frequency accepted=$accepted"
@@ -400,15 +393,15 @@ object JancarRadioClient {
                 binder === currentBinder && connectionGeneration == generation
         }
         if (!isCurrent()) return
-        val freq = readInt(currentBinder, TRANSACTION_GET_FREQ)
+        val freq = readInt(currentBinder, generation, TRANSACTION_GET_FREQ)
         if (!isCurrent()) return
-        val band = readInt(currentBinder, TRANSACTION_GET_BAND)
+        val band = readInt(currentBinder, generation, TRANSACTION_GET_BAND)
         if (!isCurrent()) return
-        val stereo = readBoolean(currentBinder, TRANSACTION_IS_STEREO)
+        val stereo = readBoolean(currentBinder, generation, TRANSACTION_IS_STEREO)
         if (!isCurrent()) return
         // getPSText(int freq): el nombre RDS depende de la frecuencia actual.
         val stationRead = if (freq != UNKNOWN_INT) {
-            readStringWithIntArg(currentBinder, TRANSACTION_GET_PS_TEXT, freq).orEmpty().trim()
+            readStringWithIntArg(currentBinder, generation, TRANSACTION_GET_PS_TEXT, freq).orEmpty().trim()
         } else {
             ""
         }
@@ -443,13 +436,16 @@ object JancarRadioClient {
         _snapshot.value = snapshot
     }
 
-    private fun clearConnection(event: String): Unit = synchronized(bindingLock) {
-        connectionGeneration++
-        deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
-        binder = null
-        deathRecipient = null
+    private fun clearConnection(event: String, invalidateSession: Boolean = true): Unit = synchronized(bindingLock) {
+        if (invalidateSession) binderSession.invalidate()
         resetTransientState()
         publish(RadioSnapshot(lastEvent = event))
+    }
+
+    private fun onBinderDied() = synchronized(bindingLock) {
+        CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
+        clearConnection("binder_died", invalidateSession = false)
+        reconnect.schedule()
     }
 
     private fun resetTransientState() {
@@ -461,24 +457,25 @@ object JancarRadioClient {
         seekTracker.reset()
     }
 
-    private fun readInt(binder: IBinder, code: Int): Int =
-        transact(binder, code) { reply -> reply.readInt() } ?: UNKNOWN_INT
+    private fun readInt(binder: IBinder, generation: Long, code: Int): Int =
+        transact(binder, generation, code) { reply -> reply.readInt() } ?: UNKNOWN_INT
 
-    private fun readBoolean(binder: IBinder, code: Int): Boolean? =
-        transact(binder, code) { reply -> reply.readInt() != 0 }
+    private fun readBoolean(binder: IBinder, generation: Long, code: Int): Boolean? =
+        transact(binder, generation, code) { reply -> reply.readInt() != 0 }
 
-    private fun readStringWithIntArg(binder: IBinder, code: Int, arg: Int): String? =
-        transact(binder, code, writeArgs = { data -> data.writeInt(arg) }) { reply -> reply.readString() }
+    private fun readStringWithIntArg(binder: IBinder, generation: Long, code: Int, arg: Int): String? =
+        transact(binder, generation, code, writeArgs = { data -> data.writeInt(arg) }) { reply -> reply.readString() }
 
     private inline fun <T> transact(
         binder: IBinder,
+        generation: Long,
         code: Int,
         noinline writeArgs: (Parcel) -> Unit = {},
         crossinline readReply: (Parcel) -> T
     ): T? = binder.transactParcel(
         descriptor = RADIO_DESCRIPTOR,
         code = code,
-        onDeadObject = { handleDeadBinder(binder) },
+        onDeadObject = { handleDeadBinder(binder, generation) },
         onError = { error -> CanBusDiagnosticLogger.log("IRADIO_READ_ERROR code=$code ${error.javaClass.simpleName}:${error.message}") },
         write = writeArgs,
         read = readReply
@@ -486,12 +483,13 @@ object JancarRadioClient {
 
     private fun transactUnit(
         currentBinder: IBinder,
+        generation: Long,
         code: Int,
         writeArgs: (Parcel) -> Unit = {}
     ): Boolean = currentBinder.transactParcel(
         descriptor = RADIO_DESCRIPTOR,
         code = code,
-        onDeadObject = { handleDeadBinder(currentBinder) },
+        onDeadObject = { handleDeadBinder(currentBinder, generation) },
         onError = { error ->
             CanBusDiagnosticLogger.log("IRADIO_CONTROL_ERROR code=$code ${error.javaClass.simpleName}:${error.message}")
         },
@@ -499,8 +497,8 @@ object JancarRadioClient {
         read = { true }
     ) == true
 
-    private fun handleDeadBinder(deadBinder: IBinder) = synchronized(bindingLock) {
-        if (binder !== deadBinder) return@synchronized
+    private fun handleDeadBinder(deadBinder: IBinder, generation: Long) = synchronized(bindingLock) {
+        if (!binderSession.isCurrent(deadBinder, generation)) return@synchronized
         clearConnection("dead_object")
         reconnect.schedule()
     }

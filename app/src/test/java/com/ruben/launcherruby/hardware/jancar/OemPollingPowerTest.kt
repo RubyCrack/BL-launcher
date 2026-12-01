@@ -72,7 +72,9 @@ class OemPollingPowerTest {
         val scopeBase = unsafe.staticFieldBase(scopeField)
         val scopeOffset = unsafe.staticFieldOffset(scopeField)
         val oldScope = scopeField.get(null)
-        val oldBinder = field(client, "binder").get(null)
+        val binderSession = field(client, "binderSession").get(null)!!
+        val binderValueField = field(binderSession, "binderValue")
+        val oldBinder = binderValueField.get(binderSession)
         @Suppress("UNCHECKED_CAST")
         val snapshot = field(client, "_snapshot").get(null) as MutableStateFlow<JancarRadioClient.RadioSnapshot>
         val oldSnapshot = snapshot.value
@@ -106,7 +108,7 @@ class OemPollingPowerTest {
             power.value = McuState()
             source.value = 1
             unsafe.putObject(scopeBase, scopeOffset, backgroundScope)
-            field(client, "binder").set(null, tuner)
+            binderValueField.set(binderSession, tuner)
             client.javaClass.getDeclaredMethod("startPolling").apply { isAccessible = true }.invoke(client)
             runCurrent()
             assertEquals(1, reads)
@@ -144,7 +146,7 @@ class OemPollingPowerTest {
         } finally {
             (field(client, "pollJob").get(null) as? Job)?.cancel()
             field(client, "pollJob").set(null, null)
-            field(client, "binder").set(null, oldBinder)
+            binderValueField.set(binderSession, oldBinder)
             snapshot.value = oldSnapshot
             unsafe.putObject(scopeBase, scopeOffset, oldScope)
             source.value = savedSource

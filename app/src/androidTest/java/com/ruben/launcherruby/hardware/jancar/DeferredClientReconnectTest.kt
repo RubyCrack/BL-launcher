@@ -13,6 +13,7 @@ import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaConnectionController
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
@@ -76,9 +77,9 @@ class DeferredClientReconnectTest {
         data class Client(val instance: Any, val type: String, val binderField: String,
             val start: (Context) -> Unit, val ready: () -> Boolean)
         val clients = listOf(
-            Client(JancarRadioClient, "radio", "binder", JancarRadioClient::start, { JancarRadioClient.isStartupReady }),
+            Client(JancarRadioClient, "radio", "binderSession", JancarRadioClient::start, { JancarRadioClient.isStartupReady }),
             Client(JancarBluetoothClient, "bluetooth", "serviceBinder", JancarBluetoothClient::start, { JancarBluetoothClient.isStartupReady }),
-            Client(JancarSystemClient, "system", "binder", JancarSystemClient::start, { JancarSystemClient.isStartupReady })
+            Client(JancarSystemClient, "system", "binderSession", JancarSystemClient::start, { JancarSystemClient.isStartupReady })
         )
         for (client in clients) {
             val clazz = client.instance.javaClass
@@ -90,6 +91,9 @@ class DeferredClientReconnectTest {
             val snapshot = runCatching { field("_snapshot").get(client.instance) as MutableStateFlow<Any> }.getOrNull()
             val originalSnapshot = snapshot?.value
             val reconnect = field("reconnect").get(client.instance) as ServiceReconnectController
+            val binderSession = if (client.instance === JancarRadioClient || client.instance === JancarSystemClient) {
+                field("binderSession").get(client.instance) as BinderSession
+            } else null
             val context = FakeServiceContext(client.type)
             try {
                 main { reconnect.connected(); client.start(context) }
@@ -100,6 +104,7 @@ class DeferredClientReconnectTest {
                 main {
                     reconnect.connected()
                     runCatching { (field("pollJob").get(client.instance) as? Job)?.cancel() }
+                    binderSession?.invalidate()
                     saved.forEach { (field, value) -> field.set(client.instance, value) }
                     if (originalSnapshot != null) snapshot?.value = originalSnapshot
                 }

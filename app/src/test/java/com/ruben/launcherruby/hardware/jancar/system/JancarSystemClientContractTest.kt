@@ -14,10 +14,10 @@ class JancarSystemClientContractTest {
         val connected = source.substringAfter("override fun onServiceConnected")
             .substringBefore("override fun onServiceDisconnected")
 
-        val binderIndex = connected.indexOf("binder = service")
+        val sessionIndex = connected.indexOf("binderSession.attach(service)")
         val captureIndex = connected.indexOf("captureMemoryAppPackage {")
-        assertTrue(binderIndex >= 0)
-        assertTrue(captureIndex > binderIndex)
+        assertTrue(sessionIndex >= 0)
+        assertTrue(captureIndex > sessionIndex)
     }
 
 }

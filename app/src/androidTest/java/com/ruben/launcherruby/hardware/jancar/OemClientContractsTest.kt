@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import java.util.concurrent.CountDownLatch
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,9 +113,9 @@ class OemClientContractsTest {
 
     @Test fun radioOnlyPollsActiveSourceButKeepsExplicitInactiveCaptures() {
         val client = JancarRadioClient
-        val binderField = field(client, "binder")
+        val binderSession = field(client, "binderSession").get(client) as BinderSession
         val jobField = field(client, "pollJob")
-        val originalBinder = binderField.get(client)
+        assumeTrue("Do not replace a live radio Binder", binderSession.binder == null)
         @Suppress("UNCHECKED_CAST")
         val source = field(JancarMediaSourceClient, "_source").get(JancarMediaSourceClient) as MutableStateFlow<Int>
         val originalSource = source.value
@@ -121,10 +123,15 @@ class OemClientContractsTest {
         val snapshot = field(client, "_snapshot").get(client) as MutableStateFlow<JancarRadioClient.RadioSnapshot>
         val originalSnapshot = snapshot.value
         val tuner = RadioBinder()
+        val tunerBinder = object : IBinder by tuner {
+            override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) = Unit
+            override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int) = true
+        }
         assertNull(jobField.get(client))
         try {
             source.value = -1
-            binderField.set(client, tuner)
+            binderSession.invalidate()
+            assertNotNull(binderSession.attach(tunerBinder) {})
             client.javaClass.getDeclaredMethod("startPolling").apply { isAccessible = true }.invoke(client)
             await { tuner.reads.get() >= 1 }
             SystemClock.sleep(1_250L)
@@ -144,7 +151,7 @@ class OemClientContractsTest {
         } finally {
             runBlocking { (jobField.get(client) as? Job)?.cancelAndJoin() }
             jobField.set(client, null)
-            binderField.set(client, originalBinder)
+            binderSession.invalidate()
             source.value = originalSource
             snapshot.value = originalSnapshot
         }

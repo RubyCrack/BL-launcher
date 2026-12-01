@@ -3,15 +3,12 @@ package com.ruben.launcherruby.hardware.jancar.connection
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.Parcel
-import com.ruben.launcherruby.core.events.DispatcherProvider
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.resume
 
 private val pingLock = Any()
@@ -22,11 +19,6 @@ private val pingExecutor = ThreadPoolExecutor(6, 6, 30, TimeUnit.SECONDS, ArrayB
 
 /** Bounded ping so a stalled OEM daemon cannot wedge wake recovery indefinitely. */
 internal suspend fun IBinder.pingBinderBounded(timeoutMs: Long = 1_500L): Boolean {
-    if (currentCoroutineContext()[ContinuationInterceptor] !== DispatcherProvider.io) {
-        return withTimeoutOrNull(timeoutMs) {
-            runCatching { isBinderAlive && pingBinder() }.getOrDefault(false)
-        } == true
-    }
     val binder = this
     return withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine { continuation ->
@@ -34,14 +26,20 @@ internal suspend fun IBinder.pingBinderBounded(timeoutMs: Long = 1_500L): Boolea
                 continuation.resume(false)
                 return@suspendCancellableCoroutine
             }
+            val ping = Runnable {
+                val alive = try {
+                    runCatching { isBinderAlive && pingBinder() }.getOrDefault(false)
+                } finally {
+                    synchronized(pingLock) { pendingPings.remove(binder) }
+                }
+                if (continuation.isActive) continuation.resume(alive)
+            }
             try {
-                pingExecutor.execute {
-                    val alive = try {
-                        runCatching { isBinderAlive && pingBinder() }.getOrDefault(false)
-                    } finally {
+                pingExecutor.execute(ping)
+                continuation.invokeOnCancellation {
+                    if (pingExecutor.remove(ping)) {
                         synchronized(pingLock) { pendingPings.remove(binder) }
                     }
-                    if (continuation.isActive) continuation.resume(alive)
                 }
             } catch (_: RejectedExecutionException) {
                 synchronized(pingLock) { pendingPings.remove(binder) }

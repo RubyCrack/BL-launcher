@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.Parcel
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import io.mockk.every
 import io.mockk.mockk
@@ -43,19 +44,26 @@ class JancarSystemPowerTest {
     private fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
     private lateinit var saved: Map<java.lang.reflect.Field, Any?>
     private lateinit var originalScope: CoroutineScope
+    private var savedMemoryAppPackage: String? = null
     private val context = mockk<Context>(relaxed = true)
     private val component = ComponentName("test", "System")
     private val connection get() = field("connection").get(client) as ServiceConnection
+    private val binderSession get() = field("binderSession").get(client) as BinderSession
+    private val memoryAppPackage get() = field("_memoryAppPackage").get(client) as kotlinx.coroutines.flow.MutableStateFlow<String?>
 
     @Before fun saveState() {
         originalScope = field("scope").get(client) as CoroutineScope
-        saved = listOf("binder", "bound", "appContext", "deathRecipient", "connectionGeneration",
+        savedMemoryAppPackage = memoryAppPackage.value
+        saved = listOf("bound", "appContext",
             "initialReadCompleted", "powerAwake").mapNotNull { runCatching { field(it) }.getOrNull() }.associateWith { it.get(client) }
-        field("binder").set(client, null)
+        binderSession.invalidate()
         field("bound").set(client, false)
         field("appContext").set(client, null)
-        field("deathRecipient").set(client, null)
         field("initialReadCompleted").set(client, false)
+        field("powerAwake").set(client, true)
+        (field("reconnect").get(client) as ServiceReconnectController).setEnabled(true)
+        (field("reconnect").get(client) as ServiceReconnectController).connected()
+        memoryAppPackage.value = null
         every { context.applicationContext } returns context
         every { context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
     }
@@ -63,7 +71,9 @@ class JancarSystemPowerTest {
     @After fun restoreState() {
         setScope(originalScope)
         (field("reconnect").get(client) as ServiceReconnectController).connected()
+        binderSession.invalidate()
         saved.forEach { (field, value) -> field.set(client, value) }
+        memoryAppPackage.value = savedMemoryAppPackage
         Dispatchers.resetMain()
     }
 
@@ -71,7 +81,7 @@ class JancarSystemPowerTest {
         Dispatchers.setMain(testScheduler.let { kotlinx.coroutines.test.StandardTestDispatcher(it) })
         val service = mockk<IBinder>(relaxed = true)
         every { service.isBinderAlive } returns false
-        field("binder").set(client, service)
+        assertNotNull(binderSession.attach(service) {})
         field("bound").set(client, true)
         field("appContext").set(client, context)
 
@@ -79,7 +89,7 @@ class JancarSystemPowerTest {
 
         verify(exactly = 1) { context.unbindService(connection) }
         verify(exactly = 1) { context.bindService(any(), connection, Context.BIND_AUTO_CREATE) }
-        assertNull(field("binder").get(client))
+        assertNull(binderSession.binder)
     }
 
     @Test fun failedDeathRegistrationNeverPublishesADeadService() = runTest {
@@ -89,7 +99,7 @@ class JancarSystemPowerTest {
 
         connection.onServiceConnected(component, service)
 
-        assertNull(field("binder").get(client))
+        assertNull(binderSession.binder)
         assertFalse(client.isStartupReady)
         verify(exactly = 0) { service.transact(any(), any(), any(), any()) }
     }
@@ -105,7 +115,7 @@ class JancarSystemPowerTest {
 
         client.setPowerAwake(context, false)
         client.setPowerAwake(context, false)
-        assertNull(field("binder").get(client))
+        assertNull(binderSession.binder)
         assertFalse(client.isStartupReady)
         verify(exactly = 1) { old.unlinkToDeath(any(), 0) }
         verify(exactly = 1) { context.unbindService(connection) }
@@ -118,13 +128,37 @@ class JancarSystemPowerTest {
         verify(exactly = 2) { context.bindService(any(), connection, Context.BIND_AUTO_CREATE) }
         verify(exactly = 1) { current.linkToDeath(any(), 0) }
         deaths.single().binderDied()
-        assertSame(current, field("binder").get(client))
+        assertSame(current, binderSession.binder)
     }
 
     @Test fun wakingBeforeDeferredStartupDoesNotBindTheSystemClient() {
         client.setPowerAwake(context, false)
         client.setPowerAwake(context, true)
         verify(exactly = 0) { context.bindService(any(), any<ServiceConnection>(), any<Int>()) }
+    }
+
+    @Test fun lateConnectionDuringAccSleepIsIgnoredBeforeWakeCanBindAgain() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        setScope(backgroundScope)
+        val stale = mockk<IBinder>(relaxed = true)
+        val current = mockk<IBinder>(relaxed = true)
+        client.start(context)
+        val sleepingConnection = connection
+
+        client.setPowerAwake(context, false)
+        sleepingConnection.onServiceConnected(component, stale)
+
+        assertNull(binderSession.binder)
+        assertFalse(client.isStartupReady)
+        verify(exactly = 0) { stale.linkToDeath(any(), 0) }
+
+        client.setPowerAwake(context, true)
+        connection.onServiceConnected(component, current)
+        runCurrent()
+
+        assertSame(current, binderSession.binder)
+        verify(exactly = 2) { context.bindService(any(), connection, Context.BIND_AUTO_CREATE) }
+        verify(exactly = 1) { current.linkToDeath(any(), 0) }
     }
 
     @Test fun sleepingSystemRejectsLogcatBeforePreparingAFile() = runTest {
@@ -194,7 +228,11 @@ class JancarSystemPowerTest {
     @Test fun issuedStartWithLateReplyRetainsAdmissionAndStopsAfterAcceptance() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val queued = queueBinderCalls()
+        val replacement = LogcatBinder()
         val service = LogcatBinder {
+            client.setPowerAwake(context, false)
+            client.setPowerAwake(context, true)
+            connection.onServiceConnected(component, replacement)
             advanceTimeBy(5_001L)
             runCurrent()
             val other = async { client.captureLogcat(0L, { "/other.log" }) {} }
@@ -209,9 +247,11 @@ class JancarSystemPowerTest {
         while (queued.isNotEmpty()) queued.removeFirst().run()
         runCurrent()
         while (queued.isNotEmpty()) queued.removeFirst().run()
-        assertEquals(OemCaptureResult.STOPPED, capture.await())
+        assertEquals(OemCaptureResult.START_TIMED_OUT, capture.await())
         assertEquals(1, service.starts)
         assertEquals(1, service.stops)
+        assertEquals(0, replacement.starts)
+        assertEquals(0, replacement.stops)
     }
 
     private fun kotlinx.coroutines.test.TestScope.queueBinderCalls(): ArrayDeque<Runnable> {
@@ -242,10 +282,23 @@ class JancarSystemPowerTest {
         owner = launch { client.captureLogcat(4_000L, { "/old.log" }) { exported = it } }
         runCurrent()
         assertTrue(owner.isCancelled)
-        assertEquals(OemCaptureResult.INTERRUPTED, exported)
+        assertNull("Cancelled caller must not run a late export callback", exported)
         assertEquals(1, original.starts)
         assertEquals(1, original.stops)
         assertEquals(0, replacement.stops)
+    }
+
+    @Test fun delayedDeadObjectFromPreviousGenerationCannotDisconnectReusedBinder() {
+        val service = mockk<IBinder>(relaxed = true)
+        val stale = binderSession.attach(service) {}!!
+        binderSession.invalidate()
+        val current = binderSession.attach(service) {}!!
+
+        client.javaClass.getDeclaredMethod("handleDeadBinder", IBinder::class.java, Long::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(client, service, stale.generation)
+
+        assertSame(service, binderSession.binder)
+        assertTrue(binderSession.isCurrent(current))
     }
 
     private class LogcatBinder(private val onStart: () -> Unit = {}) : Binder() {

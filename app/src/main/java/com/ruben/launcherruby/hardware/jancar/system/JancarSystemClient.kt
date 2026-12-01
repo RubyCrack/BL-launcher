@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.jancar.system
 
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.hardware.jancar.connection.transactParcel
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -10,11 +11,10 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.SystemClock
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -49,10 +48,10 @@ object JancarSystemClient {
 
     @Volatile
     private var bound = false
-    @Volatile
-    private var binder: IBinder? = null
     private val bindingLock = Any()
-    private var connectionGeneration = 0L
+    private val binderSession = BinderSession(bindingLock)
+    private val binder: IBinder? get() = binderSession.binder
+    private val connectionGeneration: Long get() = binderSession.generation
     @Volatile private var initialReadCompleted = false
     internal val isStartupReady: Boolean get() = synchronized(bindingLock) { binder != null && initialReadCompleted }
     @Volatile private var powerAwake = true
@@ -73,28 +72,19 @@ object JancarSystemClient {
         if (!isStartupReady) reconnect.retryIfExhausted()
     }
 
-    private var deathRecipient: IBinder.DeathRecipient? = null
-
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("ISYSTEM_SERVICE_CONNECTED component=$name")
             synchronized(bindingLock) {
                 if (!powerAwake) return
                 clearConnection()
-                binder = service
                 val generation = connectionGeneration
-                val recipient = IBinder.DeathRecipient {
-                    synchronized(bindingLock) {
-                        if (connectionGeneration != generation || binder !== service) return@DeathRecipient
-                        CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
+                val identity = binderSession.attach(service) { onBinderDied() }
+                if (identity == null) {
+                    if (connectionGeneration == generation) {
                         clearConnection()
                         reconnect.schedule()
                     }
-                }
-                deathRecipient = recipient
-                if (runCatching { service.linkToDeath(recipient, 0) }.isFailure) {
-                    clearConnection()
-                    reconnect.schedule()
                     return
                 }
                 captureMemoryAppPackage {
@@ -175,57 +165,53 @@ object JancarSystemClient {
         durationMs: Long,
         preparePath: suspend () -> String,
         onStarted: () -> Unit = {},
+        onStartAccepted: () -> Unit = {},
+        onStartUncertain: () -> Unit = {},
+        onLateStartRejected: () -> Unit = {},
+        afterLateStop: suspend (OemCaptureResult) -> Unit = {},
         afterStop: suspend (OemCaptureResult) -> Unit
     ): OemCaptureResult {
         var startedConnection: Pair<IBinder, Long>? = null
-        return captureOemLogcatFor(scope, durationMs, start = {
+        return captureOemLogcatFor(scope, durationMs, startTimeoutMs = START_LOGCAT_QUEUE_TIMEOUT_MS, start = {
             val connection = synchronized(bindingLock) {
                 binder?.takeIf { powerAwake }?.let { it to connectionGeneration }
-            } ?: return@captureOemLogcatFor false
+            } ?: return@captureOemLogcatFor OemCaptureStartAttempt(CompletableDeferred(false))
             val (service, generation) = connection
             val path = preparePath()
-            val accepted = startLogcat(service, generation, path)
-            CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$path accepted=$accepted")
-            if (accepted) startedConnection = connection
-            accepted
+            startedConnection = connection
+            startLogcat(service, generation, path)
         }, stop = {
             val (service, generation) = checkNotNull(startedConnection)
-            val stopped = transactString(service, TRANSACTION_STOP_PRINT_LOGCAT, null)
+            val stopped = transactString(service, generation, TRANSACTION_STOP_PRINT_LOGCAT, null)
             CanBusDiagnosticLogger.log("ISYSTEM_STOP_LOGCAT accepted=$stopped")
             when {
                 !isCurrent(service, generation) -> OemCaptureResult.INTERRUPTED
                 stopped -> OemCaptureResult.STOPPED
                 else -> OemCaptureResult.STOP_FAILED
             }
-        }, onStarted = onStarted, afterStop = afterStop)
+        }, onStartAccepted = onStartAccepted, onStartUncertain = onStartUncertain,
+            onLateStartRejected = onLateStartRejected, onStarted = onStarted,
+            afterLateStop = afterLateStop, afterStop = afterStop)
     }
 
-    private suspend fun startLogcat(service: IBinder, generation: Long, path: String): Boolean {
+    private suspend fun startLogcat(service: IBinder, generation: Long, path: String): OemCaptureStartAttempt {
         val requester = currentCoroutineContext()
         val deadline = SystemClock.elapsedRealtime() + START_LOGCAT_QUEUE_TIMEOUT_MS
         val queued = AtomicBoolean(true)
         val starting = scope.async {
-            isCurrent(service, generation) && requester.isActive && SystemClock.elapsedRealtime() < deadline &&
-                queued.compareAndSet(true, false) &&
-                transactString(service, TRANSACTION_START_PRINT_LOGCAT, path)
-        }
-
-        suspend fun settleStart(): Boolean {
-            if (queued.compareAndSet(true, false)) {
-                starting.cancel()
-                return false
+            val dispatched = isCurrent(service, generation) && requester.isActive &&
+                SystemClock.elapsedRealtime() < deadline && queued.compareAndSet(true, false)
+            if (!dispatched) false else {
+                transactString(service, generation, TRANSACTION_START_PRINT_LOGCAT, path).also { accepted ->
+                    CanBusDiagnosticLogger.log("ISYSTEM_START_LOGCAT path=$path accepted=$accepted")
+                }
             }
-            // Once sent to Binder, keep the reply so the capture owner can pair START with STOP.
-            return withContext(NonCancellable) { starting.await() }
         }
-
-        val reply = try {
-            withTimeoutOrNull(START_LOGCAT_QUEUE_TIMEOUT_MS) { starting.await() }
-        } catch (cancelled: CancellationException) {
-            if (!settleStart()) throw cancelled
-            true
+        return OemCaptureStartAttempt(starting) {
+            queued.compareAndSet(true, false).also { cancelledBeforeDispatch ->
+                if (cancelledBeforeDispatch) starting.cancel()
+            }
         }
-        return reply ?: settleStart()
     }
 
     private fun isCurrent(service: IBinder, generation: Long): Boolean = synchronized(bindingLock) {
@@ -238,7 +224,7 @@ object JancarSystemClient {
     fun captureMemoryAppPackage(onResult: (String?) -> Unit = {}) {
         val (capturedBinder, generation) = synchronized(bindingLock) { binder to connectionGeneration }
         scope.launch {
-            val read = readMemoryAppPackage(capturedBinder.takeIf { powerAwake })
+            val read = readMemoryAppPackage(capturedBinder.takeIf { powerAwake }, generation)
             val currentPackage = synchronized(bindingLock) {
                 if (binder === capturedBinder && connectionGeneration == generation) {
                     _memoryAppPackage.value = read.packageName
@@ -261,20 +247,25 @@ object JancarSystemClient {
         }
     }
 
-    private fun handleDeadBinder(deadBinder: IBinder) {
+    private fun onBinderDied() {
         synchronized(bindingLock) {
-            if (binder !== deadBinder) return
+            CanBusDiagnosticLogger.log("ISYSTEM_BINDER_DIED")
+            clearConnection(invalidateSession = false)
+            reconnect.schedule()
+        }
+    }
+
+    private fun handleDeadBinder(deadBinder: IBinder, generation: Long) {
+        synchronized(bindingLock) {
+            if (!binderSession.isCurrent(deadBinder, generation)) return
             CanBusDiagnosticLogger.log("ISYSTEM_DEAD_OBJECT")
             clearConnection()
             reconnect.schedule()
         }
     }
 
-    private fun clearConnection(): Unit = synchronized(bindingLock) {
-        connectionGeneration++
-        deathRecipient?.let { recipient -> runCatching { binder?.unlinkToDeath(recipient, 0) } }
-        binder = null
-        deathRecipient = null
+    private fun clearConnection(invalidateSession: Boolean = true): Unit = synchronized(bindingLock) {
+        if (invalidateSession) binderSession.invalidate()
         initialReadCompleted = false
         _memoryAppPackage.value = null
     }
@@ -283,23 +274,23 @@ object JancarSystemClient {
         withContext(DispatcherProvider.main) { callback() }
     }
 
-    private fun transactString(currentBinder: IBinder, code: Int, arg: String?): Boolean =
+    private fun transactString(currentBinder: IBinder, generation: Long, code: Int, arg: String?): Boolean =
         currentBinder.transactParcel(
             descriptor = SYSTEM_DESCRIPTOR,
             code = code,
-            onDeadObject = { handleDeadBinder(currentBinder) },
+            onDeadObject = { handleDeadBinder(currentBinder, generation) },
             onError = { error -> CanBusDiagnosticLogger.log("ISYSTEM_TRANSACT_ERROR code=$code ${error.javaClass.simpleName}:${error.message}") },
             write = { data -> if (arg != null) data.writeString(arg) },
             read = { true }
         ) == true
 
-    private fun readMemoryAppPackage(currentBinder: IBinder?): MemoryAppRead {
+    private fun readMemoryAppPackage(currentBinder: IBinder?, generation: Long): MemoryAppRead {
         currentBinder ?: return MemoryAppRead(succeeded = false, packageName = null)
         var succeeded = false
         val pkg = currentBinder.transactParcel(
             descriptor = SYSTEM_DESCRIPTOR,
             code = TRANSACTION_GET_MEMORY_APP_PACKAGE_NAME,
-            onDeadObject = { handleDeadBinder(currentBinder) },
+            onDeadObject = { handleDeadBinder(currentBinder, generation) },
             onError = { error -> CanBusDiagnosticLogger.log("ISYSTEM_READ_MEMORY_APP_ERROR ${error.javaClass.simpleName}:${error.message}") },
             read = {
                 val value = it.readString()

@@ -3,12 +3,10 @@ package com.ruben.launcherruby.hardware.jancar.system
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OemLogcatCaptureTest {
@@ -36,34 +34,123 @@ class OemLogcatCaptureTest {
     }
 
     @Test fun acceptedStartCallbackAfterOwnerCancellationIsStillPairedWithStop() = runTest {
-        lateinit var startReply: Continuation<Boolean>
-        var startReplied = false
+        val startReply = CompletableDeferred<Boolean>()
         var stops = 0
         var startedNotified = false
+        var startUncertain = 0
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
             val stopScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
             captureOemLogcatFor(
                 stopScope = stopScope,
                 durationMs = 60_000L,
-                start = { suspendCoroutine { startReply = it } },
+                start = { OemCaptureStartAttempt(startReply) },
                 stop = { stops++; OemCaptureResult.STOPPED },
+                onStartUncertain = { startUncertain++ },
                 onStarted = { startedNotified = true }
             )
         }
         try {
             job.cancel()
+            job.join()
             assertEquals(0, stops)
+            assertEquals(1, startUncertain)
             assertEquals(OemCaptureResult.BUSY,
                 capture(0L, { error("Overlapping START") }, { error("Overlapping STOP") }))
-            startReply.resume(true)
-            startReplied = true
-            job.join()
+            startReply.complete(true)
+            runCurrent()
             assertEquals(1, stops)
             assertFalse(startedNotified)
         } finally {
-            if (!startReplied) startReply.resume(false)
+            startReply.complete(false)
             job.cancelAndJoin()
         }
+    }
+
+    @Test fun startWaitTimesOutButLateAcceptanceStopsBeforeAdmissionReopens() = runTest {
+        val startReply = CompletableDeferred<Boolean>()
+        val stopReply = CompletableDeferred<OemCaptureResult>()
+        val exportReply = CompletableDeferred<Unit>()
+        var stops = 0
+        var exports = 0
+        val owner = async(start = CoroutineStart.UNDISPATCHED) {
+            capture(0L, { startReply.await() }, {
+                stops++
+                stopReply.await() == OemCaptureResult.STOPPED
+            }, afterLateStop = {
+                assertEquals(OemCaptureResult.STOPPED, it)
+                exports++
+                exportReply.await()
+            }, startTimeoutMs = 1_000L)
+        }
+
+        assertEquals(OemCaptureResult.START_TIMED_OUT, owner.await())
+        assertEquals(0, stops)
+        assertEquals(OemCaptureResult.BUSY,
+            capture(0L, { error("Overlapping START") }, { error("Overlapping STOP") }))
+
+        startReply.complete(true)
+        runCurrent()
+        assertEquals(1, stops)
+        assertEquals(0, exports)
+        assertEquals(OemCaptureResult.BUSY,
+            capture(0L, { error("Overlapping START") }, { error("Overlapping STOP") }))
+
+        stopReply.complete(OemCaptureResult.STOPPED)
+        runCurrent()
+        assertEquals(1, stops)
+        assertEquals(1, exports)
+        assertEquals(OemCaptureResult.BUSY,
+            capture(0L, { error("Overlapping START") }, { error("Overlapping STOP") }))
+
+        exportReply.complete(Unit)
+        runCurrent()
+        assertEquals(OemCaptureResult.STOPPED, capture(0L, { true }, { true }))
+    }
+
+    @Test fun timedOutStartThatWasStillQueuedIsCancelledAndReleasesAdmission() = runTest {
+        val startReply = CompletableDeferred<Boolean>()
+        var cancelledBeforeDispatch = false
+        var stops = 0
+        val result = captureOemLogcatFor(
+            stopScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            durationMs = 0L,
+            startTimeoutMs = 1_000L,
+            start = {
+                OemCaptureStartAttempt(startReply) {
+                    cancelledBeforeDispatch = true
+                    true
+                }
+            },
+            stop = { stops++; OemCaptureResult.STOPPED }
+        )
+
+        assertEquals(OemCaptureResult.REJECTED, result)
+        assertTrue(cancelledBeforeDispatch)
+        assertEquals(0, stops)
+        assertEquals(OemCaptureResult.STOPPED, capture(0L, { true }, { true }))
+    }
+
+    @Test fun lateRejectedStartRunsCleanupAndReleasesAdmission() = runTest {
+        val startReply = CompletableDeferred<Boolean>()
+        var rejectedCleanup = 0
+        var stops = 0
+        val owner = async(start = CoroutineStart.UNDISPATCHED) {
+            captureOemLogcatFor(
+                stopScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+                durationMs = 0L,
+                startTimeoutMs = 1_000L,
+                start = { OemCaptureStartAttempt(startReply) },
+                stop = { stops++; OemCaptureResult.STOPPED },
+                onLateStartRejected = { rejectedCleanup++ }
+            )
+        }
+
+        assertEquals(OemCaptureResult.START_TIMED_OUT, owner.await())
+        startReply.complete(false)
+        runCurrent()
+        assertEquals(1, rejectedCleanup)
+        assertEquals(0, stops)
+        assertEquals(OemCaptureResult.STOPPED, capture(0L, { true }, { true }))
     }
 
     @Test fun concurrentCallerCannotStartOrStopWhileStartIsPending() = runTest {
@@ -179,7 +266,7 @@ class OemLogcatCaptureTest {
         val result = captureOemLogcatFor(
             stopScope = stopScope,
             durationMs = 0L,
-            start = { true },
+            start = { OemCaptureStartAttempt(CompletableDeferred(true)) },
             stop = { stops++; OemCaptureResult.STOPPED },
             afterStop = { afterStops++; assertEquals(OemCaptureResult.STOPPED, it) }
         )
@@ -192,11 +279,16 @@ class OemLogcatCaptureTest {
         durationMs: Long,
         start: suspend () -> Boolean,
         stop: suspend () -> Boolean,
-        afterStop: suspend (OemCaptureResult) -> Unit = {}
+        afterStop: suspend (OemCaptureResult) -> Unit = {},
+        startTimeoutMs: Long = 5_000L,
+        afterLateStop: suspend (OemCaptureResult) -> Unit = {}
     ): OemCaptureResult {
         val stopScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
-        return captureOemLogcatFor(stopScope, durationMs, start, stop = {
+        val startScope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob(backgroundScope.coroutineContext[Job]))
+        return captureOemLogcatFor(stopScope, durationMs, startTimeoutMs, start = {
+            OemCaptureStartAttempt(startScope.async(start = CoroutineStart.UNDISPATCHED) { start() })
+        }, stop = {
             if (stop()) OemCaptureResult.STOPPED else OemCaptureResult.STOP_FAILED
-        }, afterStop = afterStop)
+        }, afterStop = afterStop, afterLateStop = afterLateStop)
     }
 }

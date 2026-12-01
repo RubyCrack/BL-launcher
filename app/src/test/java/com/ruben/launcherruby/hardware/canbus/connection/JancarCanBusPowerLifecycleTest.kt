@@ -202,8 +202,19 @@ class JancarCanBusPowerLifecycleTest {
         runCurrent()
         controller.setPowerAwake(context, false)
         controller.setPowerAwake(context, true)
-        runCurrent()
+        awaitWakeProbe(controller)
         assertEquals(1, resumedCount)
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.awaitWakeProbe(controller: Any) {
+        val probeField = controller.javaClass.getDeclaredField("wakeProbe").apply { isAccessible = true }
+        runCurrent()
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while ((probeField.get(controller) as? kotlinx.coroutines.Job)?.isActive == true && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+            runCurrent()
+        }
+        runCurrent()
     }
 
     @Test fun blockedWakeSnapshotDoesNotPreventTheNextLivenessProbe() = runTest {

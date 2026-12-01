@@ -50,7 +50,7 @@ class JancarCarServicePowerLifecycleTest {
             assertEquals(reads, service.reads)
             assertFalse(client.state.value.connected)
             client.setPowerAwake(f.context, true)
-            runCurrent()
+            awaitWakeProbe()
             assertEquals(1, service.callbacks.size)
             assertEquals(3, service.realtimeRegistrations)
             pushSpeed(callback, 20f)
@@ -66,7 +66,7 @@ class JancarCarServicePowerLifecycleTest {
             client.setPowerAwake(f.context, false)
             service.alive = false
             client.setPowerAwake(f.context, true)
-            runCurrent()
+            awaitWakeProbe()
             verify(exactly = 1) { f.context.unbindService(any()) }
             verify(exactly = 2) { f.context.bindService(any<android.content.Intent>(), any<ServiceConnection>(), any<Int>()) }
             client.setPowerAwake(f.context, false)
@@ -122,7 +122,7 @@ class JancarCarServicePowerLifecycleTest {
             service.onPing = { f.connect(service); false }
             client.setPowerAwake(f.context, true)
             assertEquals(0, service.pings)
-            runCurrent()
+            awaitWakeProbe()
             assertEquals(1, service.pings)
             assertTrue(client.state.value.connected)
             verify(exactly = 0) { f.context.unbindService(any()) }
@@ -139,7 +139,7 @@ class JancarCarServicePowerLifecycleTest {
             assertEquals(0, service.realtimeRegistrations)
             service.onRegister = {}
             client.setPowerAwake(f.context, true)
-            runCurrent()
+            awaitWakeProbe()
             assertEquals("Successful generic registration must not be repeated", 1, service.callbacks.size)
             assertEquals(3, service.realtimeRegistrations)
         }
@@ -236,6 +236,15 @@ class JancarCarServicePowerLifecycleTest {
             .get(null) as sun.misc.Unsafe
         val staticField = field(name)
         unsafe.putObject(unsafe.staticFieldBase(staticField), unsafe.staticFieldOffset(staticField), value)
+    }
+    private fun kotlinx.coroutines.test.TestScope.awaitWakeProbe() {
+        runCurrent()
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while ((field("wakeProbe").get(client) as? Job)?.isActive == true && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+            runCurrent()
+        }
+        runCurrent()
     }
     private fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
 }
