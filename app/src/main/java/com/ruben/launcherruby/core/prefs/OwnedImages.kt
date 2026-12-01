@@ -22,14 +22,21 @@ internal object OwnedImages {
 
     fun reserve(files: Collection<File>, requestedGeneration: Long): Reservation? = synchronized(lock) {
         if (requestedGeneration != generation.get()) return@synchronized null
+        val canonicalPaths = try {
+            files.map { it.canonicalPath }.toSet()
+        } catch (_: IOException) {
+            return@synchronized null
+        }
         val id = Any()
-        reservations[id] = files.map { it.absolutePath }.toSet()
+        reservations[id] = canonicalPaths
         Reservation(requestedGeneration, id)
     }
 
     fun <T> synchronized(block: () -> T): T = kotlin.synchronized(lock, block)
 
-    fun invalidateImports() { generation.incrementAndGet() }
+    fun invalidateImports() {
+        kotlin.synchronized(lock) { generation.incrementAndGet() }
+    }
 
     fun isCurrent(reservation: Reservation): Boolean = reservation.generation == generation.get()
 
@@ -49,7 +56,7 @@ internal object OwnedImages {
             files.mapNotNull { candidate ->
                 val file = candidate.absoluteFile
                 file.takeIf {
-                    it.absolutePath !in reserved && ownedName.matches(it.name) &&
+                    it.canonicalPath !in reserved && ownedName.matches(it.name) &&
                         it.parentFile?.canonicalFile == directory &&
                         it.canonicalFile == File(directory, it.name) &&
                         it.canonicalPath !in references

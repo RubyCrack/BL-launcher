@@ -60,6 +60,23 @@ class OwnedImagesResetTest {
         }
     }
 
+    @Test fun reserveCanonicalizesNonCanonicalPathSoCleanupKeepsTarget() {
+        fixture { context, directory ->
+            val name = "papa_wallpaper_custom_${UUID.randomUUID()}.jpg"
+            val target = File(directory, name).apply { writeText("reserved") }
+            val nonCanonical = File(File(directory, "."), name)
+            val reservation = OwnedImages.reserve(listOf(nonCanonical), OwnedImages.generation())
+            assertTrue(reservation != null)
+            try {
+                OwnedImages.synchronized {
+                    assertTrue(OwnedImages.collectUnreferencedLocked(context, listOf(target)).isEmpty())
+                }
+            } finally {
+                reservation?.let(OwnedImages::release)
+            }
+        }
+    }
+
     private fun fixture(block: (Context, File) -> Unit) {
         val app = RuntimeEnvironment.getApplication()
         val prefix = "owned-images-${UUID.randomUUID()}-"

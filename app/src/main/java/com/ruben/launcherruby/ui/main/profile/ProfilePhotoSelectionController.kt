@@ -47,7 +47,6 @@ internal class ProfilePhotoSelectionController(
         jobs[slot.ordinal] = scope.launch {
             var reservation: OwnedImages.Reservation? = null
             var replaced: Map<String, String?>? = null
-            var persistenceAttempted = false
             var invalidated = false
             try {
                 withContext(DispatcherProvider.storage) {
@@ -66,10 +65,7 @@ internal class ProfilePhotoSelectionController(
                     withContext(DispatcherProvider.storage) {
                         OwnedImages.synchronized {
                             if (!OwnedImages.isCurrent(checkNotNull(reservation))) invalidated = true
-                            else {
-                                persistenceAttempted = true
-                                replaced = prefs.replaceStringsSync(mapOf(key to path))
-                            }
+                            else replaced = prefs.replaceStringsSync(mapOf(key to path))
                         }
                     }
                     if (invalidated) return@withLock
@@ -83,10 +79,9 @@ internal class ProfilePhotoSelectionController(
                 onFailure()
             } finally {
                 withContext(DispatcherProvider.storage + NonCancellable) {
-                    val obsolete = replaced?.get(key)?.let(::File)
-                        ?: destination.takeIf { !persistenceAttempted }
-                    val candidates = obsolete?.takeUnless { it == destination && replaced != null }
-                        ?.let(::listOf).orEmpty()
+                    val candidates = listOfNotNull(replaced?.get(key)?.let(::File), destination)
+                        .distinctBy(File::getAbsolutePath)
+                        .filterNot { it == destination && replaced != null }
                     val toDelete = reservation?.let { reserved ->
                         OwnedImages.releaseAndCollect(appContext, reserved, candidates)
                     }.orEmpty()

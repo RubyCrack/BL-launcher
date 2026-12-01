@@ -109,7 +109,7 @@ class SettingsImageController(
                             }
                         }
                     } ?: throw IOException("No se pudo retirar el fondo")
-                    withContext(ioDispatcher) { OwnedImages.deleteFiles(toDelete) }
+                    withContext(ioDispatcher + NonCancellable) { OwnedImages.deleteFiles(toDelete) }
                     LauncherBackgrounds.invalidateWallpaperCache()
                     if (isCurrentWallpaper(profile, request)) onWallpaperSaved()
                 }
@@ -135,14 +135,14 @@ class SettingsImageController(
             var path: String? = null
             var prepared: String? = null
             var replaced: Map<String, String?>? = null
-            var persistenceAttempted = false
             var invalidated = false
+            val targetFiles = listOf(
+                File(context.filesDir, uniqueName),
+                File(context.filesDir, "${File(uniqueName).nameWithoutExtension}_fb.jpg")
+            )
             try {
-                withContext(DispatcherProvider.storage) {
-                    reservation = OwnedImages.reserve(listOf(
-                        File(context.filesDir, uniqueName),
-                        File(context.filesDir, "${File(uniqueName).nameWithoutExtension}_fb.jpg")
-                    ), imageGeneration)
+                withContext(ioDispatcher) {
+                    reservation = OwnedImages.reserve(targetFiles, imageGeneration)
                 }
                 if (reservation == null) return@launch
                 wallpaperMutex.withLock {
@@ -158,13 +158,10 @@ class SettingsImageController(
                     withContext(ioDispatcher) {
                         OwnedImages.synchronized {
                             if (!OwnedImages.isCurrent(checkNotNull(reservation))) invalidated = true
-                            else {
-                                persistenceAttempted = true
-                                replaced = profilePrefs.replaceProfileStringsSync(profile, mapOf(
-                                    Prefs.Key.WALLPAPER_PATH to path,
-                                    Prefs.Key.WALLPAPER_PREPARED_PATH to prepared
-                                ))
-                            }
+                            else replaced = profilePrefs.replaceProfileStringsSync(profile, mapOf(
+                                Prefs.Key.WALLPAPER_PATH to path,
+                                Prefs.Key.WALLPAPER_PREPARED_PATH to prepared
+                            ))
                         }
                     }
                     if (invalidated) return@withLock
@@ -186,16 +183,15 @@ class SettingsImageController(
                 if (!isActivityDestroyed()) AlertUtils.show(context, "No se pudo guardar la imagen")
             } finally {
                 withContext(ioDispatcher + NonCancellable) {
-                    val obsolete = replaced?.values?.filterNotNull() ?: if (persistenceAttempted) emptyList() else listOf(
-                        File(context.filesDir, uniqueName).absolutePath,
-                        File(context.filesDir, "${File(uniqueName).nameWithoutExtension}_fb.jpg").absolutePath
-                    )
                     val retained = if (replaced != null) listOfNotNull(path, prepared) else emptyList()
+                    val obsolete = (replaced?.values?.filterNotNull().orEmpty() + targetFiles.map(File::getAbsolutePath))
+                        .distinct()
+                        .filterNot { it in retained }
                     val toDelete = reservation?.let { reserved ->
                         OwnedImages.releaseAndCollect(
                             context.applicationContext,
                             reserved,
-                            obsolete.filterNot { it in retained }.map(::File)
+                            obsolete.map(::File)
                         )
                     }.orEmpty()
                     OwnedImages.deleteFiles(toDelete)
