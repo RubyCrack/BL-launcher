@@ -165,7 +165,8 @@ internal object DiagnosticLogStorage {
             isProtectedCanLog(file, protectionCache)
         } ?: 0
         check(protectedCount < MAX_LOG_FILES) {
-            "Hay $protectedCount registros CAN pendientes de guardar; libera o exporta los registros antes de grabar"
+            "Hay $protectedCount registros CAN pendientes guardados localmente; reintenta su exportación o libera " +
+                "espacio antes de grabar. Las copias locales se conservan"
         }
         check(logDir.usableSpace >= MIN_CAN_FREE_BYTES) {
             "Espacio interno insuficiente para grabar CAN; se necesitan al menos 16 MiB libres"
@@ -607,7 +608,7 @@ internal object DiagnosticLogStorage {
         ).drop(PERF_TREE_LOG_FILES).forEach(::deleteUnlessPinned)
     }
 
-    private const val MAX_LOG_FILES = 96
+    internal const val MAX_LOG_FILES = 96
     private const val MAX_AUXILIARY_BYTES = 64L * 1024L * 1024L
     private const val MIN_CAN_FREE_BYTES = 16L * 1024L * 1024L
     private const val MAX_AUTOSAVE_FILES = 12

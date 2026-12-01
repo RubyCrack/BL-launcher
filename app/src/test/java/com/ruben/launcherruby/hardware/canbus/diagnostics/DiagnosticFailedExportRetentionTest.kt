@@ -122,17 +122,12 @@ class DiagnosticFailedExportRetentionTest {
             override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
         }
         try {
-            val controller = SettingsCanLogController(context,
-                context.getSharedPreferences("test", Context.MODE_PRIVATE), ProfilePrefsManager(context),
-                owner.lifecycleScope, {}, {}, {}, {})
-            val export = SettingsCanLogController::class.java.getDeclaredMethod("exportOemLogcat", File::class.java, OemCaptureResult::class.java)
-                .apply { isAccessible = true }
             repeat(3) { index ->
                 val current = File(directory, "oem_logcat_current_$index.txt").apply {
                     writeText("current")
                     setLastModified(0L)
                 }
-                val result = export.invoke(controller, current, OemCaptureResult.STOPPED) as String
+                val result = com.ruben.launcherruby.ui.settings.exportOemLogcatFile(context, current, OemCaptureResult.STOPPED)
                 assertTrue(result, result.contains("Error al exportar:"))
                 assertTrue(current.exists())
                 assertEquals(96, logs("oem_logcat_").size)

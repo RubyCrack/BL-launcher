@@ -84,6 +84,9 @@ class SettingsCanLogController(
             refreshExportDestination(tabBinding)
             updateCanLogState(tabBinding, CanBusDiagnosticLogger.state.value)
         }
+        tabBinding.btnRetryCanExports.setOnClickListener {
+            CanBusDiagnosticLogger.retryPendingExports(context)
+        }
         tabBinding.btnCaptureOemLogcat.setOnClickListener {
             if (oemLogcatJob?.isActive == true) return@setOnClickListener
             oemLogcatJob = lifecycleScope.launch {
@@ -189,6 +192,7 @@ class SettingsCanLogController(
         val perfActive = PerfProbe.isActive
         val running = state.active || fpsActive || perfActive || combined.owned || DiagnosticRecordingTransitions.isBusy
         val canClosing = (state.active && !CanBusDiagnosticLogger.isAcceptingEvents) || DiagnosticRecordingTransitions.isBusy
+        val retryingCanExports = CanBusDiagnosticLogger.isRetryingPendingExports
         tabBinding.rowCanLogValue.text = when {
             combined.owned -> when (combined.phase) {
                 CombinedRecordingCoordinator.Phase.STARTING -> "CAN + rendimiento: iniciando…"
@@ -202,10 +206,12 @@ class SettingsCanLogController(
             else -> state.exportStatus ?: "Registro detenido — toca para empezar CAN"
         }
         // El modo combinado conserva su dueño hasta que terminan ambos exportadores.
-        tabBinding.btnStartCanLog.alpha = if (combined.owned || canClosing || PerfProbe.isExporting || FrameMetricsLogger.isExporting) DISABLED_ALPHA else ENABLED_ALPHA
-        tabBinding.btnStartCanLog.isEnabled = !combined.owned && !canClosing && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
-        tabBinding.btnStartCombinedLog.isEnabled = !running && !canClosing && !CanBusDiagnosticLogger.isAcceptingEvents && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
+        tabBinding.btnStartCanLog.alpha = if (combined.owned || canClosing || retryingCanExports || PerfProbe.isExporting || FrameMetricsLogger.isExporting) DISABLED_ALPHA else ENABLED_ALPHA
+        tabBinding.btnStartCanLog.isEnabled = !combined.owned && !canClosing && !retryingCanExports && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
+        tabBinding.btnStartCombinedLog.isEnabled = !running && !canClosing && !retryingCanExports && !CanBusDiagnosticLogger.isAcceptingEvents && !PerfProbe.isExporting && !FrameMetricsLogger.isExporting
         tabBinding.btnStartCombinedLog.alpha = if (tabBinding.btnStartCombinedLog.isEnabled) ENABLED_ALPHA else DISABLED_ALPHA
+        tabBinding.btnRetryCanExports.isEnabled = !running && !retryingCanExports
+        tabBinding.btnRetryCanExports.alpha = if (tabBinding.btnRetryCanExports.isEnabled) ENABLED_ALPHA else DISABLED_ALPHA
         tabBinding.btnStopCanLog.alpha = if (running) ENABLED_ALPHA else DISABLED_ALPHA
         tabBinding.btnStopCanLog.isEnabled = running && combined.phase != CombinedRecordingCoordinator.Phase.STOPPING
     }
@@ -241,6 +247,8 @@ class SettingsCanLogController(
     private suspend fun runCaptureOemLogcat() {
         var file: File? = null
         var accepted = false
+        var startUncertain = false
+        val applicationContext = context.applicationContext
         val status = try {
             lateinit var exportStatus: String
             when (JancarSystemClient.captureLogcat(
@@ -250,17 +258,30 @@ class SettingsCanLogController(
                         createOemLogcatFile().also { file = it }.absolutePath
                     }
                 },
+                onStartAccepted = { accepted = true },
+                onStartUncertain = { startUncertain = true },
+                onLateStartRejected = {
+                    file?.takeIf { it.isFile && it.length() == 0L }?.delete()
+                },
                 onStarted = {
-                    accepted = true
                     AlertUtils.show(context, "Capturando logcat OEM…")
+                },
+                afterLateStop = { stopped ->
+                    delay(OEM_LOGCAT_FLUSH_WAIT_MS)
+                    DiagnosticLogStorage.withProviderIo {
+                        exportOemLogcatFile(applicationContext, checkNotNull(file), stopped)
+                    }
                 },
                 afterStop = { stopped ->
                     delay(OEM_LOGCAT_FLUSH_WAIT_MS)
-                    exportStatus = DiagnosticLogStorage.withProviderIo { exportOemLogcat(checkNotNull(file), stopped) }
+                    exportStatus = DiagnosticLogStorage.withProviderIo {
+                        exportOemLogcatFile(applicationContext, checkNotNull(file), stopped)
+                    }
                 }
             )) {
                 OemCaptureResult.BUSY -> "Captura logcat OEM ya en curso"
                 OemCaptureResult.REJECTED -> "JancarSystem no aceptó la captura logcat"
+                OemCaptureResult.START_TIMED_OUT -> "JancarSystem tardó en responder; se detendrá si START se acepta más tarde"
                 OemCaptureResult.STOPPED, OemCaptureResult.STOP_FAILED, OemCaptureResult.INTERRUPTED -> exportStatus
             }
         } catch (cancelled: CancellationException) {
@@ -269,7 +290,7 @@ class SettingsCanLogController(
             "Error logcat OEM: ${error.message ?: error.javaClass.simpleName}"
         } finally {
             val unacceptedFile = file
-            if (!accepted && unacceptedFile != null) {
+            if (!accepted && !startUncertain && unacceptedFile != null) {
                 withContext(NonCancellable + DispatcherProvider.storage) {
                     if (unacceptedFile.isFile && unacceptedFile.length() == 0L) unacceptedFile.delete()
                 }
@@ -295,23 +316,6 @@ class SettingsCanLogController(
         )
     }
 
-    private fun exportOemLogcat(file: File, result: OemCaptureResult): String {
-        val status = when (result) {
-            OemCaptureResult.INTERRUPTED -> "captura interrumpida"
-            OemCaptureResult.STOP_FAILED -> "detención sin confirmar"
-            else -> "captura detenida"
-        }
-        if (!file.isFile || file.length() <= 0L) {
-            return "Logcat OEM vacío ($status)"
-        }
-        val exported = DiagnosticLogStorage.export(context.applicationContext, file)
-        file.parentFile?.let { dir ->
-            DiagnosticLogStorage.pruneAuxiliaryLogs(dir, "oem_logcat_", file.name)
-        }
-        return if (result == OemCaptureResult.STOPPED) "Logcat OEM: ${exported.message}"
-        else "Logcat OEM ($status): ${exported.message}"
-    }
-
     companion object {
         private const val DISABLED_ALPHA = 0.45f
         private const val ENABLED_ALPHA = 1f
@@ -321,4 +325,21 @@ class SettingsCanLogController(
         private val FILE_DATE_FORMAT: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     }
+}
+
+internal fun exportOemLogcatFile(context: Context, file: File, result: OemCaptureResult): String {
+    val status = when (result) {
+        OemCaptureResult.INTERRUPTED -> "captura interrumpida"
+        OemCaptureResult.STOP_FAILED -> "detención sin confirmar"
+        else -> "captura detenida"
+    }
+    if (!file.isFile || file.length() <= 0L) {
+        return "Logcat OEM vacío ($status)"
+    }
+    val exported = DiagnosticLogStorage.export(context, file)
+    file.parentFile?.let { dir ->
+        DiagnosticLogStorage.pruneAuxiliaryLogs(dir, "oem_logcat_", file.name)
+    }
+    return if (result == OemCaptureResult.STOPPED) "Logcat OEM: ${exported.message}"
+    else "Logcat OEM ($status): ${exported.message}"
 }

@@ -37,6 +37,7 @@ class DiagnosticAutosavePolicyTest {
         assertTrue(interrupted.needsInterruptionRecovery)
         assertTrue(interrupted.needsPreferredRetry)
         assertEquals(2, interrupted.pendingExportAttempt)
+        assertFalse(interrupted.needsManualExportRetry)
         assertTrue(interrupted.protectsLocalCopy)
 
         val completed = classifyDiagnosticSession(sequenceOf(
@@ -146,7 +147,34 @@ class DiagnosticAutosavePolicyTest {
         ))
         assertEquals(null, cleared.pendingExportAttempt)
         assertFalse(exhausted.needsExportRetry)
+        assertTrue(exhausted.needsManualExportRetry)
         assertTrue(exhausted.protectsLocalCopy)
+    }
+
+    @Test
+    fun `manual retry filters resolved files and advances its cursor between batches`() {
+        val files = listOf(
+            DiagnosticLogFile("canbus_a_resolved.txt", modifiedAt = 0L),
+            DiagnosticLogFile("canbus_b_exhausted.txt", modifiedAt = 1L, pendingExportAttempt = 3),
+            DiagnosticLogFile("canbus_c_pending.txt", modifiedAt = 2L, pendingExportAttempt = 1),
+            DiagnosticLogFile("canbus_d_pending.txt", modifiedAt = 3L, pendingExportAttempt = 3)
+        )
+
+        val firstBatch = selectDiagnosticManualExportRetryCandidates(files, limit = 1)
+        val secondBatch = selectDiagnosticManualExportRetryCandidates(
+            files, limit = 1, afterName = firstBatch.single().name
+        )
+        val thirdBatch = selectDiagnosticManualExportRetryCandidates(
+            files, limit = 1, afterName = secondBatch.single().name
+        )
+        val wrappedBatch = selectDiagnosticManualExportRetryCandidates(
+            files, limit = 1, afterName = thirdBatch.single().name
+        )
+
+        assertEquals("canbus_b_exhausted.txt", firstBatch.single().name)
+        assertEquals("canbus_c_pending.txt", secondBatch.single().name)
+        assertEquals("canbus_d_pending.txt", thirdBatch.single().name)
+        assertEquals("canbus_b_exhausted.txt", wrappedBatch.single().name)
     }
 
     @Test

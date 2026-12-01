@@ -8,6 +8,9 @@ internal data class DiagnosticSessionDisposition(
     val needsExportRetry: Boolean
         get() = pendingExportAttempt != null && pendingExportAttempt < MAX_EXPORT_RETRIES
 
+    val needsManualExportRetry: Boolean
+        get() = pendingExportAttempt != null && !needsInterruptionRecovery
+
     val protectsLocalCopy: Boolean
         get() = needsInterruptionRecovery ||
             (pendingExportAttempt != null) || needsPreferredRetry
@@ -17,7 +20,8 @@ internal data class DiagnosticLogFile(
     val name: String,
     val modifiedAt: Long,
     val protectFromPruning: Boolean = false,
-    val id: String? = null
+    val id: String? = null,
+    val pendingExportAttempt: Int? = null
 )
 
 internal enum class DiagnosticExportDestination {
@@ -106,6 +110,20 @@ internal fun selectDiagnosticFilesToDelete(
     val (autosaves, completed) = files.partition { it.name.endsWith("_autosave.txt") }
     return selectOldestForDeletion(completed, completedLimit) +
         selectOldestForDeletion(autosaves, autosaveLimit)
+}
+
+internal fun selectDiagnosticManualExportRetryCandidates(
+    files: List<DiagnosticLogFile>,
+    limit: Int,
+    afterName: String? = null
+): List<DiagnosticLogFile> {
+    val ordered = files.sortedBy { it.name }
+    val cursorIndex = afterName?.let { name -> ordered.indexOfFirst { it.name == name } } ?: -1
+    val rotated = if (cursorIndex < 0) ordered else ordered.drop(cursorIndex + 1) + ordered.take(cursorIndex + 1)
+    return rotated.asSequence()
+        .filter { it.pendingExportAttempt != null }
+        .take(limit.coerceAtLeast(0))
+        .toList()
 }
 
 private fun selectOldestForDeletion(

@@ -446,6 +446,7 @@
     <string name="settings_logs_start_combined">INICIAR CAN + RENDIMIENTO</string>
     <string name="settings_logs_choose_folder">ELEGIR CARPETA</string>
     <string name="settings_logs_default_folder">USAR PREDETERMINADA</string>
+    <string name="settings_logs_retry_can_exports">REINTENTAR EXPORTACIONES CAN</string>
     <string name="settings_logs_capture_oem_logcat">CAPTURAR LOGCAT OEM</string>
     <string name="settings_diagnostics_title">Diagnóstico</string>
     <string name="settings_diagnostics_help">Revisa los servicios y el uso de recursos. Puedes exportar un diagnóstico o probar los componentes disponibles.</string>

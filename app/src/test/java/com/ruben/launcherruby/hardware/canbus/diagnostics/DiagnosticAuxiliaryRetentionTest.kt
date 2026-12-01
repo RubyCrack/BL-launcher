@@ -106,13 +106,18 @@ class DiagnosticAuxiliaryRetentionTest {
                 writeText("SESSION_START\nEXPORT_RETRY_PENDING attempt=0\nSESSION_STOP_MANUAL\n")
             }
         }
+        val completed = createLog("canbus_completed.txt", 0L).apply {
+            writeText("SESSION_START\nSESSION_STOP_MANUAL\n")
+        }
 
         val error = assertThrows(IllegalStateException::class.java) {
-            DiagnosticLogStorage.ensureCanCapacity(capacityDirectory(64L * MIB))
+            DiagnosticLogStorage.pruneAndEnsureCanCapacity(capacityDirectory(64L * MIB))
         }
 
         assertTrue(error.message.orEmpty().contains("96 registros CAN pendientes"))
+        assertTrue(error.message.orEmpty().contains("copias locales se conservan"))
         assertTrue(pending.all { it.exists() })
+        assertFalse(completed.exists())
     }
 
     @Test fun `unreadable CAN log remains protected across pruning and capacity check`() {
