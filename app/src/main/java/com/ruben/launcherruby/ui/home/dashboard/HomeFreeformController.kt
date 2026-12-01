@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.content.Context
+import android.view.View
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import com.ruben.launcherruby.R
@@ -17,6 +19,9 @@ internal class HomeFreeformController {
     private var restoreOnResume = false
     private var restoreScheduled = false
     private var restoreGeneration = 0
+    private var pendingPreDraw: OneShotPreDrawListener? = null
+    private var pendingRetryDecor: View? = null
+    private var pendingRetryRunnable: Runnable? = null
 
     val hasTapExclusion: Boolean
         get() = tapExclusion?.isActive == true
@@ -28,6 +33,12 @@ internal class HomeFreeformController {
     fun cancelPendingRestore() {
         restoreGeneration++
         restoreScheduled = false
+        pendingPreDraw?.removeListener()
+        pendingPreDraw = null
+        val retry = pendingRetryRunnable
+        if (retry != null) pendingRetryDecor?.removeCallbacks(retry)
+        pendingRetryDecor = null
+        pendingRetryRunnable = null
     }
 
     fun clearTapExclusion() {
@@ -68,18 +79,21 @@ internal class HomeFreeformController {
     fun restoreOnPreDraw(
         host: HomeActivity,
         card: HomeCardDashboardController?,
-        isFreeformActive: Boolean,
+        isFreeformActive: () -> Boolean,
         isCurrentCard: (HomeCardDashboardController) -> Boolean,
         preferredNavProvider: () -> String?,
         canAttempt: () -> Boolean = { true },
         onAttempt: (Boolean) -> Unit = {}
     ) {
-        if (card == null || !isFreeformActive || host.isFinishing || host.isDestroyed) {
+        if (card == null || !isFreeformActive() || host.isFinishing || host.isDestroyed) {
             onAttempt(false)
             return
         }
-        card.mapContainerView.doOnPreDraw {
-            val launched = if (isCurrentCard(card) && isFreeformActive &&
+        pendingPreDraw?.removeListener()
+        var handle: OneShotPreDrawListener? = null
+        handle = card.mapContainerView.doOnPreDraw {
+            if (pendingPreDraw === handle) pendingPreDraw = null
+            val launched = if (isCurrentCard(card) && isFreeformActive() &&
                 !host.isFinishing && !host.isDestroyed &&
                 host.hasWindowFocus() && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                 canAttempt()
@@ -90,6 +104,7 @@ internal class HomeFreeformController {
             }
             onAttempt(launched)
         }
+        pendingPreDraw = handle
     }
 
     fun restoreIfReady(
@@ -121,9 +136,16 @@ internal class HomeFreeformController {
                 else if (vetoed && restoreOnResume && canRestoreReady()) {
                     val mcuNow = JancarMcuEventMonitor.state.value
                     if (mcuNow.powerAwake && !mcuNow.reverseActive) {
-                        host.window.decorView.post {
+                        val decor = host.window.decorView
+                        pendingRetryRunnable?.let(decor::removeCallbacks)
+                        val runnable = Runnable {
+                            pendingRetryRunnable = null
+                            pendingRetryDecor = null
                             restoreIfReady(host, canRestoreReady, scheduleRestore)
                         }
+                        pendingRetryDecor = decor
+                        pendingRetryRunnable = runnable
+                        decor.post(runnable)
                     }
                 }
             }

@@ -60,6 +60,7 @@ internal class HomeMediaCoordinator {
     private val resources get() = host.resources
     private val musicManager get() = host.viewModel.musicManager
     var hostResumed = false
+    var visibleFreeformMusic = false
     private var musicObserver: Job? = null
     private var artworkObserver: Job? = null
     private var callbackManager: MusicManager? = null
@@ -211,7 +212,17 @@ internal class HomeMediaCoordinator {
     }
 
     val musicAppSelectorController: HomeMusicAppSelectorController
-        get() = musicAppSelectorControllerRef ?: HomeMusicAppSelectorController(host, lifecycleScope, musicManager, profilePrefs).also { musicAppSelectorControllerRef = it }
+        get() = musicAppSelectorControllerRef ?: HomeMusicAppSelectorController(
+            host,
+            lifecycleScope,
+            musicManager,
+            profilePrefs,
+            freeformSelectorWidth = {
+                if (host.dashboardCoordinator.isCardFreeformActive && host.dashboardCoordinator.hasFreeformTapExclusion) {
+                    views.musicWidget?.width?.takeIf { it > 0 }
+                } else null
+            }
+        ).also { musicAppSelectorControllerRef = it }
 
     val musicUiController: HomeMusicUiController
         get() = musicUiControllerRef ?: HomeMusicUiController().also { musicUiControllerRef = it }
@@ -364,7 +375,9 @@ internal class HomeMediaCoordinator {
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
         val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
-            hostResumed = hostResumed && com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake,
+            hostResumed = (hostResumed || (visibleFreeformMusic && host.dashboardCoordinator.isCardFreeformActive &&
+                host.dashboardCoordinator.hasFreeformTapExclusion)) &&
+                com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake,
             startupMotionAllowed = output?.startupMotionAllowed?.invoke() == true,
             ambientMotionEnabled = prefsCache.motion.ambient,
             thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,
@@ -505,6 +518,7 @@ internal class HomeMediaCoordinator {
         if (detached) return
         detached = true
         hostResumed = false
+        visibleFreeformMusic = false
         val boundViews = viewRefs
         val manager = callbackManager
         callbackManager = null

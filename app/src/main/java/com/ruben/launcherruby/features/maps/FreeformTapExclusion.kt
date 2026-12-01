@@ -5,7 +5,9 @@ import android.graphics.Rect
 import android.os.Build
 import android.util.Log
 import android.view.View
+import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Keeps touches outside the guest's Card bounds from raising Home above the guest on Android 9. */
 internal class FreeformTapExclusion(private val decor: View, private val map: View) {
@@ -16,35 +18,23 @@ internal class FreeformTapExclusion(private val decor: View, private val map: Vi
     val isActive: Boolean get() = update != null
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateRegions() }
 
+    private class ReflectionHandles(
+        val getViewRootImpl: Method,
+        val windowSessionField: Field,
+        val windowField: Field,
+        val updateTapExcludeRegion: Method
+    )
+
     @SuppressLint("PrivateApi")
     fun start(): Boolean {
         if (Build.VERSION.SDK_INT != Build.VERSION_CODES.P || !decor.isAttachedToWindow) return false
         if (update != null) return true
         return try {
-            // Android 9 restricts these members by target SDK; exempt only the members we use.
-            val lookup = Class::class.java.getDeclaredMethod("getDeclaredMethod", String::class.java, emptyArray<Class<*>>().javaClass)
-            val runtimeClass = Class.forName("dalvik.system.VMRuntime")
-            val getRuntime = lookup.invoke(runtimeClass, "getRuntime", emptyArray<Class<*>>()) as Method
-            val exemptions = lookup.invoke(runtimeClass, "setHiddenApiExemptions", arrayOf(Array<String>::class.java)) as Method
-            exemptions.invoke(getRuntime.invoke(null), arrayOf(
-                "Landroid/view/ViewRootImpl;->mWindow:",
-                "Landroid/view/ViewRootImpl;->mWindowSession:",
-                "Landroid/view/IWindowSession;->updateTapExcludeRegion("
-            ) as Any)
-
-            val root = View::class.java.getMethod("getViewRootImpl").invoke(decor)
-            val rootClass = root.javaClass
-            val sessionField = rootClass.getDeclaredField("mWindowSession").apply { isAccessible = true }
-            val windowField = rootClass.getDeclaredField("mWindow").apply { isAccessible = true }
-            val windowClass = Class.forName("android.view.IWindow")
-            val method = Class.forName("android.view.IWindowSession").getDeclaredMethod(
-                "updateTapExcludeRegion", windowClass, Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
-            )
-            session = sessionField.get(root)
-            window = windowField.get(root)
-            update = method
+            val handles = resolveHandles() ?: return false
+            val root = handles.getViewRootImpl.invoke(decor) ?: return false
+            session = handles.windowSessionField.get(root)
+            window = handles.windowField.get(root)
+            update = handles.updateTapExcludeRegion
             decor.addOnLayoutChangeListener(layoutListener)
             map.addOnLayoutChangeListener(layoutListener)
             updateRegions()
@@ -99,12 +89,49 @@ internal class FreeformTapExclusion(private val decor: View, private val map: Vi
         session = null
         window = null
         lastRegions = null
-        lastRegions = null
     }
 
     companion object {
         private const val TAG = "FreeformTapExclusion"
         private const val REGION_ID_BASE = 0x424c00
+        private val exemptionsApplied = AtomicBoolean()
+        @Volatile private var cachedHandles: ReflectionHandles? = null
+
+        @SuppressLint("PrivateApi")
+        private fun resolveHandles(): ReflectionHandles? {
+            cachedHandles?.let { return it }
+            return synchronized(this) {
+                cachedHandles?.let { return@synchronized it }
+                if (!exemptionsApplied.get()) {
+                    val lookup = Class::class.java.getDeclaredMethod(
+                        "getDeclaredMethod", String::class.java, emptyArray<Class<*>>().javaClass
+                    )
+                    val runtimeClass = Class.forName("dalvik.system.VMRuntime")
+                    val getRuntime = lookup.invoke(runtimeClass, "getRuntime", emptyArray<Class<*>>()) as Method
+                    val exemptions = lookup.invoke(
+                        runtimeClass, "setHiddenApiExemptions", arrayOf(Array<String>::class.java)
+                    ) as Method
+                    exemptions.invoke(getRuntime.invoke(null), arrayOf(
+                        "Landroid/view/ViewRootImpl;->mWindow:",
+                        "Landroid/view/ViewRootImpl;->mWindowSession:",
+                        "Landroid/view/IWindowSession;->updateTapExcludeRegion("
+                    ) as Any)
+                    exemptionsApplied.set(true)
+                }
+                val rootClass = Class.forName("android.view.ViewRootImpl")
+                val windowClass = Class.forName("android.view.IWindow")
+                ReflectionHandles(
+                    getViewRootImpl = View::class.java.getMethod("getViewRootImpl"),
+                    windowSessionField = rootClass.getDeclaredField("mWindowSession").apply { isAccessible = true },
+                    windowField = rootClass.getDeclaredField("mWindow").apply { isAccessible = true },
+                    updateTapExcludeRegion = Class.forName("android.view.IWindowSession").getDeclaredMethod(
+                        "updateTapExcludeRegion", windowClass, Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
+                    )
+                ).also { cachedHandles = it }
+            }
+        }
 
         internal fun outsideMapRegions(width: Int, height: Int, map: Rect): List<Rect> {
             val left = map.left.coerceIn(0, width)

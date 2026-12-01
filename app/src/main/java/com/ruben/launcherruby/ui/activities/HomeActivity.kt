@@ -62,7 +62,6 @@ import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.home.dashboard.*
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
@@ -273,6 +272,8 @@ class HomeActivity : AppCompatActivity() {
                     dashboardCoordinator.hasFreeformTapExclusion &&
                     lifecycle.currentState == Lifecycle.State.STARTED
                 ) {
+                    dashboardCoordinator.themeMotionController.applyMotionPreference()
+                    mediaCoordinator.updateMiniEqualizerMotion()
                     mediaCoordinator.resumeVinylIfBound()
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
@@ -675,6 +676,7 @@ class HomeActivity : AppCompatActivity() {
             }
             if (result == HomeResumeResult.RESUMED) {
                 (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
+                mediaCoordinator.visibleFreeformMusic = false
                 mediaCoordinator.hostResumed = true
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
                 val powerAwake = JancarMcuEventMonitor.state.value.powerAwake
@@ -728,8 +730,10 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onPause(); return }
+        dashboardCoordinator.freeformController.cancelPendingRestore()
         val keepVisibleCardMusic = dashboardCoordinator.isCardFreeformActive &&
             dashboardCoordinator.hasFreeformTapExclusion
+        mediaCoordinator.visibleFreeformMusic = keepVisibleCardMusic
         if (!keepVisibleCardMusic) mediaCoordinator.pauseLibrary()
         mediaCoordinator.hostResumed = false
         dashboardCoordinator.cancelDecorativeTransitions()
@@ -767,6 +771,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
+        mediaCoordinator.visibleFreeformMusic = false
+        mediaCoordinator.updateMiniEqualizerMotion()
         mediaCoordinator.radioWaveController.detener()
         mediaCoordinator.vinylController.onPause()
         dashboardCoordinator.themeMotionController.onPause()
@@ -834,9 +840,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun refreshStartupAutoLaunchFocus() {
-        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared || !autoLaunchDelegate.isInitialized()) return
-        autoLaunchController.onStartupFocusChanged(hasWindowFocus() && startupPermissionsControllerRef?.isPending != true)
+        if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) return
         if (hasWindowFocus()) restoreCardFreeformIfReady()
+        if (!autoLaunchDelegate.isInitialized()) return
+        autoLaunchController.onStartupFocusChanged(hasWindowFocus() && startupPermissionsControllerRef?.isPending != true)
     }
 
     private var homeDestroyPrepared = false

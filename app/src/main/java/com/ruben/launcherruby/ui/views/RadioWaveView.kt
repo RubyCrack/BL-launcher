@@ -191,7 +191,7 @@ class RadioWaveView @JvmOverloads constructor(
     @Volatile private var visualizer: Visualizer? = null
     private var activeAudioSessionId = Int.MIN_VALUE
     @Volatile private var captureVisible = false
-    private var visualizerFailedUntilStop = false
+    private var failedVisualizerSessionId = Int.MIN_VALUE
     private val fftFrameCount = AtomicInteger()
     private val energyFrameCount = AtomicInteger()
     private val captureStopPending = AtomicBoolean()
@@ -301,10 +301,10 @@ class RadioWaveView @JvmOverloads constructor(
 
     fun iniciarConVisualizer(audioSessionId: Int) {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) { detener(); return }
-        if (visualizerFailedUntilStop) return
+        if (failedVisualizerSessionId == audioSessionId) return
         if (mode == Mode.VISUALIZER && visualizer != null && activeAudioSessionId == audioSessionId) {
             visibility = VISIBLE
-            captureVisible = isRenderingVisible()
+            syncRenderingVisibility()
             return
         }
 
@@ -338,7 +338,9 @@ class RadioWaveView @JvmOverloads constructor(
                         if (visualizer !== vis) return
                         if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
                             !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) {
-                            if (captureStopPending.compareAndSet(false, true)) post(captureStopRunnable)
+                            if (captureStopPending.compareAndSet(false, true) && !post(captureStopRunnable)) {
+                                captureStopPending.set(false)
+                            }
                             return
                         }
                         // FIX-RACE (v5.5): releaseVisualizer() puede nullificar los buffers
@@ -378,7 +380,7 @@ class RadioWaveView @JvmOverloads constructor(
                 runCatching { v.release() }
             }
             iniciar()
-            visualizerFailedUntilStop = true
+            failedVisualizerSessionId = audioSessionId
         }
         visibility = VISIBLE
         syncRenderingVisibility()
@@ -386,9 +388,10 @@ class RadioWaveView @JvmOverloads constructor(
 
     fun iniciar() {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) { detener(); return }
-        visualizerFailedUntilStop = false
+        failedVisualizerSessionId = Int.MIN_VALUE
         if (mode == Mode.SIMULATED) {
             visibility = VISIBLE
+            syncRenderingVisibility()
             return
         }
 
@@ -406,7 +409,7 @@ class RadioWaveView @JvmOverloads constructor(
         captureVisible = false
         removeCallbacks(captureStopRunnable)
         captureStopPending.set(false)
-        visualizerFailedUntilStop = false
+        failedVisualizerSessionId = Int.MIN_VALUE
         removeCallbacks(captureSummaryRunnable)
         mode             = Mode.STOPPED
         lastSmoothTimeMs = 0L
@@ -470,8 +473,9 @@ class RadioWaveView @JvmOverloads constructor(
                 if (captureError != null) {
                     Log.w(TAG, "Visualizer visibility update failed, using simulated mode", captureError)
                     CanBusDiagnosticLogger.log("RADIO_WAVE_CAPTURE fallback=enable error=" + captureError.javaClass.simpleName)
+                    val failedSessionId = activeAudioSessionId
                     iniciar()
-                    visualizerFailedUntilStop = true
+                    failedVisualizerSessionId = failedSessionId
                     return
                 }
                 if (!visible) {
@@ -613,10 +617,13 @@ class RadioWaveView @JvmOverloads constructor(
         if (!isAttachedToWindow || !animatorScaleObserverRegistered) return
         removeCallbacks(animatorScaleChangedRunnable)
         post(animatorScaleChangedRunnable)
+        // Android may update ValueAnimator after the settings observer has fired.
+        postDelayed(animatorScaleChangedRunnable, 500L)
     }
 
     private fun unregisterAnimatorScaleObserver() {
         if (!animatorScaleObserverRegistered) return
+        removeCallbacks(animatorScaleChangedRunnable)
         context.contentResolver.unregisterContentObserver(animatorScaleObserver)
         animatorScaleObserverRegistered = false
     }
@@ -649,6 +656,7 @@ class RadioWaveView @JvmOverloads constructor(
         runCatching { v?.release() }
         fftBufA    = null
         fftBufB    = null
+        fftData    = null
         cancelPendingVisualizerFrame()
         // FIX-CACHED-HALF-SIZE-RESET (v5.3): evitar cachedHalfSize stale.
         cachedHalfSize = 0

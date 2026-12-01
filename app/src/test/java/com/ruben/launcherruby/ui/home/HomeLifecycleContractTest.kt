@@ -139,7 +139,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("HomeVinylController.onDestroy:"),
             JavapBytecode.invocation("HomeAlbumArtController.onDestroy:"),
             JavapBytecode.invocation("HomeMusicProgressController.detach:"),
-            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("HomeRadioWaveController.onDestroy:"),
             JavapBytecode.invocation("HomeMusicAppIconController.onDestroy:")
         )
         val detach = JavapBytecode.method(MEDIA, "public final void detach();")

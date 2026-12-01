@@ -184,7 +184,7 @@ internal class MusicSessionConnectionController(
         candidateRead = null
         // Reuse controllers already warmed on the worker, including the selected token.
         val previous = candidates.associateBy { it.sessionToken }
-        candidates = controllers.map { previous[it.sessionToken] ?: it }
+        candidates = controllers.distinctBy { it.sessionToken }.map { previous[it.sessionToken] ?: it }
         val tokens = candidates.mapTo(hashSetOf()) { it.sessionToken }
         playback.keys.retainAll(tokens)
         warmedTokens.retainAll(tokens)
@@ -310,16 +310,16 @@ internal class MusicSessionConnectionController(
     private fun sameTrack(previous: MediaMetadata?, next: MediaMetadata?): Boolean {
         if (previous === next) return true
         if (previous == null || next == null) return false
-        val mediaId = previous.getText(MediaMetadata.METADATA_KEY_MEDIA_ID)
-        val nextId = next.getText(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        val mediaId = previous.getText(MediaMetadata.METADATA_KEY_MEDIA_ID)?.toString()
+        val nextId = next.getText(MediaMetadata.METADATA_KEY_MEDIA_ID)?.toString()
         if (!mediaId.isNullOrBlank() || !nextId.isNullOrBlank()) return mediaId == nextId
-        return previous.getText(MediaMetadata.METADATA_KEY_TITLE) == next.getText(MediaMetadata.METADATA_KEY_TITLE) &&
-            previous.getText(MediaMetadata.METADATA_KEY_ALBUM) == next.getText(MediaMetadata.METADATA_KEY_ALBUM) &&
+        return previous.getText(MediaMetadata.METADATA_KEY_TITLE)?.toString() == next.getText(MediaMetadata.METADATA_KEY_TITLE)?.toString() &&
+            previous.getText(MediaMetadata.METADATA_KEY_ALBUM)?.toString() == next.getText(MediaMetadata.METADATA_KEY_ALBUM)?.toString() &&
             previous.artistForSeek() == next.artistForSeek()
     }
 
-    private fun MediaMetadata.artistForSeek(): CharSequence? =
-        getText(MediaMetadata.METADATA_KEY_ARTIST) ?: getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+    private fun MediaMetadata.artistForSeek(): String? =
+        (getText(MediaMetadata.METADATA_KEY_ARTIST) ?: getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.toString()
 
     private suspend fun readActiveSessions(manager: MediaSessionManager): List<MediaController>? = try {
         blockingReads.run(READ_TIMEOUT_MS) {
@@ -419,18 +419,21 @@ internal class MusicSessionConnectionController(
         if (candidates.none { it.sessionToken !in warmedTokens ||
                 (it.sessionToken != activeController?.sessionToken && it.sessionToken !in candidateCallbacks) }) return
         candidateRetry = reads.launch {
-            var retryDelay = CANDIDATE_RETRY_DELAY_MS
-            for (attempt in 0 until MAX_RECOVERY_RETRIES) {
-                delay(retryDelay)
-                val warmedBefore = warmedTokens.size
-                warmCandidates(candidates.filterNot { it.sessionToken in warmedTokens })
-                if (warmedTokens.size != warmedBefore) selectFromCandidates()
-                else synchronizeCandidateCallbacks()
-                if (candidates.none { it.sessionToken !in warmedTokens ||
-                        (it.sessionToken != activeController?.sessionToken && it.sessionToken !in candidateCallbacks) }) break
-                retryDelay = RECOVERY_RETRY_DELAY_MS
+            try {
+                var retryDelay = CANDIDATE_RETRY_DELAY_MS
+                for (attempt in 0 until MAX_RECOVERY_RETRIES) {
+                    delay(retryDelay)
+                    val warmedBefore = warmedTokens.size
+                    warmCandidates(candidates.filterNot { it.sessionToken in warmedTokens })
+                    if (warmedTokens.size != warmedBefore) selectFromCandidates()
+                    else synchronizeCandidateCallbacks()
+                    if (candidates.none { it.sessionToken !in warmedTokens ||
+                            (it.sessionToken != activeController?.sessionToken && it.sessionToken !in candidateCallbacks) }) break
+                    retryDelay = RECOVERY_RETRY_DELAY_MS
+                }
+            } finally {
+                if (candidateRetry === kotlin.coroutines.coroutineContext[Job]) candidateRetry = null
             }
-            candidateRetry = null
         }
     }
 

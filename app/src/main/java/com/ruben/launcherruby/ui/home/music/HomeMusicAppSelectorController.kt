@@ -4,7 +4,9 @@ import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 
 import android.content.Intent
 import android.util.Log
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -33,7 +35,8 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     private val lifecycleScope: LifecycleCoroutineScope,
     private val musicManager: MusicManager,
     @Suppress("UNUSED_PARAMETER") profilePrefs: ProfilePrefsManager,
-    private val discoveryDispatcher: CoroutineDispatcher = DispatcherProvider.telemetry
+    private val discoveryDispatcher: CoroutineDispatcher = DispatcherProvider.telemetry,
+    private val freeformSelectorWidth: () -> Int? = { null }
 ) {
     private var selectorDialog: AlertDialog? = null
     private var selectionJob: Job? = null
@@ -88,7 +91,14 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
 
     private fun showDialog(apps: List<Pair<String, String>>) {
         val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
-        val dialog = LauncherDialogBuilder(activity).setView(binding.root).create()
+        val dialog = LauncherDialogBuilder(activity) { shown ->
+            freeformSelectorWidth()?.let { width ->
+                shown.window?.apply {
+                    setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+                    setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+            }
+        }.setView(binding.root).create()
         selectorDialog = dialog
         AppSelectionDialogStyler.apply(binding)
         binding.dialogHeader.txtTitle.text = "Seleccionar música"

@@ -591,7 +591,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         freeformController.restoreOnPreDraw(
             host = host,
             card = cardDashboard,
-            isFreeformActive = isCardFreeformActive,
+            isFreeformActive = { isCardFreeformActive },
             isCurrentCard = { it === cardDashboard },
             preferredNavProvider = { profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV) },
             canAttempt = canAttempt,
