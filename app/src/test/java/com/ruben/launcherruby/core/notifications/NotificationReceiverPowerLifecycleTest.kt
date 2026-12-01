@@ -499,6 +499,64 @@ class NotificationReceiverPowerLifecycleTest {
         assertEquals("500 m", NavigationState.state.value.distance)
     }
 
+    @Test
+    fun failedResyncReadDoesNotWedgeSubsequentResyncs() {
+        val active = mapsNotification(id = 1, title = "300 m", text = "Gira a la izquierda")
+        val receiver = createConnectedReceiver()
+        var attempts = 0
+        NotificationReceiver.onPowerChanged(false)
+        receiver.activeNotificationsProvider = {
+            attempts++
+            if (attempts == 1) throw IllegalStateException("transient binder failure")
+            arrayOf(active)
+        }
+
+        NotificationReceiver.onPowerChanged(true)
+        NotificationReceiver.onPowerChanged(false)
+        NotificationReceiver.onPowerChanged(true)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(2, attempts)
+        assertEquals("300 m", NavigationState.state.value.distance)
+
+        val engine = NavigationResyncEngine(Any())
+        var engineAttempts = 0
+        try {
+            try {
+                engine.runResync(
+                    canProceed = { true },
+                    readSnapshot = {
+                        engineAttempts++
+                        if (engineAttempts == 1) throw IllegalStateException("direct failure")
+                        arrayOf(active)
+                    },
+                    retryDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+                    retryBusyObserver = {},
+                    retryRead = { it() },
+                    applySnapshot = { _, _ -> }
+                )
+            } catch (_: IllegalStateException) {
+                // Expected uncaught snapshot exception on first runResync.
+            }
+            var applied = 0
+            engine.runResync(
+                canProceed = { true },
+                readSnapshot = {
+                    engineAttempts++
+                    arrayOf(active)
+                },
+                retryDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+                retryBusyObserver = {},
+                retryRead = { it() },
+                applySnapshot = { _, _ -> applied++ }
+            )
+            assertEquals(2, engineAttempts)
+            assertEquals(1, applied)
+        } finally {
+            engine.destroy()
+        }
+    }
+
     private fun screenOn() {
         RuntimeEnvironment.getApplication().sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
         Shadows.shadowOf(Looper.getMainLooper()).idle()
