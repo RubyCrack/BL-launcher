@@ -525,12 +525,11 @@ class HomeLocationStatusController(
             // Requerido por API 28.
         }
 
-        override fun onProviderEnabled(provider: String) {
-            if (!active) return
-            controllerRef.get()?.onLocationProviderAvailabilityChanged(this)
-        }
+        override fun onProviderEnabled(provider: String) = notifyAvailabilityChanged()
 
-        override fun onProviderDisabled(provider: String) {
+        override fun onProviderDisabled(provider: String) = notifyAvailabilityChanged()
+
+        private fun notifyAvailabilityChanged() {
             if (!active) return
             controllerRef.get()?.onLocationProviderAvailabilityChanged(this)
         }

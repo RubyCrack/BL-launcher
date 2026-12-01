@@ -28,11 +28,7 @@ internal class AlbumArtSnapshotDiskStore<T>(
             maybeSweepExpiredAndTemporaryFiles(activeTemporaryFileName = null)
             val snapshot = snapshotFile(key)
             when {
-                !snapshot.isFile -> {
-                    deleteCacheFile(snapshot)
-                    null
-                }
-                !AlbumArtSnapshotPolicy.isFresh(snapshot.lastModified(), nowMs()) -> {
+                !snapshot.isFile || !AlbumArtSnapshotPolicy.isFresh(snapshot.lastModified(), nowMs()) -> {
                     deleteCacheFile(snapshot)
                     null
                 }

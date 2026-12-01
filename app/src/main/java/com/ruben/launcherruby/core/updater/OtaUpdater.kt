@@ -105,7 +105,7 @@ internal object OtaUpdater {
                         recovered = readyState(release)
                         break
                     }
-                    apk.delete()
+                    deleteQuietly(apk)
                     val downloaded = partial.length()
                     if (partial.isFile && downloaded in 1 until release.size) {
                         recovered = pausedState(release, downloaded)
@@ -302,7 +302,7 @@ internal object OtaUpdater {
                     }
                 }
                 var offset = partial.length().takeIf { it < release.size } ?: 0L
-                if (offset == 0L) partial.delete()
+                if (offset == 0L) deleteQuietly(partial)
                 requireDownloadSpace(partial, release.size - offset)
                 cacheMutex.withLock {
                     currentCoroutineContext().ensureActive()
@@ -329,7 +329,7 @@ internal object OtaUpdater {
                         val range = result.header("Content-Range")
                         if (range?.startsWith("bytes $offset-") != true ||
                             !range.endsWith("/${release.size}")) {
-                            partial.delete()
+                            deleteQuietly(partial)
                             error("Respuesta Range no válida")
                         }
                     } else {
@@ -389,7 +389,7 @@ internal object OtaUpdater {
                     message = if (interrupted) "Descarga pausada. Puedes reanudarla."
                     else failure.message ?: "Error de descarga"
                 )
-                if (!interrupted && !partialVerified && partial.length() >= release.size) partial.delete()
+                if (!interrupted && !partialVerified && partial.length() >= release.size) deleteQuietly(partial)
                 if (failure is CancellationException) throw failure
             } finally {
                 activeCall = null
@@ -415,7 +415,7 @@ internal object OtaUpdater {
         cacheMutex.withLock {
             val file = readyFile(context, release)
             if (verifyApk(context, file, release)) file.takeIf { isCurrentVerifiedApk(it) } else {
-                file.delete()
+                deleteQuietly(file)
                 synchronized(channelLock) {
                     if (state.value == current) mutableState.value = current.copy(phase = OtaState.Phase.ERROR,
                         message = "APK, tamaño, SHA-256 o firma no válidos")
@@ -452,7 +452,7 @@ internal object OtaUpdater {
     private fun removeCachedRelease(context: Context, digest: String, keepPartial: Boolean = false) {
         val extensions = if (keepPartial) listOf("apk")
             else listOf("apk", "part", "json", "json.tmp")
-        extensions.forEach { File(updateDirectory(context), "$digest.$it").delete() }
+        extensions.forEach { deleteQuietly(File(updateDirectory(context), "$digest.$it")) }
     }
 
     private suspend fun cleanCache(context: Context): List<OtaRelease> {
@@ -481,7 +481,7 @@ internal object OtaUpdater {
                     retainedPayloads += listOf(metadata.name, "$digest.json.tmp", "$digest.apk", "$digest.part")
                     return@mapNotNull null
                 }
-                metadata.delete()
+                deleteQuietly(metadata)
                 return@mapNotNull null
             }
             if (release.versionCode <= installedCode) {
@@ -503,7 +503,7 @@ internal object OtaUpdater {
         files.forEach { file ->
             currentCoroutineContext().ensureActive()
             if (file.isFile && cacheFileName.matches(file.name) && !file.name.endsWith(".json") &&
-                file.name !in retainedPayloads && file.lastModified() < cutoff) file.delete()
+                file.name !in retainedPayloads && file.lastModified() < cutoff) deleteQuietly(file)
         }
         return releases
     }
@@ -511,7 +511,13 @@ internal object OtaUpdater {
     private fun pruneOldDownloads(context: Context, release: OtaRelease) {
         updateDirectory(context).listFiles()?.forEach { file ->
             if (file.isFile && file.name.endsWith(".apk") && cacheFileName.matches(file.name) &&
-                file.name != "${release.sha256}.apk") file.delete()
+                file.name != "${release.sha256}.apk") deleteQuietly(file)
+        }
+    }
+
+    private fun deleteQuietly(file: File) {
+        if (!file.delete() && file.exists()) {
+            android.util.Log.w("OtaUpdater", "No se pudo borrar ${file.name}")
         }
     }
     private fun requireDownloadSpace(partial: File, remaining: Long) = require(

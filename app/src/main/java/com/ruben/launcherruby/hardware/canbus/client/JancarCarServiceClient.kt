@@ -141,8 +141,8 @@ object JancarCarServiceClient {
                     }
                     when (code) {
                         CB_ACC_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushAcc(data.readInt() != 0) }
-                        CB_DOOR_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushDoor(data.readInt(), data.readInt()) }
-                        CB_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushLight(data.readInt(), data.readInt()) }
+                        CB_DOOR_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); data.readInt(); pushDoor(data.readInt()) }
+                        CB_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); data.readInt(); pushLight(data.readInt()) }
                         CB_HEAD_LIGHT_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushHeadLight(data.readInt() != 0) }
                         CB_OUTSIDE_TEMP_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushOutsideTemp(data.readInt()) }
                         CB_REAL_TIME_INFO_CHANGED -> { data.enforceInterface(ICAR_CALLBACK_DESCRIPTOR); pushRealTime(data.readInt(), data.readFloat()) }
@@ -681,17 +681,12 @@ object JancarCarServiceClient {
         updateSignal(Signal.BATTERY) { it.copy(connected = true, batteryVoltage = volts, lastSampleAtMs = now, lastBatteryAtMs = now, lastEvent = "push_battery") }
     }
 
-    // El mapa de puertas está completamente verificado (los 5 bits físicos, ver
-    // citroen_c4_canbus_signal_inventory.md), así que ya no se registra el evento
-    // en el .txt: no aportaría conocimiento nuevo. El doorMask se sigue publicando
-    // en el estado para el comportamiento del launcher. changeMask se mantiene por
-    // la firma del callback aunque ya no se use.
-    private fun pushDoor(changeMask: Int, statusMask: Int) {
+    private fun pushDoor(statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
         updateSignal(Signal.DOOR) { it.copy(connected = true, doorMask = statusMask, lastSampleAtMs = now, lastEvent = "push_door") }
     }
 
-    private fun pushLight(changeMask: Int, statusMask: Int) {
+    private fun pushLight(statusMask: Int) {
         val now = SystemClock.elapsedRealtime()
         updateSignal(Signal.LIGHT) { it.copy(connected = true, lightMask = statusMask, lastSampleAtMs = now, lastEvent = "push_light") }
     }

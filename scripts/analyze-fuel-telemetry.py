@@ -11,7 +11,7 @@ import re
 
 EVENT = re.compile(r"(?:\+(\d+)ms(?: queueDelayMs=\d+)? )?(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY) (.*)")
 WALL_TIME = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
-FIELD = re.compile(r"(\w+)=([^\s]+)")
+FIELD = re.compile(r"(?:^|(?<=\s))(\w+)=(\S+)")
 LEGACY_DASHBOARD_FIELDS = {
     "odo": "trip1Km",
     "avgFuel": "avgFuelSample",

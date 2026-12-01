@@ -27,12 +27,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal data class ObdDevice(val address: String, val name: String?, val rssi: Int?, val bonded: Boolean) {
     // A discovery hint, never evidence that the adapter or the ECU has responded.
     val isObdCandidate: Boolean
-        get() = name?.let(OBD_NAME::containsMatchIn) == true
+        get() = name?.let { candidate -> OBD_NAME_PATTERNS.any { it.containsMatchIn(candidate) } } == true
 
     private companion object {
-        val OBD_NAME = Regex(
-            "(?:^|[^a-z0-9])(?:obd(?:ii|2|link)?|elm[ _-]?327|vgate|vlink(?:er)?|icar[ _-]?pro(?:[ _-]?2s)?|veepeak)(?:$|[^a-z0-9])",
-            RegexOption.IGNORE_CASE
+        val OBD_NAME_PATTERNS = listOf(
+            Regex("""(?:^|[^a-z0-9])obd(?:ii|2|link)?(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[^a-z0-9])elm[ _-]?327(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[^a-z0-9])vgate(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[^a-z0-9])vlink(?:er)?(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[^a-z0-9])icar[ _-]?pro(?:[ _-]?2s)?(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[^a-z0-9])veepeak(?:$|[^a-z0-9])""", RegexOption.IGNORE_CASE)
         )
     }
 }

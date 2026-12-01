@@ -261,7 +261,7 @@ class SettingsCanLogController(
                 onStartAccepted = { accepted = true },
                 onStartUncertain = { startUncertain = true },
                 onLateStartRejected = {
-                    file?.takeIf { it.isFile && it.length() == 0L }?.delete()
+                    deleteEmptyLogcat(file)
                 },
                 onStarted = {
                     AlertUtils.show(context, "Capturando logcat OEM…")
@@ -292,7 +292,7 @@ class SettingsCanLogController(
             val unacceptedFile = file
             if (!accepted && !startUncertain && unacceptedFile != null) {
                 withContext(NonCancellable + DispatcherProvider.storage) {
-                    if (unacceptedFile.isFile && unacceptedFile.length() == 0L) unacceptedFile.delete()
+                    deleteEmptyLogcat(unacceptedFile)
                 }
             }
         }
@@ -314,6 +314,12 @@ class SettingsCanLogController(
             directory = File(context.filesDir, OEM_LOGCAT_DIR),
             prefix = "oem_logcat_${LocalDateTime.now().format(FILE_DATE_FORMAT)}"
         )
+    }
+
+    private fun deleteEmptyLogcat(file: File?) {
+        if (file != null && file.isFile && file.length() == 0L && !file.delete() && file.exists()) {
+            android.util.Log.w("SettingsCanLog", "No se pudo borrar ${file.name}")
+        }
     }
 
     companion object {
