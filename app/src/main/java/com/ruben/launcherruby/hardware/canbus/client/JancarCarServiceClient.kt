@@ -405,163 +405,176 @@ object JancarCarServiceClient {
         val readMetadata = metadataBinder !== currentBinder ||
             startedAtMs - metadataReadAtMs >= METADATA_INTERVAL_MS
         try {
-            val rpmRaw = readRealTimeInfo(currentBinder, REALTIME_RPM)
-            val speedRaw = readRealTimeInfo(currentBinder, REALTIME_SPEED)
-            val steerRaw = readRealTimeInfo(currentBinder, REALTIME_STEERING)
-            val doorMaskRaw = readIntOrNull(currentBinder, TRANSACTION_GET_DOOR_STATUS_MASK)
-            val lightMaskRaw = readIntOrNull(currentBinder, TRANSACTION_GET_LIGHT_STATUS_MASK)
-            val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
-            val outsideTempRawValue = readIntOrNull(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
-            val previous = _state.value
-            val carIdRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_CAR_ID) else null
-            val carModelConfigRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG) else null
-            val powerStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_POWER_STATUS)
-            val accOn = readBoolean(currentBinder, TRANSACTION_IS_ACC_ON)
-            val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
-            val ccdStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_CCD_STATUS)
-            val handbrakeStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_HANDBRAKE_STATUS)
-            // getExtraState(0) = tensión de batería. El MCU la emite como raw/100 V
-            // (CIS_V2.processExtraCarState); sentinel de desconocido = -1.0f. Camino MCU,
-            // independiente del decode PSA sellado, así que puede venir poblada en el C4.
-            val batteryRaw = readExtraState(currentBinder, EXTRA_STATE_BATTERY_VOLTAGE)
-            val maintenanceDaysRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS) else null
-            val maintenanceMileageRaw = if (readMetadata) readIntOrNull(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE) else null
-            val protocolMcuVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION) else null
-            val protocolCanVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION) else null
-            val hardwareVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_HARDWARE_VERSION_STRING) else null
-            val clusterVerRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_CLUSTER_VERSION) else null
-            val vinRaw = if (readMetadata) readString(currentBinder, TRANSACTION_GET_CAR_VIN) else null
-            if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
-
-            val anyLiveReply = rpmRaw != null || speedRaw != null || steerRaw != null ||
-                doorMaskRaw != null || lightMaskRaw != null || headLight != null ||
-                outsideTempRawValue != null || powerStatusRaw != null || accOn != null ||
-                fastReverse != null || ccdStatusRaw != null || handbrakeStatusRaw != null ||
-                batteryRaw != null || (readMetadata && (carIdRaw != null || carModelConfigRaw != null ||
-                maintenanceDaysRaw != null || maintenanceMileageRaw != null ||
-                protocolMcuVerRaw != null || protocolCanVerRaw != null ||
-                hardwareVerRaw != null || clusterVerRaw != null || vinRaw != null))
-            if (!anyLiveReply) return
-
-            val rpm = rpmRaw.toTelemetryInt()
-            val speed = speedRaw.toTelemetryInt()
-            // Only the getter uses -1 for absence; a pushed -1 degree angle is valid.
-            val steer = steerRaw.takeUnless { it == -1f }.toSteeringInt()
-            val doorMask = doorMaskRaw ?: UNKNOWN_INT
-            val lightMask = lightMaskRaw ?: UNKNOWN_INT
-            val outsideTemp = outsideTempRawValue ?: UNKNOWN_INT
-            val carId = carIdRaw ?: previous.carId
-            val carModelConfig = carModelConfigRaw ?: previous.carModelConfig
-            val powerStatus = powerStatusRaw ?: UNKNOWN_INT
-            val ccdStatus = ccdStatusRaw ?: UNKNOWN_INT
-            val handbrakeStatus = handbrakeStatusRaw ?: UNKNOWN_INT
-            val batteryVoltage = batteryRaw.toBatteryVoltage()
-            val maintenanceDays = maintenanceDaysRaw ?: previous.maintenanceDays
-            val maintenanceMileage = maintenanceMileageRaw ?: previous.maintenanceMileage
-            val protocolMcuVersion = protocolMcuVerRaw ?: previous.protocolMcuVersion
-            val protocolCanVersion = protocolCanVerRaw ?: previous.protocolCanVersion
-            val hardwareVersion = hardwareVerRaw ?: previous.hardwareVersion
-            val clusterVersion = clusterVerRaw ?: previous.clusterVersion
-            val vin = vinRaw ?: previous.vin
-
-            if (readMetadata) {
-                metadataBinder = currentBinder
-                metadataReadAtMs = startedAtMs
-            }
-
-            val hasData = rpm != UNKNOWN_INT ||
-                speed != UNKNOWN_INT ||
-                doorMask != UNKNOWN_INT ||
-                lightMask != UNKNOWN_INT ||
-                outsideTemp != UNKNOWN_INT ||
-                carId != UNKNOWN_INT ||
-                carModelConfig != UNKNOWN_INT ||
-                powerStatus != UNKNOWN_INT ||
-                accOn != null ||
-                fastReverse != null ||
-                ccdStatus != UNKNOWN_INT ||
-                handbrakeStatus != UNKNOWN_INT ||
-                batteryVoltage.isFinite() ||
-                maintenanceDays != UNKNOWN_INT ||
-                maintenanceMileage != UNKNOWN_INT ||
-                protocolMcuVersion.isNotBlank() ||
-                protocolCanVersion.isNotBlank() ||
-                hardwareVersion.isNotBlank() ||
-                clusterVersion.isNotBlank() ||
-                vin.isNotBlank()
-            if (!hasData) return
-
-            val sampledAtMs = startedAtMs
-            val next = CarServiceState(
-                connected = true,
-                rpm = rpm,
-                speed = speed,
-                steeringAngle = steer,
-                doorMask = doorMask,
-                lightMask = lightMask,
-                headLightOn = headLight,
-                outsideTempRaw = outsideTemp,
-                carId = carId,
-                carModelConfig = carModelConfig,
-                powerStatus = powerStatus,
-                accOn = accOn,
-                fastReverse = fastReverse,
-                ccdStatus = ccdStatus,
-                handbrakeStatus = handbrakeStatus,
-                batteryVoltage = batteryVoltage,
-                maintenanceDays = maintenanceDays,
-                maintenanceMileage = maintenanceMileage,
-                protocolMcuVersion = protocolMcuVersion,
-                protocolCanVersion = protocolCanVersion,
-                hardwareVersion = hardwareVersion,
-                clusterVersion = clusterVersion,
-                vin = vin,
-                lastSampleAtMs = sampledAtMs,
-                lastSpeedAtMs = if (speed >= 0) sampledAtMs else previous.lastSpeedAtMs,
-                lastRpmAtMs = if (rpm >= 0) sampledAtMs else previous.lastRpmAtMs,
-                lastBatteryAtMs = if (batteryVoltage.isFinite()) sampledAtMs else previous.lastBatteryAtMs,
-                lastEvent = "sample"
-            )
-            val merged = synchronized(stateLock) {
-                if (!powerAwake || powerRevision != revision || binder !== currentBinder) return
-                val current = _state.value
-                val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
-                val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
-                val keepBattery = Signal.BATTERY in pushedSignals || !next.batteryVoltage.isFinite()
-                next.copy(
-                    speed = if (keepSpeed) current.speed else next.speed,
-                    rpm = if (keepRpm) current.rpm else next.rpm,
-                    steeringAngle = if (Signal.STEERING in pushedSignals || next.steeringAngle == UNKNOWN_INT) current.steeringAngle else next.steeringAngle,
-                    batteryVoltage = if (keepBattery) current.batteryVoltage else next.batteryVoltage,
-                    doorMask = if (Signal.DOOR in pushedSignals || next.doorMask == UNKNOWN_INT) current.doorMask else next.doorMask,
-                    lightMask = if (Signal.LIGHT in pushedSignals || next.lightMask == UNKNOWN_INT) current.lightMask else next.lightMask,
-                    headLightOn = if (Signal.HEADLIGHT in pushedSignals || next.headLightOn == null) current.headLightOn else next.headLightOn,
-                    outsideTempRaw = if (Signal.OUTSIDE_TEMP in pushedSignals || next.outsideTempRaw == UNKNOWN_INT) current.outsideTempRaw else next.outsideTempRaw,
-                    accOn = if (Signal.ACC in pushedSignals || next.accOn == null) current.accOn else next.accOn,
-                    fastReverse = if (Signal.REVERSE in pushedSignals || next.fastReverse == null) current.fastReverse else next.fastReverse,
-                    lastSampleAtMs = maxOf(current.lastSampleAtMs, sampledAtMs),
-                    lastSpeedAtMs = if (keepSpeed) current.lastSpeedAtMs else next.lastSpeedAtMs,
-                    lastRpmAtMs = if (keepRpm) current.lastRpmAtMs else next.lastRpmAtMs,
-                    lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
-                ).also { _state.value = it }
-            }
-            if (CanBusDiagnosticLogger.state.value.active) {
-                logCanBoxInfoIfChanged(merged)
-                val sample = JancarStatusDiagnosticData(
-                    powerStatus = merged.powerStatus,
-                    accOn = merged.accOn,
-                    fastReverse = merged.fastReverse,
-                    ccdStatus = merged.ccdStatus,
-                    handbrakeStatus = merged.handbrakeStatus
-                ).toStatusLog()
-                val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
-                val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
-                if (decision.shouldLog) {
-                    CanBusDiagnosticLogger.log("PSA_STATUS source=icar_cache validation=unvalidated $sample suppressed=${decision.suppressed}")
-                }
-            }
+            val next = readDecodedSnapshot(currentBinder, revision, readMetadata, startedAtMs) ?: return
+            val merged = publishSnapshot(next, revision, currentBinder) ?: return
+            logSnapshot(merged)
         } catch (_: BinderDeadException) {
             return
+        }
+    }
+
+    private fun readDecodedSnapshot(currentBinder: IBinder, revision: Long, readMetadata: Boolean,
+        startedAtMs: Long): CarServiceState? {
+        val rpmRaw = readRealTimeInfo(currentBinder, REALTIME_RPM)
+        val speedRaw = readRealTimeInfo(currentBinder, REALTIME_SPEED)
+        val steerRaw = readRealTimeInfo(currentBinder, REALTIME_STEERING)
+        val doorMaskRaw = readIntOrNull(currentBinder, TRANSACTION_GET_DOOR_STATUS_MASK)
+        val lightMaskRaw = readIntOrNull(currentBinder, TRANSACTION_GET_LIGHT_STATUS_MASK)
+        val headLight = readBoolean(currentBinder, TRANSACTION_GET_HEAD_LIGHT_STATUS)
+        val outsideTempRawValue = readIntOrNull(currentBinder, TRANSACTION_GET_OUTSIDE_TEMP_RAW_VALUE)
+        val previous = _state.value
+        val carIdRaw = readMetadataInt(currentBinder, TRANSACTION_GET_CAR_ID, readMetadata)
+        val carModelConfigRaw = readMetadataInt(currentBinder, TRANSACTION_GET_CAR_MODEL_CONFIG, readMetadata)
+        val powerStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_POWER_STATUS)
+        val accOn = readBoolean(currentBinder, TRANSACTION_IS_ACC_ON)
+        val fastReverse = readBoolean(currentBinder, TRANSACTION_IS_IN_FAST_REVERSE)
+        val ccdStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_CCD_STATUS)
+        val handbrakeStatusRaw = readIntOrNull(currentBinder, TRANSACTION_GET_HANDBRAKE_STATUS)
+        // getExtraState(0) = tensión de batería. El MCU la emite como raw/100 V
+        // (CIS_V2.processExtraCarState); sentinel de desconocido = -1.0f. Camino MCU,
+        // independiente del decode PSA sellado, así que puede venir poblada en el C4.
+        val batteryRaw = readExtraState(currentBinder, EXTRA_STATE_BATTERY_VOLTAGE)
+        val maintenanceDaysRaw = readMetadataInt(currentBinder, TRANSACTION_GET_MAINTENANCE_DAYS, readMetadata)
+        val maintenanceMileageRaw = readMetadataInt(currentBinder, TRANSACTION_GET_MAINTENANCE_MILEAGE, readMetadata)
+        val protocolMcuVerRaw = readMetadataString(currentBinder, TRANSACTION_GET_PROTOCOL_MCU_VERSION, readMetadata)
+        val protocolCanVerRaw = readMetadataString(currentBinder, TRANSACTION_GET_PROTOCOL_CAN_VERSION, readMetadata)
+        val hardwareVerRaw = readMetadataString(currentBinder, TRANSACTION_GET_HARDWARE_VERSION_STRING, readMetadata)
+        val clusterVerRaw = readMetadataString(currentBinder, TRANSACTION_GET_CLUSTER_VERSION, readMetadata)
+        val vinRaw = readMetadataString(currentBinder, TRANSACTION_GET_CAR_VIN, readMetadata)
+        if (!powerAwake || powerRevision != revision || binder !== currentBinder) return null
+
+        val anyLiveReply = rpmRaw != null || speedRaw != null || steerRaw != null ||
+            doorMaskRaw != null || lightMaskRaw != null || headLight != null ||
+            outsideTempRawValue != null || powerStatusRaw != null || accOn != null ||
+            fastReverse != null || ccdStatusRaw != null || handbrakeStatusRaw != null ||
+            batteryRaw != null || carIdRaw != null || carModelConfigRaw != null ||
+            maintenanceDaysRaw != null || maintenanceMileageRaw != null ||
+            protocolMcuVerRaw != null || protocolCanVerRaw != null ||
+            hardwareVerRaw != null || clusterVerRaw != null || vinRaw != null
+        if (!anyLiveReply) return null
+
+        val rpm = rpmRaw.toTelemetryInt()
+        val speed = speedRaw.toTelemetryInt()
+        // Only the getter uses -1 for absence; a pushed -1 degree angle is valid.
+        val steer = steerRaw.takeUnless { it == -1f }.toSteeringInt()
+        val doorMask = doorMaskRaw ?: UNKNOWN_INT
+        val lightMask = lightMaskRaw ?: UNKNOWN_INT
+        val outsideTemp = outsideTempRawValue ?: UNKNOWN_INT
+        val carId = carIdRaw ?: previous.carId
+        val carModelConfig = carModelConfigRaw ?: previous.carModelConfig
+        val powerStatus = powerStatusRaw ?: UNKNOWN_INT
+        val ccdStatus = ccdStatusRaw ?: UNKNOWN_INT
+        val handbrakeStatus = handbrakeStatusRaw ?: UNKNOWN_INT
+        val batteryVoltage = batteryRaw.toBatteryVoltage()
+        val maintenanceDays = maintenanceDaysRaw ?: previous.maintenanceDays
+        val maintenanceMileage = maintenanceMileageRaw ?: previous.maintenanceMileage
+        val protocolMcuVersion = protocolMcuVerRaw ?: previous.protocolMcuVersion
+        val protocolCanVersion = protocolCanVerRaw ?: previous.protocolCanVersion
+        val hardwareVersion = hardwareVerRaw ?: previous.hardwareVersion
+        val clusterVersion = clusterVerRaw ?: previous.clusterVersion
+        val vin = vinRaw ?: previous.vin
+
+        if (readMetadata) {
+            metadataBinder = currentBinder
+            metadataReadAtMs = startedAtMs
+        }
+
+        val hasData = rpm != UNKNOWN_INT ||
+            speed != UNKNOWN_INT ||
+            doorMask != UNKNOWN_INT ||
+            lightMask != UNKNOWN_INT ||
+            outsideTemp != UNKNOWN_INT ||
+            carId != UNKNOWN_INT ||
+            carModelConfig != UNKNOWN_INT ||
+            powerStatus != UNKNOWN_INT ||
+            accOn != null ||
+            fastReverse != null ||
+            ccdStatus != UNKNOWN_INT ||
+            handbrakeStatus != UNKNOWN_INT ||
+            batteryVoltage.isFinite() ||
+            maintenanceDays != UNKNOWN_INT ||
+            maintenanceMileage != UNKNOWN_INT ||
+            protocolMcuVersion.isNotBlank() ||
+            protocolCanVersion.isNotBlank() ||
+            hardwareVersion.isNotBlank() ||
+            clusterVersion.isNotBlank() ||
+            vin.isNotBlank()
+        if (!hasData) return null
+
+        val sampledAtMs = startedAtMs
+        return CarServiceState(
+            connected = true,
+            rpm = rpm,
+            speed = speed,
+            steeringAngle = steer,
+            doorMask = doorMask,
+            lightMask = lightMask,
+            headLightOn = headLight,
+            outsideTempRaw = outsideTemp,
+            carId = carId,
+            carModelConfig = carModelConfig,
+            powerStatus = powerStatus,
+            accOn = accOn,
+            fastReverse = fastReverse,
+            ccdStatus = ccdStatus,
+            handbrakeStatus = handbrakeStatus,
+            batteryVoltage = batteryVoltage,
+            maintenanceDays = maintenanceDays,
+            maintenanceMileage = maintenanceMileage,
+            protocolMcuVersion = protocolMcuVersion,
+            protocolCanVersion = protocolCanVersion,
+            hardwareVersion = hardwareVersion,
+            clusterVersion = clusterVersion,
+            vin = vin,
+            lastSampleAtMs = sampledAtMs,
+            lastSpeedAtMs = if (speed >= 0) sampledAtMs else previous.lastSpeedAtMs,
+            lastRpmAtMs = if (rpm >= 0) sampledAtMs else previous.lastRpmAtMs,
+            lastBatteryAtMs = if (batteryVoltage.isFinite()) sampledAtMs else previous.lastBatteryAtMs,
+            lastEvent = "sample"
+        )
+    }
+
+    private fun publishSnapshot(next: CarServiceState, revision: Long, currentBinder: IBinder): CarServiceState? {
+        return synchronized(stateLock) {
+            if (!powerAwake || powerRevision != revision || binder !== currentBinder) return null
+            val current = _state.value
+            val keepSpeed = Signal.SPEED in pushedSignals || next.speed == UNKNOWN_INT
+            val keepRpm = Signal.RPM in pushedSignals || next.rpm == UNKNOWN_INT
+            val keepBattery = Signal.BATTERY in pushedSignals || !next.batteryVoltage.isFinite()
+            next.copy(
+                speed = if (keepSpeed) current.speed else next.speed,
+                rpm = if (keepRpm) current.rpm else next.rpm,
+                steeringAngle = if (Signal.STEERING in pushedSignals || next.steeringAngle == UNKNOWN_INT) current.steeringAngle else next.steeringAngle,
+                batteryVoltage = if (keepBattery) current.batteryVoltage else next.batteryVoltage,
+                doorMask = if (Signal.DOOR in pushedSignals || next.doorMask == UNKNOWN_INT) current.doorMask else next.doorMask,
+                lightMask = if (Signal.LIGHT in pushedSignals || next.lightMask == UNKNOWN_INT) current.lightMask else next.lightMask,
+                headLightOn = if (Signal.HEADLIGHT in pushedSignals || next.headLightOn == null) current.headLightOn else next.headLightOn,
+                outsideTempRaw = if (Signal.OUTSIDE_TEMP in pushedSignals || next.outsideTempRaw == UNKNOWN_INT) current.outsideTempRaw else next.outsideTempRaw,
+                accOn = if (Signal.ACC in pushedSignals || next.accOn == null) current.accOn else next.accOn,
+                fastReverse = if (Signal.REVERSE in pushedSignals || next.fastReverse == null) current.fastReverse else next.fastReverse,
+                lastSampleAtMs = maxOf(current.lastSampleAtMs, next.lastSampleAtMs),
+                lastSpeedAtMs = if (keepSpeed) current.lastSpeedAtMs else next.lastSpeedAtMs,
+                lastRpmAtMs = if (keepRpm) current.lastRpmAtMs else next.lastRpmAtMs,
+                lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
+            ).also { _state.value = it }
+        }
+    }
+
+    private fun logSnapshot(merged: CarServiceState) {
+        if (CanBusDiagnosticLogger.state.value.active) {
+            logCanBoxInfoIfChanged(merged)
+            val sample = JancarStatusDiagnosticData(
+                powerStatus = merged.powerStatus,
+                accOn = merged.accOn,
+                fastReverse = merged.fastReverse,
+                ccdStatus = merged.ccdStatus,
+                handbrakeStatus = merged.handbrakeStatus
+            ).toStatusLog()
+            val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
+            val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
+            if (decision.shouldLog) {
+                CanBusDiagnosticLogger.log("PSA_STATUS source=icar_cache validation=unvalidated $sample suppressed=${decision.suppressed}")
+            }
         }
     }
 
@@ -716,6 +729,12 @@ object JancarCarServiceClient {
 
     private fun readIntOrNull(service: IBinder, code: Int): Int? =
         callCar(service, code) { it.readInt() }
+
+    private fun readMetadataInt(service: IBinder, code: Int, enabled: Boolean): Int? =
+        if (enabled) readIntOrNull(service, code) else null
+
+    private fun readMetadataString(service: IBinder, code: Int, enabled: Boolean): String? =
+        if (enabled) readString(service, code) else null
 
     private fun readBoolean(service: IBinder, code: Int): Boolean? =
         callCar(service, code) { it.readInt() != 0 }

@@ -61,55 +61,39 @@ internal object OtaNotesFormatter {
             }
             consecutiveBreaks = 0
 
-            if (horizontalRulePattern.matches(trimmed)) {
-                appendBreak()
-                continue
-            }
-
-            val quoteMatch = quotePattern.matchEntire(trimmed)
-            if (quoteMatch != null) {
-                val quoteContent = quoteMatch.groupValues[1].trim()
-                if (alertTagPattern.matches(quoteContent)) {
-                    // Suppress GitHub alert marker, e.g. > [!NOTE]
-                    continue
-                }
-                out.append("<i>").append(inlineFormat(escapeHtml(quoteContent))).append("</i>")
-                appendBreak()
-                continue
-            }
-
-            val headerMatch = headerPattern.matchEntire(trimmed)
-            if (headerMatch != null) {
-                val level = headerMatch.groupValues[1].length
-                val content = inlineFormat(escapeHtml(headerMatch.groupValues[2].trim()))
-                if (level <= 2) {
-                    out.append("<big><b>").append(content).append("</b></big>")
-                } else {
-                    out.append("<b>").append(content).append("</b>")
-                }
-                appendBreak()
-                continue
-            }
-
-            val bulletMatch = bulletPattern.matchEntire(line)
-            if (bulletMatch != null) {
-                val indent = bulletMatch.groupValues[1].length
-                val content = inlineFormat(escapeHtml(bulletMatch.groupValues[2].trim()))
-                if (indent >= 2) {
-                    out.append("  • ").append(content)
-                } else {
-                    out.append("• ").append(content)
-                }
-                appendBreak()
-                continue
-            }
-
-            // Normal text line
-            out.append(inlineFormat(escapeHtml(trimmed)))
+            val content = formatLine(line, trimmed) ?: continue
+            out.append(content)
             appendBreak()
         }
 
         return out.toString()
+    }
+
+    private fun formatLine(line: String, trimmed: String): String? {
+        if (horizontalRulePattern.matches(trimmed)) return ""
+
+        quotePattern.matchEntire(trimmed)?.let { quote ->
+            val content = quote.groupValues[1].trim()
+            // Suppress GitHub alert markers, e.g. > [!NOTE].
+            if (alertTagPattern.matches(content)) return null
+            return "<i>${inlineFormat(escapeHtml(content))}</i>"
+        }
+
+        headerPattern.matchEntire(trimmed)?.let { header ->
+            val content = inlineFormat(escapeHtml(header.groupValues[2].trim()))
+            return if (header.groupValues[1].length <= 2) {
+                "<big><b>$content</b></big>"
+            } else {
+                "<b>$content</b>"
+            }
+        }
+
+        bulletPattern.matchEntire(line)?.let { bullet ->
+            val prefix = if (bullet.groupValues[1].length >= 2) "  • " else "• "
+            return prefix + inlineFormat(escapeHtml(bullet.groupValues[2].trim()))
+        }
+
+        return inlineFormat(escapeHtml(trimmed))
     }
 
     private fun escapeHtml(text: String): String =

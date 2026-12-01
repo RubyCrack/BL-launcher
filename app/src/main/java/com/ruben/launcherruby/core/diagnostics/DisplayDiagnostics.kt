@@ -26,6 +26,7 @@ import kotlin.math.roundToInt
  * eso hace falta regla + test visual (ver notas del diagnóstico).
  */
 object DisplayDiagnostics {
+    private const val DRM_PATH = "/sys/class/drm"
 
     data class DisplayInfo(
         val realWidth: Int,
@@ -54,7 +55,7 @@ object DisplayDiagnostics {
         context = context,
         fb0ModesFile = File("/sys/class/graphics/fb0/modes"),
         fb0VirtualSizeFile = File("/sys/class/graphics/fb0/virtual_size"),
-        drmDir = File("/sys/class/drm")
+        drmDir = File(DRM_PATH)
     )
 
     @Suppress("DEPRECATION")
@@ -62,7 +63,7 @@ object DisplayDiagnostics {
         context: Context,
         fb0ModesFile: File = File("/sys/class/graphics/fb0/modes"),
         fb0VirtualSizeFile: File = File("/sys/class/graphics/fb0/virtual_size"),
-        drmDir: File = File("/sys/class/drm")
+        drmDir: File = File(DRM_PATH)
     ): DisplayInfo {
         val metrics = DisplayMetrics()
         runCatching {
@@ -88,7 +89,7 @@ object DisplayDiagnostics {
             ?.takeIf { it.isNotBlank() }
 
     /** Primer conector DRM con modos (panel embebido). Puede no existir/no ser legible. */
-    internal fun readFirstDrmModes(drmDir: File = File("/sys/class/drm")): String? =
+    internal fun readFirstDrmModes(drmDir: File = File(DRM_PATH)): String? =
         runCatching { drmDir.listFiles() }.getOrNull()
             ?.firstNotNullOfOrNull { connector ->
                 readSys(File(connector, "modes"))?.let { "${connector.name}: $it" }

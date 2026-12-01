@@ -5,6 +5,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.util.logging.Logger
 
 internal interface AlbumArtSnapshotCodec<T> {
     fun encode(value: T, destination: File): Boolean
@@ -28,15 +29,15 @@ internal class AlbumArtSnapshotDiskStore<T>(
             val snapshot = snapshotFile(key)
             when {
                 !snapshot.isFile -> {
-                    if (snapshot.exists()) snapshot.delete()
+                    deleteCacheFile(snapshot)
                     null
                 }
                 !AlbumArtSnapshotPolicy.isFresh(snapshot.lastModified(), nowMs()) -> {
-                    snapshot.delete()
+                    deleteCacheFile(snapshot)
                     null
                 }
                 else -> codec.decode(snapshot) ?: run {
-                    snapshot.delete()
+                    deleteCacheFile(snapshot)
                     null
                 }
             }
@@ -57,7 +58,7 @@ internal class AlbumArtSnapshotDiskStore<T>(
             try {
                 codec.encode(value, temporary) && moveFile(temporary, snapshotFile(key))
             } finally {
-                temporary.delete()
+                deleteCacheFile(temporary)
             }
         }
     } catch (_: Exception) {
@@ -87,12 +88,20 @@ internal class AlbumArtSnapshotDiskStore<T>(
                     activeTemporaryFileName = activeTemporaryFileName
                 )
             ) {
-                file.delete()
+                deleteCacheFile(file)
             }
         }
     }
 
+    private fun deleteCacheFile(file: File) {
+        if (!file.delete() && file.exists()) {
+            logger.warning("Could not remove album art cache file: ${file.name}")
+        }
+    }
+
     private companion object {
+        val logger: Logger = Logger.getLogger(AlbumArtSnapshotDiskStore::class.java.name)
+
         const val SWEEP_INTERVAL_NANOS = 10L * 60L * 1_000L * 1_000_000L
 
         fun moveFileWithReplacement(source: File, destination: File): Boolean = try {

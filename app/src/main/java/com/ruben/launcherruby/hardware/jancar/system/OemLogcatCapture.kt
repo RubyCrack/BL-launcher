@@ -74,15 +74,7 @@ internal suspend fun captureOemLogcatFor(
         } finally {
             withContext(NonCancellable) {
                 result = if (stopScope.isActive) {
-                    val stopping = stopScope.async {
-                        try {
-                            stop()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            OemCaptureResult.STOP_FAILED
-                        }
-                    }
+                    val stopping = stopScope.async { safeStop(stop) }
                     pendingStop = stopping
                     try {
                         withTimeoutOrNull(2_000L) { stopping.await() } ?: OemCaptureResult.STOP_FAILED
@@ -104,6 +96,15 @@ internal suspend fun captureOemLogcatFor(
         }
     }
 }
+
+private suspend fun safeStop(stop: suspend () -> OemCaptureResult): OemCaptureResult =
+    try {
+        stop()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        OemCaptureResult.STOP_FAILED
+    }
 
 private fun stopAfterLateStart(
     stopScope: CoroutineScope,

@@ -155,7 +155,7 @@ fun OkHttpClient.Builder.withClockTolerantTls(
             clockIsSane = clockIsSane,
             onDateBypass = onDateBypass
         )
-        val sslContext = SSLContext.getInstance("TLS").apply {
+        val sslContext = SSLContext.getInstance("TLSv1.2").apply {
             init(null, arrayOf<TrustManager>(tolerant), null)
         }
         sslSocketFactory(sslContext.socketFactory, tolerant)

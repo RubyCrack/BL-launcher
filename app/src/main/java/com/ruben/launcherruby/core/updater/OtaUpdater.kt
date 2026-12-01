@@ -348,6 +348,7 @@ internal object OtaUpdater {
                         var written = offset
                         var lastPercent = -1
                         var writeFailure: Exception? = null
+                        var syncFailure: IOException? = null
                         try {
                             while (true) {
                                 currentCoroutineContext().ensureActive()
@@ -369,10 +370,11 @@ internal object OtaUpdater {
                             }
                         } catch (failure: Exception) { writeFailure = failure; throw failure }
                         finally {
-                            try { output.fd.sync() } catch (syncFailure: IOException) {
-                                writeFailure?.addSuppressed(syncFailure) ?: throw syncFailure
+                            try { output.fd.sync() } catch (error: IOException) {
+                                if (writeFailure != null) writeFailure.addSuppressed(error) else syncFailure = error
                             }
                         }
+                        syncFailure?.let { throw it }
                     }
                 }
                 cacheMutex.withLock {

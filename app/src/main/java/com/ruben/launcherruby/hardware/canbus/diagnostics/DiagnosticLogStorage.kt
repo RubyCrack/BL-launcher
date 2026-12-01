@@ -587,7 +587,9 @@ internal object DiagnosticLogStorage {
                 Files.move(staged.toPath(), targetPath, StandardCopyOption.REPLACE_EXISTING)
             }
         } finally {
-            staged.delete()
+            if (!staged.delete() && staged.exists()) {
+                android.util.Log.w("DiagnosticLogStorage", "No se pudo borrar el archivo temporal de Descargas")
+            }
         }
         pruneOldLogs(destinationDir, preserveFileName = source.name)
         if (source.name.startsWith("performance_")) {
