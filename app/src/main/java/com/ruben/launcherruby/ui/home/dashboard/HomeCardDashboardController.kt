@@ -185,6 +185,16 @@ class HomeCardDashboardController(
 
     val mapContainerView: View get() = binding.mapContainer
 
+    fun showFreeformLaunchFailure() {
+        if (!freeformModeActive) return
+        binding.cardMapDisabledMessage.setText(R.string.card_freeform_map_open_prompt)
+        binding.cardMapDisabledMessage.visibility = View.VISIBLE
+    }
+
+    fun clearFreeformLaunchFailure() {
+        if (freeformModeActive) binding.cardMapDisabledMessage.visibility = View.GONE
+    }
+
     fun setMapSurfaceEnabled(
         enabled: Boolean,
         freeformEnabled: Boolean = false,

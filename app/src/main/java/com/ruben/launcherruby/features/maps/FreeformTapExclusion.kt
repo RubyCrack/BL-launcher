@@ -54,12 +54,8 @@ internal class FreeformTapExclusion(private val decor: View, private val map: Vi
         val method = update ?: return
         if (decor.width <= 0 || decor.height <= 0 || map.width <= 0 || map.height <= 0) return
         val decorLocation = IntArray(2).also(decor::getLocationOnScreen)
-        val mapLocation = IntArray(2).also(map::getLocationOnScreen)
-        val mapBounds = Rect(
-            mapLocation[0] - decorLocation[0], mapLocation[1] - decorLocation[1],
-            mapLocation[0] - decorLocation[0] + map.width,
-            mapLocation[1] - decorLocation[1] + map.height
-        )
+        val mapBounds = FreeformMapWindowLauncher.computeTargetBounds(map) ?: return
+        mapBounds.offset(-decorLocation[0], -decorLocation[1])
         val regions = outsideMapRegions(decor.width, decor.height, mapBounds)
         if (regions == lastRegions) return
         try {

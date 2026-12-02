@@ -15,6 +15,9 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +25,36 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class HomeFreeformRestorePreDrawTest {
+    @Test
+    fun launchFailureShowsPromptAndSuccessfulRetryClearsIt() {
+        mockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
+        try {
+            val map = View(RuntimeEnvironment.getApplication())
+            val decor = View(RuntimeEnvironment.getApplication())
+            val home = mockk<HomeActivity>(relaxed = true) {
+                every { window } returns mockk<Window> { every { decorView } returns decor }
+            }
+            val card = mockk<HomeCardDashboardController>(relaxUnitFun = true) {
+                every { mapContainerView } returns map
+            }
+            every { JancarMcuEventMonitor.state } returns MutableStateFlow(McuState())
+            every { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) } returnsMany listOf(
+                FreeformMapWindowLauncher.LaunchResult.FAILED,
+                FreeformMapWindowLauncher.LaunchResult.LAUNCHED
+            )
+            val controller = HomeFreeformController()
+
+            assertFalse(controller.launch(home, card, true, true, null))
+            verify(exactly = 1) { card.showFreeformLaunchFailure() }
+            verify(exactly = 0) { card.clearFreeformLaunchFailure() }
+            assertTrue(controller.launch(home, card, true, true, null))
+            verify(exactly = 1) { card.clearFreeformLaunchFailure() }
+            controller.clearTapExclusion()
+        } finally {
+            unmockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
+        }
+    }
+
     @Test
     fun preDrawHonorsTheCurrentAttemptGate() {
         mockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
@@ -36,7 +69,7 @@ class HomeFreeformRestorePreDrawTest {
                 every { window } returns hostWindow
                 every { hasWindowFocus() } returns true
             }
-            val card = mockk<HomeCardDashboardController> {
+            val card = mockk<HomeCardDashboardController>(relaxUnitFun = true) {
                 every { dashboardType } returns "card"
                 every { mapContainerView } returns map
             }
@@ -57,6 +90,7 @@ class HomeFreeformRestorePreDrawTest {
             var allowed = true
 
             coordinator.restoreCardFreeformMap(canAttempt = { allowed }, onAttempt = { results.add(it) })
+            coordinator.restoreCardFreeformMap(onAttempt = { fail("Pending automatic restore was replaced") })
             allowed = false
             map.viewTreeObserver.dispatchOnPreDraw()
             assertEquals(listOf(false), results)

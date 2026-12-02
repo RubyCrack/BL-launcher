@@ -62,6 +62,8 @@ internal class HomeFreeformController {
             if (exclusion.start()) tapExclusion = exclusion
         }
         val result = FreeformMapWindowLauncher.launchInViewBounds(host, card.mapContainerView, preferredNav)
+        if (result == FreeformMapWindowLauncher.LaunchResult.LAUNCHED) card.clearFreeformLaunchFailure()
+        else card.showFreeformLaunchFailure()
         if (result != FreeformMapWindowLauncher.LaunchResult.LAUNCHED) clearTapExclusion()
         if (PerfProbe.isActive) PerfProbe.mark("Home.card.freeform.${result.name.lowercase()}")
         when (result) {
@@ -89,7 +91,7 @@ internal class HomeFreeformController {
             onAttempt(false)
             return
         }
-        pendingPreDraw?.removeListener()
+        if (pendingPreDraw != null) return
         var handle: OneShotPreDrawListener? = null
         handle = card.mapContainerView.doOnPreDraw {
             if (pendingPreDraw === handle) pendingPreDraw = null
