@@ -8,6 +8,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -17,6 +18,7 @@ internal class SettingsResetController(
     private val profilePrefs: ProfilePrefsManager,
     private val onSuccess: () -> Unit,
     private val onFailure: () -> Unit,
+    private val onPartialFailure: () -> Unit = onFailure,
     private val beforeReset: suspend () -> Unit = {}
 ) {
     private var resetJob: Job? = null
@@ -24,7 +26,14 @@ internal class SettingsResetController(
     fun reset() {
         if (!isResumed() || resetJob?.isCompleted == false) return
         resetJob = owner.lifecycleScope.launch(DispatcherProvider.main) {
-            beforeReset()
+            val preparationSucceeded = try {
+                beforeReset()
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             var saved = false
             try {
                 saved = withContext(DispatcherProvider.storage) {
@@ -38,7 +47,7 @@ internal class SettingsResetController(
                 }
             }
             owner.lifecycle.withResumed {
-                if (saved) onSuccess() else onFailure()
+                if (!saved) onFailure() else if (!preparationSucceeded) onPartialFailure() else onSuccess()
             }
         }
     }

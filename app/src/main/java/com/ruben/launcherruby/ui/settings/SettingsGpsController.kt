@@ -321,8 +321,7 @@ class SettingsGpsController(
             lon !in -180.0..180.0 ->
                 AlertUtils.show(activity, "Longitud inválida. Debe estar entre -180 y 180")
             else -> {
-                profilePrefs.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
-                profilePrefs.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
+                profilePrefs.putCoordinates(lat, lon)
                 AlertUtils.show(activity, "Guardado ✓")
             }
         }

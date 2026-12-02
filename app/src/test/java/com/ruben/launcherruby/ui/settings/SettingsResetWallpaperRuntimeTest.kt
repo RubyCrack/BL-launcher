@@ -18,6 +18,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +39,49 @@ class SettingsResetWallpaperRuntimeTest {
         val tasks = ConcurrentLinkedQueue<Runnable>()
         override fun dispatch(context: CoroutineContext, block: Runnable) { tasks += block }
         fun drain() { while (true) (tasks.poll() ?: return).run() }
+    }
+
+    @Test fun failedPreparationReportsPartialResetButCancellationStopsReset() {
+        val application = RuntimeEnvironment.getApplication()
+        val prefix = "reset-preparation-${UUID.randomUUID()}-"
+        val context = object : ContextWrapper(application) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) = application.getSharedPreferences(prefix + name, mode)
+        }
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        val prefs = ProfilePrefsManager(context)
+        val jobField = SettingsResetController::class.java.getDeclaredField("resetJob").apply { isAccessible = true }
+        try {
+            for (cancelled in listOf(false, true)) {
+                val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+                assertTrue(global.edit().putString("reset-test", "present").commit())
+                var partial = false
+                val reset = SettingsResetController(owner, prefs,
+                    onSuccess = { fail("Incomplete reset reported success") },
+                    onFailure = { fail("Unexpected storage failure") },
+                    onPartialFailure = { partial = true },
+                    beforeReset = { if (cancelled) throw CancellationException() else error("disconnect failed") })
+                reset.reset()
+                val deadline = System.nanoTime() + 5_000_000_000L
+                while (System.nanoTime() < deadline) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if ((jobField.get(reset) as Job?)?.isCompleted == true) break
+                    Thread.yield()
+                }
+                assertTrue((jobField.get(reset) as Job).isCompleted)
+                assertEquals(!cancelled, partial)
+                assertEquals(cancelled, global.contains("reset-test"))
+            }
+        } finally {
+            owner.registry.currentState = Lifecycle.State.DESTROYED
+            listOf(Prefs.FILE, "${Prefs.FILE}_profile_papa", "${Prefs.FILE}_profile_ruben").forEach {
+                application.deleteSharedPreferences(prefix + it)
+            }
+        }
     }
 
     @Test fun resetWaitsForPendingImportCleanupAndCannotBeRepopulated() {

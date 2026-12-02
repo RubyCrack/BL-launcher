@@ -97,9 +97,9 @@ internal class SettingsFunctionsSectionController(
     private fun showUnits(container: FrameLayout) {
         tabHost.show(container, "disp_unit", R.layout.tab_display_unit) { view ->
             val binding = TabDisplayUnitBinding.bind(view)
-            bindButtonPair(binding.btn12h, binding.btn24h, Prefs.Key.FORMATO_HORA, "12", "24")
-            bindButtonPair(binding.btnKm, binding.btnMile, Prefs.Key.UNIDAD_VEL, "km", "mi")
-            bindButtonPair(binding.btnCelsius, binding.btnFahrenheit, Prefs.Key.UNIDAD_TEMP, "C", "F")
+            bindButtonPair(binding.btn12h, binding.btn24h, Prefs.Key.FORMATO_HORA, "12", "24", Prefs.Default.FORMATO_HORA)
+            bindButtonPair(binding.btnKm, binding.btnMile, Prefs.Key.UNIDAD_VEL, "km", "mi", Prefs.Default.UNIDAD_VEL)
+            bindButtonPair(binding.btnCelsius, binding.btnFahrenheit, Prefs.Key.UNIDAD_TEMP, "C", "F", Prefs.Default.UNIDAD_TEMP)
         }
     }
 
@@ -108,14 +108,15 @@ internal class SettingsFunctionsSectionController(
         second: TextView,
         key: String,
         firstValue: String,
-        secondValue: String
+        secondValue: String,
+        defaultValue: String = firstValue
     ) {
         fun select(value: String, persist: Boolean) {
             if (persist) profilePrefs.putString(key, value)
             updateButton(first, value == firstValue)
             updateButton(second, value == secondValue)
         }
-        select(profilePrefs.getString(key, firstValue), false)
+        select(profilePrefs.getString(key, defaultValue), false)
         first.setOnClickListener { select(firstValue, true) }
         second.setOnClickListener { select(secondValue, true) }
     }

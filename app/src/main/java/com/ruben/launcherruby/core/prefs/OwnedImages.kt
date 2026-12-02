@@ -11,6 +11,7 @@ internal object OwnedImages {
     private val generation = AtomicLong()
     private val reservations = mutableMapOf<Any, Set<String>>()
     private val ownedName = Regex("(foto_(papa|ruben)_perfil|((papa|ruben)_)?wallpaper_custom)(_[0-9a-f-]+)?(_fb)?\\.jpg")
+    private val orphanTempName = Regex("(image-[0-9a-f-]+|((papa|ruben)_)?wallpaper_custom(_[0-9a-f-]+)?_fb)\\.tmp")
     private val keys = listOf(Prefs.Key.FOTO_PAPA, Prefs.Key.FOTO_RUBEN,
         Prefs.Key.WALLPAPER_PATH, Prefs.Key.WALLPAPER_PREPARED_PATH)
 
@@ -43,7 +44,11 @@ internal object OwnedImages {
     fun release(reservation: Reservation) = synchronized(lock) { reservations.remove(reservation.id) }
 
     /** Caller holds the lock; an unreadable reference prevents deletion. */
-    fun collectUnreferencedLocked(context: Context, files: Collection<File>): List<File> {
+    fun collectUnreferencedLocked(
+        context: Context,
+        files: Collection<File>,
+        includeTemps: Boolean = false
+    ): List<File> {
         val stores = ProfilePrefsManager.PROFILES.map {
             context.getSharedPreferences("${Prefs.FILE}_profile_${it.lowercase()}", Context.MODE_PRIVATE)
         } + context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
@@ -55,8 +60,10 @@ internal object OwnedImages {
             val directory = context.filesDir.canonicalFile
             files.mapNotNull { candidate ->
                 val file = candidate.absoluteFile
+                val managed = ownedName.matches(file.name) || (includeTemps && orphanTempName.matches(file.name))
                 file.takeIf {
-                    it.canonicalPath !in reserved && ownedName.matches(it.name) &&
+                    managed &&
+                        it.canonicalPath !in reserved &&
                         it.parentFile?.canonicalFile == directory &&
                         it.canonicalFile == File(directory, it.name) &&
                         it.canonicalPath !in references
