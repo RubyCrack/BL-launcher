@@ -153,6 +153,7 @@ class BlackBirdApplication : Application() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             AppIconCache.trim()
+            com.ruben.launcherruby.features.spotify.SpotifyServices.trimArtworkMemoryIfInitialized()
         }
     }
 

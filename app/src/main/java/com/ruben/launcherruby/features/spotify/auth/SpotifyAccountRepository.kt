@@ -46,17 +46,25 @@ internal class SpotifyAccountRepository(
     }
     suspend fun disconnect(profileId: String) {
         val owner = account(profileId)
-        owner.generation.incrementAndGet()
-        owner.retryAt.set(Long.MIN_VALUE)
-        invalidated(profileId)
-        withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
+        withContext(NonCancellable) {
+            owner.writes.withLock {
+                owner.generation.incrementAndGet()
+                owner.retryAt.set(Long.MIN_VALUE)
+                invalidated(profileId)
+                store.clear(profileId)
+            }
+        }
     }
     private suspend fun disconnectIfGeneration(profileId: String, expectedGeneration: Long) {
         val owner = account(profileId)
-        if (!owner.generation.compareAndSet(expectedGeneration, expectedGeneration + 1)) return
-        owner.retryAt.set(Long.MIN_VALUE)
-        invalidated(profileId)
-        withContext(NonCancellable) { owner.writes.withLock { store.clear(profileId) } }
+        withContext(NonCancellable) {
+            owner.writes.withLock {
+                if (!owner.generation.compareAndSet(expectedGeneration, expectedGeneration + 1)) return@withLock
+                owner.retryAt.set(Long.MIN_VALUE)
+                invalidated(profileId)
+                store.clear(profileId)
+            }
+        }
     }
     suspend fun canControlPlayback(profileId: String): Boolean = account(profileId).writes.withLock {
         store.read(profileId)?.grantedScopes?.contains(SpotifyConfig.PLAYBACK_SCOPE) == true
@@ -82,7 +90,7 @@ internal class SpotifyAccountRepository(
             hadCredentials = true
             checkGeneration(owner, generation)
             requireScopes(token)
-            if (token.expiresAtEpochMs - nowEpochMs() <= 30_000) token = renewed(profileId, owner, generation, token, false)
+            if (isExpiredOrClockShifted(token, nowEpochMs())) token = renewed(profileId, owner, generation, token, false)
             requireScopes(token)
             val result = try { operation(token.accessToken) } catch (failure: SpotifyRequestException) {
                 if (failure.failure != SpotifyFailure.RECONNECT_REQUIRED) throw failure
@@ -103,8 +111,9 @@ internal class SpotifyAccountRepository(
     private suspend fun renewed(profile: String, owner: Account, generation: Long, previous: SpotifyCredentials, force: Boolean): SpotifyCredentials =
         owner.refresh.withLock {
             checkGeneration(owner, generation)
+            checkCooldown(owner)
             val current = owner.writes.withLock { store.read(profile) } ?: throw SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
-            if (current.accessToken != previous.accessToken || (!force && current.expiresAtEpochMs - nowEpochMs() > 30_000)) return@withLock current
+            if (current.accessToken != previous.accessToken || (!force && !isExpiredOrClockShifted(current, nowEpochMs()))) return@withLock current
             val next = gateway.refresh(current)
             commit(profile, owner, generation, next)
             next
@@ -112,24 +121,29 @@ internal class SpotifyAccountRepository(
 
     private suspend fun commit(profile: String, owner: Account, generation: Long, credentials: SpotifyCredentials, replacing: Boolean = false) {
         val caller = currentCoroutineContext()[Job]
-        // A cancelled disk write cannot leave a newly authorized account behind.
+        // A cancelled disk write cannot leave a newly authorized account behind; same-gen refresh must never roll back a rotated token.
         withContext(NonCancellable) {
             owner.writes.withLock {
                 checkGeneration(owner, generation)
-                if (caller?.isActive == false) throw CancellationException()
+                if (replacing && caller?.isActive == false) throw CancellationException()
                 val previous = try { store.read(profile) } catch (failure: SpotifyCredentialCorruptionException) {
                     if (!replacing) throw failure
                     store.clear(profile)
                     null
                 }
                 store.write(profile, credentials)
-                if (owner.generation.get() != generation || caller?.isActive == false) {
+                if (owner.generation.get() != generation || (replacing && caller?.isActive == false)) {
                     if (previous == null) store.clear(profile) else store.write(profile, previous)
                     throw CancellationException()
                 }
                 if (replacing) { owner.generation.incrementAndGet(); owner.retryAt.set(Long.MIN_VALUE); invalidated(profile) }
             }
         }
+    }
+    private fun isExpiredOrClockShifted(token: SpotifyCredentials, now: Long): Boolean {
+        if (token.expiresAtEpochMs == Long.MAX_VALUE) return false
+        return now >= token.expiresAtEpochMs - 30_000L ||
+            (token.expiresAtEpochMs > 86_400_000L && token.expiresAtEpochMs - 86_400_000L > now)
     }
     private fun checkGeneration(owner: Account, expected: Long) {
         if (owner.generation.get() != expected) throw CancellationException("Spotify operation superseded")

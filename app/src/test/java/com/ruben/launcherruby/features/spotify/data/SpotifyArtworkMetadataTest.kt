@@ -41,4 +41,25 @@ class SpotifyArtworkMetadataTest {
         assertNull(queue.upcoming[1]); assertNull(queue.upcoming[2]!!.imageUrl)
         assertFalse(queue.current.toString().contains("scdn"))
     }
+
+    @Test fun playbackCommandsAcceptHttp200AndTracksHandleShrunkPagesAndNullTrackId() = runTest {
+        val http = mockk<SpotifyHttpClient>()
+        coEvery { http.execute(match { it.method == "PUT" || it.method == "POST" }) } returns
+            SpotifyHttpResponse(200, "", null)
+        coEvery { http.execute(match { it.url.encodedPath.endsWith("/items") && it.url.queryParameter("offset") == "20" }) } returns
+            SpotifyHttpResponse(200, """{"offset":20,"total":15,"items":[]}""", null)
+        coEvery { http.execute(match { it.url.encodedPath.endsWith("/items") && it.url.queryParameter("offset") == "0" }) } returns
+            SpotifyHttpResponse(200, """{"offset":0,"total":2,"items":[
+                {"item":{"id":null,"type":"track","name":"Unavailable","duration_ms":1000}},
+                {"item":{"id":"1111111111111111111111","type":"track","name":"OK","artists":[{"name":" "},{"name":"Artist"}],"duration_ms":2000}}]}""", null)
+        val client = SpotifyApiClient(http)
+        client.play("fake", "1111111111111111111111")
+        client.skipNext("fake")
+        client.playTrack("fake", "1111111111111111111111", 0)
+        assertTrue(client.tracks("fake", "1111111111111111111111", 20).items.isEmpty())
+        val page = client.tracks("fake", "1111111111111111111111", 0)
+        assertNull(page.items[0])
+        assertEquals("OK", page.items[1]?.title)
+        assertEquals("Artist", page.items[1]?.artist)
+    }
 }

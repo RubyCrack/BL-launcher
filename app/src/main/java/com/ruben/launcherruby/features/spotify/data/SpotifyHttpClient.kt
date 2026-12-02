@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.spotify.data
 
+import com.ruben.launcherruby.core.net.LauncherHttpClients
 import com.ruben.launcherruby.features.spotify.auth.SpotifyFailure
 import com.ruben.launcherruby.features.spotify.auth.SpotifyRequestException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -31,16 +32,18 @@ internal class SpotifyHttpClient(private val callFactory: Call.Factory = CLIENT)
                     response.use {
                         if (!continuation.isActive) return
                         try {
-                            val retry = if (it.code == 429) it.header("Retry-After")?.toLongOrNull()?.takeIf { s -> s in 1..86400 } ?: 30L else null
+                            val retry = if (it.code == 429) it.header("Retry-After")?.toLongOrNull()?.takeIf { s -> s >= 0 }?.coerceIn(1L, 86400L) ?: 30L else null
                             val body = if (it.code == 204 || !it.isSuccessful) null else {
                                 val source = it.body?.source() ?: throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
                                 val buffer = Buffer()
-                                while (buffer.size <= MAX_BODY_BYTES && source.read(buffer, minOf(8192L, MAX_BODY_BYTES + 1 - buffer.size)) != -1L) { /* bounded read */ }
+                                while (continuation.isActive && buffer.size <= MAX_BODY_BYTES &&
+                                    source.read(buffer, minOf(8192L, MAX_BODY_BYTES + 1 - buffer.size)) != -1L) { /* bounded read */ }
+                                if (!continuation.isActive) return
                                 if (buffer.size > MAX_BODY_BYTES) throw SpotifyRequestException(SpotifyFailure.INVALID_RESPONSE)
                                 buffer.readUtf8()
                             }
                             if (continuation.isActive) continuation.resume(SpotifyHttpResponse(it.code, body, retry))
-                        } catch (failure: Exception) {
+                        } catch (failure: Throwable) {
                             val safe = failure as? SpotifyRequestException ?: SpotifyRequestException(SpotifyFailure.NETWORK)
                             if (continuation.isActive) continuation.resumeWithException(safe)
                         }
@@ -51,7 +54,22 @@ internal class SpotifyHttpClient(private val callFactory: Call.Factory = CLIENT)
     }
     companion object {
         private const val MAX_BODY_BYTES = 2_000_000L
-        internal val CLIENT = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        private val CONTROL_CHARS_REGEX = Regex("[\\p{Cntrl}]")
+        internal val CLIENT = LauncherHttpClients.base.newBuilder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS).build()
+
+        fun bearerRequest(accessToken: String, path: String): Request.Builder =
+            Request.Builder().url("https://api.spotify.com/v1$path")
+                .header("Authorization", "Bearer $accessToken").header("Accept", "application/json")
+
+        fun webApiFailure(response: SpotifyHttpResponse, playing: Boolean = false) = SpotifyRequestException(when (response.status) {
+            401 -> SpotifyFailure.RECONNECT_REQUIRED
+            403 -> SpotifyFailure.FORBIDDEN
+            404 -> if (playing) SpotifyFailure.NO_ACTIVE_DEVICE else SpotifyFailure.NOT_FOUND
+            429 -> SpotifyFailure.RATE_LIMITED
+            else -> SpotifyFailure.NETWORK
+        }, response.retryAfterSeconds)
+
+        fun cleanText(value: String): String = value.take(300).replace(CONTROL_CHARS_REGEX, " ")
     }
 }

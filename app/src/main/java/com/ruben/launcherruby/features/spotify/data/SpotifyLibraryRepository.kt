@@ -18,6 +18,7 @@ internal class SpotifyLibraryRepository(
         var name: Pair<String, Entry<String?>>? = null
         var queue: Entry<SpotifyQueue>? = null
         val tracks = LinkedHashMap<Pair<String,Int>,Entry<SpotifyTrackPage>>()
+        var playbackEpoch = 0L
     }
     private val lock = Any()
     private val caches = mutableMapOf<String, Cache>()
@@ -43,10 +44,18 @@ internal class SpotifyLibraryRepository(
         return result
     }
     suspend fun playback(profileId: String, force: Boolean = false): SpotifyPlaybackContext {
-        synchronized(lock) { cache(profileId).playback?.takeIf { !force && fresh(it, 2_000) }?.let { return it.value } }
+        val epoch = synchronized(lock) {
+            val cached = cache(profileId)
+            cached.playback?.takeIf { !force && fresh(it, 2_000) }?.let { return it.value }
+            cached.playbackEpoch
+        }
         val generation = accounts.generation(profileId)
         val result = reads.withPermit { accounts.withAccessToken(profileId, readScopes, gateway::playback) }
-        synchronized(lock) { checkIdentity(profileId, generation); cache(profileId).playback = Entry(result, nowMs()) }
+        synchronized(lock) {
+            checkIdentity(profileId, generation)
+            val cached = cache(profileId)
+            if (cached.playbackEpoch == epoch) cached.playback = Entry(result, nowMs())
+        }
         return result
     }
     suspend fun contextName(profileId: String, playlistId: String): String? {
@@ -67,11 +76,19 @@ internal class SpotifyLibraryRepository(
         invalidatePlayback(profileId)
     }
     suspend fun queue(profileId: String, force: Boolean = false): SpotifyQueue {
-        synchronized(lock) { cache(profileId).queue?.takeIf { !force && fresh(it,2_000) }?.let { return it.value } }
+        val epoch = synchronized(lock) {
+            val cached = cache(profileId)
+            cached.queue?.takeIf { !force && fresh(it,2_000) }?.let { return it.value }
+            cached.playbackEpoch
+        }
         val generation=accounts.generation(profileId)
         val result=reads.withPermit { accounts.withAccessToken(profileId,
             setOf("user-read-currently-playing","user-read-playback-state"),gateway::queue) }
-        synchronized(lock) { checkIdentity(profileId,generation); cache(profileId).queue=Entry(result,nowMs()) }
+        synchronized(lock) {
+            checkIdentity(profileId,generation)
+            val cached=cache(profileId)
+            if (cached.playbackEpoch == epoch) cached.queue=Entry(result,nowMs())
+        }
         return result
     }
     suspend fun skipNext(profileId: String) {
@@ -97,7 +114,7 @@ internal class SpotifyLibraryRepository(
         invalidatePlayback(profileId)
     }
     private fun invalidatePlayback(profileId: String) {
-        synchronized(lock) { cache(profileId).apply { playback=null; queue=null } }
+        synchronized(lock) { cache(profileId).apply { playback=null; queue=null; playbackEpoch++ } }
     }
     private fun checkIdentity(profile: String, expected: Long) {
         if (accounts.generation(profile) != expected) throw CancellationException("Spotify identity changed")

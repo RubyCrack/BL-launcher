@@ -10,12 +10,13 @@ class SpotifyAccountRepositoryTest {
         val values = mutableMapOf<String, SpotifyCredentials>()
         var readFailure: SpotifyRequestException? = null
         var onWrite: (() -> Unit)? = null
+        var afterWrite: (suspend () -> Unit)? = null
         var clears = 0
         override suspend fun read(profileId: String): SpotifyCredentials? {
             readFailure?.let { throw it }
             return values[profileId]
         }
-        override suspend fun write(profileId: String, credentials: SpotifyCredentials) { values[profileId] = credentials; onWrite?.invoke() }
+        override suspend fun write(profileId: String, credentials: SpotifyCredentials) { values[profileId] = credentials; onWrite?.invoke(); afterWrite?.invoke() }
         override suspend fun clear(profileId: String) { clears++; values.remove(profileId); readFailure = null }
     }
     private fun credentials(access: String = "old", expires: Long = 0) = SpotifyCredentials(access, "refresh", SpotifyConfig.SCOPES.split(' ').toSet(), expires)
@@ -276,4 +277,42 @@ class SpotifyAccountRepositoryTest {
         error("request succeeded")
     }
 
+    @Test fun callerCancellationMidRefreshPreservesRotatedRefreshToken() = runTest {
+        val store = Store().apply {
+            values["PAPA"] = credentials(access = "old-access", expires = 0)
+        }
+        val writing = CompletableDeferred<Unit>()
+        val finishWrite = CompletableDeferred<Unit>()
+        store.afterWrite = { writing.complete(Unit); finishWrite.await() }
+        val gateway = object : SpotifyAccountGateway {
+            override suspend fun exchange(callback: SpotifyCallbackResult.Accepted) = error("unexpected")
+            override suspend fun refresh(previous: SpotifyCredentials) =
+                SpotifyCredentials("new-access", "rotated-refresh", previous.grantedScopes, 1_000_000)
+            override suspend fun profile(accessToken: String) = error("unexpected")
+            override suspend fun probe(accessToken: String): SpotifyPlaybackProbe {
+                delay(1_000)
+                return SpotifyPlaybackProbe("phone", "playlist", true, true)
+            }
+        }
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { 10_000 })
+        val job = async { repo.probe("PAPA") }
+        writing.await()
+        job.cancel()
+        finishWrite.complete(Unit)
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals("new-access", store.values["PAPA"]?.accessToken)
+        assertEquals("rotated-refresh", store.values["PAPA"]?.refreshToken)
+    }
+
+    @Test fun gnssWallClockRollbackOver24HoursTriggersProactiveRefresh() = runTest {
+        val future2026 = 1_800_000_000_000L
+        val rollback2018 = 1_528_000_000_000L
+        val store = Store().apply { values["PAPA"] = credentials(expires = future2026) }
+        val gateway = Gateway()
+        val repo = SpotifyAccountRepository(store, gateway, nowEpochMs = { rollback2018 })
+        assertEquals("phone", repo.probe("PAPA").deviceName)
+        assertEquals(1, gateway.refreshes)
+        assertEquals("renewed", store.values["PAPA"]?.accessToken)
+    }
 }

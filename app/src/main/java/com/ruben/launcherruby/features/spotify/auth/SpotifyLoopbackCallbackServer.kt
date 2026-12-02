@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.spotify.auth
 
+import com.ruben.launcherruby.BuildConfig
 import kotlinx.coroutines.*
 import java.io.BufferedInputStream
 import java.io.IOException
@@ -45,7 +46,7 @@ internal class SpotifyLoopbackCallbackServer(
                                 currentCoroutineContext().ensureActive()
                                 return@withContext SpotifyCallbackResult.Expired
                             }
-                            server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2)
+                            server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 16)
                             if (closed || !coroutineContext.isActive) {
                                 server.close()
                                 currentCoroutineContext().ensureActive()
@@ -97,8 +98,12 @@ internal class SpotifyLoopbackCallbackServer(
     private fun readHeaders(socket: Socket): List<String> {
         val input = BufferedInputStream(socket.getInputStream(), 2048)
         val bytes = java.io.ByteArrayOutputStream(8192)
+        val deadlineNs = System.nanoTime() + clientTimeoutMs.toLong().coerceAtLeast(1L) * 1_000_000L
         var tail = 0
         while (bytes.size() < 8192) {
+            val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
+            if (remainingMs <= 0L) break
+            socket.soTimeout = remainingMs.toInt().coerceAtLeast(1)
             val next = input.read()
             if (next < 0) break
             bytes.write(next)
@@ -118,7 +123,7 @@ internal class SpotifyLoopbackCallbackServer(
             SpotifyCallbackResult.Invalid -> "Solicitud no válida. ${reason?.message ?: "El formato de la petición no es válido."}"
         }
         val nonce = java.util.UUID.randomUUID().toString()
-        val destination = "intent://spotify-return#Intent;scheme=launcherruby;package=com.ruben.launcherruby;component=com.ruben.launcherruby/.features.spotify.auth.SpotifyReturnActivity;end"
+        val destination = "intent://spotify-return#Intent;scheme=launcherruby;package=${BuildConfig.APPLICATION_ID};component=${BuildConfig.APPLICATION_ID}/.features.spotify.auth.SpotifyReturnActivity;end"
         val countdown = if (result is SpotifyCallbackResult.Accepted)
             """<small id="countdown" role="status" aria-live="polite">Volviendo a Ajustes · Spotify en <span id="seconds">5</span> segundos…</small>""" else ""
         val autoReturn = if (result is SpotifyCallbackResult.Accepted) """

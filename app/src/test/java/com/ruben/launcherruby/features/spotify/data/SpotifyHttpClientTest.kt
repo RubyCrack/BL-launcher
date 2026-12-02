@@ -47,6 +47,8 @@ class SpotifyHttpClientTest {
             if (code == 204) assertNull(result.body)
             if (code == 429) assertEquals(30L, result.retryAfterSeconds)
         }
+        val zeroRetry = FakeCall(response(429, "", "0"))
+        assertEquals(1L, SpotifyHttpClient(Call.Factory { zeroRetry }).execute(zeroRetry.request()).retryAfterSeconds)
     }
     @Test fun oversizedBodyFailsWithoutPublishingContent() = runTest {
         val call = FakeCall(response(200, "x".repeat(2_000_001)))

@@ -11,9 +11,12 @@ import org.json.JSONObject
 import org.json.JSONException
 import java.io.File
 import java.nio.ByteBuffer
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.BadPaddingException
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -54,9 +57,12 @@ internal class AndroidSpotifyCredentialStore(
                 cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
                 val json = JSONObject(cipher.doFinal(encrypted).toString(Charsets.UTF_8))
                 SpotifyCredentials(json.getString("access"), json.getString("refresh"),
-                    json.getString("scopes").split(' ').toSet(), json.getLong("expires"))
+                    json.getString("scopes").split(' ').filter(String::isNotBlank).toSet(), json.getLong("expires"))
             } catch (_: BadPaddingException) { throw SpotifyCredentialCorruptionException() }
             catch (_: KeyPermanentlyInvalidatedException) { throw SpotifyCredentialCorruptionException() }
+            catch (_: UnrecoverableKeyException) { throw SpotifyCredentialCorruptionException() }
+            catch (_: InvalidKeyException) { throw SpotifyCredentialCorruptionException() }
+            catch (_: IllegalBlockSizeException) { throw SpotifyCredentialCorruptionException() }
             catch (_: JSONException) { throw SpotifyCredentialCorruptionException() }
         }
     }
@@ -65,22 +71,35 @@ internal class AndroidSpotifyCredentialStore(
             check(directory.isDirectory || directory.mkdirs())
             val json = JSONObject().put("access", credentials.accessToken).put("refresh", credentials.refreshToken)
                 .put("scopes", credentials.grantedScopes.joinToString(" ")).put("expires", credentials.expiresAtEpochMs)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, existingOrNewKey(profileId))
+            val cipher = initEncryptCipher(profileId)
             val encrypted = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
             val data = ByteBuffer.allocate(2 + cipher.iv.size + encrypted.size)
                 .put(1.toByte()).put(cipher.iv.size.toByte()).put(cipher.iv).put(encrypted).array()
             val file = file(profileId)
             val output = file.startWrite()
             try { output.write(data); file.finishWrite(output) }
-            catch (failure: Exception) { file.failWrite(output); throw failure }
+            catch (failure: Throwable) { file.failWrite(output); throw failure }
         }
     }
     override suspend fun clear(profileId: String): Unit = withContext(dispatcher) {
         guarded(profileId) {
-            file(profileId).delete()
+            val f = file(profileId)
+            f.delete()
             keyStore().deleteEntry(alias(profileId))
-            check(!file(profileId).baseFile.exists())
+            check(!f.baseFile.exists() && !File(f.baseFile.path + ".bak").exists())
+        }
+    }
+    private fun initEncryptCipher(profileId: String): Cipher {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        return try {
+            cipher.init(Cipher.ENCRYPT_MODE, existingOrNewKey(profileId))
+            cipher
+        } catch (failure: Exception) {
+            if (failure !is UnrecoverableKeyException && failure !is KeyPermanentlyInvalidatedException &&
+                failure !is InvalidKeyException) throw failure
+            keyStore().deleteEntry(alias(profileId))
+            cipher.init(Cipher.ENCRYPT_MODE, existingOrNewKey(profileId))
+            cipher
         }
     }
     private fun file(profileId: String) = AtomicFile(File(directory, "$profileId.bin"))

@@ -24,7 +24,7 @@ internal class SpotifyAuthSession(
 ) {
     private class Pending(val request: SpotifyAuthorizationRequest, val state: String, val verifier: String, val createdAt: Long)
     private var pending: Pending? = null
-    var lastRejection: SpotifyCallbackRejection? = null
+    @Volatile var lastRejection: SpotifyCallbackRejection? = null
         private set
 
     @Synchronized fun prepare(profileId: String, generation: Long): SpotifyAuthorizationRequest {

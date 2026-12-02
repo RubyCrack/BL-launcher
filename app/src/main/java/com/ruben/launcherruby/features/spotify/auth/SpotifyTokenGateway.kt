@@ -30,20 +30,22 @@ internal class SpotifyTokenGateway(
         parseCredentials(tokenRequest(form), nowEpochMs(), previous)
     }
     override suspend fun probe(accessToken: String): SpotifyPlaybackProbe = withContext(DispatcherProvider.network) {
-        val response = http.execute(Request.Builder().url("https://api.spotify.com/v1/me/player")
-            .header("Authorization", "Bearer $accessToken").header("Accept", "application/json").build())
+        val response = http.execute(SpotifyHttpClient.bearerRequest(accessToken, "/me/player").build())
         if (response.status == 204) SpotifyPlaybackProbe(null, null, false, false)
-        else parsePlayback(successBody(response))
+        else parsePlayback(webApiBody(response))
     }
     override suspend fun profile(accessToken: String): SpotifyUserProfile = withContext(DispatcherProvider.network) {
-        parseProfile(successBody(http.execute(Request.Builder().url("https://api.spotify.com/v1/me")
-            .header("Authorization", "Bearer $accessToken").header("Accept", "application/json").build())))
+        parseProfile(webApiBody(http.execute(SpotifyHttpClient.bearerRequest(accessToken, "/me").build())))
     }
-    private suspend fun tokenRequest(body: FormBody) = successBody(http.execute(
+    private suspend fun tokenRequest(body: FormBody) = tokenBody(http.execute(
         Request.Builder().url("https://accounts.spotify.com/api/token").post(body).build()))
 
     companion object {
-        private fun successBody(response: SpotifyHttpResponse): String {
+        private fun webApiBody(response: SpotifyHttpResponse): String {
+            if (response.status == 200 && response.body != null) return response.body
+            throw SpotifyHttpClient.webApiFailure(response)
+        }
+        private fun tokenBody(response: SpotifyHttpResponse): String {
             if (response.status == 200 && response.body != null) return response.body
             val failure = when (response.status) {
                 400, 401 -> SpotifyFailure.RECONNECT_REQUIRED
@@ -69,16 +71,19 @@ internal class SpotifyTokenGateway(
         }
         fun parseProfile(body: String): SpotifyUserProfile = parseSafely {
             val json = JSONObject(body)
-            val id = (json.opt("id") as? String)?.takeIf { it.isNotBlank() && it.length <= 200 } ?: error("invalid user")
-            val name = (json.opt("display_name") as? String)?.takeIf(String::isNotBlank)?.take(200) ?: id
+            val id = (json.opt("id") as? String)?.let(SpotifyHttpClient::cleanText)?.takeIf { it.isNotBlank() && it.length <= 200 } ?: error("invalid user")
+            val name = (json.opt("display_name") as? String)?.let(SpotifyHttpClient::cleanText)?.takeIf(String::isNotBlank)?.take(200) ?: id
             val product = (json.opt("product") as? String)?.takeIf { it in setOf("premium", "free", "open") }
-            val avatar = (json.optJSONArray("images")?.optJSONObject(0)?.opt("url") as? String)?.takeIf { it.length <= 2048 }
+            val avatar = (json.optJSONArray("images")?.optJSONObject(0)?.opt("url") as? String)
+                ?.takeIf { it.startsWith("https://") && it.length <= 2048 }
             SpotifyUserProfile(id, name, product, avatar)
         }
         fun parsePlayback(body: String): SpotifyPlaybackProbe = parseSafely {
             val json = JSONObject(body)
-            val device = json.optJSONObject("device")?.optString("name")?.takeIf(String::isNotBlank)?.take(200)
-            val kind = json.optJSONObject("context")?.optString("type")?.takeIf { it in setOf("playlist", "album", "artist", "show") }
+            val device = (json.optJSONObject("device")?.opt("name") as? String)
+                ?.let(SpotifyHttpClient::cleanText)?.trim()?.takeIf(String::isNotBlank)?.take(200)
+            val kind = (json.optJSONObject("context")?.opt("type") as? String)
+                ?.takeIf { it in setOf("playlist", "album", "artist", "show") }
             SpotifyPlaybackProbe(device, kind, json.optBoolean("is_playing"), true)
         }
         private inline fun <T> parseSafely(action: () -> T): T = try { action() }

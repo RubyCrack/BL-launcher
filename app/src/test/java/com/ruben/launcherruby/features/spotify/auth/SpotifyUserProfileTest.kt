@@ -40,7 +40,7 @@ class SpotifyUserProfileTest {
         assertEquals("driver", gateway.profile("secret").id)
         assertEquals("https://api.spotify.com/v1/me", request.captured.url.toString())
         assertEquals("Bearer secret", request.captured.header("Authorization"))
-        for ((status, expected) in listOf(400 to SpotifyFailure.RECONNECT_REQUIRED, 401 to SpotifyFailure.RECONNECT_REQUIRED,
+        for ((status, expected) in listOf(400 to SpotifyFailure.NETWORK, 401 to SpotifyFailure.RECONNECT_REQUIRED,
             403 to SpotifyFailure.FORBIDDEN, 429 to SpotifyFailure.RATE_LIMITED, 500 to SpotifyFailure.NETWORK)) {
             coEvery { http.execute(any()) } returns SpotifyHttpResponse(status, null, 30)
             try { gateway.profile("secret"); fail("HTTP $status") }
@@ -51,5 +51,10 @@ class SpotifyUserProfileTest {
         catch (e: SpotifyRequestException) { assertEquals(SpotifyFailure.NETWORK, e.failure) }
         coEvery { http.execute(any()) } throws CancellationException()
         try { gateway.profile("secret"); fail("cancellation swallowed") } catch (_: CancellationException) { }
+    }
+
+    @Test fun parsePlaybackTreatsNullDeviceNameAsNull() {
+        val probe = SpotifyTokenGateway.parsePlayback("""{"is_playing":true,"device":{"name":null},"context":null}""")
+        assertNull(probe.deviceName)
     }
 }

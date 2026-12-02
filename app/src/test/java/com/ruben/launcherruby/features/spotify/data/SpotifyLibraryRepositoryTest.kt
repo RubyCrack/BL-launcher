@@ -121,4 +121,27 @@ class SpotifyLibraryRepositoryTest {
         try { read.await(); fail("old tracks accepted") } catch(_: CancellationException) { }
         repo.playTrack("PAPA",id,23); assertEquals(listOf(id to 23),gateway.trackPlays)
     }
+
+    @Test fun stalePlaybackAndQueueInFlightDoNotOverwriteCacheAfterSkipNext() = runTest {
+        val account = accounts()
+        val gateway = Gateway().apply {
+            playbackGate = CompletableDeferred()
+            queueGate = CompletableDeferred()
+        }
+        val repo = SpotifyLibraryRepository(account, gateway)
+        val stalePlayback = async { repo.playback("PAPA") }
+        val staleQueue = async { repo.queue("PAPA") }
+        yield()
+        repo.skipNext("PAPA")
+        gateway.context = SpotifyPlaybackContext(true, true, "1111111111111111111111")
+        gateway.queueValue = SpotifyQueue(SpotifyQueueItem("Nueva", "Artista"), emptyList())
+        gateway.playbackGate!!.complete(Unit)
+        gateway.queueGate!!.complete(Unit)
+        stalePlayback.await()
+        staleQueue.await()
+        assertEquals("1111111111111111111111", repo.playback("PAPA").playlistId)
+        assertEquals("Nueva", repo.queue("PAPA").current?.title)
+        assertEquals(2, gateway.playbackCalls)
+        assertEquals(2, gateway.queueCalls)
+    }
 }

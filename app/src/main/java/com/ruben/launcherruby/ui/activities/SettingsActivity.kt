@@ -864,7 +864,24 @@ class SettingsActivity : AppCompatActivity() {
             onFailure = {
                 AlertUtils.show(this, "No se pudo completar el restablecimiento. Inténtalo de nuevo.")
             },
-            beforeReset = { settingsImageController.cancelWallpaperImport() }
+            onPartialFailure = {
+                AlertUtils.show(this, "Se restablecieron los ajustes, pero no se pudieron desconectar todas las cuentas de Spotify. Inténtalo de nuevo.")
+            },
+            beforeReset = {
+                settingsImageController.cancelWallpaperImport()
+                val accounts = com.ruben.launcherruby.features.spotify.SpotifyServices.get(applicationContext).accounts
+                var failed = false
+                ProfilePrefsManager.PROFILES.forEach {
+                    try {
+                        accounts.disconnect(it)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failed = true
+                    }
+                }
+                check(!failed) { "Could not disconnect all Spotify accounts" }
+            }
         )
     }
 
