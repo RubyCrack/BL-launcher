@@ -25,7 +25,7 @@ internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
     fun lastAttemptCoordinates(expectedProfile: String? = null): WeatherLocationPolicy.Coordinates? {
         val store = prefs ?: return null
         if (!matchesProfile(store, WeatherCacheKeys.ATTEMPT_PROFILE, expectedProfile)) return null
-        return decodeCoordinates(
+        return WeatherCacheDecoder.decodeCoordinates(
             SharedPrefsValues(store),
             WeatherCacheKeys.ATTEMPT_LATITUDE,
             WeatherCacheKeys.ATTEMPT_LONGITUDE
@@ -83,12 +83,8 @@ internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
         val store = prefs ?: return
         if (!matchesProfile(store, WeatherCacheKeys.PROFILE, expectedProfile)) return
         if (expectedCoordinates != null) {
-            val storedCoordinates = decodeCoordinates(
-                SharedPrefsValues(store),
-                WeatherCacheKeys.LATITUDE,
-                WeatherCacheKeys.LONGITUDE
-            )
-            if (storedCoordinates != null && storedCoordinates != expectedCoordinates) return
+            val storedCoordinates = WeatherCacheDecoder.decodeCoordinates(SharedPrefsValues(store))
+            if (storedCoordinates != expectedCoordinates) return
         }
         store.edit { putString(WeatherCacheKeys.CITY, cityName) }
     }
@@ -99,24 +95,14 @@ internal class WeatherCacheStore(private val prefs: SharedPreferences?) {
         expectedProfile: String?
     ): Boolean {
         if (expectedProfile == null) return true
-        val storedProfile = safeString(store, key)
-        return storedProfile == null || storedProfile == expectedProfile
+        if (!store.contains(key)) return true
+        return safeString(store, key) == expectedProfile
     }
 
     private fun safeString(store: SharedPreferences, key: String): String? = try {
         store.getString(key, null)
     } catch (_: ClassCastException) {
         null
-    }
-
-    private fun decodeCoordinates(
-        values: WeatherCacheValues,
-        latKey: String,
-        lonKey: String
-    ): WeatherLocationPolicy.Coordinates? {
-        val latitude = values.getString(latKey, "").toDoubleOrNull() ?: return null
-        val longitude = values.getString(lonKey, "").toDoubleOrNull() ?: return null
-        return WeatherLocationPolicy.Coordinates(latitude, longitude).takeIf { it.isValid() }
     }
 
     private class SharedPrefsValues(private val prefs: SharedPreferences) : WeatherCacheValues {

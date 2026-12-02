@@ -107,6 +107,20 @@ class WeatherGpsAdmissionTest {
         } finally { f.manager.liberar() }
     }
 
+    @Test fun coldBootConfiguredAttemptFollowedByFirstGpsFixIsNotThrottledForFiveMinutes() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        try {
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals(1, f.requests.size)
+
+            f.elapsed += 2_000L
+            f.manager.actualizarPosicionGps(fix(41.3874, f.elapsed))
+            runCurrent()
+            assertEquals(2, f.requests.size)
+        } finally { f.manager.liberar() }
+    }
+
     private fun fix(lat: Double, sampledMs: Long) = Location("gps").apply {
         latitude = lat; longitude = -3.0; elapsedRealtimeNanos = sampledMs * 1_000_000L
     }

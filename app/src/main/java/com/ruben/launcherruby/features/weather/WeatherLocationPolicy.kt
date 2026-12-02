@@ -29,9 +29,10 @@ internal object WeatherLocationPolicy {
         val longitudeDelta = Math.toRadians(second.longitude - first.longitude)
         val latitudeFirst = Math.toRadians(first.latitude)
         val latitudeSecond = Math.toRadians(second.latitude)
-        val haversine = sin(latitudeDelta / 2) * sin(latitudeDelta / 2) +
-            cos(latitudeFirst) * cos(latitudeSecond) * sin(longitudeDelta / 2) * sin(longitudeDelta / 2)
-        return (EARTH_RADIUS_METERS * 2 * atan2(sqrt(haversine), sqrt(1 - haversine))).toFloat()
+        val haversine = (sin(latitudeDelta / 2) * sin(latitudeDelta / 2) +
+            cos(latitudeFirst) * cos(latitudeSecond) * sin(longitudeDelta / 2) * sin(longitudeDelta / 2))
+            .coerceIn(0.0, 1.0)
+        return (EARTH_RADIUS_METERS * 2 * atan2(sqrt(haversine), sqrt(1.0 - haversine))).toFloat()
     }
 
     private const val EARTH_RADIUS_METERS = 6_371_000.0

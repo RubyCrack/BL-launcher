@@ -45,7 +45,7 @@ internal object WeatherStateReducer {
         is Event.CityResolved -> reduceCity(previous, event)
         is Event.UnitChanged -> reduceUnit(previous, event.fahrenheit)
         is Event.ProfileChanged -> reduceProfileChanged(previous, event)
-        Event.MarkStale -> previous.copy(
+        Event.MarkStale -> if (previous.visibleState.tempCelsius == null) previous else previous.copy(
             visibleState = previous.visibleState.copy(stale = true, fromCache = true),
             apiState = previous.apiState?.copy(stale = true, fromCache = true)
         )

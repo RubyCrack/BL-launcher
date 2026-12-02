@@ -73,4 +73,15 @@ class WeatherCityResolverTest {
 
         assertEquals("--", resolver.resolve(40.4168, -3.7038))
     }
+
+    @Test
+    fun nonFiniteCoordinatesDoNotResolveOrAliasOriginCell() = runTest {
+        var calls = 0
+        val resolver = WeatherCityResolver { _, _ -> calls++; "Origin" }
+        resolver.restore(Double.NaN, 0.0, "Fake")
+        assertNull(resolver.cachedCity(0.0, 0.0))
+        assertNull(resolver.cachedCity(Double.NaN, 0.0))
+        assertEquals("--", resolver.resolve(Double.NaN, 0.0))
+        assertEquals(0, calls)
+    }
 }

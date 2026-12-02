@@ -43,4 +43,11 @@ class WeatherLocationPolicyTest {
 
         assertFalse(WeatherLocationPolicy.hasMovedBeyond(madrid, madrid, 10_000f))
     }
+
+    @Test
+    fun hasMovedBeyond_handlesAntipodalPointsWithoutNaN() {
+        val a = WeatherLocationPolicy.Coordinates(0.0, 0.0)
+        val b = WeatherLocationPolicy.Coordinates(0.0, 180.0)
+        assertTrue(WeatherLocationPolicy.hasMovedBeyond(a, b, 10_000f))
+    }
 }

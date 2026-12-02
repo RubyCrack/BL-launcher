@@ -2,16 +2,30 @@ package com.ruben.launcherruby.features.weather
 
 import android.util.JsonReader
 import android.util.JsonToken
+import android.util.MalformedJsonException
+import com.ruben.launcherruby.core.net.boundedInputStream
 import okhttp3.Response
+import java.io.EOFException
 import java.io.InputStream
 import java.io.InputStreamReader
 
 /** Streaming Open-Meteo decoding; invalid/incomplete payloads remain absent readings. */
 internal object WeatherResponseParser {
+    private const val MAX_RESPONSE_BYTES = 64L * 1024L
+
     fun parse(response: Response): WeatherReading? {
-        return runCatching {
-            response.body?.byteStream()?.let { stream -> analizarStreamJson(stream) }
-        }.getOrNull()
+        val stream = response.body?.boundedInputStream(MAX_RESPONSE_BYTES) ?: return null
+        return try {
+            analizarStreamJson(stream)
+        } catch (_: MalformedJsonException) {
+            null
+        } catch (_: EOFException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        } catch (_: NumberFormatException) {
+            null
+        }
     }
 
     private fun analizarStreamJson(inputStream: InputStream): WeatherReading? {
@@ -41,10 +55,19 @@ internal object WeatherResponseParser {
                 // Math.round (no toInt): toInt trunca hacia cero → 20.7 °C se mostraba como
                 // 20°, y en negativos -3.6 °C como -3° (debería ser -4°). Redondear al grado
                 // más cercano corrige hasta ~1° de sesgo en cada lectura.
-                "temperature" -> temp = try {
-                    val value = reader.nextDouble()
-                    if (isSupportedWeatherCelsius(value)) Math.round(value).toInt() else null
-                } catch (e: Exception) { null }
+                "temperature" -> temp = when (reader.peek()) {
+                    JsonToken.NUMBER, JsonToken.STRING -> try {
+                        val value = reader.nextDouble()
+                        if (isSupportedWeatherCelsius(value)) Math.round(value).toInt() else null
+                    } catch (_: NumberFormatException) {
+                        reader.skipValue()
+                        null
+                    }
+                    else -> {
+                        reader.skipValue()
+                        null
+                    }
+                }
                 "weathercode" -> code = when (reader.peek()) {
                     JsonToken.NUMBER, JsonToken.STRING -> try { reader.nextInt() }
                         catch (_: NumberFormatException) { reader.skipValue(); -1 }

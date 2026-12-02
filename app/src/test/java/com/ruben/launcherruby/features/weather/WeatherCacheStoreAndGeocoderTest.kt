@@ -11,6 +11,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Timeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -125,5 +126,25 @@ class WeatherCacheStoreAndGeocoderTest {
         assertEquals("Madrid", city)
         assertEquals("40.42", capturedRequest?.url?.queryParameter("latitude"))
         assertEquals("-3.7", capturedRequest?.url?.queryParameter("longitude"))
+    }
+
+    @Test
+    fun saveCityRefusesClearedPrefsAndCorruptProfileFailsClosed() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("weather_store_test_4", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = WeatherCacheStore(prefs)
+        val madrid = WeatherLocationPolicy.Coordinates(40.4168, -3.7038)
+
+        store.saveCity("Madrid", expectedCoordinates = madrid, expectedProfile = "PAPA")
+        assertFalse(prefs.contains(WeatherCacheKeys.CITY))
+
+        store.saveSuccess(
+            WeatherStateFactory.fromApi(22, "☀️", 0, "Madrid", fahrenheit = false, nowMs = 5_000L),
+            madrid,
+            profileId = "PAPA"
+        )
+        prefs.edit().putInt(WeatherCacheKeys.PROFILE, 999).commit()
+        assertNull(store.load(expectedProfile = "RUBEN"))
+        assertNull(store.load(expectedProfile = "PAPA"))
     }
 }

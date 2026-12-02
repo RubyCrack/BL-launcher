@@ -260,6 +260,12 @@ class WeatherStateReducerTest {
         assertTrue(switched.visibleState.fuenteCanbus)
     }
 
+    @Test
+    fun markStaleOnEmptyStateRemainsCleanEmpty() {
+        val empty = WeatherStateReducer.State()
+        assertEquals(empty, WeatherStateReducer.reduce(empty, WeatherStateReducer.Event.MarkStale))
+    }
+
     private fun reduce(
         state: WeatherStateReducer.State,
         event: WeatherStateReducer.Event

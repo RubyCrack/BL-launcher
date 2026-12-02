@@ -3,11 +3,14 @@ package com.ruben.launcherruby.features.weather
 import android.util.JsonReader
 import android.util.JsonToken
 import android.util.Log
+import com.ruben.launcherruby.core.net.awaitResponse
+import com.ruben.launcherruby.core.net.boundedInputStream
 import kotlinx.coroutines.CancellationException
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
@@ -26,10 +29,10 @@ internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT)
         val request = Request.Builder().url(url)
             .header("User-Agent", "BlackBirdLauncher/Android").build()
         return try {
-            calls.newCall(request).awaitWeatherResponse { response ->
-                if (!response.isSuccessful) return@awaitWeatherResponse null
-                response.body?.charStream()?.let { stream ->
-                    JsonReader(stream).use { reader ->
+            calls.newCall(request).awaitResponse { response ->
+                if (!response.isSuccessful) return@awaitResponse null
+                response.body?.boundedInputStream(MAX_RESPONSE_BYTES)?.let { stream ->
+                    JsonReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
                         var city: String? = null
                         var locality: String? = null
                         reader.beginObject()
@@ -65,6 +68,7 @@ internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT)
 
     companion object {
         private const val TAG = "WeatherWebGeocoder"
+        private const val MAX_RESPONSE_BYTES = 64L * 1024L
         private const val ENDPOINT = "https://api.bigdatacloud.net/data/reverse-geocode-client"
         private val HTTP_CLIENT: OkHttpClient = WeatherApiClient.sharedHttpClient().newBuilder()
             .callTimeout(5, TimeUnit.SECONDS)

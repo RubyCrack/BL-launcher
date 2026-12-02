@@ -66,17 +66,21 @@ internal object WeatherCacheDecoder {
             savedDisplayTemp = displayTemp,
             savedDisplayUnit = displayUnit,
             hasCanonicalCelsius = hasCanonical,
-            emoji = values.getString(WeatherCacheKeys.EMOJI, "☁️"),
+            emoji = values.getString(WeatherCacheKeys.EMOJI, "☁️").ifBlank { "☁️" },
             weathercode = values.getInt(WeatherCacheKeys.CODE, -1),
-            cityName = values.getString(WeatherCacheKeys.CITY, "--"),
+            cityName = values.getString(WeatherCacheKeys.CITY, "--").trim().ifEmpty { "--" },
             lastFetchMs = values.getLong(WeatherCacheKeys.LAST_FETCH, 0L),
             coordinates = decodeCoordinates(values)
         )
     }
 
-    private fun decodeCoordinates(values: WeatherCacheValues): WeatherLocationPolicy.Coordinates? {
-        val latitude = values.getString(WeatherCacheKeys.LATITUDE, "").toDoubleOrNull() ?: return null
-        val longitude = values.getString(WeatherCacheKeys.LONGITUDE, "").toDoubleOrNull() ?: return null
+    internal fun decodeCoordinates(
+        values: WeatherCacheValues,
+        latKey: String = WeatherCacheKeys.LATITUDE,
+        lonKey: String = WeatherCacheKeys.LONGITUDE
+    ): WeatherLocationPolicy.Coordinates? {
+        val latitude = values.getString(latKey, "").toDoubleOrNull() ?: return null
+        val longitude = values.getString(lonKey, "").toDoubleOrNull() ?: return null
         return WeatherLocationPolicy.Coordinates(latitude, longitude).takeIf { it.isValid() }
     }
 }

@@ -13,6 +13,7 @@ import com.ruben.launcherruby.utils.McuState
 import io.mockk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import okhttp3.*
 import okhttp3.Call
@@ -128,8 +129,105 @@ class WeatherNetworkResilienceTest {
             f.manager.pedir(40.0, -3.0, true)
             runCurrent()
 
-            assertNull(f.manager.state.value.tempCelsius)
+        assertNull(f.manager.state.value.tempCelsius)
             assertFalse(WeatherManager.cachedSnapshot(f.appContext).available)
+        }
+    }
+
+    @Test fun cancelledPublicationAfterHttp200DoesNotPoisonLastFetchCoordinates() = runTest {
+        Fixture(this).use { f ->
+            f.beforeResponse = {
+                // Simulate power loss after response body arrives on background thread, or use explicit hold + wake
+            }
+            f.hold = true
+            f.manager.pedir(41.3874, 2.1686, true); runCurrent()
+            val call1 = f.calls.single()
+            // Respond then immediately power off before main publication applies
+            f.callbacks.single().onResponse(call1, f.response(f.requests.single()))
+            f.power.value = f.power.value.copy(powerAwake = false, powerRevision = 1)
+            runCurrent()
+            assertNull(f.manager.state.value.tempCelsius)
+            assertFalse(f.hasCachedTemperature())
+
+            f.power.value = f.power.value.copy(powerAwake = true, powerRevision = 2)
+            f.elapsed += 300_000L
+            f.hold = false
+            val gps = android.location.Location("gps").apply {
+                latitude = 41.3874; longitude = 2.1686; elapsedRealtimeNanos = f.elapsed * 1_000_000L
+            }
+            f.manager.actualizarPosicionGps(gps); runCurrent()
+            assertEquals(2, f.calls.size)
+            assertEquals(20, f.manager.state.value.tempCelsius)
+        }
+    }
+
+    @Test fun gnssWallClockRollbackAndNtpRecoveryDoNotMarkLiveReadingStale() = runTest {
+        Fixture(this).use { f ->
+            f.wall = 1_800_000_000_000L
+            f.manager.pedir(40.0, -3.0, true); runCurrent()
+            assertFalse(f.manager.state.value.stale)
+
+            // Wall clock drops to 2018 while monotonic elapsed advances 5 minutes; then recovers to 2026.
+            f.wall = 1_528_000_000_000L
+            f.elapsed += 300_000L
+            f.manager.refrescarPreferencias(); runCurrent()
+            assertFalse(f.manager.state.value.stale)
+
+            f.wall = 1_800_000_300_000L
+            f.manager.refrescarPreferencias(); runCurrent()
+            assertFalse(f.manager.state.value.stale)
+        }
+    }
+
+    @Test fun coldBootPreservesRecentThrottleEvenWhenElapsedIsSmallerThanWallAge() = runTest {
+        Fixture(this).use { f ->
+            // Re-seed an attempt 10s ago while current elapsed is only 5s, and recreate WeatherManager.
+            f.manager.liberar()
+            f.appContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+                .clear()
+                .putLong(WeatherCacheKeys.LAST_ATTEMPT, f.wall - 10_000L)
+                .commit()
+            f.elapsed = 5_000L
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val rebooted = WeatherManager(
+                f.appContext, f.profilePrefs, dispatcher, dispatcher,
+                WeatherApiClient(f.managerFactoryForTest()), WeatherCityResolver { _, _ -> "Test" },
+                { f.wall }, { f.elapsed }, networkAvailable = { true }
+            )
+            try {
+                rebooted.pedir(40.0, -3.0, ignorarThrottle = false); runCurrent()
+                assertEquals(0, f.calls.size)
+                f.elapsed += 890_000L
+                rebooted.pedir(40.0, -3.0, ignorarThrottle = false); runCurrent()
+                assertEquals(1, f.calls.size)
+            } finally {
+                rebooted.liberar()
+            }
+        }
+    }
+
+    @Test fun outOfBandResetAbortsInFlightCityAndWeatherCacheWrite() = runTest {
+        Fixture(this).use { f ->
+            f.hold = true
+            f.manager.pedir(40.0, -3.0, true); runCurrent()
+            assertTrue(f.profilePrefs.clearAllSettings())
+            f.callbacks.single().onResponse(f.calls.single(), f.response(f.requests.single()))
+            runCurrent()
+            assertFalse(f.hasCachedTemperature())
+        }
+    }
+
+    @Test fun cancellationOnPublicationStillPersistsThePublishedReading() = runTest {
+        Fixture(this).use { f ->
+            val observer = launch(UnconfinedTestDispatcher(testScheduler)) {
+                f.manager.state.first { it.tempCelsius != null }
+                f.manager.liberar()
+            }
+            f.manager.pedir(40.0, -3.0, true)
+            runCurrent()
+            observer.join()
+            assertEquals(20, f.manager.state.value.tempCelsius)
+            assertTrue(f.hasCachedTemperature())
         }
     }
 
@@ -160,6 +258,7 @@ class WeatherNetworkResilienceTest {
         private val network = mockk<Network>()
         private val capabilities = mockk<NetworkCapabilities>()
         private val factory = mockk<Call.Factory>()
+        fun managerFactoryForTest(): Call.Factory = factory
         private val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext(): Context = this
             override fun getSystemService(name: String): Any? =

@@ -4,34 +4,28 @@ package com.ruben.launcherruby.features.weather
 internal class WeatherCityResolver(
     private val geocode: suspend (latitude: Double, longitude: Double) -> String?
 ) {
-    private var cachedCityName: String? = null
-    private var cachedLatitudeKey = Double.NaN
-    private var cachedLongitudeKey = Double.NaN
+    private data class CachedCity(val latitudeKey: Double, val longitudeKey: Double, val name: String)
+
+    @Volatile private var cached: CachedCity? = null
 
     fun restore(latitude: Double, longitude: Double, city: String) {
+        if (!WeatherLocationPolicy.Coordinates(latitude, longitude).isValid()) return
         val name = city.trim().takeIf { it.isNotEmpty() && it != "--" } ?: return
-        cachedCityName = name
-        cachedLatitudeKey = roundToCell(latitude)
-        cachedLongitudeKey = roundToCell(longitude)
+        cached = CachedCity(roundToCell(latitude), roundToCell(longitude), name)
     }
 
     /** Immediate lookup only; never geocodes or reuses a city from a different cell. */
     fun cachedCity(latitude: Double, longitude: Double): String? {
-        val latitudeKey = roundToCell(latitude)
-        val longitudeKey = roundToCell(longitude)
-        val cached = cachedCityName
-        if (
-            cached != null &&
-            latitudeKey == cachedLatitudeKey &&
-            longitudeKey == cachedLongitudeKey
-        ) {
-            return cached
+        if (!WeatherLocationPolicy.Coordinates(latitude, longitude).isValid()) return null
+        val snapshot = cached ?: return null
+        return snapshot.name.takeIf {
+            roundToCell(latitude) == snapshot.latitudeKey &&
+                roundToCell(longitude) == snapshot.longitudeKey
         }
-
-        return null
     }
 
     suspend fun resolve(latitude: Double, longitude: Double): String {
+        if (!WeatherLocationPolicy.Coordinates(latitude, longitude).isValid()) return "--"
         cachedCity(latitude, longitude)?.let { return it }
         val resolved = geocode(latitude, longitude)
         resolved?.let { restore(latitude, longitude, it) }
