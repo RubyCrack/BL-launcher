@@ -75,7 +75,7 @@ class RadarRepository internal constructor(
         private const val TAG                 = "RadarRepository"
 
         // FIX-E: singleton de proceso — un solo pool de conexiones y thread pool OkHttp.
-        private val clienteHttp: OkHttpClient = OkHttpClient.Builder()
+        private val clienteHttp: OkHttpClient = com.ruben.launcherruby.core.net.LauncherHttpClients.base.newBuilder()
             .callTimeout(TIMEOUT_CONSULTA_MS, TimeUnit.MILLISECONDS)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)

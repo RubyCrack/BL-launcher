@@ -5,6 +5,7 @@ import java.security.KeyStore
 import java.security.cert.CertPathValidator
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
+import java.security.cert.PKIXCertPathValidatorResult
 import java.security.cert.PKIXParameters
 import java.security.cert.TrustAnchor
 import java.security.cert.X509Certificate
@@ -24,7 +25,7 @@ class AndroidCertificateChainValidator(
     private val anchorLock = Any()
 
     @Throws(CertificateException::class)
-    fun validateIgnoringValidityWindow(chain: Array<out X509Certificate>, authType: String) {
+    fun validateIgnoringValidityWindow(chain: Array<out X509Certificate>, authType: String): List<X509Certificate> {
         if (chain.isEmpty()) throw CertificateException("Cadena vacía")
         val anchors = anchors()
         if (anchors.isEmpty()) throw CertificateException("Sin anclas de confianza del sistema")
@@ -46,11 +47,14 @@ class AndroidCertificateChainValidator(
         }
 
         val certPath = CertificateFactory.getInstance("X.509").generateCertPath(pathCerts)
-        try {
+        val result = try {
             CertPathValidator.getInstance("PKIX").validate(certPath, params)
         } catch (e: Exception) {
             throw CertificateException("Validación PKIX sin ventana temporal falló: ${e.message}", e)
         }
+        val verified = certPath.certificates.filterIsInstance<X509Certificate>()
+        val anchorCert = (result as? PKIXCertPathValidatorResult)?.trustAnchor?.trustedCert
+        return if (anchorCert != null) verified + anchorCert else verified
     }
 
     private fun validateServerAuthEku(chain: Array<out X509Certificate>) {

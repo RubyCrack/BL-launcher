@@ -62,11 +62,15 @@ class ClockTolerantTrustManagerTest {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }
 
-    private class ValidadorFalso(val fallo: CertificateException? = null) {
+    private class ValidadorFalso(
+        val fallo: CertificateException? = null,
+        val resultado: List<X509Certificate> = emptyList()
+    ) {
         var veces = 0
-        val fn: (Array<out X509Certificate>, String) -> Unit = { _, _ ->
+        val fn: (Array<out X509Certificate>, String) -> List<X509Certificate> = { _, _ ->
             veces++
             fallo?.let { throw it }
+            resultado
         }
     }
 
@@ -230,9 +234,27 @@ class ClockTolerantTrustManagerTest {
     }
 
     @Test
+    fun `checkServerTrusted con host devuelve la cadena depurada por el respaldo y no la cruda`() {
+        val rawLeaf = io.mockk.mockk<X509Certificate>()
+        val cleanedAnchor = io.mockk.mockk<X509Certificate>()
+        val delegado = DelegadoFalso(CertificateException("chain", CertificateNotYetValidException()))
+        val validador = ValidadorFalso(resultado = listOf(cleanedAnchor))
+
+        val cleaned = tm(delegado, validador, relojSano = false)
+            .checkServerTrusted(arrayOf(rawLeaf), "RSA", "overpass-api.de")
+
+        assertEquals(listOf(cleanedAnchor), cleaned)
+    }
+
+    @Test
     fun `withClockTolerantTls configura OkHttpClient con ClockTolerantTrustManager`() {
         val client = OkHttpClient.Builder().withClockTolerantTls().build()
         assertNotNull(client.sslSocketFactory)
         assertTrue(client.x509TrustManager is ClockTolerantTrustManager)
+        val defaultProtocols = javax.net.ssl.SSLContext.getDefault().defaultSSLParameters.protocols.toSet()
+        val clientProtocols = (client.sslSocketFactory.createSocket() as javax.net.ssl.SSLSocket).use {
+            it.enabledProtocols.toSet()
+        }
+        if ("TLSv1.3" in defaultProtocols) assertTrue("TLSv1.3" in clientProtocols)
     }
 }

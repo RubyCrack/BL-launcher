@@ -26,7 +26,7 @@ import javax.net.ssl.X509TrustManager
  */
 class ClockTolerantTrustManager(
     private val delegate: X509TrustManager,
-    private val fallbackValidator: (Array<out X509Certificate>, String) -> Unit =
+    private val fallbackValidator: (Array<out X509Certificate>, String) -> List<X509Certificate> =
         AndroidCertificateChainValidator()::validateIgnoringValidityWindow,
     private val clockIsSane: () -> Boolean = { !ClockSanity.isImplausible(System.currentTimeMillis()) },
     // Se invoca solo cuando la cadena se acepta ignorando la ventana temporal.
@@ -82,7 +82,6 @@ class ClockTolerantTrustManager(
         }
     } catch (e: CertificateException) {
         validateDateFallback(e, chain, authType)
-        chain?.toList().orEmpty()
     }
 
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
@@ -117,10 +116,11 @@ class ClockTolerantTrustManager(
         error: CertificateException,
         chain: Array<out X509Certificate>?,
         authType: String?
-    ) {
+    ): List<X509Certificate> {
         if (clockIsSane() || !isDateOnly(error)) throw error
-        fallbackValidator(chain.orEmpty(), authType.orEmpty())
-        onDateBypass()
+        return fallbackValidator(chain.orEmpty(), authType.orEmpty()).also {
+            onDateBypass()
+        }
     }
 
     internal companion object {
@@ -155,7 +155,7 @@ fun OkHttpClient.Builder.withClockTolerantTls(
             clockIsSane = clockIsSane,
             onDateBypass = onDateBypass
         )
-        val sslContext = SSLContext.getInstance("TLSv1.2").apply {
+        val sslContext = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf<TrustManager>(tolerant), null)
         }
         sslSocketFactory(sslContext.socketFactory, tolerant)

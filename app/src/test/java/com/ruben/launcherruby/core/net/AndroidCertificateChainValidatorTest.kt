@@ -39,7 +39,8 @@ class AndroidCertificateChainValidatorTest {
             date("2024-06-01"), date("2026-06-01"), isCa = false, ekuOids = listOf(SERVER_AUTH_OID), serial = 3)
 
         val validator = AndroidCertificateChainValidator { setOf(TrustAnchor(root, null)) }
-        validator.validateIgnoringValidityWindow(arrayOf(leaf, inter, root), "EC")
+        val verified = validator.validateIgnoringValidityWindow(arrayOf(leaf, inter, root), "EC")
+        assertEquals(listOf(leaf, inter, root), verified)
     }
 
     @Test
