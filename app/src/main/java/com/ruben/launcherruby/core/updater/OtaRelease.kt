@@ -33,9 +33,11 @@ internal object OtaReleaseParser {
 
     fun parseStable(json: String, installedVersionName: String): OtaRelease? {
         val release = JSONObject(json)
+        val body = (release.opt("body") as? String).orEmpty()
+        val tag = (release.opt("tag_name") as? String).orEmpty()
         // Only pre-OTA releases may fall back to their display tag; malformed metadata fails closed.
-        if (!release.optString("body").contains("versionCode", ignoreCase = true) &&
-            isOlderStableTag(release.optString("tag_name"), installedVersionName)) return null
+        if (!body.contains("versionCode", ignoreCase = true) &&
+            isOlderStableTag(tag, installedVersionName)) return null
         return parse(release, OtaChannel.STABLE)
     }
 
@@ -62,13 +64,15 @@ internal object OtaReleaseParser {
         return validate(
             draft = release.optBoolean("draft"),
             prerelease = release.optBoolean("prerelease"),
-            tag = release.optString("tag_name"),
-            notes = release.optString("body").take(4000),
+            tag = (release.opt("tag_name") as? String).orEmpty(),
+            notes = (release.opt("body") as? String).orEmpty(),
             assets = (0 until assets.length()).map { index ->
                 val asset = assets.getJSONObject(index)
                 Asset(
-                    asset.optString("name"), asset.optString("browser_download_url"),
-                    asset.optLong("size"), asset.optString("digest")
+                    (asset.opt("name") as? String).orEmpty(),
+                    (asset.opt("browser_download_url") as? String).orEmpty(),
+                    asset.optLong("size"),
+                    (asset.opt("digest") as? String).orEmpty()
                 )
             },
             channel = channel
@@ -99,13 +103,16 @@ internal object OtaReleaseParser {
         }
         val url = asset.url
         val uri = URI(url)
-        require(uri.scheme == "https" && uri.host == "github.com" &&
-            uri.rawPath.startsWith("/RubyCrack/BL-launcher-releases/releases/download/") &&
+        val rawPath = uri.rawPath.orEmpty()
+        require(uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 &&
+            rawPath.startsWith("/RubyCrack/BL-launcher-releases/releases/download/") &&
+            uri.normalize().rawPath == rawPath &&
+            !rawPath.contains("..") && !rawPath.contains("%2e", ignoreCase = true) &&
             uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
         ) { "URL de APK no válida" }
         val name = tag.take(80)
         require(name.isNotBlank()) { "Release sin versión" }
-        return OtaRelease(code, name, notes, url, size, digest.removePrefix("sha256:").lowercase(), prerelease)
+        return OtaRelease(code, name, notes.take(4000), url, size, digest.removePrefix("sha256:").lowercase(), prerelease)
     }
 
     fun isOlderStableTag(remoteTag: String, installedVersionName: String): Boolean {

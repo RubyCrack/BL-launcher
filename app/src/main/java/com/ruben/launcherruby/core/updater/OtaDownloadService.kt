@@ -15,21 +15,50 @@ internal class OtaDownloadService : Service() {
     private val restartGate = OtaDownloadRestartGate()
     private var downloadJob: Job? = null
     private var latestStartId = 0
-    private var lastNotified = -1
+    @Volatile private var lastNotified = -1
     private var destroyed = false
+    private var foregroundActive = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureForeground(progress: Int) {
+        OtaUpdateNotifications.createChannel(this)
+        startForeground(OtaUpdateNotifications.PROGRESS_ID, OtaUpdateNotifications.download(this, progress))
+        foregroundActive = true
+    }
+
+    private fun exitForeground() {
+        if (foregroundActive) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundActive = false
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
         val digest = intent?.getStringExtra(EXTRA_SHA256)
+        // Satisfy startForegroundService() unconditionally before any early exit on API 28.
+        try {
+            if (!foregroundActive) ensureForeground(OtaUpdater.state.value.progress)
+        } catch (failure: Exception) {
+            digest?.let { OtaUpdater.reportDownloadFailure(it, failure.message ?: "No se pudo iniciar la descarga") }
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action != ACTION_START || digest == null ||
-            OtaUpdater.state.value.release?.sha256 != digest) {
-            if (downloadJob?.isActive != true) stopSelf(startId)
+            OtaUpdater.state.value.release?.sha256 != digest ||
+            OtaUpdater.isPausedBeforeStart(digest)) {
+            digest?.let(OtaUpdater::clearPendingDownload)
+            if (downloadJob?.isActive != true) {
+                exitForeground()
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (downloadJob?.isActive == true) {
-            restartGate.onStartWhileActive(digest, OtaUpdater.state.value.phase)
+            if (!restartGate.onStartWhileActive(digest, OtaUpdater.state.value.phase)) {
+                OtaUpdater.clearPendingDownload(digest)
+            }
             return START_NOT_STICKY
         }
         launchDownload(digest)
@@ -38,14 +67,14 @@ internal class OtaDownloadService : Service() {
 
     private fun launchDownload(digest: String) {
         try {
-            OtaUpdateNotifications.createChannel(this)
+            if (!foregroundActive) ensureForeground(OtaUpdater.state.value.progress)
             OtaUpdateNotifications.clearStatus(this)
             lastNotified = -1
-            startForeground(OtaUpdateNotifications.PROGRESS_ID, OtaUpdateNotifications.download(this, 0))
         } catch (failure: Exception) {
             OtaUpdater.reportDownloadFailure(digest, failure.message ?: "No se pudo iniciar la descarga")
             OtaUpdateNotifications.showStatus(applicationContext, OtaUpdater.state.value)
             downloadJob = null
+            exitForeground()
             stopSelf(latestStartId)
             return
         }
@@ -63,11 +92,12 @@ internal class OtaDownloadService : Service() {
                 OtaUpdater.reportDownloadFailure(digest, failure.message ?: "No se pudo descargar el APK")
             } finally {
                 val pending = restartGate.takeAfterCompletion(OtaUpdater.state.value.phase)
-                if (pending != null && !destroyed) {
+                if (pending != null && !destroyed && !OtaUpdater.isPausedBeforeStart(pending)) {
                     launchDownload(pending)
                 } else {
+                    pending?.let(OtaUpdater::clearPendingDownload)
                     downloadJob = null
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    exitForeground()
                     OtaUpdateNotifications.showStatus(applicationContext, OtaUpdater.state.value)
                     stopSelf(latestStartId)
                 }
@@ -77,6 +107,7 @@ internal class OtaDownloadService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        restartGate.clear()?.let(OtaUpdater::clearPendingDownload)
         if (downloadJob?.isActive == true) OtaUpdater.pauseActiveDownload()
         downloadJob?.cancel()
         scope.coroutineContext[Job]?.cancel()

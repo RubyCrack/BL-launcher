@@ -131,6 +131,17 @@ class OtaNotesFormatterTest {
     }
 
     @Test
+    fun snakeCaseInsideInlineCodeIsNotConvertedToItalics() {
+        val raw = "Activa `OTA_PREPARE_ON_START` y *énfasis*."
+        val formatted = OtaNotesFormatter.format(raw)
+        val text = formatted.toString()
+        assertTrue(text.contains("OTA_PREPARE_ON_START"))
+        assertTrue(text.contains("énfasis"))
+        val monospace = (formatted as Spanned).getSpans(0, formatted.length, TypefaceSpan::class.java)
+        assertTrue(monospace.any { it.family == "monospace" })
+    }
+
+    @Test
     fun rawHtmlEntitiesAreSafelyEscaped() {
         val raw = "- Soporte para voltajes < 12V & adaptadores."
         val text = OtaNotesFormatter.format(raw).toString()

@@ -26,6 +26,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.updater.OtaState
 import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.core.updater.OtaChannel
+import com.ruben.launcherruby.core.updater.OtaInstallPlan
 import com.ruben.launcherruby.core.updater.OtaNotesFormatter
 import com.ruben.launcherruby.core.updater.OtaUpdateNotifications
 import com.ruben.launcherruby.databinding.TabGeneralAboutBinding
@@ -442,14 +443,13 @@ class SettingsGeneralController(
         if (!isCurrent()) return
         installJob = activity.lifecycleScope.launch {
             try {
-                val apk = OtaUpdater.verifiedApk(activity.applicationContext)
+                val plan = OtaUpdater.prepareInstall(activity)
                 if (!isCurrent()) return@launch
-                if (apk == null || !OtaUpdater.isCurrentVerifiedApk(apk)) {
-                    AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
-                } else if (!OtaUpdater.canInstall(activity)) {
-                    activity.startActivity(OtaUpdater.unknownSourcesIntent(activity))
-                } else {
-                    activity.startActivity(OtaUpdater.installIntent(activity, apk))
+                when (plan) {
+                    OtaInstallPlan.Invalid ->
+                        AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
+                    is OtaInstallPlan.RequireUnknownSources -> activity.startActivity(plan.intent)
+                    is OtaInstallPlan.Launch -> activity.startActivity(plan.intent)
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure

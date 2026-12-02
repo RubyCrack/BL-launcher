@@ -451,4 +451,44 @@ class OtaPartialRecoveryTest {
         assertEquals(OtaState.Phase.ERROR, state.value.phase)
         assertNull(OtaUpdater.verifiedApk(context))
     }
+
+    @Test fun resumeErrorBeforeFirstBytePreservesPreviousProgress() = runTest {
+        File(cache, "${release.sha256}.part").writeBytes(bytes.copyOf(60_000))
+        setClient(originalClient.newBuilder().addInterceptor { throw java.io.IOException("offline") }.build())
+        state.value = OtaState(OtaState.Phase.PAUSED, progress = 60, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+        assertEquals(60, state.value.progress)
+    }
+
+    @Test fun oversizedDownloadDeletesPoisonedPartialEvenWhenDetectedBeforeWrite() = runTest {
+        val partial = File(cache, "${release.sha256}.part")
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("fixture")
+                .body(ByteArray(bytes.size + 40_000) { 1 }.toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, release.sha256) { }
+        assertEquals(OtaState.Phase.ERROR, state.value.phase)
+        assertFalse(partial.exists())
+    }
+
+    @Test fun staleServiceIntentSatisfiesApi28ForegroundContractWithoutDeadlocking() {
+        val controller = org.robolectric.Robolectric.buildService(OtaDownloadService::class.java).create()
+        val service = controller.get()
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        val intent = android.content.Intent(RuntimeEnvironment.getApplication(), OtaDownloadService::class.java)
+            .setAction(OtaDownloadService.ACTION_START)
+            .putExtra(OtaDownloadService.EXTRA_SHA256, "b".repeat(64))
+        service.onStartCommand(intent, 0, 1)
+        val shadow = org.robolectric.Shadows.shadowOf(service)
+        assertTrue(shadow.isLastForegroundNotificationAttached || shadow.isForegroundStopped)
+        assertTrue(shadow.isForegroundStopped)
+        assertTrue(shadow.isStoppedBySelf)
+        assertFalse(OtaUpdater.isDownloadRequested(release.sha256))
+        controller.destroy()
+    }
 }

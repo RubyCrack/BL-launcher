@@ -102,15 +102,18 @@ internal object OtaNotesFormatter {
             .replace(">", "&gt;")
 
     private fun inlineFormat(text: String): String {
-        var res = text
-        // Links: [Label](url) -> <b>Label</b>
-        res = linkPattern.replace(res) { match -> "<b>${match.groupValues[1]}</b>" }
-        // Code: `code` -> <tt>code</tt>
-        res = codePattern.replace(res) { match -> "<tt>${match.groupValues[1]}</tt>" }
-        // Bold: **text** or __text__ -> <b>text</b>
+        val codeSpans = mutableListOf<String>()
+        var res = linkPattern.replace(text) { match -> "<b>${match.groupValues[1]}</b>" }
+        // Stash inline code spans so bold/italic passes do not mangle snake_case identifiers.
+        res = codePattern.replace(res) { match ->
+            codeSpans += "<tt>${match.groupValues[1]}</tt>"
+            "\uE000CODE${codeSpans.lastIndex}\uE000"
+        }
         res = boldPattern.replace(res) { match -> "<b>${match.groupValues[2]}</b>" }
-        // Italic: *text* or _text_ -> <i>text</i>
         res = italicPattern.replace(res) { match -> "<i>${match.groupValues[2]}</i>" }
+        codeSpans.forEachIndexed { index, span ->
+            res = res.replace("\uE000CODE$index\uE000", span)
+        }
         return res
     }
 }

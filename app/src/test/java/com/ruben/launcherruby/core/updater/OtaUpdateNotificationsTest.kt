@@ -25,6 +25,26 @@ import org.robolectric.annotation.Config
 class OtaUpdateNotificationsTest {
     private val release = OtaRelease(99999, "99.0.0", "", "https://example.invalid/update.apk", 100, "a".repeat(64), false)
 
+    @Test fun foregroundFailureReportsFailureAndStopsService() {
+        mockkObject(OtaUpdater, OtaUpdateNotifications)
+        val state = MutableStateFlow(OtaState(OtaState.Phase.AVAILABLE, release = release))
+        every { OtaUpdater.state } returns state
+        every { OtaUpdateNotifications.createChannel(any()) } throws SecurityException("foreground denied")
+        every { OtaUpdater.reportDownloadFailure(any(), any()) } just Runs
+        val owner = Robolectric.buildService(OtaDownloadService::class.java).create()
+        try {
+            val service = owner.get()
+            val intent = Intent(service, OtaDownloadService::class.java).setAction(OtaDownloadService.ACTION_START)
+                .putExtra(OtaDownloadService.EXTRA_SHA256, release.sha256)
+            assertEquals(android.app.Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 1))
+            verify(exactly = 1) { OtaUpdater.reportDownloadFailure(release.sha256, "foreground denied") }
+            assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            owner.destroy()
+            unmockkObject(OtaUpdater, OtaUpdateNotifications)
+        }
+    }
+
     @Test fun readyNotificationIsActionableAndDoesNotClaimInstallation() {
         val context = RuntimeEnvironment.getApplication()
         OtaUpdateNotifications.showStatus(context, OtaState(OtaState.Phase.READY, release = release))

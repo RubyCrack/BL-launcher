@@ -56,6 +56,25 @@ class OtaReleaseParserTest {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
                 listOf(asset.copy(url = "https://example.com/BlackBird.apk")))
         }
+        rejects {
+            OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
+                listOf(asset.copy(url = "https://github.com:8443/RubyCrack/BL-launcher-releases/releases/download/v3.7.6/BlackBird.apk")))
+        }
+        rejects {
+            OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
+                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/../../other/releases/download/v1/x.apk")))
+        }
+        rejects {
+            OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
+                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/%2e%2e/x.apk")))
+        }
+    }
+
+    @Test fun parsesVersionCodePastTruncatedNotesBoundary() {
+        val longBody = "Cambios detallados\n".repeat(260) + "\nversionCode: 88\n"
+        val release = OtaReleaseParser.validate(false, false, "v3.8.8", longBody, listOf(asset))
+        assertEquals(88L, release.versionCode)
+        assertEquals(4000, release.notes.length)
     }
 
     @Test fun olderTagFallbackIsStrict() {

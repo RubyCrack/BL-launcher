@@ -1,16 +1,21 @@
 package com.ruben.launcherruby.core.updater
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.net.LauncherHttpClients
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -50,6 +55,12 @@ internal data class OtaState(
     }
 }
 
+internal sealed class OtaInstallPlan {
+    data class Launch(val intent: Intent) : OtaInstallPlan()
+    data class RequireUnknownSources(val intent: Intent) : OtaInstallPlan()
+    object Invalid : OtaInstallPlan()
+}
+
 internal object OtaUpdater {
     private const val STABLE_RELEASE_URL =
         "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases/latest"
@@ -57,10 +68,22 @@ internal object OtaUpdater {
         "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases?per_page=30&page="
     private const val CATALOG_PAGE_SIZE = 30
     private const val MAX_CATALOG_PAGES = 10
-    private val client = OkHttpClient.Builder()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val DOWNLOAD_DISPATCHER = Dispatchers.IO.limitedParallelism(1)
+    private val client = LauncherHttpClients.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(false)
+        .addNetworkInterceptor { chain ->
+            val url = chain.request().url
+            val hostAllowed = url.host == "github.com" || url.host == "api.github.com" ||
+                url.host.endsWith(".githubusercontent.com")
+            if (url.scheme != "https" || url.port != 443 || !hostAllowed) {
+                throw IOException("Redirección OTA no permitida: ${url.host}")
+            }
+            chain.proceed(chain.request())
+        }
         .build()
     private val mutableState = MutableStateFlow(OtaState())
     val state: StateFlow<OtaState> = mutableState
@@ -186,16 +209,18 @@ internal object OtaUpdater {
                 mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
                 return@withContext state.value
             }
-            val phase = cacheMutex.withLock {
-                val ready = readyFile(context, release)
-                if (verifyApk(context, ready, release)) {
-                    currentCoroutineContext().ensureActive()
-                    saveReleaseMetadata(context, release)
-                    OtaState.Phase.READY
-                } else {
-                    currentCoroutineContext().ensureActive()
-                    removeCachedRelease(context, release.sha256, keepPartial = true)
-                    OtaState.Phase.AVAILABLE
+            val phase = withContext(DispatcherProvider.storage) {
+                cacheMutex.withLock {
+                    val ready = readyFile(context, release)
+                    if (verifyApk(context, ready, release)) {
+                        currentCoroutineContext().ensureActive()
+                        saveReleaseMetadata(context, release)
+                        OtaState.Phase.READY
+                    } else {
+                        currentCoroutineContext().ensureActive()
+                        removeCachedRelease(context, release.sha256, keepPartial = true)
+                        OtaState.Phase.AVAILABLE
+                    }
                 }
             }
             currentCoroutineContext().ensureActive()
@@ -243,14 +268,28 @@ internal object OtaUpdater {
             startService(requireNotNull(current.release))
         } catch (failure: Exception) {
             synchronized(channelLock) {
-                if (downloadRequested && state.value == current) {
-                    downloadRequested = false
+                downloadRequested = false
+                if (state.value == current) {
                     mutableState.value = current.copy(
                         phase = OtaState.Phase.ERROR,
                         message = failure.message ?: "No se pudo iniciar la descarga"
                     )
                 }
             }
+        }
+    }
+
+    internal fun isDownloadRequested(sha256: String): Boolean = synchronized(channelLock) {
+        downloadRequested && state.value.release?.sha256 == sha256
+    }
+
+    internal fun isPausedBeforeStart(sha256: String): Boolean = synchronized(channelLock) {
+        paused && !downloadRequested && state.value.release?.sha256 == sha256
+    }
+
+    internal fun clearPendingDownload(sha256: String) = synchronized(channelLock) {
+        if (downloadRequested && state.value.release?.sha256 == sha256) {
+            downloadRequested = false
         }
     }
 
@@ -276,39 +315,48 @@ internal object OtaUpdater {
     }
 
     suspend fun download(context: Context, sha256: String, onProgress: (Int) -> Unit) =
-        withContext(DispatcherProvider.network) {
+        withContext(DOWNLOAD_DISPATCHER) {
             val release = synchronized(channelLock) {
                 val release = state.value.release ?: error("Release no disponible")
                 require(downloadRequested && release.sha256 == sha256) { "Release desactualizada" }
                 downloadRequested = false
-                mutableState.value = OtaState(OtaState.Phase.DOWNLOADING, "Descargando APK…", 0, release)
+                val initialProgress = state.value.takeIf { it.release?.sha256 == release.sha256 }?.progress ?: 0
+                mutableState.value = OtaState(OtaState.Phase.DOWNLOADING, "Descargando APK…", initialProgress, release)
                 release
             }
             val partial = partialFile(context, release)
             val ready = readyFile(context, release)
             partial.parentFile?.mkdirs()
             var partialVerified = false
+            var overflowed = false
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+                if (it != null) activeCall?.cancel()
+            }
             try {
                 if (paused) error("Descarga pausada")
-                cacheMutex.withLock {
-                    if (verifyApk(context, ready, release)) {
-                        completeDownload(context, ready, ready, release)
-                        return@withContext
-                    }
-                    if (verifyApk(context, partial, release)) {
-                        partialVerified = true
-                        completeDownload(context, partial, ready, release)
-                        return@withContext
+                val recoveredReady = withContext(DispatcherProvider.storage) {
+                    cacheMutex.withLock {
+                        if (verifyApk(context, ready, release)) {
+                            completeDownload(context, ready, ready, release)
+                            true
+                        } else if (verifyApk(context, partial, release)) {
+                            partialVerified = true
+                            completeDownload(context, partial, ready, release)
+                            true
+                        } else false
                     }
                 }
+                if (recoveredReady) return@withContext
                 var offset = partial.length().takeIf { it < release.size } ?: 0L
                 if (offset == 0L) deleteQuietly(partial)
                 requireDownloadSpace(partial, release.size - offset)
-                cacheMutex.withLock {
-                    currentCoroutineContext().ensureActive()
-                    if (paused) error("Descarga pausada")
-                    // A new process must be able to resume without consulting the release catalog.
-                    saveReleaseMetadata(context, release)
+                withContext(DispatcherProvider.storage) {
+                    cacheMutex.withLock {
+                        currentCoroutineContext().ensureActive()
+                        if (paused) error("Descarga pausada")
+                        // A new process must be able to resume without consulting the release catalog.
+                        saveReleaseMetadata(context, release)
+                    }
                 }
                 val request = Request.Builder().url(release.apkUrl)
                     .header("User-Agent", "BL-LAUNCHER-Updater")
@@ -324,11 +372,10 @@ internal object OtaUpdater {
                         .also { activeCall = it; if (paused) it.cancel() }.execute()
                 }
                 response.use { result ->
-                    require(result.isSuccessful) { "Descarga HTTP ${result.code}" }
                     if (offset > 0L) {
-                        val range = result.header("Content-Range")
-                        if (range?.startsWith("bytes $offset-") != true ||
-                            !range.endsWith("/${release.size}")) {
+                        require(result.code == 206) { "Descarga HTTP ${result.code}" }
+                        val expectedRange = "bytes $offset-${release.size - 1}/${release.size}"
+                        if (result.header("Content-Range") != expectedRange) {
                             deleteQuietly(partial)
                             error("Respuesta Range no válida")
                         }
@@ -356,7 +403,10 @@ internal object OtaUpdater {
                                 val count = stream.read(buffer)
                                 if (count < 0) break
                                 written += count
-                                require(written <= release.size) { "APK supera el tamaño declarado" }
+                                if (written > release.size) {
+                                    overflowed = true
+                                    error("APK supera el tamaño declarado")
+                                }
                                 output.write(buffer, 0, count)
                                 val percent = (written * 100 / release.size).toInt()
                                 if (percent != lastPercent) {
@@ -377,10 +427,12 @@ internal object OtaUpdater {
                         syncFailure?.let { throw it }
                     }
                 }
-                cacheMutex.withLock {
-                    require(verifyApk(context, partial, release)) { "APK, tamaño, SHA-256 o firma no válidos" }
-                    partialVerified = true
-                    completeDownload(context, partial, ready, release)
+                withContext(DispatcherProvider.storage) {
+                    cacheMutex.withLock {
+                        require(verifyApk(context, partial, release)) { "APK, tamaño, SHA-256 o firma no válidos" }
+                        partialVerified = true
+                        completeDownload(context, partial, ready, release)
+                    }
                 }
             } catch (failure: Exception) {
                 val interrupted = paused || failure is CancellationException
@@ -389,9 +441,10 @@ internal object OtaUpdater {
                     message = if (interrupted) "Descarga pausada. Puedes reanudarla."
                     else failure.message ?: "Error de descarga"
                 )
-                if (!interrupted && !partialVerified && partial.length() >= release.size) deleteQuietly(partial)
+                if (!interrupted && !partialVerified && (overflowed || partial.length() >= release.size)) deleteQuietly(partial)
                 if (failure is CancellationException) throw failure
             } finally {
+                cancelHandle?.dispose()
                 activeCall = null
             }
         }
@@ -430,6 +483,15 @@ internal object OtaUpdater {
         val release = current.release ?: return false
         current.phase == OtaState.Phase.READY && file.name == "${release.sha256}.apk" &&
             (selectedChannel == OtaChannel.BETA || !release.prerelease)
+    }
+
+    suspend fun prepareInstall(context: Context): OtaInstallPlan {
+        val apk = verifiedApk(context)
+        return when {
+            apk == null || !isCurrentVerifiedApk(apk) -> OtaInstallPlan.Invalid
+            !canInstall(context) -> OtaInstallPlan.RequireUnknownSources(unknownSourcesIntent(context))
+            else -> OtaInstallPlan.Launch(installIntent(context, apk))
+        }
     }
 
     fun installIntent(context: Context, file: File): Intent {
@@ -488,10 +550,11 @@ internal object OtaUpdater {
                 removeCachedRelease(context, release.sha256)
                 null
             } else {
-                if (metadata.name.endsWith(".tmp")) {
-                    require(metadata.renameTo(File(metadata.path.removeSuffix(".tmp")))) {
-                        "No se pudo recuperar el estado de actualización"
-                    }
+                if (metadata.name.endsWith(".tmp") &&
+                    !metadata.renameTo(File(metadata.path.removeSuffix(".tmp")))) {
+                    val digest = metadata.name.removeSuffix(".tmp").removeSuffix(".json")
+                    retainedPayloads += listOf(metadata.name, "$digest.json.tmp", "$digest.apk", "$digest.part")
+                    return@mapNotNull null
                 }
                 release
             }
@@ -548,9 +611,16 @@ internal object OtaUpdater {
     }
 
     private fun syncDirectory(file: File) {
-        val directory = Os.open(file.parent, OsConstants.O_RDONLY, 0)
+        val directory = try {
+            Os.open(file.parent, OsConstants.O_RDONLY, 0)
+        } catch (error: ErrnoException) {
+            if (error.errno == OsConstants.EINVAL || error.errno == OsConstants.EOPNOTSUPP) return
+            throw error
+        }
         try {
             Os.fsync(directory)
+        } catch (error: ErrnoException) {
+            if (error.errno != OsConstants.EINVAL && error.errno != OsConstants.EOPNOTSUPP) throw error
         } finally {
             Os.close(directory)
         }
@@ -614,7 +684,7 @@ internal object OtaUpdater {
                         output.toString(Charsets.UTF_8.name())
                     }
                     if (continuation.isActive) continuation.resume(json)
-                } catch (failure: Exception) {
+                } catch (failure: Throwable) {
                     if (continuation.isActive) continuation.resumeWithException(failure)
                 }
             }
@@ -658,7 +728,8 @@ internal object OtaUpdater {
         val installed = pm.getPackageInfo(context.packageName, flags)
         val archiveSigners = archive.signingInfo?.apkContentsSigners ?: return false
         val installedSigners = installed.signingInfo?.apkContentsSigners ?: return false
-        return archive.packageName == context.packageName &&
+        return archiveSigners.isNotEmpty() && installedSigners.isNotEmpty() &&
+            archive.packageName == context.packageName &&
             archive.longVersionCode == release.versionCode &&
             archive.longVersionCode > installed.longVersionCode &&
             archiveSigners.map { it.toCharsString() }.toSet() ==

@@ -73,4 +73,15 @@ class OtaDownloadReservationTest {
             OtaUpdater.reportDownloadFailure(release.sha256, "close")
         }
     }
+
+    @Test fun failedServiceStartWithConcurrentStateChangeStillReleasesReservation() {
+        OtaUpdater.requestDownload {
+            state.value = OtaState(OtaState.Phase.PAUSED, release = release)
+            error("service rejected")
+        }
+        assertFalse(OtaUpdater.isDownloadRequested(release.sha256))
+        var retried = 0
+        OtaUpdater.requestDownload { retried++ }
+        assertEquals(1, retried)
+    }
 }
