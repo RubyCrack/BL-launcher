@@ -48,6 +48,10 @@ internal data class ObdDashboardReading(
     val moduleVoltage: Float? = null,
     val adapterVoltage: Float? = null
 ) {
+    val hasEcuData: Boolean
+        get() = rpm != null || mapKpa != null || barometricKpa != null || coolantC != null ||
+            intakeC != null || oilC != null || loadPercent != null || throttlePercent != null || moduleVoltage != null
+
     val boostBar: Float?
         get() {
             val map = mapKpa?.takeIf { it > 0 } ?: return null
@@ -100,21 +104,24 @@ internal object ObdDashboardTelemetry {
     }.conflate()
 
     fun remember(prefs: SharedPreferences, kind: ObdConnectionKind, address: String) {
-        prefs.edit().putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, "$kind|$address").apply()
+        val selected = "$kind|$address"
+        if (prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) != selected) C4FapProbe.clearReading()
+        prefs.edit().putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, selected).apply()
     }
 
     fun forget(prefs: SharedPreferences) {
+        C4FapProbe.clearReading()
         prefs.edit().remove(Prefs.Key.OBD_DASHBOARD_ADAPTER).apply()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun observe(
-        readings: Flow<ObdDashboardReading?>,
-        onReading: (ObdDashboardReading?) -> Unit,
+    suspend fun <T> observe(
+        readings: Flow<T?>,
+        onReading: (T?) -> Unit,
         power: StateFlow<McuState>
     ) {
         var nextToken = 0L
-        val currentToken = MutableStateFlow<Long?>(null)
+        val currentToken = MutableStateFlow<Pair<Long, Long>?>(null)
         power.map { state -> if (state.powerAwake) state.reverseActive to state.powerRevision else null }
             .distinctUntilChanged()
             .transformLatest { state ->
@@ -129,7 +136,7 @@ internal object ObdDashboardTelemetry {
                 }
             }
             .distinctUntilChanged()
-            .map { revision -> if (revision != null) ++nextToken else null }
+            .map { revision -> if (revision != null) ++nextToken to revision else null }
             .onEach { token ->
                 currentToken.value = token
                 onReading(null)
@@ -139,7 +146,7 @@ internal object ObdDashboardTelemetry {
                 try {
                     readings.collect { reading ->
                         val state = power.value
-                        if (currentToken.value == token && state.powerAwake && !state.reverseActive) {
+                        if (currentToken.value == token && state.powerAwake && !state.reverseActive && state.powerRevision == token.second) {
                             onReading(reading)
                         }
                     }
@@ -150,18 +157,25 @@ internal object ObdDashboardTelemetry {
     }
 
     @SuppressLint("MissingPermission")
-    private fun readings(context: Context, saved: String): Flow<ObdDashboardReading?> {
+    private fun readings(context: Context, saved: String): Flow<ObdLiveState?> {
         var adapterVoltageEnabled = true
-        return flow<ObdDashboardReading?> {
-            val kind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') } ?: return@flow
+        return flow<ObdLiveState?> {
+            val kind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') }
             val address = saved.substringAfter('|', "")
-            if (!BluetoothAdapter.checkBluetoothAddress(address)) return@flow
+            if (kind == null || !BluetoothAdapter.checkBluetoothAddress(address)) {
+                emit(ObdLiveState.unavailable)
+                return@flow
+            }
 
             var backoffMs = RETRY_DELAY_MS
             while (currentCoroutineContext().isActive) {
                 val hadAdapterVoltage = adapterVoltageEnabled
                 try {
-                    val adapter = ObdDiscovery(context).adapter ?: return@flow
+                    emit(ObdLiveState(ObdLiveStage.CONNECTING))
+                    val adapter = ObdDiscovery(context).adapter ?: run {
+                        emit(ObdLiveState.unavailable)
+                        return@flow
+                    }
                     if (!adapter.isEnabled) {
                         CanBusDiagnosticLogger.logObd("LIVE_BT_DISABLED")
                     } else {
@@ -171,9 +185,9 @@ internal object ObdDashboardTelemetry {
                             ObdConnectionKind.BLE -> BleObdTransport(context, device)
                         }
                         var loggedAt = SystemClock.elapsedRealtime() - LOG_INTERVAL_MS
-                        poll(port, { adapterVoltageEnabled }, { adapterVoltageEnabled = false }) { sample ->
+                        poll(port, { adapterVoltageEnabled }, { adapterVoltageEnabled = false }, { emit(ObdLiveState(it)) }) { sample ->
                             if (sample != null) backoffMs = RETRY_DELAY_MS
-                            emit(sample)
+                            emit(if (sample?.hasEcuData == true) ObdLiveState(ObdLiveStage.LIVE, sample) else ObdLiveState.unavailable)
                             val now = SystemClock.elapsedRealtime()
                             if (sample != null && now - loggedAt >= LOG_INTERVAL_MS) {
                                 loggedAt = now
@@ -190,11 +204,13 @@ internal object ObdDashboardTelemetry {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: SecurityException) {
+                    emit(ObdLiveState.unavailable)
                     return@flow
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     CanBusDiagnosticLogger.logObd("LIVE_ERROR ${e.javaClass.simpleName}")
                 }
+                emit(ObdLiveState.unavailable)
                 if (hadAdapterVoltage && !adapterVoltageEnabled) continue
                 delay(backoffMs)
                 backoffMs = (backoffMs + RETRY_DELAY_MS).coerceAtMost(MAX_RETRY_DELAY_MS)
@@ -206,9 +222,11 @@ internal object ObdDashboardTelemetry {
         port: ObdTransport,
         adapterVoltageEnabled: () -> Boolean = { true },
         disableAdapterVoltage: () -> Unit = {},
+        stage: suspend (ObdLiveStage) -> Unit = {},
         publish: suspend (ObdDashboardReading?) -> Unit
     ) {
-        ObdProbe.withSession(port) {
+        ObdProbe.withSession(port, onLinked = { stage(ObdLiveStage.INITIALIZING) }) {
+            stage(ObdLiveStage.CHECKING_ECU)
             try {
                 val supported = supportedPids(port)
                 if (supported.isEmpty()) return@withSession

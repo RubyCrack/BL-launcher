@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home
 
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.CarState
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 import com.ruben.launcherruby.ui.home.dashboard.GaugeThresholds
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 
@@ -27,7 +28,9 @@ internal object HomeTelemetryUiMapper {
             doorsMask = state.puertaAbierta,
             rangeKm = state.rangeKm,
             coolantTemp = state.coolantTemp,
-            batteryVoltage = state.batteryVoltage
+            batteryVoltage = state.batteryVoltage,
+            driverHvacSetpoint = state.driverHvacSetpoint
+                ?: state.tempHvacConductor.takeIf { it in 10f..40f }?.let { HvacSetpoint(celsius = it) }
         )
     }
 }

@@ -38,7 +38,7 @@ internal data class ObdProbeResult(
     val ecuConnected: Boolean,
     val metrics: ObdLiveMetrics = ObdLiveMetrics(),
     val failureReason: EcuFailureReason? = null,
-    val c4Fap: C4FapReading? = null
+    val c4FapResult: C4FapResult? = null
 )
 
 /** A bounded, explicit diagnostic session; no vehicle identifiers are requested. */
@@ -92,13 +92,14 @@ internal object ObdProbe {
         queryC4Fap: Boolean = false,
         onResult: (ObdProbeResult) -> Unit = {}
     ) {
-        val result = withSession(port, trace, onLinked, lockTimeoutMs = 3_000L) { identity ->
+        val result = withSession(port, trace, { onLinked() }, lockTimeoutMs = 3_000L) { identity ->
             onIdentity(identity)
             if (queryEcu) {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_PROBE_START")
                 val obd = readEcu(port, trace, identity)
                 if (queryC4Fap && obd.ecuConnected && obd.failureReason == null) {
-                    obd.copy(c4Fap = readC4Fap(port, trace))
+                    val fap = readC4Fap(port, trace)
+                    obd.copy(c4FapResult = fap)
                 } else obd
             } else {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_NOT_TESTED")
@@ -116,7 +117,7 @@ internal object ObdProbe {
     internal suspend fun <T> withSession(
         port: ObdTransport,
         trace: ObdTrace? = null,
-        onLinked: () -> Unit = {},
+        onLinked: suspend () -> Unit = {},
         lockTimeoutMs: Long? = null,
         block: suspend (String) -> T
     ): T {
@@ -209,17 +210,17 @@ internal object ObdProbe {
         return ObdProbeResult(identity, ecuConnected, metrics, failureReason)
     }
 
-    private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapReading? {
+    private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapResult {
         val reading = try {
             C4FapProbe.read { command -> exchange(port, trace, command, 2_000) }
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            null
+            C4FapResult.Unavailable
         } catch (failure: IOException) {
             trace.event("C4_FAP_IO_ERROR ${failure.javaClass.simpleName}")
-            null
+            C4FapResult.Unavailable
         }
-        trace.event(if (reading == null) "C4_FAP_UNAVAILABLE" else "C4_FAP_READ")
+        trace.event(if (reading is C4FapResult.Success) "C4_FAP_READ" else "C4_FAP_UNAVAILABLE")
         return reading
     }
 

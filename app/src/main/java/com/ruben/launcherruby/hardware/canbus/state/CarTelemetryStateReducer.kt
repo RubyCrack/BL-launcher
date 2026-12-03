@@ -52,6 +52,7 @@ internal object CarTelemetryStateReducer {
         lightMask = CarTelemetryManager.UNKNOWN_INT,
         rangeKm = CarTelemetryManager.UNKNOWN_INT,
         tempHvacConductor = CarTelemetryManager.UNKNOWN_FLOAT,
+        driverHvacSetpoint = null,
         canRpm = CarTelemetryManager.UNKNOWN_INT,
         canSpeed = CarTelemetryManager.UNKNOWN_INT,
         canTimedOut = true

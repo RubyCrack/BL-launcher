@@ -56,7 +56,7 @@ class SettingsObdPowerTest {
         }
         val original = power.value
         val start = controller.javaClass.getDeclaredMethod("startOperation", TabConnectionsObdBinding::class.java,
-            Boolean::class.javaPrimitiveType, Function2::class.java).apply { isAccessible = true }
+            Function2::class.java).apply { isAccessible = true }
         set("binding", view)
         set("scope", backgroundScope)
         var closed = false
@@ -73,7 +73,7 @@ class SettingsObdPowerTest {
         try {
             assertEquals(View.GONE, view.obdProgress.visibility)
             power.value = McuState()
-            start.invoke(controller, view, false, probe)
+            start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(1, started)
             assertEquals(View.VISIBLE, view.obdProgress.visibility)
@@ -83,13 +83,13 @@ class SettingsObdPowerTest {
             assertEquals(View.GONE, view.obdProgress.visibility)
             assertTrue("ACC_OFF must close the active transport through probe finally", closed)
             assertEquals(RuntimeEnvironment.getApplication().getString(R.string.settings_obd_disconnected), view.obdStatus.text.toString())
-            start.invoke(controller, view, false, probe)
+            start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(1, started)
             power.value = McuState(powerAwake = true)
             runCurrent()
             assertEquals("Wake must not reconnect automatically", 1, started)
-            start.invoke(controller, view, false, probe)
+            start.invoke(controller, view, probe)
             runCurrent()
             assertEquals(2, started)
 
@@ -98,11 +98,11 @@ class SettingsObdPowerTest {
                 try { awaitCancellation() } finally { withContext(NonCancellable) { release.await() } }
             }
             val queued: suspend (Long) -> Unit = { started++ }
-            start.invoke(controller, view, false, closing)
+            start.invoke(controller, view, closing)
             runCurrent()
-            start.invoke(controller, view, false, queued)
+            start.invoke(controller, view, queued)
             runCurrent()
-            start.invoke(controller, view, false, queued)
+            start.invoke(controller, view, queued)
             runCurrent()
             assertEquals("The third request must wait for the first cleanup", 2, started)
             power.value = McuState(powerAwake = false, powerRevision = 1L)
@@ -124,7 +124,7 @@ class SettingsObdPowerTest {
                 }
                 ObdProbe.run(transport, ObdTrace())
             }
-            start.invoke(controller, view, false, failedProbe)
+            start.invoke(controller, view, failedProbe)
             try {
                 runCurrent()
                 assertTrue("The failed probe must already be closing", closeStarted.isCompleted)
@@ -160,8 +160,9 @@ class SettingsObdPowerTest {
 
             C4FapProbe.publish(reading, 10L)
             runCurrent()
-            assertEquals(reading, C4FapProbe.currentReading())
-            assertEquals(reading, emitted.last())
+            assertTrue(C4FapProbe.currentReading()!!.readAtMillis > 0)
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
+            assertEquals(reading, emitted.last()?.copy(readAtMillis = 0L))
             val countAfterPublish = emitted.size
 
             // Unrelated MCU field change must not re-emit identical reading
@@ -177,8 +178,8 @@ class SettingsObdPowerTest {
 
             power.value = power.value.copy(powerAwake = true)
             runCurrent()
-            assertEquals(reading, C4FapProbe.currentReading())
-            assertEquals(reading, emitted.last())
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
+            assertEquals(reading, emitted.last()?.copy(readAtMillis = 0L))
 
             // New powerRevision permanently invalidates old reading
             power.value = power.value.copy(powerRevision = 11L)
@@ -188,7 +189,7 @@ class SettingsObdPowerTest {
 
             C4FapProbe.publish(reading, 11L)
             runCurrent()
-            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
             C4FapProbe.clearReading()
             runCurrent()
             assertNull(C4FapProbe.currentReading())
@@ -196,6 +197,32 @@ class SettingsObdPowerTest {
         } finally {
             collector.cancelAndJoin()
             C4FapProbe.clearReading()
+            power.value = original
+        }
+    }
+
+    @Test fun rememberedAdapterChangesOwnFapInvalidation() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        @Suppress("UNCHECKED_CAST")
+        val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
+            isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        }
+        val original = power.value
+        val reading = C4FapReading(false, 120, 400, 1.25, 3, 20, 80_000)
+        try {
+            power.value = McuState(powerAwake = true, powerRevision = 5L)
+            ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, "00:11:22:33:44:55")
+            C4FapProbe.publish(reading, 5L)
+            ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, "00:11:22:33:44:55")
+            assertNotNull(C4FapProbe.currentReading())
+            ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, "00:11:22:33:44:66")
+            assertNull(C4FapProbe.currentReading())
+            C4FapProbe.publish(reading, 5L)
+            ObdDashboardTelemetry.forget(prefs)
+            assertNull(C4FapProbe.currentReading())
+        } finally {
+            C4FapProbe.clearReading()
+            ObdDashboardTelemetry.forget(prefs)
             power.value = original
         }
     }
@@ -228,41 +255,33 @@ class SettingsObdPowerTest {
             // 1. Rejected startOperation (!powerAwake) must preserve existing C4Fap reading
             power.value = McuState(powerAwake = false, powerRevision = 5L)
             C4FapProbe.publish(reading, 5L)
-            view.switchObdC4Fap.isChecked = true
             connectMethod.invoke(controller, device, ObdConnectionKind.BLE)
             runCurrent()
             power.value = McuState(powerAwake = true, powerRevision = 5L)
-            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
 
             // 2. Admitted connect with queryC4Fap == false must preserve existing C4Fap reading
-            view.switchObdC4Fap.isChecked = false
             connectMethod.invoke(controller, device, ObdConnectionKind.BLE)
             runCurrent()
-            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
             view.btnObdDisconnect.performClick()
             advanceTimeBy(2_001)
             runCurrent()
 
-            // 3. Admitted connect with queryC4Fap == true clears C4Fap reading
-            view.switchObdC4Fap.isChecked = true
-            connectMethod.invoke(controller, device, ObdConnectionKind.BLE)
-            runCurrent()
-            assertNull(C4FapProbe.currentReading())
-
             // 4. Switching Classic <-> BLE preserves C4Fap reading and remembered adapter
-            C4FapProbe.publish(reading, 5L)
             ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, device.address)
+            C4FapProbe.publish(reading, 5L)
             chooseKindMethod.invoke(controller, ObdConnectionKind.CLASSIC)
             advanceTimeBy(2_001)
             runCurrent()
-            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
             assertNotNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
 
-            // 5. Explicit disconnect button forgets adapter without clearing C4Fap reading
+            // 5. Explicit disconnect forgets adapter and clears the sample
             assertTrue(view.btnObdDisconnect.isEnabled)
             view.btnObdDisconnect.performClick()
             assertNull(prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null))
-            assertEquals(reading, C4FapProbe.currentReading())
+            assertNull(C4FapProbe.currentReading())
 
             // 6. Disabling OBD_ENABLED forgets adapter and clears C4Fap reading
             ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.CLASSIC, device.address)

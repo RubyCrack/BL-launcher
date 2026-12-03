@@ -86,6 +86,12 @@
                 android:text="@string/settings_obd_ready" />
         </LinearLayout>
         <TextView
+            android:id="@+id/obdProbeDetail"
+            style="@style/Text.BL.Settings.Help"
+            android:layout_width="match_parent"
+            android:fontFamily="@font/inter"
+            android:visibility="gone" />
+        <TextView
             android:id="@+id/obdLiveReading"
             style="@style/Text.BL.Settings.Help"
             android:layout_width="match_parent"
@@ -130,18 +136,11 @@
         android:paddingBottom="8dp"
         android:layout_marginBottom="12dp">
 
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/switchObdC4Fap"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
+        <TextView
+            android:id="@+id/btnObdC4Fap"
+            style="@style/Widget.BL.Settings.ObdAction"
             android:fontFamily="@font/inter"
-            android:text="@string/settings_obd_c4_fap"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:includeFontPadding="false"
-            android:switchPadding="12dp"
-            android:saveEnabled="false" />
+            android:text="@string/settings_obd_c4_fap" />
 
         <TextView
             android:id="@+id/obdC4FapReading"
@@ -149,7 +148,7 @@
             android:fontFamily="@font/inter"
             android:accessibilityLiveRegion="polite"
             android:layout_marginBottom="4dp"
-            android:visibility="gone" />
+            android:visibility="visible" />
     </LinearLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

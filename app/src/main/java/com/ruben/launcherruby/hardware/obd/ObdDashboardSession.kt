@@ -21,21 +21,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal enum class ObdLiveStage { UNAVAILABLE, CONNECTING, INITIALIZING, CHECKING_ECU, LIVE }
+internal data class ObdLiveState(val stage: ObdLiveStage, val reading: ObdDashboardReading? = null) {
+    companion object { val unavailable = ObdLiveState(ObdLiveStage.UNAVAILABLE) }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ObdDashboardSession(
     scope: CoroutineScope,
     adapter: Flow<String?>,
     power: StateFlow<McuState>,
-    read: (String) -> Flow<ObdDashboardReading?>
+    read: (String) -> Flow<ObdLiveState?>
 ) {
-    private val reading = MutableStateFlow<ObdDashboardReading?>(null)
-    val readings = reading.asStateFlow()
+    private val state = MutableStateFlow(ObdLiveState.unavailable)
+    val states = state.asStateFlow()
     private val pauseCount = MutableStateFlow(0)
     private val useLock = Mutex()
 
     init {
         scope.launch {
-            val demand = reading.subscriptionCount
+            val demand = state.subscriptionCount
                 .map { it > 0 }
                 .distinctUntilChanged()
                 .transformLatest { requested ->
@@ -46,13 +51,15 @@ internal class ObdDashboardSession(
             combine(demand, adapter, pauseCount) { requested, selected, pauses ->
                 selected.takeIf { requested && pauses == 0 }
             }.distinctUntilChanged()
-                .onEach { reading.value = null }
+                .onEach { state.value = ObdLiveState.unavailable }
                 .collectLatest { selected ->
                     if (selected == null) return@collectLatest
                     useLock.withLock {
                         if (pauseCount.value > 0) return@withLock
-                        val source = read(selected).onStart { reading.subscriptionCount.first { it > 0 } }
-                        ObdDashboardTelemetry.observe(source, { if (pauseCount.value == 0) reading.value = it }, power)
+                        val source = read(selected).onStart { state.subscriptionCount.first { it > 0 } }
+                        ObdDashboardTelemetry.observe(source, {
+                            if (pauseCount.value == 0) state.value = it ?: ObdLiveState.unavailable
+                        }, power)
                     }
                 }
         }
@@ -60,7 +67,7 @@ internal class ObdDashboardSession(
 
     suspend fun <T> pausePolling(block: suspend () -> T): T {
         pauseCount.update { it + 1 }
-        reading.value = null
+        state.value = ObdLiveState.unavailable
         try {
             return useLock.withLock { block() }
         } finally {

@@ -7,6 +7,7 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 import com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory
 import com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
@@ -35,6 +36,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CarTelemetryPowerTest {
+    @Test fun climateSetpointNeedsAConnectedSampleFromTheCurrentPowerSession() = runTest {
+        Fixture(this).use { f ->
+            f.manager.registrar()
+            runCurrent()
+            val setpoint = HvacSetpoint(celsius = 21.5f)
+            val sample = NativeCanState(connected = true, driverHvacSetpoint = setpoint,
+                hvacPowerRevision = f.power.value.powerRevision)
+
+            f.manager.onNativeCanState(sample)
+            advanceTimeBy(40)
+            runCurrent()
+            assertEquals(setpoint, f.manager.state.value.driverHvacSetpoint)
+
+            f.manager.onNativeCanState(sample.copy(connected = false))
+            advanceTimeBy(40)
+            runCurrent()
+            assertNull(f.manager.state.value.driverHvacSetpoint)
+
+            f.power.value = f.power.value.copy(powerRevision = f.power.value.powerRevision + 1)
+            runCurrent()
+            f.manager.onNativeCanState(sample)
+            advanceTimeBy(40)
+            runCurrent()
+            assertNull(f.manager.state.value.driverHvacSetpoint)
+        }
+    }
+
     @Test fun lightsUpdateWithoutDashboardAndExpireIndependently() = runTest {
         Fixture(this).use { f ->
             val native = nativeStateFlow()

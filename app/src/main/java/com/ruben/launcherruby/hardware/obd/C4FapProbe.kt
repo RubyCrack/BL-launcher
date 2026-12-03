@@ -13,8 +13,15 @@ internal data class C4FapReading(
     val sootGramsPerLitre: Double,
     val differentialPressureMbar: Int,
     val ashPercent: Int,
-    val estimatedReplacementDistanceKm: Int
+    val estimatedReplacementDistanceKm: Int,
+    val readAtMillis: Long = 0L
 )
+
+internal sealed interface C4FapResult {
+    data class Success(val reading: C4FapReading) : C4FapResult
+    data object Unvalidated : C4FapResult
+    data object Unavailable : C4FapResult
+}
 
 internal object C4FapProbe {
     // PSA-RE 67f7581, diag/AEE2010.ev/CMM/EDC17C10_BR2/{ecu.yml,lids/FE.yml,lids/CB.yml}.
@@ -40,25 +47,26 @@ internal object C4FapProbe {
     fun currentReading(): C4FapReading? = sample.value?.forPower(JancarMcuEventMonitor.state.value)
 
     fun publish(reading: C4FapReading, powerRevision: Long) {
-        sample.value = Sample(reading, powerRevision)
+        sample.value = Sample(reading.copy(readAtMillis = System.currentTimeMillis()), powerRevision)
     }
 
     fun clearReading() {
         sample.value = null
     }
 
-    suspend fun read(exchange: suspend (String) -> String): C4FapReading? {
+    suspend fun read(exchange: suspend (String) -> String): C4FapResult {
         val protocol = exchange("ATDPN").trim()
-        if (protocol != "6" && !protocol.equals("A6", ignoreCase = true)) return null
+        if (protocol != "6" && !protocol.equals("A6", ignoreCase = true)) return C4FapResult.Unavailable
         for (command in setup) {
-            if (!exchange(command).trim().equals("OK", ignoreCase = true)) return null
+            if (!exchange(command).trim().equals("OK", ignoreCase = true)) return C4FapResult.Unavailable
         }
 
-        val identity = decodeRecord(exchange("21FE"), 0xFE, 24) ?: return null
-        if (identity[4] != 0x03 || identity.unsigned(22, 3) !in b7SoftwareReferences) return null
+        val identity = decodeRecord(exchange("21FE"), 0xFE, 24) ?: return C4FapResult.Unavailable
+        if (identity[4] != 0x03) return C4FapResult.Unavailable
+        if (identity.unsigned(22, 3) !in b7SoftwareReferences) return C4FapResult.Unvalidated
 
-        val data = decodeRecord(exchange("21CB"), 0xCB, 37) ?: return null
-        return C4FapReading(
+        val data = decodeRecord(exchange("21CB"), 0xCB, 37) ?: return C4FapResult.Unavailable
+        return C4FapResult.Success(C4FapReading(
             regenerationActive = data[27] and 0x04 != 0,
             distanceSinceRegenerationKm = data.unsigned(29, 2),
             averageRegenerationIntervalKm = data.unsigned(31, 2),
@@ -66,7 +74,7 @@ internal object C4FapProbe {
             differentialPressureMbar = data.unsigned(16, 2),
             ashPercent = data[11],
             estimatedReplacementDistanceKm = data.unsigned(13, 3)
-        )
+        ))
     }
 
     private fun decodeRecord(raw: String, lid: Int, dataLength: Int): List<Int>? {

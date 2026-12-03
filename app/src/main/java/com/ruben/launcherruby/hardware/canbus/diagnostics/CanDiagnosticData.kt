@@ -119,7 +119,7 @@ internal class PsaHvacSetpointCalibration private constructor(
     }
 }
 
-internal data class HvacSetpoint(
+data class HvacSetpoint(
     val celsius: Float = UNKNOWN_FLOAT,
     val limit: Limit? = null
 ) {

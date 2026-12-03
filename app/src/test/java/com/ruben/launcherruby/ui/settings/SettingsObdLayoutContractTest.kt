@@ -30,6 +30,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import kotlinx.coroutines.Dispatchers
@@ -52,27 +53,39 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsObdLayoutContractTest {
-    @Test fun c4FapIsAnOptInThatResetsBetweenObdVisits() {
+    @Test fun c4FapActionRequiresRememberedAdapter() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val prefs = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).remove(Prefs.Key.OBD_DASHBOARD_ADAPTER).commit()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
+        val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
+        try {
+            controller.bind(view)
+            assertFalse(view.btnObdC4Fap.isEnabled)
+            assertEquals(View.VISIBLE, view.obdC4FapReading.visibility)
+        } finally {
+            controller.pause()
+            prefs.edit().remove(Prefs.Key.OBD_ENABLED).commit()
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun probeSuccessDoesNotLeaveAStaleStatusButFailureRemainsVisible() {
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
         val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
         val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
         try {
-            controller.bind(view)
-            assertFalse(view.switchObdC4Fap.isChecked)
-            assertEquals(View.GONE, view.obdC4FapReading.visibility)
-
-            view.switchObdEnabled.isChecked = true
-            view.switchObdC4Fap.performClick()
-            assertTrue(view.switchObdC4Fap.isChecked)
-            assertEquals(View.VISIBLE, view.obdC4FapReading.visibility)
-
-            controller.pause()
-            controller.bind(view)
-            assertFalse(view.switchObdC4Fap.isChecked)
-            assertEquals(View.GONE, view.obdC4FapReading.visibility)
+            controller.showProbeResult(view, "OBD", ObdProbeResult("ELM327", ecuConnected = false))
+            assertEquals(View.VISIBLE, view.obdStatus.visibility)
+            assertEquals(View.VISIBLE, view.obdProbeDetail.visibility)
+            assertTrue(view.obdProbeDetail.text.toString().contains("ELM327"))
+            controller.showProbeResult(view, "OBD", ObdProbeResult("ELM327", ecuConnected = true))
+            assertEquals(View.VISIBLE, view.obdStatus.visibility)
+            assertEquals(activity.getString(R.string.settings_obd_ecu_responded), view.obdStatus.text.toString())
+            assertEquals(View.GONE, view.obdProbeDetail.visibility)
         } finally {
-            controller.pause()
             owner.pause().stop().destroy()
         }
     }
@@ -137,9 +150,8 @@ class SettingsObdLayoutContractTest {
             controller.javaClass.getDeclaredMethod(
                 "startOperation",
                 TabConnectionsObdBinding::class.java,
-                Boolean::class.javaPrimitiveType,
                 Function2::class.java
-            ).apply { isAccessible = true }.invoke(controller, view, false, probe)
+            ).apply { isAccessible = true }.invoke(controller, view, probe)
             runCurrent()
             assertTrue(closed)
             assertTrue(trace.snapshot().contains("TRANSPORT_CLOSED"))
@@ -324,7 +336,7 @@ class SettingsObdLayoutContractTest {
         val session = ObdDashboardSession(backgroundScope, ObdDashboardTelemetry.selectedAdapter(prefs), power) {
             flow {
                 collectors++
-                try { emitAll(samples) } finally { collectors-- }
+                try { emitAll(samples.map { if (it == null) com.ruben.launcherruby.hardware.obd.ObdLiveState.unavailable else com.ruben.launcherruby.hardware.obd.ObdLiveState(com.ruben.launcherruby.hardware.obd.ObdLiveStage.LIVE, it) }) } finally { collectors-- }
             }
         }
         mockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor)
@@ -338,14 +350,26 @@ class SettingsObdLayoutContractTest {
             org.robolectric.Shadows.shadowOf(location).setLocationEnabled(true)
             prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).apply()
             ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, "00:11:22:33:44:55")
+            com.ruben.launcherruby.hardware.obd.C4FapProbe.publish(
+                com.ruben.launcherruby.hardware.obd.C4FapReading(true, 226, 224, 4.045, 5, 12, 12000), power.value.powerRevision
+            )
             controller.bind(view)
             runCurrent()
+            assertTrue(view.obdC4FapReading.text.contains("226"))
             assertEquals(1, collectors)
-            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdLiveReading.text.toString())
+            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdStatus.text.toString())
+            assertEquals(View.GONE, view.obdLiveReading.visibility)
+            power.value = power.value.copy(powerAwake = false)
+            runCurrent()
+            assertEquals(activity.getString(R.string.settings_obd_suspended), view.obdStatus.text.toString())
+            power.value = power.value.copy(powerAwake = true)
+            runCurrent()
+            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdStatus.text.toString())
 
             samples.value = ObdDashboardReading(rpm = 0, adapterVoltage = 12.2f)
             runCurrent()
-            assertTrue(view.obdLiveReading.text.startsWith(activity.getString(R.string.settings_obd_live_connected)))
+            assertEquals(activity.getString(R.string.settings_obd_ecu_live), view.obdStatus.text.toString())
+            assertEquals(View.VISIBLE, view.obdLiveReading.visibility)
             assertTrue(view.obdLiveReading.text.contains("0 RPM"))
             assertEquals(View.GONE, view.obdEmpty.visibility)
             assertTrue(view.obdLiveReading.text.contains(activity.getString(R.string.settings_obd_live_voltage, 12.2f)))
@@ -362,7 +386,8 @@ class SettingsObdLayoutContractTest {
 
             samples.value = null
             runCurrent()
-            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdLiveReading.text.toString())
+            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdStatus.text.toString())
+            assertEquals(View.GONE, view.obdLiveReading.visibility)
 
             view.btnObdSearch.performClick()
             runCurrent()
@@ -377,6 +402,7 @@ class SettingsObdLayoutContractTest {
             runCurrent()
             assertEquals(0, collectors)
             assertFalse(prefs.contains(Prefs.Key.OBD_DASHBOARD_ADAPTER))
+            assertEquals(activity.getString(R.string.settings_obd_c4_fap_ready), view.obdC4FapReading.text.toString())
             assertEquals(View.GONE, view.obdLiveReading.visibility)
         } finally {
             controller.pause()

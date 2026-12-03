@@ -79,7 +79,9 @@ object JancarCanBusClient {
         val lastAmbientAtMs: Long = 0L,
         val lastLightAtMs: Long = 0L,
         val lastCabinAtMs: Long = 0L,
-        val lastEvent: String = "idle"
+        val lastEvent: String = "idle",
+        val driverHvacSetpoint: HvacSetpoint? = null,
+        val hvacPowerRevision: Long? = null
     )
 
     data class CabinSnapshot(
@@ -673,7 +675,6 @@ object JancarCanBusClient {
     }
 
     private fun readHvac(parcel: Parcel) {
-        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val leading = IntArray(HVAC_LEADING_INT_COUNT) { parcel.readRequiredInt() }
         val temperatures = FloatArray(HVAC_FLOAT_COUNT) { parcel.readRequiredFloat() }
         val airflow = IntArray(HVAC_AIRFLOW_INT_COUNT) { parcel.readRequiredInt() }
@@ -684,6 +685,17 @@ object JancarCanBusClient {
         val rightUnit = leading[HVAC_RIGHT_UNIT].takeUnless { it == UNKNOWN_INT } ?: leftUnit
         val leftMin = temperatures[HVAC_LEFT_MIN]
         val leftMax = temperatures[HVAC_LEFT_MAX]
+        val leftSetpoint = hvacSetpointCalibration.resolve(oemLeftTemp, leftUnit, leftMin, leftMax)
+        val power = JancarMcuEventMonitor.state.value
+        if (power.powerAwake) {
+            val setpoint = leftSetpoint.takeIf { it.limit != null || it.celsius in 10f..40f }
+            _state.update { state ->
+                if (state.driverHvacSetpoint == setpoint && state.hvacPowerRevision == power.powerRevision) state
+                else state.copy(driverHvacSetpoint = setpoint, hvacPowerRevision = power.powerRevision)
+            }
+        }
+        if (!CanBusDiagnosticLogger.isAcceptingEvents) return
+
         // PSA leaves right-side metadata unset and the OEM uses the shared front range.
         val rightMin = temperatures[HVAC_RIGHT_MIN].takeUnless {
             it == UNKNOWN_INT.toFloat() && rightUnit == leftUnit
@@ -701,7 +713,7 @@ object JancarCanBusClient {
             dual = leading[HVAC_DUAL],
             frontDemist = leading[HVAC_FRONT_DEMIST],
             rearDemist = leading[HVAC_REAR_DEMIST],
-            leftTemp = hvacSetpointCalibration.resolve(oemLeftTemp, leftUnit, leftMin, leftMax),
+            leftTemp = leftSetpoint,
             rightTemp = hvacSetpointCalibration.resolve(oemRightTemp, rightUnit, rightMin, rightMax),
             oemLeftTemp = oemLeftTemp,
             oemRightTemp = oemRightTemp,

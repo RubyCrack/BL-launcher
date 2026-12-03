@@ -18,6 +18,25 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObdDashboardSessionTest {
+    @Test fun phasesAndReadingsResetTogetherOnPowerLoss() = runTest {
+        val power = MutableStateFlow(McuState(powerAwake = true))
+        val upstream = MutableStateFlow<ObdLiveState?>(ObdLiveState(ObdLiveStage.CONNECTING))
+        val session = ObdDashboardSession(backgroundScope, MutableStateFlow("ELM"), power) { upstream }
+        val screen = backgroundScope.launch { session.states.collect {} }
+        runCurrent()
+        assertEquals(ObdLiveStage.CONNECTING, session.states.value.stage)
+        upstream.value = ObdLiveState(ObdLiveStage.CHECKING_ECU)
+        runCurrent()
+        assertEquals(ObdLiveStage.CHECKING_ECU, session.states.value.stage)
+        upstream.value = ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 900))
+        runCurrent()
+        assertEquals(900, session.states.value.reading?.rpm)
+        power.value = power.value.copy(powerAwake = false)
+        runCurrent()
+        assertEquals(ObdLiveState.unavailable, session.states.value)
+        screen.cancel()
+    }
+
     @Test fun screensShareOneConnectionAcrossHandoffsUntilTheLastScreenLeaves() = runTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerAwake = true))
@@ -26,23 +45,23 @@ class ObdDashboardSessionTest {
         val session = ObdDashboardSession(backgroundScope, adapter, power) {
             flow {
                 try {
-                    emit(ObdDashboardReading(rpm = ++opened))
+                    emit(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = ++opened)))
                     awaitCancellation()
                 } finally {
                     closed++
                 }
             }
         }
-        val performance = backgroundScope.launch { session.readings.collect {} }
+        val performance = backgroundScope.launch { session.states.collect {} }
         runCurrent()
         performance.cancel()
         advanceTimeBy(500)
-        val settings = backgroundScope.launch { session.readings.collect {} }
+        val settings = backgroundScope.launch { session.states.collect {} }
         runCurrent()
-        assertEquals(1, session.readings.value?.rpm)
+        assertEquals(1, session.states.value.reading?.rpm)
         assertEquals(0, closed)
 
-        val backToPerformance = backgroundScope.launch { session.readings.collect {} }
+        val backToPerformance = backgroundScope.launch { session.states.collect {} }
         runCurrent()
         settings.cancel()
         advanceTimeBy(1_001)
@@ -51,7 +70,7 @@ class ObdDashboardSessionTest {
         backToPerformance.cancel()
         advanceTimeBy(1_001)
         assertEquals(1, closed)
-        assertNull(session.readings.value)
+        assertNull(session.states.value.reading)
     }
 
     @Test fun manualOperationWaitsForTransportCleanupAndDisableBypassesHandoff() = runTest {
@@ -62,7 +81,7 @@ class ObdDashboardSessionTest {
             flow {
                 open = true
                 try {
-                    emit(ObdDashboardReading(rpm = 600))
+                    emit(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 600)))
                     awaitCancellation()
                 } finally {
                     withContext(NonCancellable) { delay(200) }
@@ -70,9 +89,9 @@ class ObdDashboardSessionTest {
                 }
             }
         }
-        val screen = backgroundScope.launch { session.readings.collect {} }
+        val screen = backgroundScope.launch { session.states.collect {} }
         runCurrent()
-        assertEquals(600, session.readings.value?.rpm)
+        assertEquals(600, session.states.value.reading?.rpm)
         var operationRan = false
         backgroundScope.launch {
             session.pausePolling {
@@ -81,18 +100,18 @@ class ObdDashboardSessionTest {
             }
         }
         runCurrent()
-        assertNull(session.readings.value)
+        assertNull(session.states.value.reading)
         assertEquals(false, operationRan)
         advanceTimeBy(201)
         assertEquals(true, operationRan)
-        assertEquals(600, session.readings.value?.rpm)
+        assertEquals(600, session.states.value.reading?.rpm)
 
         screen.cancel()
         runCurrent()
         adapter.value = null
         advanceTimeBy(201)
         assertEquals(false, open)
-        assertNull(session.readings.value)
+        assertNull(session.states.value.reading)
     }
 
     @Test fun overlappingPausePollingKeepsPollingStoppedUntilLastCallerFinishes() = runTest {
@@ -103,16 +122,16 @@ class ObdDashboardSessionTest {
             flow {
                 open = true
                 try {
-                    emit(ObdDashboardReading(rpm = 900))
+                    emit(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 900)))
                     awaitCancellation()
                 } finally {
                     open = false
                 }
             }
         }
-        val screen = backgroundScope.launch { session.readings.collect {} }
+        val screen = backgroundScope.launch { session.states.collect {} }
         runCurrent()
-        assertEquals(900, session.readings.value?.rpm)
+        assertEquals(900, session.states.value.reading?.rpm)
 
         val firstDone = kotlinx.coroutines.CompletableDeferred<Unit>()
         val secondDone = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -124,13 +143,13 @@ class ObdDashboardSessionTest {
         firstDone.complete(Unit)
         runCurrent()
         assertEquals(false, open)
-        assertNull(session.readings.value)
+        assertNull(session.states.value.reading)
 
         secondDone.complete(Unit)
         runCurrent()
         first.join(); second.join()
         assertEquals(true, open)
-        assertEquals(900, session.readings.value?.rpm)
+        assertEquals(900, session.states.value.reading?.rpm)
         screen.cancel()
     }
 }

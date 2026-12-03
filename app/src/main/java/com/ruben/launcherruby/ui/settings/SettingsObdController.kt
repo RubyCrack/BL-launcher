@@ -30,7 +30,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -73,8 +76,7 @@ internal class SettingsObdController(
             if (!enabled) disconnect(forgetAdapter = true, clearFap = true)
             applyEnabled(view, enabled)
         }
-        view.switchObdC4Fap.isChecked = false
-        view.switchObdC4Fap.setOnCheckedChangeListener { _, _ -> resetC4FapReading(view) }
+        view.btnObdC4Fap.setOnClickListener { readFap() }
         resetC4FapReading(view)
         view.btnObdClassic.setOnClickListener { chooseKind(ObdConnectionKind.CLASSIC) }
         view.btnObdBle.setOnClickListener { chooseKind(ObdConnectionKind.BLE) }
@@ -95,11 +97,30 @@ internal class SettingsObdController(
                 scope = this
                 launch {
                     activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        launch {
+                            combine(
+                                ObdDashboardTelemetry.selectedAdapter(prefs),
+                                JancarMcuEventMonitor.state.map { it.powerAwake to it.powerRevision }.distinctUntilChanged()
+                            ) { selected, power -> selected to power }.distinctUntilChanged().collect {
+                                if (generation == activation && binding === view) resetC4FapReading(view)
+                            }
+                        }
                         liveActive.collectLatest { active ->
                             if (!active) return@collectLatest
-                            ObdDashboardTelemetry.live(activity).readings.collect { reading ->
-                                if (generation == activation && binding === view) renderLiveReading(view, reading)
-                            }
+                            val session = ObdDashboardTelemetry.live(activity)
+                            var powerRevision: Long? = null
+                            val powerStates = JancarMcuEventMonitor.state
+                                .map { Triple(it.powerAwake, it.reverseActive, it.powerRevision) }
+                                .distinctUntilChanged()
+                            combine(session.states, powerStates) { state, power -> state to power }
+                                .collect { (state, power) ->
+                                    val (awake, reversing, revision) = power
+                                    val revisionChanged = powerRevision != null && powerRevision != revision
+                                    powerRevision = revision
+                                    if (generation == activation && binding === view) {
+                                        renderLiveReading(view, if (revisionChanged || !awake || reversing) ObdLiveState.unavailable else state, awake)
+                                    }
+                                }
                         }
                     }
                 }
@@ -131,13 +152,12 @@ internal class SettingsObdController(
         scope = null
         devices.clear()
         listOf(view.btnObdClassic, view.btnObdBle, view.btnObdSearch, view.btnObdDisconnect,
-            view.btnObdBluetoothSettings, view.btnObdExport).forEach { it.setOnClickListener(null) }
+            view.btnObdBluetoothSettings, view.btnObdExport, view.btnObdC4Fap).forEach { it.setOnClickListener(null) }
         for (i in 0 until view.obdDevices.childCount) {
             view.obdDevices.getChildAt(i).setOnClickListener(null)
         }
         view.obdDevices.removeAllViews()
         view.switchObdEnabled.setOnCheckedChangeListener(null)
-        view.switchObdC4Fap.setOnCheckedChangeListener(null)
     }
 
     private fun obdEnabled(): Boolean = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
@@ -149,20 +169,37 @@ internal class SettingsObdController(
         view.btnObdDisconnect.isEnabled = active || shouldRead
         view.btnObdDisconnect.alpha = if (view.btnObdDisconnect.isEnabled) 1f else DISABLED_ALPHA
         view.btnObdDisconnect.setText(if (active) R.string.settings_obd_cancel else R.string.settings_obd_disconnect)
-        view.switchObdC4Fap.isEnabled = !active && obdEnabled()
+        view.btnObdC4Fap.isEnabled = shouldRead
+        view.btnObdC4Fap.alpha = if (shouldRead) 1f else DISABLED_ALPHA
         if (liveActive.value != shouldRead) {
             liveActive.value = shouldRead
-            renderLiveReading(view, null)
+            renderLiveReading(view, ObdLiveState.unavailable, JancarMcuEventMonitor.state.value.powerAwake)
         }
     }
 
-    private fun renderLiveReading(view: TabConnectionsObdBinding, reading: ObdDashboardReading?) {
-        view.obdLiveReading.visibility = if (liveActive.value) View.VISIBLE else View.GONE
-        if (!liveActive.value) return
-        if (reading == null) {
-            view.obdLiveReading.setText(R.string.settings_obd_live_unavailable)
+    private fun renderLiveReading(view: TabConnectionsObdBinding, state: ObdLiveState, awake: Boolean) {
+        val reading = state.reading
+        val stage = state.stage
+        view.obdStatus.visibility = View.VISIBLE
+        if (!liveActive.value) {
+            view.obdLiveReading.visibility = View.GONE
             return
         }
+        view.obdProgress.visibility = if (awake && (stage == ObdLiveStage.CONNECTING || stage == ObdLiveStage.INITIALIZING || stage == ObdLiveStage.CHECKING_ECU)) View.VISIBLE else View.GONE
+        val status = when {
+            !awake -> R.string.settings_obd_suspended
+            stage == ObdLiveStage.CONNECTING -> R.string.settings_obd_live_connecting
+            stage == ObdLiveStage.INITIALIZING -> R.string.settings_obd_live_initializing
+            stage == ObdLiveStage.CHECKING_ECU -> R.string.settings_obd_checking_ecu
+            stage == ObdLiveStage.LIVE && reading?.hasEcuData == true -> R.string.settings_obd_ecu_live
+            else -> R.string.settings_obd_live_unavailable
+        }
+        val statusText = activity.getString(status)
+        if (view.obdStatus.text != statusText) view.obdStatus.text = statusText
+        val live = awake && stage == ObdLiveStage.LIVE && reading?.hasEcuData == true
+        view.obdLiveReading.visibility = if (live) View.VISIBLE else View.GONE
+        if (!live) return
+        view.obdProbeDetail.visibility = View.GONE
         val values = listOfNotNull(
             reading.rpm?.let { "$it RPM" },
             (reading.moduleVoltage ?: reading.adapterVoltage)?.let {
@@ -172,7 +209,7 @@ internal class SettingsObdController(
             reading.mapKpa?.let { "$it kPa" },
             reading.loadPercent?.let { activity.getString(R.string.settings_obd_live_load, it.toInt()) }
         )
-        val text = (listOf(activity.getString(R.string.settings_obd_live_connected)) + values).joinToString(" · ")
+        val text = values.joinToString(" · ")
         if (view.obdLiveReading.text != text) view.obdLiveReading.text = text
     }
 
@@ -183,11 +220,8 @@ internal class SettingsObdController(
             it.alpha = if (enabled) 1f else DISABLED_ALPHA
         }
         if (!enabled) {
-            setOperationActive(view, false)
             view.obdDevices.removeAllViews()
             devices.clear()
-            view.obdEmpty.visibility = android.view.View.VISIBLE
-            view.switchObdC4Fap.isChecked = false
             // Re-apply after SettingsTabHostController's contrast pass resets segment option alpha.
             view.root.post {
                 if (binding === view && !view.btnObdClassic.isEnabled) {
@@ -196,7 +230,7 @@ internal class SettingsObdController(
                 }
             }
         }
-        view.obdStatus.visibility = if (liveActive.value) View.GONE else View.VISIBLE
+        view.obdStatus.visibility = View.VISIBLE
         view.obdStatus.setText(if (enabled) R.string.settings_obd_ready else R.string.settings_obd_disabled)
         view.obdEmpty.visibility = if (liveActive.value) View.GONE else View.VISIBLE
     }
@@ -316,19 +350,14 @@ internal class SettingsObdController(
     private fun connect(device: ObdDevice, selectedKind: ObdConnectionKind) {
         val view = binding ?: return
         if (!obdEnabled()) return
-        val queryC4Fap = view.switchObdC4Fap.isChecked
         val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
-        startOperation(view, clearC4Fap = queryC4Fap) { powerRevision ->
+        startOperation(view) { _ ->
             val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
                 event("SESSION transport=$selectedKind")
             }
             trace = sessionTrace
             view.obdStatus.text = activity.getString(R.string.settings_obd_connecting, name)
-            val remote = discovery.adapter?.getRemoteDevice(device.address) ?: error("Bluetooth unavailable")
-            val transport = when (selectedKind) {
-                ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote)
-                ObdConnectionKind.BLE -> BleObdTransport(activity, remote, sessionTrace::event)
-            }
+            val transport = transport(selectedKind, device.address, sessionTrace)
             ObdProbe.run(
                 port = transport,
                 trace = sessionTrace,
@@ -341,14 +370,11 @@ internal class SettingsObdController(
                     }
                 },
                 queryEcu = true,
-                queryC4Fap = queryC4Fap,
                 onResult = { result ->
                     if (binding === view) {
-                        view.obdStatus.text = formatProbeResult(name, result)
-                        if (result.ecuConnected) ObdDashboardTelemetry.remember(prefs, selectedKind, device.address)
-                        if (queryC4Fap) {
-                            result.c4Fap?.let { C4FapProbe.publish(it, powerRevision) }
-                            view.obdC4FapReading.text = formatC4FapReading(C4FapProbe.currentReading())
+                        showProbeResult(view, name, result)
+                        if (result.ecuConnected) {
+                            ObdDashboardTelemetry.remember(prefs, selectedKind, device.address)
                         }
                     }
                 }
@@ -356,9 +382,60 @@ internal class SettingsObdController(
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun readFap() {
+        val view = binding ?: return
+        val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) ?: return
+        val selectedKind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') } ?: return
+        val address = saved.substringAfter('|', "")
+        startOperation(view) { powerRevision ->
+            view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_checking)
+            val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd)
+            trace = sessionTrace
+            view.obdStatus.setText(R.string.settings_obd_checking_ecu)
+            try {
+                val transport = transport(selectedKind, address, sessionTrace)
+                ObdProbe.run(transport, sessionTrace, queryEcu = true, queryC4Fap = true) { result ->
+                    val power = JancarMcuEventMonitor.state.value
+                    if (binding === view && power.powerAwake && power.powerRevision == powerRevision &&
+                        prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) == saved) {
+                        showProbeResult(view, activity.getString(R.string.settings_obd_unnamed), result)
+                        view.obdC4FapReading.text = when (val fap = result.c4FapResult) {
+                            is C4FapResult.Success -> {
+                                C4FapProbe.publish(fap.reading, powerRevision)
+                                formatC4FapReading(C4FapProbe.currentReading())
+                            }
+                            C4FapResult.Unvalidated -> activity.getString(R.string.settings_obd_c4_fap_unvalidated)
+                            else -> activity.getString(R.string.settings_obd_c4_fap_unavailable)
+                        }
+                    }
+                }
+            } catch (timeout: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                if (binding === view) view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_unavailable)
+                throw timeout
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (binding === view && currentCoroutineContext().isActive) view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_unavailable)
+                throw failure
+            }
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun transport(kind: ObdConnectionKind, address: String, trace: ObdTrace): ObdTransport {
+        val remote = discovery.adapter?.getRemoteDevice(address) ?: error("Bluetooth unavailable")
+        return when (kind) {
+            ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote)
+            ObdConnectionKind.BLE -> BleObdTransport(activity, remote, trace::event)
+        }
+    }
+
     private fun resetC4FapReading(view: TabConnectionsObdBinding) {
-        view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_ready)
-        view.obdC4FapReading.visibility = if (view.switchObdC4Fap.isChecked) View.VISIBLE else View.GONE
+        val reading = C4FapProbe.currentReading()
+        view.obdC4FapReading.text = if (reading == null) activity.getString(R.string.settings_obd_c4_fap_ready)
+            else formatC4FapReading(reading)
     }
 
     private fun formatC4FapReading(reading: C4FapReading?): String {
@@ -379,13 +456,13 @@ internal class SettingsObdController(
 
     private fun startOperation(
         view: TabConnectionsObdBinding,
-        clearC4Fap: Boolean = false,
         block: suspend (Long) -> Unit
     ) {
         val power = JancarMcuEventMonitor.state.value
         if (!power.powerAwake) return
         val currentScope = scope ?: return
         operation?.cancel()
+        view.obdProbeDetail.visibility = View.GONE
         val next = currentScope.launch(start = CoroutineStart.LAZY) operation@ {
             operationLock.withLock {
                 if (JancarMcuEventMonitor.state.value.let { !it.powerAwake || it.powerRevision != power.powerRevision }) {
@@ -426,8 +503,6 @@ internal class SettingsObdController(
             }
         }
         operation = next
-        if (clearC4Fap) C4FapProbe.clearReading()
-        resetC4FapReading(view)
         setOperationActive(view, true)
         next.start()
     }
@@ -435,6 +510,14 @@ internal class SettingsObdController(
     private suspend fun showFailure(view: TabConnectionsObdBinding, message: Int, failure: Exception) {
         trace.event("ERROR ${failure.javaClass.simpleName}: ${failure.message}")
         if (binding === view && currentCoroutineContext().isActive) view.obdStatus.setText(message)
+    }
+
+    internal fun showProbeResult(view: TabConnectionsObdBinding, name: String, result: ObdProbeResult) {
+        val partial = result.failureReason != null || !result.ecuConnected
+        view.obdStatus.setText(if (partial) R.string.settings_obd_live_unavailable else R.string.settings_obd_ecu_responded)
+        view.obdStatus.visibility = View.VISIBLE
+        view.obdProbeDetail.text = if (partial) formatProbeResult(name, result) else ""
+        view.obdProbeDetail.visibility = if (partial) View.VISIBLE else View.GONE
     }
 
     internal fun formatProbeResult(name: String, result: ObdProbeResult): String {
@@ -489,6 +572,7 @@ internal class SettingsObdController(
         operation = null
         binding?.let {
             setOperationActive(it, false)
+            it.obdProbeDetail.visibility = View.GONE
             it.obdStatus.visibility = View.VISIBLE
             it.obdStatus.setText(R.string.settings_obd_disconnected)
             resetC4FapReading(it)

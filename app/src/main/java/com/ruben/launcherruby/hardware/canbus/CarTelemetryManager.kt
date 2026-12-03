@@ -8,6 +8,7 @@ import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 import com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionController
 import com.ruben.launcherruby.hardware.canbus.connection.TelemetrySourceConnectionListener
@@ -67,7 +68,8 @@ class CarTelemetryManager(
         val batteryVoltage: Float = UNKNOWN_FLOAT,
         val telemetrySourceRevision: Long = 0L,
         // Display availability expires independently of retained trip/source values.
-        val speedKmh: Int? = null
+        val speedKmh: Int? = null,
+        val driverHvacSetpoint: HvacSetpoint? = null
     )
 
     data class VehicleSpeedSnapshot(
@@ -476,11 +478,15 @@ class CarTelemetryManager(
             )
         )
         val power = JancarMcuEventMonitor.state.value
-        val range = if ((source == SOURCE_AUTO || source == SOURCE_AUTOAI) && native.connected &&
+        val nativeCanEnabled = source == SOURCE_AUTO || source == SOURCE_AUTOAI
+        val driverHvacSetpoint = native.driverHvacSetpoint.takeIf {
+            nativeCanEnabled && native.connected && power.powerAwake && native.hvacPowerRevision == power.powerRevision
+        }
+        val range = if (nativeCanEnabled && native.connected &&
             power.powerAwake && native.rangePowerRevision == power.powerRevision &&
             CarTelemetryStateReducer.isFreshSample(native.lastRangeAtMs, nowMs, SOURCE_TIMEOUT_MS)
         ) NativeCanTelemetryReducer.rangeKm(native) else UNKNOWN_INT
-        val lightMask = if ((source == SOURCE_AUTO || source == SOURCE_AUTOAI) && native.lastLightAtMs > 0L) {
+        val lightMask = if (nativeCanEnabled && native.lastLightAtMs > 0L) {
             if (native.connected && power.powerAwake && native.lastLightAtMs >= minimumSampleAtMs &&
                 CarTelemetryStateReducer.isFreshSample(native.lastLightAtMs, nowMs, SOURCE_TIMEOUT_MS)) {
                 NativeCanTelemetryReducer.lightMask(native, reduced.lightMask)
@@ -490,7 +496,7 @@ class CarTelemetryManager(
                 reduced.lightMask
             }
         } else reduced.lightMask
-        return reduced.copy(rangeKm = range, lightMask = lightMask)
+        return reduced.copy(rangeKm = range, lightMask = lightMask, driverHvacSetpoint = driverHvacSetpoint)
     }
 
     fun desregistrar() {

@@ -8,6 +8,8 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import com.ruben.launcherruby.hardware.canbus.connection.JancarCanBusConnectionController
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -68,8 +70,12 @@ class JancarCanBusListenerRecoveryTest {
             assertNotSame(first, current)
             pushLight(current, 1)
             assertEquals(1, state.value.leftTurn)
+            assertFalse(CanBusDiagnosticLogger.isAcceptingEvents)
+            pushHvac(current, 21.5f)
+            assertEquals(HvacSetpoint(celsius = 21.5f), state.value.driverHvacSetpoint)
             val accepted = state.value
             pushLight(first, 0)
+            pushHvac(first, 19f)
             assertEquals("Retired listener must not update the current connection", accepted, state.value)
         } finally {
             backgroundScope.coroutineContext[Job]!!.children.forEach(Job::cancel)
@@ -91,14 +97,28 @@ class JancarCanBusListenerRecoveryTest {
         }
     }
 
-    private fun pushLight(callback: IBinder, left: Int) {
+    private fun pushLight(callback: IBinder, left: Int) = push(callback, 5) { data ->
+        listOf(left, 0, 0).forEach(data::writeInt)
+    }
+
+    private fun pushHvac(callback: IBinder, driverTemperature: Float) = push(callback, 1) { data ->
+        repeat(24) { data.writeInt(0) }
+        val temperatures = FloatArray(16)
+        temperatures[0] = 32f
+        temperatures[1] = 14f
+        temperatures[10] = driverTemperature
+        temperatures.forEach(data::writeFloat)
+        repeat(10) { data.writeInt(0) }
+    }
+
+    private fun push(callback: IBinder, code: Int, write: (Parcel) -> Unit) {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
             data.writeInterfaceToken("com.autoai.canbus.ICanBusListener")
             data.writeInt(1)
-            listOf(left, 0, 0).forEach(data::writeInt)
-            assertTrue(callback.transact(5, data, reply, 0))
+            write(data)
+            assertTrue(callback.transact(code, data, reply, 0))
             reply.readException()
         } finally { data.recycle(); reply.recycle() }
     }

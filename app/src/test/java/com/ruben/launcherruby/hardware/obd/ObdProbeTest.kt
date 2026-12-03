@@ -175,7 +175,7 @@ class ObdProbeTest {
             result = it
         }
 
-        assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), result?.c4Fap)
+        assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), (result?.c4FapResult as? C4FapResult.Success)?.reading)
         assertEquals(listOf("ATDPN", "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1",
             "ATFCSH6A8", "ATFCSD300000", "ATFCSM1", "21FE", "21CB"),
             port.sent.drop(7).map(String::trim))
@@ -191,7 +191,8 @@ class ObdProbeTest {
             assertTrue(port.closed)
             assertEquals(true, result?.ecuConnected)
             assertNull(result?.failureReason)
-            assertNull(result?.c4Fap)
+            assertNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
+            assertEquals(if (port === unknown) C4FapResult.Unvalidated else C4FapResult.Unavailable, result?.c4FapResult)
         }
         assertEquals("21FE\r", unknown.sent.last())
         assertEquals("21CB\r", incomplete.sent.last())
@@ -204,7 +205,7 @@ class ObdProbeTest {
         ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { result = it }
         assertTrue(port.closed)
         assertEquals(true, result?.ecuConnected)
-        assertNull(result?.c4Fap)
+        assertNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
     }
 
     @Test fun cancellationDuringFapClosesWithoutPublishingAnyResult() = runTest {

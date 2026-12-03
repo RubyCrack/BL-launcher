@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home
 
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 
 data class TelemetryUiState(
     val status: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN,
@@ -23,7 +24,8 @@ data class TelemetryUiState(
     val batteryVoltage: Float = Float.NaN,
     val oilTemp: Int = CarTelemetryManager.UNKNOWN_INT,
     val throttlePosition: Float = Float.NaN,
-    val mapPressure: Float = Float.NaN
+    val mapPressure: Float = Float.NaN,
+    val driverHvacSetpoint: HvacSetpoint? = null
 )
 
 data class WeatherUiState(
