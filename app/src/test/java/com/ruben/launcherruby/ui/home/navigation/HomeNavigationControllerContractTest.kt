@@ -67,6 +67,12 @@ class HomeNavigationControllerContractTest {
         assertEquals(View.GONE, views.eta!!.visibility)
         assertEquals(R.drawable.ic_nav_straight, Shadows.shadowOf(views.turn!!.drawable).createdFromResId)
 
+        controller.render(NavigationState.State(active = true, instruction = "Continúa", maneuver = NavigationState.Maneuver.UNKNOWN))
+        assertEquals(View.INVISIBLE, views.turn!!.visibility)
+        assertEquals("Continúa", views.street!!.text.toString())
+        controller.render(NavigationState.State(active = true, maneuver = NavigationState.Maneuver.TURN_RIGHT))
+        assertEquals(View.VISIBLE, views.turn!!.visibility)
+
         controller.render(NavigationState.State(active = false))
         assertEquals(View.GONE, views.card!!.visibility)
         assertEquals(View.GONE, views.progress!!.visibility)

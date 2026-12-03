@@ -32,7 +32,7 @@ class HomeNavigationPresentation {
                 cardVisible = true,
                 distance = state.distance.ifBlank { "—" },
                 instruction = state.instruction,
-                maneuver = displayManeuver(state.maneuver),
+                maneuver = state.maneuver,
                 eta = state.eta.takeIf { it.isNotBlank() },
                 etaVisible = state.eta.isNotBlank()
             )
@@ -44,6 +44,4 @@ class HomeNavigationPresentation {
         renderer = null
     }
 
-    private fun displayManeuver(maneuver: NavigationState.Maneuver): NavigationState.Maneuver =
-        if (maneuver == NavigationState.Maneuver.UNKNOWN) NavigationState.Maneuver.STRAIGHT else maneuver
 }

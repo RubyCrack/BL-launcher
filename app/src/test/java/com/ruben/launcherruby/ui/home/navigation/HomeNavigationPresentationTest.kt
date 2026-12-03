@@ -77,7 +77,7 @@ class HomeNavigationPresentationTest {
             NavigationState.Maneuver.UTURN to NavigationState.Maneuver.UTURN,
             NavigationState.Maneuver.ROUNDABOUT to NavigationState.Maneuver.ROUNDABOUT,
             NavigationState.Maneuver.DESTINATION to NavigationState.Maneuver.DESTINATION,
-            NavigationState.Maneuver.UNKNOWN to NavigationState.Maneuver.STRAIGHT
+            NavigationState.Maneuver.UNKNOWN to NavigationState.Maneuver.UNKNOWN
         )
 
         expected.forEach { (maneuver, expectedManeuver) ->

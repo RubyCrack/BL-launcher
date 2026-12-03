@@ -61,7 +61,9 @@ class HomeNavigationController {
         }
         model.maneuver?.let { maneuver ->
             if (previous?.maneuver != maneuver) {
-                views.turn?.setImageResource(iconResource(maneuver))
+                val icon = iconResource(maneuver)
+                views.turn?.visibility = if (icon == null) View.INVISIBLE else View.VISIBLE
+                if (icon != null) views.turn?.setImageResource(icon)
             }
         }
         model.etaVisible?.let { visible ->
@@ -76,9 +78,9 @@ class HomeNavigationController {
         }
     }
 
-    private fun iconResource(maneuver: NavigationState.Maneuver): Int = when (maneuver) {
-        NavigationState.Maneuver.STRAIGHT,
-        NavigationState.Maneuver.UNKNOWN -> R.drawable.ic_nav_straight
+    private fun iconResource(maneuver: NavigationState.Maneuver): Int? = when (maneuver) {
+        NavigationState.Maneuver.STRAIGHT -> R.drawable.ic_nav_straight
+        NavigationState.Maneuver.UNKNOWN -> null
         NavigationState.Maneuver.TURN_LEFT -> R.drawable.ic_nav_turn_left
         NavigationState.Maneuver.TURN_RIGHT -> R.drawable.ic_nav_turn_right
         NavigationState.Maneuver.UTURN -> R.drawable.ic_nav_uturn
