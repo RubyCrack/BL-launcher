@@ -342,9 +342,15 @@ class HomePerformanceDashboardController(
 
     private fun renderFapReading(reading: C4FapReading?) {
         lastFapReading = reading
-        val key = "${reading?.regenerationActive}|${reading?.distanceSinceRegenerationKm}|$speedInKm"
+        val key = "${reading?.regenerationActive}|${reading?.distanceSinceRegenerationKm}|${reading?.readAtMillis}|$speedInKm"
         if (key == cacheFap) return
         cacheFap = key
+        val label = if (reading != null && reading.readAtMillis > 0) {
+            val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                .format(java.util.Date(reading.readAtMillis))
+            binding.root.context.getString(R.string.performance_fap_regeneration_time, time)
+        } else binding.root.context.getString(R.string.performance_fap_regeneration_sample)
+        binding.txtFapRegenLabelPerf.text = label
         if (reading == null) {
             binding.txtFapRegenPerf.text = "--"
             binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_DIM)
@@ -389,7 +395,7 @@ class HomePerformanceDashboardController(
     }
 
     private fun renderTelemetryStatus() {
-        val (texto, color) = if (obdReading != null) {
+        val (texto, color) = if (obdReading?.hasEcuData == true) {
             val label = if (lastTelemetryStatus == LauncherEventBus.TelemetryStatus.CANBUS) {
                 "CAN + OBD"
             } else {
@@ -412,7 +418,7 @@ class HomePerformanceDashboardController(
         if (texto == cacheTelemetry) return
         binding.txtTelemetryStatusPerf.text = texto
         binding.txtTelemetryStatusPerf.setTextColor(color)
-        val obdLabel = if (obdReading != null) R.string.performance_obd_ok else R.string.performance_obd_no_data
+        val obdLabel = if (obdReading?.hasEcuData == true) R.string.performance_obd_ok else R.string.performance_obd_no_data
         binding.txtObdStatusCruise.setTextIfChanged(root.context.getString(obdLabel))
         cacheTelemetry = texto
     }

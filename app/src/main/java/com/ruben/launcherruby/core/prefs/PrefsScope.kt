@@ -40,6 +40,7 @@ object PrefsScope {
         Prefs.Key.CARD_FREEFORM_MAP_ENABLED,
         Prefs.Key.MAP_DYNAMIC_ZOOM,
         Prefs.Key.DASHBOARD_TIPO,
+        Prefs.Key.CLASSIC_MINIMAL,
         Prefs.Key.PERFORMANCE_TACHO_WIDGET,
         Prefs.Key.WALLPAPER_PATH,
         Prefs.Key.WALLPAPER_PREPARED_PATH,

@@ -431,6 +431,8 @@
                 android:textColor="#80FFFFFF"
                 android:text="--" />
             <TextView
+                android:id="@+id/txtFapRegenLabelPerf"
+                android:gravity="center"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/inter"

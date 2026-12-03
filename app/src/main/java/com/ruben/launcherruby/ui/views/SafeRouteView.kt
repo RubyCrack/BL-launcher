@@ -51,6 +51,7 @@ class SafeRouteView @JvmOverloads constructor(
     private var downInBadge = false
 
     private var density = resources.displayMetrics.density
+    private var lightSurface = false
     private var drawnBadgeBounds = SafeRouteBadgeBounds.resolve(0f, 0f, density, compact = false)
     private var cachedTouchBounds: SafeRouteBadgeBounds? = null
 
@@ -324,13 +325,29 @@ class SafeRouteView @JvmOverloads constructor(
         paintBadge.color = currentBadgeColor
     }
 
+    fun setLightSurface(light: Boolean) {
+        if (lightSurface == light) return
+        lightSurface = light
+        val secondary = if (light) COLOR_SUB_LIGHT else COLOR_SUB
+        val dim = if (light) COLOR_SUB_DIM_LIGHT else COLOR_SUB_DIM
+        paintTitle.color = secondary
+        paintSubDim.color = dim
+        paintRangeText.color = dim
+        paintRangeStroke.color = dim
+        updateRadarColors()
+        invalidate()
+    }
+
     private fun updateRadarColors() {
+        val primary = if (lightSurface) COLOR_PRIMARY_LIGHT else Color.WHITE
+        val secondary = if (lightSurface) COLOR_SUB_LIGHT else COLOR_SUB
+        val ahead = if (lightSurface) COLOR_AHEAD_LIGHT else COLOR_AHEAD
         paintValue.color = when {
-            !radarPresentation.hasRadar -> COLOR_SUB
-            radarAhead -> COLOR_AHEAD
-            else -> Color.WHITE
+            !radarPresentation.hasRadar -> secondary
+            radarAhead -> ahead
+            else -> primary
         }
-        paintSub.color = if (radarAhead) COLOR_AHEAD else COLOR_SUB
+        paintSub.color = if (radarAhead) ahead else secondary
     }
 
     private fun animateBadgeStateChange(next: SafeRouteLogBadgeState) {
@@ -405,7 +422,11 @@ class SafeRouteView @JvmOverloads constructor(
         rangeText = if (valid) "$rangeKm km" else "-- km"
         rangeTextWidth = paintRangeText.measureText(rangeText)
         paintRangeFill.color = if (rangeKm <= RANGE_WARNING_KM) COLOR_IDLE else COLOR_RANGE
-        paintRangeText.color = if (valid) Color.WHITE else COLOR_SUB_DIM
+        paintRangeText.color = if (valid) {
+            if (lightSurface) COLOR_PRIMARY_LIGHT else Color.WHITE
+        } else {
+            if (lightSurface) COLOR_SUB_DIM_LIGHT else COLOR_SUB_DIM
+        }
     }
 
     private fun updateContentDescription() {
@@ -601,6 +622,10 @@ class SafeRouteView @JvmOverloads constructor(
         private val BADGE_OVERSHOOT_INTERPOLATOR = OvershootInterpolator(2.5f)
         private const val COLOR_SUB = 0xB3FFFFFF.toInt()      // 70% — contraste para sol
         private const val COLOR_SUB_DIM = 0x88FFFFFF.toInt()  // 53% — nombre del radar, secundario
+        private const val COLOR_PRIMARY_LIGHT = 0xFF14181F.toInt()
+        private const val COLOR_SUB_LIGHT = 0xCC14181F.toInt()
+        private const val COLOR_SUB_DIM_LIGHT = 0x9914181F.toInt()
+        private const val COLOR_AHEAD_LIGHT = 0xFFD84315.toInt()
         private const val COLOR_ACTIVE = 0xFF4CAF50.toInt()
         private const val COLOR_IDLE = 0xFFFF7043.toInt()
         private const val COLOR_AHEAD = 0xFFFFA726.toInt()    // ámbar: radar en tu camino

@@ -50,6 +50,7 @@ import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
 import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
@@ -57,11 +58,15 @@ import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.obd.ObdLiveState
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.home.dashboard.*
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
@@ -137,13 +142,18 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (dashboardCoordinator.isAttached) dashboardCoordinator.freeformController.markNeedsRestore()
+        if (dashboardCoordinator.isAttached && !FreeformMapWindowLauncher.isDismissFreeformIntent(intent)) {
+            dashboardCoordinator.freeformController.markNeedsRestore()
+        }
         routeSystemEntry(initialCreate = false)
     }
 
     override fun startActivity(intent: Intent) {
         super.startActivity(intent)
-        if (dashboardCoordinator.isAttached && dashboardCoordinator.isCardFreeformActive) {
+        if (dashboardCoordinator.isAttached &&
+            dashboardCoordinator.isCardFreeformActive &&
+            !FreeformMapWindowLauncher.isDismissFreeformIntent(intent)
+        ) {
             dashboardCoordinator.freeformController.markNeedsRestore()
         }
     }
@@ -283,6 +293,7 @@ class HomeActivity : AppCompatActivity() {
                     views.tachoViewCard?.setMotionActive(true)
                     views.activeSafeRouteView?.setMotionActive(true)
                     dashboardCoordinator.activeDashboard?.resume()
+                    dashboardCoordinator.renderTelemetryState(viewModel.telemetryUiState.value)
                     dashboardCoordinator.themeMotionController.applyMotionPreference()
                     mediaCoordinator.updateMiniEqualizerMotion()
                     mediaCoordinator.resumeVinylIfBound()
@@ -345,6 +356,7 @@ class HomeActivity : AppCompatActivity() {
         if (!startupTasks.stages.isSettled) return false
         PerfProbe.mark("Home.dashboard.replace.start")
         return try {
+            val hadFreeform = dashboardCoordinator.isCardFreeformActive || dashboardCoordinator.hasFreeformTapExclusion
             dashboardCoordinator.freeformController.cancelPendingRestore()
             observersJob?.cancel()
             observersJob = null
@@ -362,6 +374,7 @@ class HomeActivity : AppCompatActivity() {
             attachDashboard()
             bindDashboardPresentation(null)
             if (dashboardCoordinator.isCardFreeformActive) dashboardCoordinator.freeformController.markNeedsRestore()
+            else if (hadFreeform) dashboardCoordinator.freeformController.dismissInPlace(this, true)
             telemetryCoordinator.applyRadarPreference()
             dashboardCoordinator.finishDeferredViewBindings()
             dock.bind()
@@ -466,10 +479,16 @@ class HomeActivity : AppCompatActivity() {
             HomeProfileSwitchController(
                 activity = this,
                 profilePrefs = profilePrefs,
-                scope = homeScope
+                scope = homeScope,
+                onProfileSwitched = ::recreateForProfileOrDashboardChange
             )
 
         }.also { profileSwitchControllerRef = it }
+
+    internal fun recreateForProfileOrDashboardChange() {
+        dashboardCoordinator.freeformController.dismissBeforeRecreate(this, dashboardCoordinator.isCardFreeformActive)
+        recreate()
+    }
 
     internal var startupPermissionsControllerRef: HomeStartupPermissionsController? = null
 
@@ -527,10 +546,31 @@ class HomeActivity : AppCompatActivity() {
             homeScope.launch(DispatcherProvider.mainImmediate) {
                 performance.obdActiveState.collectLatest { active ->
                     if (active) {
-                        ObdDashboardTelemetry.live(applicationContext).readings.collect(performance::onObdReading)
+                        ObdDashboardTelemetry.live(applicationContext).states.collect { performance.onObdReading(it.reading) }
                     } else {
                         performance.onObdReading(null)
                     }
+                }
+            }
+        } ?: dashboardCoordinator.classicDashboard?.let { classic ->
+            homeScope.launch(DispatcherProvider.mainImmediate) {
+                classic.obdActiveState.collectLatest { active ->
+                    if (!active) {
+                        classic.onObdState(ObdLiveState.unavailable)
+                        return@collectLatest
+                    }
+                    val session = ObdDashboardTelemetry.live(applicationContext)
+                    var lastRevision: Long? = null
+                    val powerStates = JancarMcuEventMonitor.state
+                        .map { Triple(it.powerAwake, it.reverseActive, it.powerRevision) }
+                        .distinctUntilChanged()
+                    combine(session.states, powerStates) { state, power -> state to power }
+                        .collect { (state, power) ->
+                            val (awake, reversing, revision) = power
+                            val revisionChanged = lastRevision != null && lastRevision != revision
+                            lastRevision = revision
+                            classic.onObdState(if (revisionChanged || !awake || reversing) ObdLiveState.unavailable else state)
+                        }
                 }
             }
         }
@@ -671,7 +711,7 @@ class HomeActivity : AppCompatActivity() {
         try {
             val result = startupTasks.resume.resume()
             if (result == HomeResumeResult.RECREATE) {
-                recreate()
+                recreateForProfileOrDashboardChange()
                 return
             }
             if (result == HomeResumeResult.RESUMED) {
@@ -689,6 +729,11 @@ class HomeActivity : AppCompatActivity() {
                 dashboardCoordinator.themeMotionController.onResume()
                 dashboardCoordinator.phoneCardController.onResume()
                 dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = true)
+                dashboardCoordinator.renderTelemetryState(viewModel.telemetryUiState.value)
+                dashboardCoordinator.freeformController.consumePendingDismissAfterRecreate(
+                    this,
+                    dashboardCoordinator.isCardFreeformActive
+                )
                 restoreCardFreeformIfReady()
             } else {
                 mediaCoordinator.hostResumed = false

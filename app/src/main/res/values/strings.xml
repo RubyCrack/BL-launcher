@@ -14,7 +14,12 @@
     <string name="settings_obd_search">Buscar</string>
     <string name="settings_obd_disconnect">Desconectar</string>
     <string name="settings_obd_cancel">Cancelar</string>
-    <string name="settings_obd_live_unavailable">OBD sin datos</string>
+    <string name="settings_obd_live_initializing">Inicializando el adaptador OBD…</string>
+    <string name="settings_obd_live_connecting">Conectando con el adaptador OBD…</string>
+    <string name="settings_obd_live_unavailable">Sin datos en vivo</string>
+    <string name="settings_obd_ecu_live">ECU en directo</string>
+    <string name="settings_obd_ecu_responded">ECU respondió a la prueba</string>
+    <string name="settings_obd_suspended">Suspendido por ACC</string>
     <string name="settings_obd_live_connected">OBD conectado</string>
     <string name="settings_obd_live_voltage">%1$.1f V</string>
     <string name="settings_obd_live_load">%1$d%% carga</string>
@@ -67,9 +72,12 @@
     <string name="settings_obd_settings_unavailable">Los ajustes Bluetooth de Android no están disponibles en esta radio.</string>
     <string name="settings_obd_exported">Registro OBD exportado.</string>
     <string name="settings_obd_export_failed">No se pudo guardar el registro OBD.</string>
-    <string name="settings_obd_c4_fap">Consultar FAP del Citroën C4 II (9HP)</string>
-    <string name="settings_obd_c4_fap_ready">Selecciona un adaptador para consultar el filtro de partículas.</string>
+    <string name="settings_obd_c4_fap">Leer FAP</string>
+    <string name="settings_obd_c4_fap_ready">Conecta un adaptador para consultar el filtro de partículas.</string>
+    <string name="settings_obd_c4_fap_checking">Consultando el FAP…</string>
+    <string name="settings_obd_c4_fap_unvalidated">La referencia de software de la centralita no está validada para esta lectura.</string>
     <string name="settings_obd_c4_fap_unavailable">Sin lectura del FAP. Comprueba la conexión y la compatibilidad de la centralita.</string>
+    <string name="performance_fap_regeneration_time">REGEN FAP · LECT.\n%1$s</string>
     <string name="performance_fap_regeneration_sample">REGEN FAP · ÚLT. LECTURA</string>
     <string name="settings_obd_c4_fap_active">Activa</string>
     <string name="settings_obd_c4_fap_inactive">Inactiva</string>
@@ -269,7 +277,7 @@
     <string name="settings_music_visual_help">Personaliza el reproductor. Los botones de información explican cada efecto y sus requisitos.</string>
     <string name="settings_motion_help">Elige un nivel de movimiento. Cambiar un interruptor activa el modo personalizado (Pers.).</string>
     <string name="settings_dashboard_effects_title">Efectos del dashboard</string>
-    <string name="settings_dashboard_effects_help">La vista previa muestra el estilo elegido. Los efectos disponibles dependen del dashboard activo.</string>
+    <string name="settings_dashboard_effects_help">Las vistas previas muestran Normal y Estilizado. Por ahora, Minimalista está disponible en Classic y no dispone de vista previa.</string>
     <string name="settings_led_title">Iluminación de botones</string>
     <string name="settings_led_help">Dinámico sigue la carátula. Estático permite elegir un color para los botones físicos compatibles.</string>
     <string name="settings_led_compatibility">La respuesta de los LEDs depende de la compatibilidad de la radio y de su integración de hardware.</string>
@@ -560,9 +568,10 @@
     <string name="section_tab_tweaks">Tweaks Android</string>
     <!-- Efectos visuales de salpicadero -->
     <string name="settings_effects_style_title">Estilo visual</string>
-    <string name="settings_effects_style_description">Normal conserva las superficies originales. Estilizado usa superficies mates y bordes discretos. El neón y el brillo metálico solo están disponibles en Normal; tus preferencias se conservan.</string>
+    <string name="settings_effects_style_description">Normal conserva las superficies originales. Estilizado usa superficies mates. En Classic, Minimalista muestra la velocidad digital sobre superficies discretas. Tus preferencias de efectos se conservan.</string>
     <string name="settings_effects_style_standard">Normal</string>
     <string name="settings_effects_style_enhanced">Estilizado</string>
+    <string name="settings_effects_style_minimal">Minimalista</string>
     <string name="settings_effects_neon_glow_title">Brillo neón del tacómetro</string>
     <string name="settings_effects_metal_glow_title">Reflejos metálicos del indicador</string>
     <string name="settings_effects_thermal_glow_title">Colores cálidos del ecualizador</string>
@@ -615,4 +624,26 @@
     <string name="legal_notice_subtitle">Seguridad vial y privacidad</string>
     <string name="legal_notice_close">Cerrar</string>
     <string name="legal_notice_acknowledge">Entendido</string>
+    <string name="classic_fap_title">Últ. regeneración</string>
+    <string name="classic_fap_title_time">Últ. reg. · %1$s</string>
+    <string name="classic_fap_no_reading">Sin lectura</string>
+    <string name="classic_obd_live">OBD · En directo</string>
+    <string name="classic_obd_connecting">OBD · Conectando…</string>
+    <string name="classic_obd_unavailable">OBD · Sin conexión</string>
+    <string name="classic_reading_unavailable">—</string>
+    <string name="classic_fap_distance">%1$d %2$s</string>
+    <string name="classic_fap_soot">Hollín</string>
+    <string name="classic_fap_pressure">Presión</string>
+    <string name="classic_fap_soot_value">%1$.1f g/L</string>
+    <string name="classic_fap_pressure_value">%1$d mbar</string>
+    <string name="classic_battery_jancar">Batería · Jancar</string>
+    <string name="classic_battery_value">%1$.1f V</string>
+    <string name="classic_hvac_label">Climatizador</string>
+    <string name="classic_hvac_celsius">%1$s °C</string>
+    <string name="classic_quick_coolant">Refrigerante</string>
+    <string name="classic_quick_turbo">Turbo</string>
+    <string name="classic_quick_load">Carga</string>
+    <string name="classic_quick_temp_c">%1$d °C</string>
+    <string name="classic_quick_turbo_bar">%1$.1f bar</string>
+    <string name="classic_quick_load_pct">%1$d%%</string>
 </resources>

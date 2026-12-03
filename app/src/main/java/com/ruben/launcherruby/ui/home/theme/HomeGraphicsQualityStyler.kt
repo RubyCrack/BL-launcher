@@ -19,6 +19,7 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.ContrastMath
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
+import com.ruben.launcherruby.ui.views.SafeRouteView
 
 /** Applies the optional matte finish to dashboard surfaces outside render/update loops. */
 internal object HomeGraphicsQualityStyler {
@@ -30,9 +31,12 @@ internal object HomeGraphicsQualityStyler {
     private data class SurfaceStyle(
         val dashboard: String,
         val enhanced: Boolean,
+        val minimal: Boolean,
         val accent: Int,
         val artworkAccent: Boolean,
-        val opaqueMusicBackdrop: Boolean
+        val opaqueMusicBackdrop: Boolean,
+        val primary: Int?,
+        val secondary: Int?
     )
 
     fun apply(
@@ -43,7 +47,9 @@ internal object HomeGraphicsQualityStyler {
         artworkAccentColor: Int? = null,
         artworkVibrantColor: Int? = null,
         artworkAccentViews: List<View> = emptyList(),
-        allowEntryFeedback: Boolean
+        allowEntryFeedback: Boolean,
+        primaryColor: Int? = null,
+        secondaryColor: Int? = null
     ) {
         val enhanced = quality == QUALITY_ENHANCED
         val surfaceAccent = if (enhanced) {
@@ -75,10 +81,11 @@ internal object HomeGraphicsQualityStyler {
         }
         val opaqueMusicBackdrop = dashboardType == "card" &&
             root.findViewById<View>(R.id.musicAnimatedBackground)?.visibility == View.VISIBLE
-        val style = SurfaceStyle(dashboardType, enhanced, surfaceAccent, artworkAccentApplied, opaqueMusicBackdrop)
+        val minimal = dashboardType == "classic" && quality == "minimal"
+        val style = SurfaceStyle(dashboardType, enhanced, minimal, surfaceAccent, artworkAccentApplied, opaqueMusicBackdrop, primaryColor, secondaryColor)
         if (root.getTag(R.id.tag_home_surface_style) != style) {
             when (dashboardType) {
-                "classic" -> styleClassic(root, enhanced, surfaceAccent, artworkAccentApplied)
+                "classic" -> styleClassic(root, enhanced, minimal, surfaceAccent, artworkAccentApplied, primaryColor, secondaryColor)
                 "card" -> styleCard(root, enhanced, surfaceAccent, artworkAccentApplied)
                 "performance" -> stylePerformance(root, enhanced, surfaceAccent, artworkAccentApplied)
             }
@@ -90,11 +97,21 @@ internal object HomeGraphicsQualityStyler {
     private fun styleClassic(
         root: View,
         enhanced: Boolean,
+        minimal: Boolean,
         accentColor: Int,
-        artworkAccentApplied: Boolean
+        artworkAccentApplied: Boolean,
+        primaryColor: Int?,
+        secondaryColor: Int?
     ) {
         val mainSurface = root.findViewById<View>(R.id.classicMainSurface)
-        if (enhanced) {
+        val minimalBackground = primaryColor ?: PANEL_BOTTOM_BASE
+        val minimalSecondary = secondaryColor ?: ColorUtils.blendARGB(minimalBackground, Color.BLACK, 0.25f)
+        if (minimal) {
+            mainSurface?.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(minimalBackground, minimalSecondary)
+            ).apply { cornerRadius = root.resources.getDimension(R.dimen.classic_surface_radius) }
+        } else if (enhanced) {
             val darkAccent = ColorUtils.blendARGB(PANEL_BOTTOM_BASE, accentColor, 0.06f)
             val darkerAccent = PANEL_BOTTOM_BASE
             mainSurface?.background = GradientDrawable(
@@ -106,35 +123,66 @@ internal object HomeGraphicsQualityStyler {
         }
         val clock = root.findViewById<TextView>(R.id.txtClockMap)
         styleClock(clock, enhanced)
+        val isLightMinimal = minimal && ColorUtils.calculateLuminance(minimalBackground) > 0.45
+        val minimalText = if (ColorUtils.calculateContrast(Color.WHITE, minimalBackground) >=
+            ColorUtils.calculateContrast(Color.BLACK, minimalBackground)) Color.WHITE else Color.BLACK
+        val cardPrimaryText = if (isLightMinimal) 0xFF14181F.toInt()
+            else ContextCompat.getColor(root.context, R.color.classic_text_primary)
+        val cardSecondaryText = if (isLightMinimal) 0xFF4A5568.toInt()
+            else ContextCompat.getColor(root.context, R.color.classic_text_secondary)
+        for (id in CLASSIC_PRIMARY_TEXTS) {
+            root.findViewById<TextView>(id)?.setTextColor(cardPrimaryText)
+        }
+        for (id in CLASSIC_SECONDARY_TEXTS) {
+            root.findViewById<TextView>(id)?.setTextColor(cardSecondaryText)
+        }
+        val dividerColor = if (isLightMinimal) 0x24000000 else 0x26FFFFFF
+        root.findViewById<View>(R.id.classicVehicleDivider)?.setBackgroundColor(dividerColor)
+        root.findViewById<View>(R.id.classicQuickStatusDivider)?.setBackgroundColor(dividerColor)
+        root.findViewById<SafeRouteView>(R.id.safeRouteViewClassic)?.setLightSurface(isLightMinimal)
+        root.findViewById<TextView>(R.id.txtWeatherSource)?.let { badge ->
+            if (isLightMinimal) {
+                badge.background = GradientDrawable().apply {
+                    setColor(0x14000000)
+                    cornerRadius = dp(root, 999f).toFloat()
+                }
+            } else {
+                badge.setBackgroundResource(R.drawable.bg_classic_pill_badge)
+            }
+        }
         clock?.setTextColor(
-            if (enhanced && artworkAccentApplied) {
+            if (minimal) minimalText else if (enhanced && artworkAccentApplied) {
                 HomeArtworkAccentPolicy.decorativeTextColor(accentColor)
             } else {
                 accentColor
             }
         )
-        clock?.let {
-            it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 34f)
-            val params = it.layoutParams as? ConstraintLayout.LayoutParams
-            if (params != null) {
-                val targetHeight = dp(root, 56f)
-                if (params.width != ViewGroup.LayoutParams.WRAP_CONTENT ||
-                    params.height != targetHeight ||
-                    params.startToStart != ConstraintLayout.LayoutParams.PARENT_ID ||
-                    params.startToEnd != ConstraintLayout.LayoutParams.UNSET ||
-                    params.endToStart != ConstraintLayout.LayoutParams.UNSET ||
-                    params.endToEnd != ConstraintLayout.LayoutParams.PARENT_ID
-                ) {
-                    params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                    params.height = targetHeight
-                    params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                    params.startToEnd = ConstraintLayout.LayoutParams.UNSET
-                    params.endToStart = ConstraintLayout.LayoutParams.UNSET
-                    params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-                    it.layoutParams = params
+        if (!minimal) {
+            clock?.let {
+                it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 34f)
+                val params = it.layoutParams as? ConstraintLayout.LayoutParams
+                if (params != null) {
+                    val targetHeight = dp(root, 56f)
+                    if (params.width != ViewGroup.LayoutParams.WRAP_CONTENT ||
+                        params.height != targetHeight ||
+                        params.startToStart != ConstraintLayout.LayoutParams.PARENT_ID ||
+                        params.startToEnd != ConstraintLayout.LayoutParams.UNSET ||
+                        params.endToStart != ConstraintLayout.LayoutParams.UNSET ||
+                        params.endToEnd != ConstraintLayout.LayoutParams.PARENT_ID
+                    ) {
+                        params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        params.height = targetHeight
+                        params.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                        params.startToEnd = ConstraintLayout.LayoutParams.UNSET
+                        params.endToStart = ConstraintLayout.LayoutParams.UNSET
+                        params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+                        it.layoutParams = params
+                    }
                 }
+                it.gravity = Gravity.CENTER
             }
-            it.gravity = Gravity.CENTER
+        } else {
+            clock?.gravity = Gravity.CENTER
         }
         root.findViewById<View>(R.id.txtThermalWarningGlobal)?.let { warning ->
             val params = warning.layoutParams as? ConstraintLayout.LayoutParams
@@ -155,19 +203,40 @@ internal object HomeGraphicsQualityStyler {
         val standardCardBg = ContextCompat.getColor(root.context, R.color.classic_card)
         val standardSpeedBg = ContextCompat.getColor(root.context, R.color.classic_card_alt)
         val enhancedCardBg = ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.04f)
+        val minimalCardBg = if (isLightMinimal) {
+            withAlpha(
+                if (ColorUtils.calculateLuminance(minimalBackground) > 0.9) {
+                    ColorUtils.blendARGB(minimalBackground, Color.BLACK, 0.04f)
+                } else Color.WHITE,
+                0xCC
+            )
+        } else {
+            withAlpha(ColorUtils.blendARGB(minimalBackground, Color.WHITE, 0.04f), 0xB8)
+        }
+        val minimalMusicCardBg = if (isLightMinimal) {
+            withAlpha(ColorUtils.blendARGB(0xFF1B2230.toInt(), accentColor, 0.06f), 0xE6)
+        } else {
+            minimalCardBg
+        }
+        val minimalCardStroke = if (isLightMinimal) withAlpha(Color.BLACK, 0x18) else withAlpha(Color.WHITE, 0x1A)
         for (id in CLASSIC_CARDS) {
             val card = root.findViewById<MaterialCardView>(id) ?: continue
-            card.strokeWidth = if (enhanced) dp(root, 1f) else 0
+            card.strokeWidth = if (enhanced || minimal) dp(root, 1f) else 0
             card.setStrokeColor(
                 ColorStateList.valueOf(
-                    if (enhanced) withAlpha(Color.WHITE, RIM_ALPHA) else Color.TRANSPARENT
+                    when {
+                        minimal -> minimalCardStroke
+                        enhanced -> withAlpha(Color.WHITE, RIM_ALPHA)
+                        else -> Color.TRANSPARENT
+                    }
                 )
             )
             card.setCardBackgroundColor(
-                if (enhanced) {
-                    enhancedCardBg
-                } else {
-                    if (id == R.id.classicSpeedCard) standardSpeedBg else standardCardBg
+                when {
+                    minimal -> if (id == R.id.classicMusicCard) minimalMusicCardBg else minimalCardBg
+                    enhanced -> enhancedCardBg
+                    id == R.id.classicSpeedCard -> standardSpeedBg
+                    else -> standardCardBg
                 }
             )
         }
@@ -404,6 +473,23 @@ internal object HomeGraphicsQualityStyler {
         R.id.classicConnectivityCard,
         R.id.classicWeatherCard,
         R.id.classicSafeRouteCard
+    )
+
+    private val CLASSIC_PRIMARY_TEXTS = intArrayOf(
+        R.id.txtMinimalSpeed, R.id.txtWeatherTemperature, R.id.txtClassicHvac,
+        R.id.txtBluetoothTitle, R.id.txtWifiTitle, R.id.txtGpsTitle,
+        R.id.txtClassicRange, R.id.txtClassicConsumption, R.id.txtClassicAverage,
+        R.id.txtClassicFapDistance, R.id.txtClassicBattery, R.id.txtClassicFapSoot,
+        R.id.txtClassicFapPressure, R.id.txtClassicCoolant, R.id.txtClassicTurbo, R.id.txtClassicLoad
+    )
+
+    private val CLASSIC_SECONDARY_TEXTS = intArrayOf(
+        R.id.txtMinimalUnit, R.id.txtWeatherDescription,
+        R.id.txtBluetoothDetail, R.id.txtWifiDetail, R.id.txtGpsDetail,
+        R.id.txtClassicAverageLabel, R.id.txtClassicRangeLabel, R.id.txtClassicConsumptionLabel,
+        R.id.txtClassicHvacLabel, R.id.txtClassicObdStatus, R.id.txtClassicFapTitle,
+        R.id.txtClassicBatteryLabel, R.id.txtClassicFapSootLabel, R.id.txtClassicFapPressureLabel,
+        R.id.txtClassicCoolantLabel, R.id.txtClassicTurboLabel, R.id.txtClassicLoadLabel
     )
 
     private val CLASSIC_GLASS_OVERLAYS = intArrayOf(

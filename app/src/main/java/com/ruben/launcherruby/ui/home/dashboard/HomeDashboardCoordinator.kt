@@ -278,10 +278,13 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal var freeformSupportedActual = false
 
-    internal val isCardFreeformActive: Boolean
+    private val cardMapMode: HomeMapSurfacePolicy.CardMapMode
         get() = HomeMapSurfacePolicy.cardMapMode(
             dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
-        ) == HomeMapSurfacePolicy.CardMapMode.FREEFORM
+        )
+
+    internal val isCardFreeformActive: Boolean
+        get() = cardMapMode == HomeMapSurfacePolicy.CardMapMode.FREEFORM
 
 
     internal var needleSweepControllerRef: HomeNeedleSweepController? = null
@@ -384,7 +387,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             Prefs.Key.GRAPHICS_QUALITY,
             Prefs.Default.GRAPHICS_QUALITY
         )
-        val normalizedQuality = if (quality == "enhanced") "enhanced" else "standard"
+        val minimal = dashboardActual == "classic" && profilePrefs.getBoolean(
+            Prefs.Key.CLASSIC_MINIMAL, Prefs.Default.CLASSIC_MINIMAL
+        )
+        val normalizedQuality = if (minimal) "minimal" else if (quality == "enhanced") "enhanced" else "standard"
+        val hasObd = host.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE).let {
+            it.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED) &&
+                !it.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null).isNullOrBlank()
+        }
+        val wasMinimal = classicDashboard?.isMinimal == true
+        classicDashboard?.setMinimal(minimal, showObd = hasObd)
+        if (wasMinimal != minimal) applyThemeAccents()
         val artworkAccentAllowed = normalizedQuality == "enhanced" &&
             prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
             prefsCache.globalDynamicBackground
@@ -419,6 +432,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             dashboardType = dashboardActual ?: Prefs.Default.DASHBOARD_TIPO,
             quality = normalizedQuality,
             accentColor = themeColors.accent,
+            primaryColor = themeColors.primary,
+            secondaryColor = themeColors.secondary,
             artworkAccentColor = artworkColor,
             artworkVibrantColor = artworkVibrant,
             artworkAccentViews = artworkAccentViews(),
@@ -430,6 +445,9 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         aplicarWowModeEfectos()
         cardDashboard?.updateWeatherSurfaceAccent(weatherSurfaceAccent)
         val isDynamicArtworkAccent = artworkColor != null
+        classicDashboard?.setMinimalSurfaceTone(
+            minimal && androidx.core.graphics.ColorUtils.calculateLuminance(themeColors.primary) > 0.45
+        )
         classicDashboard?.applyThemeColors(
             primary = if (isDynamicArtworkAccent) {
                 androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.04f)
@@ -450,9 +468,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             "cardMapEnabled" to cardMapEnabledActual.toString(),
             "cardFreeformMap" to cardFreeformEnabledActual.toString(),
             "freeformSupported" to freeformSupportedActual.toString(),
-            "cardMapMode" to HomeMapSurfacePolicy.cardMapMode(
-                dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
-            ).wireValue,
+            "cardMapMode" to cardMapMode.wireValue,
             "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboardActual, cardMapEnabledActual).toString(),
             "mapDynamicZoom" to dynamicMapZoom.toString(),
             "quality" to normalizedQuality, "theme" to theme,
@@ -483,6 +499,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun artworkAccentViews(): List<View> = accentViews.filter { view ->
         view !== views.btnHome &&
+            (classicDashboard?.isMinimal != true || view !== classicDashboard?.binding?.txtClockMap) &&
             view !== views.navProgressBar &&
             view !== views.musicProgress &&
             view !== views.musicProgressBlock &&
@@ -522,7 +539,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         activeDashboard?.setSpeedUnit(prefsCache.velocidadEsKm)
         classicDashboard?.setSpeedVisible(showSpeed)
         views.txtVelocidad?.visibility = if (showSpeed) View.VISIBLE else View.GONE
-        views.txtKmh?.visibility = if (showSpeed) View.VISIBLE else View.GONE
+        views.txtKmh?.visibility = if (showSpeed && classicDashboard?.isMinimal != true) View.VISIBLE else View.GONE
         host.mapManager?.setPreferenciaEstilo(
             profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
         )
@@ -552,20 +569,19 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     private fun refreshCardMapSurfaceState() {
         val card = cardDashboard ?: return
+        val hadFreeform = isCardFreeformActive || hasFreeformTapExclusion
         cardFreeformEnabledActual = profilePrefs.getBoolean(
             Prefs.Key.CARD_FREEFORM_MAP_ENABLED,
             Prefs.Default.CARD_FREEFORM_MAP_ENABLED
         )
         freeformSupportedActual = FreeformMapWindowLauncher.isFreeformSupported(host)
-        val freeformEnabled = HomeMapSurfacePolicy.cardMapMode(
-            dashboardActual, cardMapEnabledActual, cardFreeformEnabledActual, freeformSupportedActual
-        ) == HomeMapSurfacePolicy.CardMapMode.FREEFORM
+        val freeformEnabled = isCardFreeformActive
         val preferredNav = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
         card.setWazeFuelPanel(HomeFreeformController.isWazeFreeformActive(host, freeformEnabled, preferredNav))
         card.setOnRecordingClick(if (freeformEnabled) {
             { host.dock.alternarRegistroCanBusDesdeHome() }
         } else null)
-        if (!freeformEnabled) clearFreeformTapExclusion()
+        if (!freeformEnabled) freeformController.dismissInPlace(host, hadFreeform)
         card.setMapSurfaceEnabled(
             enabled = cardMapEnabledActual,
             freeformEnabled = freeformEnabled,
@@ -617,7 +633,10 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun buildAccentViews(): List<View> = buildList {
-        classicDashboard?.binding?.let { b -> add(b.txtClockMap); add(b.imgWeatherIcon) }
+        classicDashboard?.let { c ->
+            if (!c.isMinimal) add(c.binding.txtClockMap)
+            add(c.binding.imgWeatherIcon)
+        }
         views.navProgressBar?.let { add(it) }
         views.musicProgress?.let { add(it) }
         views.musicProgressBlock?.let { add(it) }

@@ -443,6 +443,31 @@
                     android:text="km/h"
                     android:textColor="@color/classic_text_secondary"
                     android:textSize="14sp" />
+                <LinearLayout
+                    android:id="@+id/minimalSpeedGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+                    <TextView
+                        android:id="@+id/txtMinimalSpeed"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-condensed"
+                        android:includeFontPadding="false"
+                        android:text="--"
+                        android:textColor="@color/classic_text_primary"
+                        android:textSize="72sp" />
+                    <TextView
+                        android:id="@+id/txtMinimalUnit"
+                        android:layout_marginStart="8dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="km/h"
+                        android:textColor="@color/classic_text_secondary"
+                        android:textSize="16sp" />
+                </LinearLayout>
                 <com.ruben.launcherruby.ui.views.ClassicSpeedometerView
                     android:id="@+id/classicSpeedometer"
                     android:layout_width="match_parent"
@@ -496,7 +521,14 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     app:layout_constraintGuide_percent="0.54" />
+                <androidx.constraintlayout.widget.Guideline
+                    android:id="@+id/classicFapSplit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    app:layout_constraintGuide_percent="0.70" />
                 <View
+                    android:id="@+id/classicVehicleDivider"
                     android:layout_width="1dp"
                     android:layout_height="0dp"
                     android:layout_marginTop="0dp"
@@ -522,6 +554,7 @@
                         android:gravity="center_vertical"
                         android:orientation="vertical">
                         <TextView
+                            android:id="@+id/txtClassicRangeLabel"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/inter"
@@ -555,6 +588,7 @@
                         android:orientation="vertical"
                         android:tooltipText="@string/classic_consumption_unavailable_help">
                         <TextView
+                            android:id="@+id/txtClassicConsumptionLabel"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/inter"
@@ -612,6 +646,86 @@
                             android:autoSizeStepGranularity="1sp" />
                     </LinearLayout>
                 </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/classicFapReading"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_marginStart="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    app:layout_constraintStart_toStartOf="@id/classicFapSplit"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintBottom_toBottomOf="parent">
+                    <TextView
+                        android:id="@+id/txtClassicObdStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="@string/classic_obd_unavailable"
+                        android:textColor="@color/classic_text_secondary"
+                        android:textSize="13sp" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <LinearLayout style="@style/ClassicDiagnosticCell">
+                            <TextView
+                                android:id="@+id/txtClassicFapTitle"
+                                style="@style/ClassicDiagnosticLabel"
+                                android:text="@string/classic_fap_title" />
+                            <TextView
+                                android:id="@+id/txtClassicFapDistance"
+                                style="@style/ClassicDiagnosticValue"
+                                android:text="@string/classic_fap_no_reading" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/ClassicDiagnosticCell">
+                            <TextView
+                                android:id="@+id/txtClassicBatteryLabel"
+                                style="@style/ClassicDiagnosticLabel"
+                                android:text="@string/classic_battery_jancar" />
+                            <TextView
+                                android:id="@+id/txtClassicBattery"
+                                style="@style/ClassicDiagnosticValue"
+                                android:text="@string/classic_reading_unavailable" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <LinearLayout style="@style/ClassicDiagnosticCell">
+                            <TextView
+                                android:id="@+id/txtClassicFapSootLabel"
+                                style="@style/ClassicDiagnosticLabel"
+                                android:text="@string/classic_fap_soot" />
+                            <TextView
+                                android:id="@+id/txtClassicFapSoot"
+                                style="@style/ClassicDiagnosticValue"
+                                android:text="@string/classic_reading_unavailable" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/ClassicDiagnosticCell">
+                            <TextView
+                                android:id="@+id/txtClassicFapPressureLabel"
+                                style="@style/ClassicDiagnosticLabel"
+                                android:text="@string/classic_fap_pressure" />
+                            <TextView
+                                android:id="@+id/txtClassicFapPressure"
+                                style="@style/ClassicDiagnosticValue"
+                                android:text="@string/classic_reading_unavailable" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
                 <!-- ── Fila Inferior: Conectividad Compacta (3 Filas) ── -->
                 <LinearLayout
                     android:id="@+id/connectivityContainer"
@@ -653,6 +767,8 @@
                                 android:id="@+id/txtBluetoothTitle"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
                                 android:includeFontPadding="false"
                                 android:text="Bluetooth"
                                 android:textColor="@color/classic_text_primary"
@@ -699,6 +815,8 @@
                                 android:id="@+id/txtWifiTitle"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
                                 android:includeFontPadding="false"
                                 android:text="Wi-Fi"
                                 android:textColor="@color/classic_text_primary"
@@ -745,6 +863,8 @@
                                 android:id="@+id/txtGpsTitle"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
                                 android:includeFontPadding="false"
                                 android:text="GPS"
                                 android:textColor="@color/classic_text_primary"
@@ -786,6 +906,7 @@
                 android:importantForAccessibility="no"
                 android:visibility="gone" />
             <LinearLayout
+                android:id="@+id/classicWeatherContent"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
@@ -793,76 +914,112 @@
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="4dp">
                 <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="64dp"
-                    android:layout_gravity="center_horizontal"
+                    android:id="@+id/classicWeatherOutside"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:orientation="horizontal">
-                    <ImageView
-                        android:id="@+id/imgWeatherIcon"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:contentDescription="Icono de clima"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_weather_sunny" />
-                    <TextView
-                        android:id="@+id/txtWeatherTemperature"
+                    android:orientation="vertical">
+                    <LinearLayout
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:maxWidth="92dp"
-                        android:layout_marginStart="8dp"
-                        android:autoSizeTextType="uniform"
-                        android:autoSizeMinTextSize="34sp"
-                        android:autoSizeMaxTextSize="54sp"
-                        android:autoSizeStepGranularity="2sp"
-                        android:fontFamily="sans-serif-condensed"
+                        android:layout_height="64dp"
+                        android:layout_gravity="center_horizontal"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <ImageView
+                            android:id="@+id/imgWeatherIcon"
+                            android:layout_width="58dp"
+                            android:layout_height="58dp"
+                            android:contentDescription="Icono de clima"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_weather_sunny" />
+                        <TextView
+                            android:id="@+id/txtWeatherTemperature"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:maxWidth="92dp"
+                            android:layout_marginStart="8dp"
+                            android:autoSizeTextType="uniform"
+                            android:autoSizeMinTextSize="34sp"
+                            android:autoSizeMaxTextSize="54sp"
+                            android:autoSizeStepGranularity="2sp"
+                            android:fontFamily="sans-serif-condensed"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textColor="@color/classic_text_primary"
+                            android:textSize="54sp"
+                            android:textStyle="bold"
+                            tools:text="18°" />
+                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/txtWeatherCity"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:textColor="@color/classic_text_primary"
-                        android:textSize="54sp"
+                        android:textSize="20sp"
                         android:textStyle="bold"
-                        tools:text="18°" />
+                        tools:text="Madrid" />
+                    <TextView
+                        android:id="@+id/txtWeatherSource"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_classic_pill_badge"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:textColor="@color/classic_text_secondary"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        tools:text="Vehículo" />
+                    <TextView
+                        android:id="@+id/txtWeatherDescription"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:textColor="@color/classic_text_secondary"
+                        android:textSize="16sp"
+                        tools:text="Lluvia" />
                 </LinearLayout>
-                <TextView
-                    android:id="@+id/txtWeatherCity"
-                    android:layout_width="match_parent"
+                <LinearLayout
+                    android:id="@+id/classicWeatherHvac"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:ellipsize="end"
+                    android:layout_weight="1"
                     android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textColor="@color/classic_text_primary"
-                    android:textSize="20sp"
-                    android:textStyle="bold"
-                    tools:text="Madrid" />
-                <TextView
-                    android:id="@+id/txtWeatherSource"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:background="@drawable/bg_classic_pill_badge"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
-                    android:textColor="@color/classic_text_secondary"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    tools:text="Vehículo" />
-                <TextView
-                    android:id="@+id/txtWeatherDescription"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textColor="@color/classic_text_secondary"
-                    android:textSize="16sp"
-                    tools:text="Lluvia" />
+                    android:orientation="vertical"
+                    android:visibility="gone">
+                    <TextView
+                        android:id="@+id/txtClassicHvacLabel"
+                        style="@style/ClassicDiagnosticLabel"
+                        android:gravity="center"
+                        android:text="@string/classic_hvac_label" />
+                    <TextView
+                        android:id="@+id/txtClassicHvac"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="21sp"
+                        android:autoSizeMaxTextSize="36sp"
+                        android:autoSizeStepGranularity="1sp"
+                        android:fontFamily="sans-serif-condensed"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="@string/classic_reading_unavailable"
+                        android:textColor="@color/classic_text_primary"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
         <com.google.android.material.card.MaterialCardView
@@ -885,11 +1042,68 @@
                 android:background="@drawable/bg_dashboard_glass_overlay"
                 android:importantForAccessibility="no"
                 android:visibility="gone" />
-            <com.ruben.launcherruby.ui.views.SafeRouteView
-                android:id="@+id/safeRouteViewClassic"
+            <LinearLayout
+                android:id="@+id/classicSafeRouteContent"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:padding="8dp" />
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+                <com.ruben.launcherruby.ui.views.SafeRouteView
+                    android:id="@+id/safeRouteViewClassic"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:padding="8dp" />
+                <View
+                    android:id="@+id/classicQuickStatusDivider"
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginVertical="12dp"
+                    android:background="#26FFFFFF"
+                    android:visibility="gone" />
+                <LinearLayout
+                    android:id="@+id/classicQuickStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1.15"
+                    android:baselineAligned="false"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="6dp"
+                    android:visibility="gone">
+                    <LinearLayout style="@style/ClassicDiagnosticCell">
+                        <TextView
+                            android:id="@+id/txtClassicCoolantLabel"
+                            style="@style/ClassicDiagnosticLabel"
+                            android:text="@string/classic_quick_coolant" />
+                        <TextView
+                            android:id="@+id/txtClassicCoolant"
+                            style="@style/ClassicDiagnosticValue"
+                            android:text="@string/classic_reading_unavailable" />
+                    </LinearLayout>
+                    <LinearLayout style="@style/ClassicDiagnosticCell">
+                        <TextView
+                            android:id="@+id/txtClassicTurboLabel"
+                            style="@style/ClassicDiagnosticLabel"
+                            android:text="@string/classic_quick_turbo" />
+                        <TextView
+                            android:id="@+id/txtClassicTurbo"
+                            style="@style/ClassicDiagnosticValue"
+                            android:text="@string/classic_reading_unavailable" />
+                    </LinearLayout>
+                    <LinearLayout style="@style/ClassicDiagnosticCell">
+                        <TextView
+                            android:id="@+id/txtClassicLoadLabel"
+                            style="@style/ClassicDiagnosticLabel"
+                            android:text="@string/classic_quick_load" />
+                        <TextView
+                            android:id="@+id/txtClassicLoad"
+                            style="@style/ClassicDiagnosticValue"
+                            android:text="@string/classic_reading_unavailable" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </androidx.constraintlayout.widget.ConstraintLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

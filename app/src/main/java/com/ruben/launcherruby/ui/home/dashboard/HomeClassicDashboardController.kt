@@ -6,6 +6,21 @@ import android.graphics.drawable.GradientDrawable
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
+import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.hardware.obd.C4FapReading
+import com.ruben.launcherruby.hardware.obd.ObdLiveStage
+import com.ruben.launcherruby.hardware.obd.ObdLiveState
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.util.Date
+import kotlin.math.roundToInt
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
@@ -24,7 +39,7 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 
 class HomeClassicDashboardController(
     context: Context,
-    lifecycleScope: CoroutineScope,
+    private val lifecycleScope: CoroutineScope,
     internal val binding: ActivityHomeBinding,
     private val views: HomeViews,
     private val onWeatherRefresh: () -> Unit
@@ -33,10 +48,42 @@ class HomeClassicDashboardController(
     override val frameSection: String get() = FrameSectionPolicy.SECTION_CLASSIC
     override val root: View get() = binding.root
     private val speedSource = HomeSpeedSourceCoordinator()
+    private val minimalLayout by lazy { ClassicMinimalLayout(binding) }
+    private var minimal = false
+    internal val isMinimal: Boolean get() = minimal
+    private var showObd = true
+    private var speedVisible = true
+    private var lightMinimalSurface = false
+    private var inKm = true
+    private var started = false
+    private var resumed = false
+    private var lastWeatherSourceColor = 0x66FFFFFF
+    private var fapJob: Job? = null
+    private var fapReading: C4FapReading? = null
+    private var batteryVoltage = Float.NaN
+    private var driverHvacSetpoint: HvacSetpoint? = null
+    private var coolantTemp = CarTelemetryManager.UNKNOWN_INT
+    private var obdState = ObdLiveState.unavailable
+    private val _obdActiveState = MutableStateFlow(false)
+    internal val obdActiveState: StateFlow<Boolean> = _obdActiveState.asStateFlow()
+    private val hvacNumberFormat by lazy { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
     private var lastThemeColors: Triple<Int, Int, Int>? = null
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         if (speedSource.onTelemetry(state.speed)) renderSpeed(speedSource.speedKmh)
+        if (!JancarMcuEventMonitor.state.value.powerAwake) return
+        if (batteryVoltage.toBits() != state.batteryVoltage.toBits()) {
+            batteryVoltage = state.batteryVoltage
+            if (minimal) renderBattery()
+        }
+        if (driverHvacSetpoint != state.driverHvacSetpoint) {
+            driverHvacSetpoint = state.driverHvacSetpoint
+            if (minimal) renderHvac()
+        }
+        if (coolantTemp != state.coolantTemp) {
+            coolantTemp = state.coolantTemp
+            if (minimal) renderQuickStatus()
+        }
     }
 
     override fun onGpsSpeed(speedKmh: Int?) {
@@ -44,16 +91,40 @@ class HomeClassicDashboardController(
     }
 
     override fun setSpeedUnit(inKm: Boolean) {
+        this.inKm = inKm
+        renderSpeed(speedSource.speedKmh)
         binding.classicSpeedometer.setSpeedUnit(inKm)
         views.txtKmh?.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
+        binding.txtMinimalUnit.setTextIfChanged(HomeTelemetryFormatter.speedUnit(inKm))
+        renderFap(fapReading)
     }
 
     override fun invalidateTelemetryCache() {
+        resetMinimalReadings()
         lastRangeKm = null
         lastConsumption = null
         lastAverage = null
         hasRenderedVehicleReadings = false
         renderSpeed(speedSource.speedKmh)
+    }
+
+    private fun resetMinimalReadings() {
+        batteryVoltage = Float.NaN
+        driverHvacSetpoint = null
+        coolantTemp = CarTelemetryManager.UNKNOWN_INT
+        obdState = ObdLiveState.unavailable
+        if (minimal) {
+            renderBattery()
+            renderHvac()
+            renderObdStatus()
+            renderQuickStatus()
+        }
+    }
+
+    private fun stopFapUpdates() {
+        fapJob?.cancel()
+        fapJob = null
+        renderFap(null)
     }
 
     private var hasRenderedVehicleReadings = false
@@ -68,7 +139,8 @@ class HomeClassicDashboardController(
         context = context,
         seekBar = binding.classicVolumeCard.classicVolumeSeek,
         decrease = binding.classicVolumeCard.btnVolumeDown,
-        increase = binding.classicVolumeCard.btnVolumeUp
+        increase = binding.classicVolumeCard.btnVolumeUp,
+        verticalSlider = binding.classicVolumeCard.classicVolumeVerticalSeek
     )
     private val connectivityController = HomeClassicConnectivityController(
         context = context,
@@ -208,7 +280,115 @@ class HomeClassicDashboardController(
     }
 
     fun renderSpeed(speedKmh: Int?) {
-        binding.classicSpeedometer.setSpeed(speedKmh)
+        if (minimal) binding.txtMinimalSpeed.setTextIfChanged(HomeTelemetryFormatter.formatSpeed(speedKmh, inKm))
+        else binding.classicSpeedometer.setSpeed(speedKmh)
+    }
+
+    fun setMinimal(enabled: Boolean, showObd: Boolean = true) {
+        if (minimal == enabled && this.showObd == showObd) return
+        minimal = enabled
+        this.showObd = showObd
+        minimalLayout.apply(enabled, showObd, speedVisible)
+        if (enabled) {
+            renderBattery()
+            renderHvac()
+            renderObdStatus()
+            renderQuickStatus()
+            if (resumed && showObd) startFapUpdates() else stopFapUpdates()
+        } else {
+            lightMinimalSurface = false
+            obdState = ObdLiveState.unavailable
+            stopFapUpdates()
+        }
+        syncObdActive()
+        renderWeatherSourceTextColor()
+        binding.classicSpeedometer.setMotionActive(started && !enabled)
+        renderSpeed(speedSource.speedKmh)
+    }
+
+    internal fun setMinimalSurfaceTone(lightMinimal: Boolean) {
+        if (lightMinimalSurface == lightMinimal) return
+        lightMinimalSurface = lightMinimal
+        renderWeatherSourceTextColor()
+    }
+
+    internal fun onObdState(state: ObdLiveState) {
+        if (obdState == state) return
+        obdState = state
+        if (minimal) {
+            renderObdStatus()
+            renderQuickStatus()
+        }
+    }
+
+    private fun syncObdActive() {
+        _obdActiveState.value = resumed && minimal && showObd
+    }
+
+    private fun renderBattery() {
+        val context = binding.root.context
+        val value = batteryVoltage.takeIf { it in 6f..32f }
+            ?.let { context.getString(R.string.classic_battery_value, it) }
+        binding.txtClassicBattery.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
+    }
+
+    private fun renderHvac() {
+        val context = binding.root.context
+        val setpoint = driverHvacSetpoint
+        val value = setpoint?.limit?.name
+            ?: setpoint?.celsius?.takeIf(Float::isFinite)
+                ?.let { context.getString(R.string.classic_hvac_celsius, hvacNumberFormat.format(it)) }
+        binding.txtClassicHvac.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
+    }
+
+    private fun renderObdStatus() {
+        val label = when {
+            obdState.stage == ObdLiveStage.LIVE && obdState.reading?.hasEcuData == true -> R.string.classic_obd_live
+            obdState.stage == ObdLiveStage.CONNECTING ||
+                obdState.stage == ObdLiveStage.INITIALIZING ||
+                obdState.stage == ObdLiveStage.CHECKING_ECU -> R.string.classic_obd_connecting
+            else -> R.string.classic_obd_unavailable
+        }
+        binding.txtClassicObdStatus.setTextIfChanged(binding.root.context.getString(label))
+    }
+
+    private fun renderQuickStatus() {
+        val context = binding.root.context
+        val unavailable = context.getString(R.string.classic_reading_unavailable)
+        val coolant = (obdState.reading?.coolantC ?: coolantTemp.takeIf { it != CarTelemetryManager.UNKNOWN_INT })
+            ?.takeIf { it in -40..160 }
+        val turbo = obdState.reading?.boostBar?.takeIf(Float::isFinite)
+        val load = obdState.reading?.loadPercent?.takeIf(Float::isFinite)?.roundToInt()?.coerceIn(0, 100)
+        binding.txtClassicCoolant.setTextIfChanged(
+            coolant?.let { context.getString(R.string.classic_quick_temp_c, it) } ?: unavailable
+        )
+        binding.txtClassicTurbo.setTextIfChanged(
+            turbo?.let { context.getString(R.string.classic_quick_turbo_bar, it) } ?: unavailable
+        )
+        binding.txtClassicLoad.setTextIfChanged(
+            load?.let { context.getString(R.string.classic_quick_load_pct, it) } ?: unavailable
+        )
+    }
+
+    internal fun renderFap(reading: C4FapReading?) {
+        fapReading = reading
+        val context = binding.root.context
+        val unavailable = context.getString(R.string.classic_reading_unavailable)
+        binding.txtClassicFapTitle.setTextIfChanged(if (reading != null && reading.readAtMillis > 0) {
+            val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(reading.readAtMillis))
+            context.getString(R.string.classic_fap_title_time, time)
+        } else context.getString(R.string.classic_fap_title))
+        binding.txtClassicFapDistance.setTextIfChanged(if (reading == null) {
+            context.getString(R.string.classic_fap_no_reading)
+        } else {
+            val distance = if (inKm) reading.distanceSinceRegenerationKm
+                else HomeTelemetryFormatter.kmToMiles(reading.distanceSinceRegenerationKm.toFloat()).roundToInt()
+            context.getString(R.string.classic_fap_distance, distance, if (inKm) "km" else "mi")
+        })
+        binding.txtClassicFapSoot.setTextIfChanged(
+            reading?.let { context.getString(R.string.classic_fap_soot_value, it.sootGramsPerLitre) } ?: unavailable)
+        binding.txtClassicFapPressure.setTextIfChanged(
+            reading?.let { context.getString(R.string.classic_fap_pressure_value, it.differentialPressureMbar) } ?: unavailable)
     }
 
     fun renderBearing(bearingDeg: Float?) {
@@ -225,7 +405,13 @@ class HomeClassicDashboardController(
     }
 
     fun setSpeedVisible(visible: Boolean) {
-        binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        speedVisible = visible
+        if (minimal) {
+            minimalLayout.applySpeedVisibility(minimal = true, speedVisible = visible)
+        } else {
+            binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            binding.txtKmh.visibility = if (visible) View.VISIBLE else View.GONE
+        }
     }
 
     override fun renderWeather(state: WeatherUiState) {
@@ -235,9 +421,19 @@ class HomeClassicDashboardController(
         binding.txtWeatherDescription.setTextIfChanged(state.weatherDesc)
         binding.txtWeatherCity.setTextIfChanged(state.cityName)
         binding.txtWeatherSource.setTextIfChanged(state.sourceLabel)
-        binding.txtWeatherSource.setTextColorIfChanged(MusicPanelContrastPolicy.safeForeground(state.sourceColor))
+        lastWeatherSourceColor = state.sourceColor
+        renderWeatherSourceTextColor()
         binding.txtWeatherTemperature.setAlphaIfChanged(state.staleAlpha)
         binding.imgWeatherIcon.setAlphaIfChanged(state.staleAlpha)
+    }
+
+    private fun renderWeatherSourceTextColor() {
+        val textColor = if (minimal && lightMinimalSurface) {
+            androidx.core.graphics.ColorUtils.blendARGB(lastWeatherSourceColor or 0xFF000000.toInt(), android.graphics.Color.BLACK, 0.78f)
+        } else {
+            MusicPanelContrastPolicy.safeForeground(lastWeatherSourceColor)
+        }
+        binding.txtWeatherSource.setTextColorIfChanged(textColor)
     }
 
     fun onGnssSignal(snapshot: GnssSignalSnapshot) {
@@ -259,6 +455,10 @@ class HomeClassicDashboardController(
         binding.classicSpeedometer.setThemeColors(style.accentColor, style.compassTextColor)
         binding.classicVolumeCard.classicVolumeSeek.progressTintList = tint
         binding.classicVolumeCard.classicVolumeSeek.thumbTintList = tint
+        binding.classicVolumeCard.classicVolumeVerticalSeek.setColors(
+            accent,
+            androidx.core.content.ContextCompat.getColor(binding.root.context, R.color.classic_track_inactive)
+        )
         val musicTint = ColorStateList.valueOf(MusicPanelContrastPolicy.safeForeground(accent))
         binding.btnSelectorMusica.imageTintList = musicTint
         binding.btnPlayPause.imageTintList = musicTint
@@ -269,19 +469,39 @@ class HomeClassicDashboardController(
         lastThemeColors = colors
     }
 
+    private fun startFapUpdates() {
+        if (!(minimal && resumed && showObd)) return
+        renderFap(C4FapProbe.currentReading())
+        if (fapJob == null) fapJob = lifecycleScope.launch {
+            C4FapProbe.latestReading.collect { reading -> if (minimal && resumed && showObd) renderFap(reading) }
+        }
+    }
+
     override fun start() {
         if (!JancarMcuEventMonitor.state.value.powerAwake) {
             pause()
             return
         }
-        binding.classicSpeedometer.setMotionActive(true)
+        started = true
+        binding.classicSpeedometer.setMotionActive(!minimal)
         volumeController.start()
         connectivityController.start()
     }
 
-    override fun resume() = start()
+    override fun resume() {
+        start()
+        if (!started) return
+        resumed = true
+        syncObdActive()
+        if (minimal && showObd) startFapUpdates()
+    }
 
     override fun pause() {
+        started = false
+        resumed = false
+        syncObdActive()
+        resetMinimalReadings()
+        stopFapUpdates()
         onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
         volumeController.stop()
@@ -289,6 +509,10 @@ class HomeClassicDashboardController(
     }
 
     override fun destroy() {
+        started = false
+        resumed = false
+        syncObdActive()
+        stopFapUpdates()
         onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
         binding.classicWeatherCard.setOnClickListener(null)

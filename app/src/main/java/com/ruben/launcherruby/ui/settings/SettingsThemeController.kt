@@ -95,7 +95,15 @@ class SettingsThemeController(
     /** Visibility never rewrites the profile's stored choices. */
     fun refreshDashboardEffectsVisibility(binding: TabAppearanceDashboardEffectsBinding) {
         val dashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        val glowsAvailable = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) != GRAPHICS_ENHANCED
+        val minimal = dashboard == "classic" && profilePrefs.getBoolean(Prefs.Key.CLASSIC_MINIMAL, Prefs.Default.CLASSIC_MINIMAL)
+        val enhanced = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) == GRAPHICS_ENHANCED
+        binding.btnGraphicsQualityMinimal.visibility = if (dashboard == "classic") View.VISIBLE else View.GONE
+        binding.imgDashboardStylePreview.visibility = if (minimal) View.GONE else View.VISIBLE
+        binding.txtDashboardPreviewNote.visibility = if (minimal) View.GONE else View.VISIBLE
+        settingsUiStyler.applySegmentOptionState(binding.btnGraphicsQualityMinimal, minimal)
+        settingsUiStyler.applySegmentOptionState(binding.btnGraphicsQualityStandard, !minimal && !enhanced)
+        settingsUiStyler.applySegmentOptionState(binding.btnGraphicsQualityEnhanced, !minimal && enhanced)
+        val glowsAvailable = !minimal && !enhanced
         binding.switchNeonGlow.isEnabled = glowsAvailable
         binding.switchMetalGlow.isEnabled = glowsAvailable
         binding.rowNeonGlow.alpha = if (glowsAvailable) 1f else 0.45f
@@ -106,28 +114,18 @@ class SettingsThemeController(
     }
 
     private fun configurarGraphicsQuality(binding: TabAppearanceDashboardEffectsBinding) {
-        val standard = binding.btnGraphicsQualityStandard
-        val enhanced = binding.btnGraphicsQualityEnhanced
-
-        fun update(value: String) {
-            settingsUiStyler.applySegmentOptionState(standard, value == GRAPHICS_STANDARD)
-            settingsUiStyler.applySegmentOptionState(enhanced, value == GRAPHICS_ENHANCED)
+        fun choose(value: String) {
+            if (value != "minimal") profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, value)
+            if (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) == "classic") {
+                profilePrefs.putBoolean(Prefs.Key.CLASSIC_MINIMAL, value == "minimal")
+            }
             refreshDashboardEffectsVisibility(binding)
-        }
-
-        val stored = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY)
-        update(if (stored == GRAPHICS_ENHANCED) GRAPHICS_ENHANCED else GRAPHICS_STANDARD)
-
-        standard.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, GRAPHICS_STANDARD)
-            update(GRAPHICS_STANDARD)
             previews.refresh()
         }
-        enhanced.setOnClickListener {
-            profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, GRAPHICS_ENHANCED)
-            update(GRAPHICS_ENHANCED)
-            previews.refresh()
-        }
+        binding.btnGraphicsQualityStandard.setOnClickListener { choose(GRAPHICS_STANDARD) }
+        binding.btnGraphicsQualityEnhanced.setOnClickListener { choose(GRAPHICS_ENHANCED) }
+        binding.btnGraphicsQualityMinimal.setOnClickListener { choose("minimal") }
+        refreshDashboardEffectsVisibility(binding)
     }
 
     private fun configurarGlobalDynamic(binding: TabAppearanceThemeChoicesBinding) {

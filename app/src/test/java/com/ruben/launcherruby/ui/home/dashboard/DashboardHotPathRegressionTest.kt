@@ -60,6 +60,22 @@ class DashboardHotPathRegressionTest {
     }
 
     @Test
+    fun adapterVoltageAloneDoesNotMarkEcuConnected() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            controller.onObdReading(com.ruben.launcherruby.hardware.obd.ObdDashboardReading(adapterVoltage = 12.7f))
+            assertEquals("OBD SIN DATOS", binding.txtObdStatusCruise.text.toString())
+            controller.onObdReading(com.ruben.launcherruby.hardware.obd.ObdDashboardReading(rpm = 0))
+            assertEquals("OBD OK", binding.txtObdStatusCruise.text.toString())
+        } finally {
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun performanceFapReadingsShowPlaceholdersAndRestoreInvalidatedViews() {
         val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
@@ -70,6 +86,8 @@ class DashboardHotPathRegressionTest {
             )
             assertEquals("ACTIVA", binding.txtFapRegenPerf.text.toString())
             assertEquals("226", binding.txtFapLastRegenPerf.text.toString())
+            controller.onC4FapReading(com.ruben.launcherruby.hardware.obd.C4FapReading(true, 226, 224, 4.045, 5, 12, 12000, 1_700_000_000_000L))
+            assertTrue(binding.txtFapRegenLabelPerf.text.toString().contains("LECT."))
 
             controller.onC4FapReading(null)
             assertEquals("--", binding.txtFapRegenPerf.text.toString())
@@ -94,7 +112,7 @@ class DashboardHotPathRegressionTest {
         try {
             power.value = awake
             C4FapProbe.publish(reading, awake.powerRevision)
-            assertEquals(reading, C4FapProbe.currentReading())
+            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
             C4FapProbe.clearReading()
             assertNull(C4FapProbe.currentReading())
             C4FapProbe.publish(reading, awake.powerRevision)

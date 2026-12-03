@@ -18,9 +18,10 @@
         android:visibility="gone" />
 
     <LinearLayout
+        android:id="@+id/classicVolumeContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
+        android:gravity="center"
         android:orientation="horizontal"
         android:paddingStart="14dp"
         android:paddingEnd="14dp">
@@ -60,6 +61,16 @@
             android:progress="8"
             android:progressDrawable="@drawable/bg_classic_volume_track"
             android:thumbTint="@color/classic_accent" />
+
+        <com.ruben.launcherruby.ui.views.VerticalVolumeSliderView
+            android:id="@+id/classicVolumeVerticalSeek"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="6dp"
+            android:contentDescription="@string/classic_media_volume"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/btnVolumeUp"

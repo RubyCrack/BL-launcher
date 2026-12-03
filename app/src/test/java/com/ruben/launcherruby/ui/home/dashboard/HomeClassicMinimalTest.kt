@@ -1,0 +1,310 @@
+package com.ruben.launcherruby.ui.home.dashboard
+
+import android.app.Application
+import android.graphics.Rect
+import android.graphics.Color
+import androidx.core.graphics.ColorUtils
+import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
+import com.ruben.launcherruby.hardware.obd.C4FapReading
+import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
+import com.ruben.launcherruby.hardware.obd.ObdLiveStage
+import com.ruben.launcherruby.hardware.obd.ObdLiveState
+import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.TelemetryUiState
+import com.ruben.launcherruby.ui.home.WeatherUiState
+import com.ruben.launcherruby.ui.views.VerticalVolumeSliderView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class HomeClassicMinimalTest {
+    @Test fun minimalSpeedShowsGpsValuesAndRestoresGauge() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val scope = CoroutineScope(SupervisorJob())
+        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
+        try {
+            controller.setMinimal(true)
+            assertEquals(View.GONE, binding.classicSpeedometer.visibility)
+            assertEquals(View.VISIBLE, binding.minimalSpeedGroup.visibility)
+            assertEquals("--", binding.txtMinimalSpeed.text.toString())
+            controller.onGpsSpeed(0)
+            assertEquals("0", binding.txtMinimalSpeed.text.toString())
+            controller.setSpeedUnit(false)
+            controller.onGpsSpeed(50)
+            assertEquals("31", binding.txtMinimalSpeed.text.toString())
+            assertEquals("mph", binding.txtMinimalUnit.text.toString())
+            controller.onGpsSpeed(null)
+            assertEquals("--", binding.txtMinimalSpeed.text.toString())
+            controller.setMinimal(false)
+            assertEquals(View.VISIBLE, binding.classicSpeedometer.visibility)
+            assertEquals(View.GONE, binding.minimalSpeedGroup.visibility)
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+    @Test fun minimalPlacesDrivingInformationAboveMusicAndRestoresNormal() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val scope = CoroutineScope(SupervisorJob())
+        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
+        try {
+            for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720)) {
+                controller.setMinimal(false)
+                HomeGraphicsQualityStyler.apply(binding.root, "classic", "standard", Color.RED,
+                    allowEntryFeedback = false, primaryColor = Color.BLACK)
+                layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
+                val normalMusic = listOf(binding.classicMusicCard.left, binding.classicMusicCard.top,
+                    binding.classicMusicCard.right, binding.classicMusicCard.bottom)
+                controller.setMinimal(true)
+                HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.RED,
+                    allowEntryFeedback = false, primaryColor = Color.BLACK)
+                binding.txtWeatherCity.text = "Madrid"
+                binding.txtWeatherSource.text = "Vehículo"
+                binding.txtWeatherDescription.text = "Despejado"
+                binding.txtMinimalSpeed.text = "120"
+                layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
+                val speed = binding.classicSpeedCard
+                val music = binding.classicMusicCard
+                val weather = binding.classicWeatherCard
+                val route = binding.classicSafeRouteCard
+                val connectivity = binding.classicConnectivityCard
+                val volume = binding.classicVolumeCard.root
+                assertTrue(speed.bottom <= weather.top)
+                assertTrue(weather.right <= route.left)
+                assertTrue(route.bottom <= connectivity.top)
+                assertTrue(connectivity.bottom <= music.top)
+                assertTrue(music.right <= volume.left)
+                assertTrue(music.height > 0 && route.height > 0 && volume.width > 0)
+                assertTrue(binding.classicVolumeCard.classicVolumeSeek.width > 0)
+                val minTouch = (48 * context.resources.displayMetrics.density).toInt()
+                listOf(binding.rowBluetooth, binding.rowWifi, binding.rowGps).forEach { row ->
+                    assertTrue("connectivity row height ${row.height} < $minTouch", row.height >= minTouch)
+                }
+                assertContained(music, binding.btnPlayPause)
+                assertContained(weather, binding.txtWeatherDescription)
+                assertContained(weather, binding.txtClassicHvac)
+                assertTrue(binding.classicWeatherOutside.right <= binding.classicWeatherHvac.left)
+                assertContained(speed, binding.txtMinimalSpeed)
+                assertContained(speed, binding.txtMinimalUnit)
+                assertContained(volume, binding.classicVolumeCard.classicVolumeSeek)
+                assertContained(connectivity, binding.txtClassicBattery)
+                assertContained(connectivity, binding.txtClassicFapPressure)
+                assertContained(route, binding.safeRouteViewClassic)
+                assertContained(route, binding.txtClassicCoolant)
+                assertContained(route, binding.txtClassicLoad)
+                assertEquals(View.VISIBLE, binding.classicQuickStatus.visibility)
+                assertTrue(binding.classicFapReading.width > binding.classicVehicleReadings.width)
+                controller.setMinimal(false)
+                HomeGraphicsQualityStyler.apply(binding.root, "classic", "standard", Color.RED,
+                    allowEntryFeedback = false, primaryColor = Color.BLACK)
+                layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
+                assertEquals(View.GONE, binding.classicWeatherHvac.visibility)
+                assertEquals(View.GONE, binding.classicQuickStatus.visibility)
+                assertEquals(normalMusic, listOf(binding.classicMusicCard.left, binding.classicMusicCard.top,
+                    binding.classicMusicCard.right, binding.classicMusicCard.bottom))
+            }
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+
+    @Test fun fapSnapshotAndThemeForegroundAreReadable() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val scope = CoroutineScope(SupervisorJob())
+        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
+        try {
+            controller.renderTelemetry(TelemetryUiState(batteryVoltage = 12.5f), 0)
+            controller.setMinimal(true)
+            assertTrue(binding.txtClassicBattery.text.contains("12"))
+            controller.invalidateTelemetryCache()
+            assertTrue(binding.txtClassicBattery.text.contains("—"))
+            controller.renderFap(C4FapReading(false, 123, 0, 1.5, 24, 0, 0, 1_700_000_000_000))
+            assertEquals("123 km", binding.txtClassicFapDistance.text.toString())
+            assertTrue(binding.txtClassicFapTitle.text.contains("·"))
+            assertTrue(binding.txtClassicFapSoot.text.contains("g/L"))
+            assertTrue(binding.txtClassicFapPressure.text.contains("24 mbar"))
+            controller.renderFap(null)
+            assertEquals(context.getString(R.string.classic_fap_no_reading), binding.txtClassicFapDistance.text.toString())
+            assertEquals(context.getString(R.string.classic_fap_title), binding.txtClassicFapTitle.text.toString())
+            assertTrue(binding.txtClassicFapSoot.text.contains("—"))
+            assertTrue(binding.txtClassicFapPressure.text.contains("—"))
+            controller.onObdState(ObdLiveState(ObdLiveStage.CONNECTING))
+            assertEquals(context.getString(R.string.classic_obd_connecting), binding.txtClassicObdStatus.text.toString())
+            controller.onObdState(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(
+                coolantC = 88, mapKpa = 140, barometricKpa = 100, loadPercent = 42f
+            )))
+            assertEquals(context.getString(R.string.classic_obd_live), binding.txtClassicObdStatus.text.toString())
+            assertEquals("88 °C", binding.txtClassicCoolant.text.toString())
+            assertTrue(binding.txtClassicTurbo.text.contains("bar"))
+            assertEquals("42%", binding.txtClassicLoad.text.toString())
+            for (background in listOf(Color.BLACK, Color.WHITE)) {
+                HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.RED,
+                    allowEntryFeedback = false, primaryColor = background)
+                val speedCardBg = binding.classicSpeedCard.cardBackgroundColor.defaultColor
+                assertTrue(speedCardBg != Color.TRANSPARENT)
+                val visibleBg = ColorUtils.compositeColors(speedCardBg, background)
+                assertTrue(ColorUtils.calculateContrast(binding.txtMinimalSpeed.currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.txtClassicCoolant.currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.txtClockMap.currentTextColor, background) >= 4.5)
+            }
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+
+    @Test fun climateShowsTheDriverSetpointOnlyInMinimalAndClearsItOnPause() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val scope = CoroutineScope(SupervisorJob())
+        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
+        try {
+            controller.renderTelemetry(TelemetryUiState(driverHvacSetpoint = HvacSetpoint(celsius = 21f)), 0)
+            assertEquals(View.GONE, binding.classicWeatherHvac.visibility)
+            controller.setMinimal(true)
+            assertEquals("21 °C", binding.txtClassicHvac.text.toString())
+            controller.renderTelemetry(
+                TelemetryUiState(coolantTemp = 89, driverHvacSetpoint = HvacSetpoint(limit = HvacSetpoint.Limit.LO)),
+                0
+            )
+            assertEquals("LO", binding.txtClassicHvac.text.toString())
+            assertEquals("89 °C", binding.txtClassicCoolant.text.toString())
+            controller.pause()
+            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.txtClassicHvac.text.toString())
+            assertEquals(context.getString(R.string.classic_obd_unavailable), binding.txtClassicObdStatus.text.toString())
+            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.txtClassicCoolant.text.toString())
+            controller.renderTelemetry(
+                TelemetryUiState(batteryVoltage = 12.6f, coolantTemp = 89, driverHvacSetpoint = HvacSetpoint(celsius = 21f)),
+                0
+            )
+            assertTrue(binding.txtClassicBattery.text.contains("12"))
+            assertEquals("21 °C", binding.txtClassicHvac.text.toString())
+            assertEquals("89 °C", binding.txtClassicCoolant.text.toString())
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+
+    @Test fun minimalWithoutObdMovesVolumeVerticalAndExpandsMusicAndSafeRoute() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val scope = CoroutineScope(SupervisorJob())
+        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
+        try {
+            for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720)) {
+                controller.setMinimal(enabled = true, showObd = false)
+                layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
+                assertEquals(View.GONE, binding.classicFapReading.visibility)
+                assertEquals(View.GONE, binding.classicQuickStatus.visibility)
+                assertEquals(View.GONE, binding.classicVolumeCard.classicVolumeSeek.visibility)
+                assertEquals(View.VISIBLE, binding.classicVolumeCard.classicVolumeVerticalSeek.visibility)
+                val route = binding.classicSafeRouteCard
+                val connectivity = binding.classicConnectivityCard
+                val music = binding.classicMusicCard
+                val volume = binding.classicVolumeCard.root
+                assertTrue(route.right <= volume.left)
+                assertTrue(connectivity.right <= volume.left)
+                assertTrue(volume.bottom <= music.top)
+                assertEquals(volume.right, music.right)
+                assertTrue(binding.classicVolumeCard.classicVolumeVerticalSeek.height > 0)
+                val minTouch = (48 * context.resources.displayMetrics.density).toInt()
+                listOf(binding.rowBluetooth, binding.rowWifi, binding.rowGps).forEach { row ->
+                    assertTrue("connectivity row height ${row.height} < $minTouch", row.height >= minTouch)
+                }
+                assertContained(route, binding.safeRouteViewClassic)
+                assertContained(connectivity, binding.txtClassicRange)
+                assertContained(volume, binding.classicVolumeCard.classicVolumeVerticalSeek)
+                assertContained(volume, binding.classicVolumeCard.btnVolumeUp)
+                assertContained(volume, binding.classicVolumeCard.btnVolumeDown)
+                assertContained(music, binding.btnPlayPause)
+                controller.setSpeedVisible(false)
+                controller.setMinimal(false)
+                layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
+                assertEquals(View.VISIBLE, binding.classicVolumeCard.classicVolumeSeek.visibility)
+                assertEquals(View.GONE, binding.classicVolumeCard.classicVolumeVerticalSeek.visibility)
+                assertEquals(View.GONE, binding.txtKmh.visibility)
+                controller.setSpeedVisible(true)
+            }
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+
+    @Test fun lightMinimalWeatherBadgeIsReadableAndVerticalVolumeIgnoresCancel() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+        val scope = CoroutineScope(SupervisorJob())
+        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
+        try {
+            controller.setMinimal(enabled = true, showObd = false)
+            controller.setMinimalSurfaceTone(true)
+            HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.BLUE,
+                allowEntryFeedback = false, primaryColor = Color.WHITE)
+            controller.renderWeather(WeatherUiState(sourceLabel = "Tiempo", sourceColor = 0x66FFFFFF))
+            val weatherBg = ColorUtils.compositeColors(
+                binding.classicWeatherCard.cardBackgroundColor.defaultColor, Color.WHITE)
+            val pillBg = ColorUtils.compositeColors(0x14000000, weatherBg)
+            assertTrue(ColorUtils.calculateContrast(binding.txtWeatherSource.currentTextColor, pillBg) >= 4.5)
+
+            val slider = VerticalVolumeSliderView(context)
+            slider.layout(0, 0, 60, 200)
+            slider.max = 15
+            slider.progress = 5
+            val events = mutableListOf<Pair<Int?, Boolean>>()
+            slider.onVolumeInteraction = { p, f -> events.add(p to f) }
+            slider.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_MOVE, 30f, 130f, 0))
+            val countAfterFirstMove = events.size
+            slider.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_MOVE, 30f, 130f, 0))
+            assertEquals(countAfterFirstMove, events.size)
+            val beforeCancel = slider.progress
+            var clicked = false
+            slider.setOnClickListener { clicked = true }
+            slider.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 30f, 0f, 0))
+            assertEquals(beforeCancel, slider.progress)
+            assertFalse(clicked)
+            assertEquals(null to true, events.last())
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+
+    private fun layoutAt(root: View, density: Float, width: Int, height: Int) {
+        val w = (width * density).toInt()
+        val h = (height * density).toInt()
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, w, h)
+    }
+
+    private fun assertContained(parent: ViewGroup, child: View) {
+        val bounds = Rect(0, 0, child.width, child.height)
+        parent.offsetDescendantRectToMyCoords(child, bounds)
+        assertTrue("child outside parent: $bounds in ${parent.width}x${parent.height}",
+            bounds.left >= 0 && bounds.top >= 0 && bounds.right <= parent.width && bounds.bottom <= parent.height)
+    }
+}

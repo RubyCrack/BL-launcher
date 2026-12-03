@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.SeekBar
 import androidx.core.content.ContextCompat
+import com.ruben.launcherruby.ui.views.VerticalVolumeSliderView
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicLong
 
@@ -19,10 +20,16 @@ class HomeMediaVolumeController internal constructor(
     private val seekBar: SeekBar,
     private val decrease: View,
     private val increase: View,
-    private val audio: MediaVolumeAccess
+    private val audio: MediaVolumeAccess,
+    private val verticalSlider: VerticalVolumeSliderView? = null
 ) {
-    constructor(context: Context, seekBar: SeekBar, decrease: View, increase: View) :
-        this(context, seekBar, decrease, increase, AndroidMediaVolumeAccess(context))
+    constructor(
+        context: Context,
+        seekBar: SeekBar,
+        decrease: View,
+        increase: View,
+        verticalSlider: VerticalVolumeSliderView? = null
+    ) : this(context, seekBar, decrease, increase, AndroidMediaVolumeAccess(context), verticalSlider)
 
     private val appContext = context.applicationContext
     private var receiverRegistered = false
@@ -58,6 +65,11 @@ class HomeMediaVolumeController internal constructor(
                 refresh()
             }
         })
+        verticalSlider?.onVolumeInteraction = { progress, finished ->
+            tracking = receiverRegistered && !finished
+            if (progress != null) enqueue(replacePendingSet = true) { set(progress) }
+            if (finished) refresh()
+        }
         decrease.setOnClickListener { adjustVolume(AudioManager.ADJUST_LOWER) }
         increase.setOnClickListener { adjustVolume(AudioManager.ADJUST_RAISE) }
     }
@@ -104,7 +116,11 @@ class HomeMediaVolumeController internal constructor(
                 val current = owner.get() ?: return@publish
                 if (sessionGate.get() != token || requestGate.get() != request || current.released || !current.receiverRegistered) return@publish
                 current.seekBar.max = state.maximum
-                if (!current.tracking) current.seekBar.progress = state.current
+                current.verticalSlider?.max = state.maximum
+                if (!current.tracking) {
+                    current.seekBar.progress = state.current
+                    current.verticalSlider?.progress = state.current
+                }
             }
         }
         if (replacePendingSet) pendingSet = task
@@ -130,6 +146,7 @@ class HomeMediaVolumeController internal constructor(
         workerThread = null
         workerHandler = null
         seekBar.setOnSeekBarChangeListener(null)
+        verticalSlider?.onVolumeInteraction = null
         decrease.setOnClickListener(null)
         increase.setOnClickListener(null)
     }
