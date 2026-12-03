@@ -46,6 +46,33 @@ internal class HomeFreeformController {
         tapExclusion = null
     }
 
+    fun dismissBeforeRecreate(host: HomeActivity, isFreeformActive: Boolean) {
+        val hadFreeform = isFreeformActive || hasTapExclusion
+        if (hadFreeform) pendingDismissAfterRecreate = true
+        dismissInPlace(host, hadFreeform)
+    }
+
+    fun dismissInPlace(host: HomeActivity, hadFreeform: Boolean) {
+        restoreOnResume = false
+        cancelPendingRestore()
+        clearTapExclusion()
+        if (hadFreeform && !host.isFinishing && !host.isDestroyed) {
+            FreeformMapWindowLauncher.bringHostToFront(host)
+        }
+    }
+
+    fun consumePendingDismissAfterRecreate(host: HomeActivity, isFreeformActive: Boolean) {
+        if (!pendingDismissAfterRecreate) return
+        pendingDismissAfterRecreate = false
+        if (!isFreeformActive && !host.isFinishing && !host.isDestroyed) {
+            host.window.decorView.post {
+                if (!host.isFinishing && !host.isDestroyed) {
+                    FreeformMapWindowLauncher.bringHostToFront(host)
+                }
+            }
+        }
+    }
+
     fun launch(
         host: HomeActivity,
         card: HomeCardDashboardController,
@@ -139,7 +166,7 @@ internal class HomeFreeformController {
                     val mcuNow = JancarMcuEventMonitor.state.value
                     if (mcuNow.powerAwake && !mcuNow.reverseActive) {
                         val decor = host.window.decorView
-                        pendingRetryRunnable?.let(decor::removeCallbacks)
+                        pendingRetryRunnable?.let { pendingRetryDecor?.removeCallbacks(it) }
                         val runnable = Runnable {
                             pendingRetryRunnable = null
                             pendingRetryDecor = null
@@ -155,6 +182,8 @@ internal class HomeFreeformController {
     }
 
     companion object {
+        @Volatile private var pendingDismissAfterRecreate = false
+
         fun isWazeFreeformActive(context: Context, freeformEnabled: Boolean, preferredNav: String?): Boolean {
             if (!freeformEnabled) return false
             val pkg = FreeformMapWindowLauncher.resolveNavigationIntent(preferredNav) {

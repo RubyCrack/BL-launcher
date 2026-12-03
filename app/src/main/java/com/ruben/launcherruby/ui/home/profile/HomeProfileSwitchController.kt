@@ -27,7 +27,8 @@ import kotlinx.coroutines.withContext
 internal class HomeProfileSwitchController(
     private val activity: Activity,
     private val profilePrefs: ProfilePrefsManager,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onProfileSwitched: () -> Unit = { activity.recreate() }
 ) {
     private var switchInProgress = false
     private var avatarJob: Job? = null
@@ -147,7 +148,7 @@ internal class HomeProfileSwitchController(
                     activity.getString(R.string.perfil_cambiado, name)
                 )
 
-                activity.recreate()
+                onProfileSwitched()
             } finally {
                 switchInProgress = false
             }

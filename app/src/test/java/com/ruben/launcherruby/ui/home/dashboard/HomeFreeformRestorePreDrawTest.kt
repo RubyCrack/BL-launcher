@@ -105,4 +105,50 @@ class HomeFreeformRestorePreDrawTest {
             unmockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
         }
     }
+
+    @Test
+    fun dismissBeforeRecreateCancelsRestoreAndBringsHostToFrontWhenFreeformActive() {
+        mockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
+        try {
+            val map = View(RuntimeEnvironment.getApplication())
+            val decor = mockk<View>(relaxed = true) {
+                every { post(any()) } answers { firstArg<Runnable>().run(); true }
+            }
+            val hostWindow = mockk<Window> { every { decorView } returns decor }
+            val hostLifecycle = mockk<Lifecycle> { every { currentState } returns Lifecycle.State.RESUMED }
+            val home = mockk<HomeActivity>(relaxed = true) {
+                every { views } returns HomeViews()
+                every { lifecycle } returns hostLifecycle
+                every { window } returns hostWindow
+                every { hasWindowFocus() } returns true
+                every { isFinishing } returns false
+                every { isDestroyed } returns false
+            }
+            val card = mockk<HomeCardDashboardController>(relaxUnitFun = true) {
+                every { mapContainerView } returns map
+            }
+            every { JancarMcuEventMonitor.state } returns MutableStateFlow(McuState())
+            every { FreeformMapWindowLauncher.bringHostToFront(any()) } returns true
+            val controller = HomeFreeformController()
+
+            controller.dismissBeforeRecreate(home, isFreeformActive = false)
+            verify(exactly = 0) { FreeformMapWindowLauncher.bringHostToFront(any()) }
+
+            controller.markNeedsRestore()
+            controller.restoreOnPreDraw(home, card, { true }, { true }, { "com.waze" })
+            controller.dismissBeforeRecreate(home, isFreeformActive = true)
+            map.viewTreeObserver.dispatchOnPreDraw()
+
+            verify(exactly = 1) { FreeformMapWindowLauncher.bringHostToFront(home) }
+            verify(exactly = 0) { FreeformMapWindowLauncher.launchInViewBounds(any(), any(), any()) }
+
+            controller.consumePendingDismissAfterRecreate(home, isFreeformActive = false)
+            verify(exactly = 2) { FreeformMapWindowLauncher.bringHostToFront(home) }
+
+            controller.dismissInPlace(home, hadFreeform = true)
+            verify(exactly = 3) { FreeformMapWindowLauncher.bringHostToFront(home) }
+        } finally {
+            unmockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
+        }
+    }
 }

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.maps
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -25,6 +26,7 @@ import androidx.core.content.ContextCompat
 internal object FreeformMapWindowLauncher {
     private const val SETTING_ENABLE_FREEFORM = "enable_freeform_support"
     private const val SETTING_FORCE_RESIZABLE = "force_resizable_activities"
+    private const val EXTRA_DISMISS_FREEFORM = "com.ruben.launcherruby.EXTRA_DISMISS_FREEFORM"
     internal const val WINDOWING_MODE_FREEFORM = 5
 
     val ADB_ENABLE_COMMANDS: String =
@@ -102,6 +104,25 @@ internal object FreeformMapWindowLauncher {
             if (intent != null) return intent
         }
         return null
+    }
+
+    fun isDismissFreeformIntent(intent: Intent?): Boolean =
+        intent?.getBooleanExtra(EXTRA_DISMISS_FREEFORM, false) == true
+
+    /** Raises Home above any floating Freeform window without resetting task state. */
+    fun bringHostToFront(activity: Activity): Boolean {
+        val intent = Intent(activity, activity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+            putExtra(EXTRA_DISMISS_FREEFORM, true)
+        }
+        return runCatching {
+            activity.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun launchInViewBounds(

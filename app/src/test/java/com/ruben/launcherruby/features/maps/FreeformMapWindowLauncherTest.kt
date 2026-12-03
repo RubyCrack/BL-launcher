@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.maps
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
 import android.provider.Settings
@@ -14,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -121,5 +123,18 @@ class FreeformMapWindowLauncherTest {
         } finally {
             unmockkObject(FreeformMapWindowLauncher)
         }
+    }
+
+    @Test
+    fun bringHostToFrontDispatchesSingleTopReorderIntentWithoutDismissRestoreFlagMissing() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        assertTrue(FreeformMapWindowLauncher.bringHostToFront(activity))
+        val launched = shadowOf(activity).nextStartedActivity
+        assertNotNull(launched)
+        assertTrue((launched.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertTrue((launched.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+        assertTrue((launched.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0)
+        assertTrue(FreeformMapWindowLauncher.isDismissFreeformIntent(launched))
+        assertFalse(FreeformMapWindowLauncher.isDismissFreeformIntent(Intent()))
     }
 }
