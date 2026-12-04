@@ -19,6 +19,7 @@ import androidx.core.view.children
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.dashboardStyle
 import com.ruben.launcherruby.databinding.TabFeaturesDashboardBinding
 import com.ruben.launcherruby.databinding.TabAppearanceThemeChoicesBinding
 import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
@@ -95,15 +96,16 @@ class SettingsThemeController(
     /** Visibility never rewrites the profile's stored choices. */
     fun refreshDashboardEffectsVisibility(binding: TabAppearanceDashboardEffectsBinding) {
         val dashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        val minimal = dashboard == "classic" && profilePrefs.getBoolean(Prefs.Key.CLASSIC_MINIMAL, Prefs.Default.CLASSIC_MINIMAL)
+        val minimal = profilePrefs.dashboardStyle(dashboard) == "minimal"
         val enhanced = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) == GRAPHICS_ENHANCED
-        binding.btnGraphicsQualityMinimal.visibility = if (dashboard == "classic") View.VISIBLE else View.GONE
-        binding.imgDashboardStylePreview.visibility = if (minimal) View.GONE else View.VISIBLE
-        binding.txtDashboardPreviewNote.visibility = if (minimal) View.GONE else View.VISIBLE
+        val previewAvailable = dashboard == "classic" || dashboard == "card" || dashboard == "performance"
+        binding.btnGraphicsQualityMinimal.visibility = if (previewAvailable) View.VISIBLE else View.GONE
+        binding.imgDashboardStylePreview.visibility = if (previewAvailable) View.VISIBLE else View.GONE
+        binding.txtDashboardPreviewNote.visibility = if (previewAvailable) View.VISIBLE else View.GONE
         settingsUiStyler.applySegmentOptionState(binding.btnGraphicsQualityMinimal, minimal)
         settingsUiStyler.applySegmentOptionState(binding.btnGraphicsQualityStandard, !minimal && !enhanced)
         settingsUiStyler.applySegmentOptionState(binding.btnGraphicsQualityEnhanced, !minimal && enhanced)
-        val glowsAvailable = !minimal && !enhanced
+        val glowsAvailable = !minimal
         binding.switchNeonGlow.isEnabled = glowsAvailable
         binding.switchMetalGlow.isEnabled = glowsAvailable
         binding.rowNeonGlow.alpha = if (glowsAvailable) 1f else 0.45f
@@ -116,8 +118,10 @@ class SettingsThemeController(
     private fun configurarGraphicsQuality(binding: TabAppearanceDashboardEffectsBinding) {
         fun choose(value: String) {
             if (value != "minimal") profilePrefs.putString(Prefs.Key.GRAPHICS_QUALITY, value)
-            if (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO) == "classic") {
-                profilePrefs.putBoolean(Prefs.Key.CLASSIC_MINIMAL, value == "minimal")
+            when (profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)) {
+                "classic" -> profilePrefs.putBoolean(Prefs.Key.CLASSIC_MINIMAL, value == "minimal")
+                "card" -> profilePrefs.putBoolean(Prefs.Key.CARD_MINIMAL, value == "minimal")
+                "performance" -> profilePrefs.putBoolean(Prefs.Key.PERFORMANCE_MINIMAL, value == "minimal")
             }
             refreshDashboardEffectsVisibility(binding)
             previews.refresh()

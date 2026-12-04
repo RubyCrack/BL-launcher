@@ -21,22 +21,23 @@ class SettingsControlStylerContractTest {
         assertOrdered(
             body,
             "val palette = activePalette()",
+            "val darkChrome = activeDarkChrome()",
             "animatedBackground.setColores(palette.backgroundPrimary, palette.backgroundSecondary)",
-            "sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: DARK_SIDEBAR_SURFACE)",
+            "sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: darkChrome.sidebarSurface)",
             "sidebarContainer.cardElevation = dp(2).toFloat()",
             "sidebarContainer.radius = dp(18).toFloat()",
-            "sidebarContainer.strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE",
+            "sidebarContainer.strokeColor = palette?.cardStroke ?: darkChrome.cardStroke",
             "sidebar.background = null",
             "sidebarSelection.background = roundedSurface(",
             "backButton.background = roundedSurface("
         )
         assertTokensOnce(
             body,
-            "sidebarSelection.background = roundedSurface(palette?.sidebarSelection ?: DARK_SIDEBAR_SELECTION, radiusDp = 14)"
+            "sidebarSelection.background = roundedSurface(palette?.sidebarSelection ?: darkChrome.sidebarSelection, radiusDp = 14)"
         )
         assertTokensOnce(
             body,
-            "backButton.background = roundedSurface(palette?.backSurface ?: DARK_BACK_SURFACE, radiusDp = 12, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+            "backButton.background = roundedSurface(palette?.backSurface ?: darkChrome.backSurface, radiusDp = 12, strokeColor = palette?.cardStroke ?: darkChrome.cardStroke)"
         )
         assertOnlyMutations(
             body,
@@ -46,25 +47,25 @@ class SettingsControlStylerContractTest {
         assertOnlyMutations(
             body,
             "sidebarContainer.setCardBackgroundColor(",
-            "sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: DARK_SIDEBAR_SURFACE)"
+            "sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: darkChrome.sidebarSurface)"
         )
         assertOnlyMutations(body, "sidebarContainer.cardElevation =", "sidebarContainer.cardElevation = dp(2).toFloat()")
         assertOnlyMutations(body, "sidebarContainer.radius =", "sidebarContainer.radius = dp(18).toFloat()")
         assertOnlyMutations(
             body,
             "sidebarContainer.strokeColor =",
-            "sidebarContainer.strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE"
+            "sidebarContainer.strokeColor = palette?.cardStroke ?: darkChrome.cardStroke"
         )
         assertOnlyMutations(body, "sidebar.background =", "sidebar.background = null")
         assertOnlyMutations(
             body,
             "sidebarSelection.background =",
-            "sidebarSelection.background = roundedSurface(palette?.sidebarSelection ?: DARK_SIDEBAR_SELECTION, radiusDp = 14)"
+            "sidebarSelection.background = roundedSurface(palette?.sidebarSelection ?: darkChrome.sidebarSelection, radiusDp = 14)"
         )
         assertOnlyMutations(
             body,
             "backButton.background =",
-            "backButton.background = roundedSurface(palette?.backSurface ?: DARK_BACK_SURFACE, radiusDp = 12, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+            "backButton.background = roundedSurface(palette?.backSurface ?: darkChrome.backSurface, radiusDp = 12, strokeColor = palette?.cardStroke ?: darkChrome.cardStroke)"
         )
     }
 
@@ -367,15 +368,16 @@ class SettingsControlStylerContractTest {
             "else -> return",
             "group.setTag(R.id.tag_settings_surface_kind, it)",
             "val palette = activePalette()",
+            "val darkChrome = activeDarkChrome()",
             "group.background = when (kind)"
         )
         assertTokensOnce(
             surface,
-            "SURFACE_KIND_CONTROL -> roundedSurface(palette?.controlSurface ?: DARK_CONTROL_SURFACE, radiusDp = 24, strokeColor = palette?.cardStroke ?: DARK_CONTROL_STROKE)"
+            "SURFACE_KIND_CONTROL -> roundedSurface(palette?.controlSurface ?: darkChrome.controlSurface, radiusDp = 24, strokeColor = palette?.cardStroke ?: darkChrome.cardStroke)"
         )
         assertTokensOnce(
             surface,
-            "else -> roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 16, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+            "else -> roundedSurface(palette?.cardSurface ?: darkChrome.cardSurface, radiusDp = 16, strokeColor = palette?.cardStroke ?: darkChrome.cardStroke)"
         )
         assertOnlyMutations(
             surface,
@@ -386,8 +388,8 @@ class SettingsControlStylerContractTest {
         assertOnlyMutations(
             surface,
             "roundedSurface(",
-            "roundedSurface(palette?.controlSurface ?: DARK_CONTROL_SURFACE, radiusDp = 24, strokeColor = palette?.cardStroke ?: DARK_CONTROL_STROKE)",
-            "roundedSurface(palette?.cardSurface ?: DARK_CARD_SURFACE, radiusDp = 16, strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE)"
+            "roundedSurface(palette?.controlSurface ?: darkChrome.controlSurface, radiusDp = 24, strokeColor = palette?.cardStroke ?: darkChrome.cardStroke)",
+            "roundedSurface(palette?.cardSurface ?: darkChrome.cardSurface, radiusDp = 16, strokeColor = palette?.cardStroke ?: darkChrome.cardStroke)"
         )
     }
 

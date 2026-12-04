@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class SettingsDashboardEffectsTest {
-    @Test fun matteStyleDisablesGlowsWithoutLosingStoredChoices() {
+    @Test fun standardAndEnhancedKeepGlowsWhileMinimalDisablesWithoutLosingStoredChoices() {
         val host = Robolectric.buildActivity(AppCompatActivity::class.java)
         host.get().setTheme(R.style.Theme_LauncherRuby)
         host.setup()
@@ -29,10 +29,16 @@ class SettingsDashboardEffectsTest {
             for (dashboard in listOf("card", "performance")) {
                 prefs.putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
                 prefs.putString(Prefs.Key.GRAPHICS_QUALITY, "enhanced")
+                prefs.putBoolean(Prefs.Key.CLASSIC_MINIMAL, false)
+                prefs.putBoolean(Prefs.Key.CARD_MINIMAL, false)
+                prefs.putBoolean(Prefs.Key.PERFORMANCE_MINIMAL, false)
                 prefs.putBoolean(Prefs.Key.NEON_GLOW_ON, true)
                 prefs.putBoolean(Prefs.Key.METAL_GLOW_ON, true)
                 val binding = TabAppearanceDashboardEffectsBinding.inflate(activity.layoutInflater)
                 controller.bindDashboardEffects(binding)
+                assertTrue(binding.switchNeonGlow.isEnabled)
+                assertTrue(binding.switchMetalGlow.isEnabled)
+                binding.btnGraphicsQualityMinimal.performClick()
                 assertFalse(binding.switchNeonGlow.isEnabled)
                 assertFalse(binding.switchMetalGlow.isEnabled)
                 binding.btnGraphicsQualityStandard.performClick()
@@ -41,8 +47,8 @@ class SettingsDashboardEffectsTest {
                 assertTrue(binding.switchNeonGlow.isChecked)
                 assertTrue(binding.switchMetalGlow.isChecked)
                 binding.btnGraphicsQualityEnhanced.performClick()
-                assertFalse(binding.switchNeonGlow.isEnabled)
-                assertFalse(binding.switchMetalGlow.isEnabled)
+                assertTrue(binding.switchNeonGlow.isEnabled)
+                assertTrue(binding.switchMetalGlow.isEnabled)
                 assertTrue(prefs.getBoolean(Prefs.Key.NEON_GLOW_ON, false))
                 assertTrue(prefs.getBoolean(Prefs.Key.METAL_GLOW_ON, false))
                 assertTrue(binding.switchThermalGlow.isEnabled)

@@ -6,12 +6,17 @@ import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.ui.common.AlertUtils
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils
+import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
@@ -21,6 +26,7 @@ import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.dashboardStyle
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProcess
@@ -32,9 +38,12 @@ import kotlinx.coroutines.launch
 
 class AppsActivity : AppCompatActivity() {
 
+    private data class ThemeSignature(val profile: String, val theme: String, val style: String)
+
     private lateinit var binding: ActivityAppsBinding
     private val profilePrefs by lazy { ProfilePrefsManager(this) }
-    private var temaAplicado: String? = null
+    private var appliedSignature: ThemeSignature? = null
+    private var currentTileStyle: AppsAdapter.TileStyle? = null
 
     private var appsAdapter: AppsAdapter? = null
     private var lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
@@ -72,13 +81,15 @@ class AppsActivity : AppCompatActivity() {
         lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
         window.ocultarBarrasSistema()
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        if (temaActual != temaAplicado) {
-            ThemeManager.applyTheme(temaActual, binding.animatedBackground, binding.backgroundGradient)
-            temaAplicado = temaActual
+        val styleActual = profilePrefs.dashboardStyle(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
+        val signature = ThemeSignature(profilePrefs.activeProfile, temaActual, styleActual)
+        val isLight = ThemeManager.isLightTheme(temaActual)
+        if (signature != appliedSignature) {
+            applyPresentation(temaActual, styleActual, isLight)
+            appliedSignature = signature
         }
-        val showAnimatedBackground = temaActual != "Light"
-        binding.backgroundGradient.visibility = if (showAnimatedBackground) View.GONE else View.VISIBLE
-        if (showAnimatedBackground && MotionSettingsManager.config(profilePrefs).ambient) {
+        binding.backgroundGradient.visibility = View.GONE
+        if (!isLight && styleActual != "minimal" && MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
             binding.animatedBackground.pausarAnimador()
@@ -170,7 +181,8 @@ class AppsActivity : AppCompatActivity() {
                 apps = apps,
                 scope = lifecycleScope,
                 animationsEnabled = { MotionSettingsManager.config(profilePrefs).transitions },
-                onAppLongClick = ::abrirInfoApp
+                onAppLongClick = ::abrirInfoApp,
+                initialStyle = currentTileStyle
             ) { app -> lanzarApp(app) }
             appsAdapter = adapter
             binding.rvApps.adapter = adapter
@@ -225,6 +237,67 @@ class AppsActivity : AppCompatActivity() {
             android.util.Log.w("AppsActivity", "No se pudo abrir info de ${app.packageName}", error)
             AlertUtils.show(this, getString(R.string.apps_drawer_launch_error, app.label))
         }
+    }
+
+    private fun applyPresentation(themeName: String, style: String, isLight: Boolean) {
+        val colors = ThemeManager.getThemeColors(themeName)
+        val density = resources.displayMetrics.density
+        val strokePx = (density + 0.5f).toInt().coerceAtLeast(1)
+        val tileStyle: AppsAdapter.TileStyle
+        if (isLight) {
+            binding.animatedBackground.setColores(0xFFD0D7E0.toInt(), 0xFFBEC8D3.toInt())
+            val foreground = 0xFF1B2130.toInt()
+            binding.topBarApps.setBackgroundColor(0xFFE6EBF1.toInt())
+            binding.topBarAppsDivider.setBackgroundColor(0x1F000000)
+            binding.txtAppsTitle.setTextColor(foreground)
+            binding.txtAppsEmpty.setTextColor(foreground)
+            binding.progressBarApps.indeterminateTintList = ColorStateList.valueOf(foreground)
+            binding.btnCerrarApps.background = GradientDrawable().apply {
+                setColor(0xFFD4DCE6.toInt())
+                cornerRadius = 16f * density
+                setStroke(strokePx, 0x22000000)
+            }
+            ImageViewCompat.setImageTintList(binding.btnCerrarApps, ColorStateList.valueOf(foreground))
+            tileStyle = AppsAdapter.TileStyle(
+                textColor = foreground,
+                tileFill = 0xFFEEF2F6.toInt(),
+                tileStroke = if (style == "enhanced") ColorUtils.setAlphaComponent(colors.accent, 0x55) else 0x1A000000
+            )
+        } else {
+            ThemeManager.applyTheme(themeName, binding.animatedBackground, binding.backgroundGradient)
+            binding.topBarApps.setBackgroundColor(
+                ColorUtils.setAlphaComponent(ColorUtils.blendARGB(0xFF0E1218.toInt(), colors.primary, 0.25f), 0xE6)
+            )
+            binding.topBarAppsDivider.setBackgroundColor(
+                if (style == "enhanced") ColorUtils.setAlphaComponent(colors.accent, 0x45) else 0x1FFFFFFF
+            )
+            binding.txtAppsTitle.setTextColor(Color.WHITE)
+            binding.txtAppsEmpty.setTextColor(Color.WHITE)
+            binding.progressBarApps.indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
+            binding.btnCerrarApps.background = GradientDrawable().apply {
+                setColor(ColorUtils.blendARGB(0xFF1A202B.toInt(), colors.primary, 0.20f))
+                cornerRadius = 16f * density
+                setStroke(strokePx, 0x26FFFFFF)
+            }
+            ImageViewCompat.setImageTintList(binding.btnCerrarApps, ColorStateList.valueOf(Color.WHITE))
+            val tileFill = when (style) {
+                "minimal" -> ColorUtils.blendARGB(0xFF141820.toInt(), colors.primary, 0.14f)
+                "enhanced" -> ColorUtils.blendARGB(0xFF1A202B.toInt(), colors.primary, 0.22f)
+                else -> ColorUtils.blendARGB(0xFF171C24.toInt(), colors.primary, 0.16f)
+            }
+            val tileStroke = when (style) {
+                "minimal" -> 0x16FFFFFF
+                "enhanced" -> ColorUtils.setAlphaComponent(ColorUtils.blendARGB(Color.WHITE, colors.accent, 0.45f), 0x48)
+                else -> 0x22FFFFFF
+            }
+            tileStyle = AppsAdapter.TileStyle(
+                textColor = 0xEBFFFFFF.toInt(),
+                tileFill = tileFill,
+                tileStroke = tileStroke
+            )
+        }
+        currentTileStyle = tileStyle
+        appsAdapter?.updateStyle(tileStyle)
     }
 
     private companion object {

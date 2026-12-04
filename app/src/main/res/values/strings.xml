@@ -264,7 +264,7 @@
     <string name="spotify_playlist_account">Abrir ajustes de Spotify</string>
     <string name="spotify_playlist_no_space">No hay espacio para abrir las playlists</string>
     <string name="dashboard_style_preview_description">Vista previa del estilo del dashboard</string>
-    <string name="dashboard_preview_example_note">Ejemplo con el tema elegido. Card se muestra sin mapa; música y datos son ilustrativos.</string>
+    <string name="dashboard_preview_example_note">Ejemplo con el tema y estilo elegidos. Card se muestra sin mapa; música y datos son ilustrativos.</string>
     <string name="settings_wallpaper_title">Fondo de pantalla</string>
     <string name="settings_wallpaper_help">Elige el fondo para el perfil actual. Seleccionar una imagen abre el explorador de archivos.</string>
     <string name="settings_wallpaper_default_name">Predeterminado</string>
@@ -277,7 +277,7 @@
     <string name="settings_music_visual_help">Personaliza el reproductor. Los botones de información explican cada efecto y sus requisitos.</string>
     <string name="settings_motion_help">Elige un nivel de movimiento. Cambiar un interruptor activa el modo personalizado (Pers.).</string>
     <string name="settings_dashboard_effects_title">Efectos del dashboard</string>
-    <string name="settings_dashboard_effects_help">Las vistas previas muestran Normal y Estilizado. Por ahora, Minimalista está disponible en Classic y no dispone de vista previa.</string>
+    <string name="settings_dashboard_effects_help">Las vistas previas reflejan los estilos Normal, Estilizado y Minimalista en el dashboard seleccionado.</string>
     <string name="settings_led_title">Iluminación de botones</string>
     <string name="settings_led_help">Dinámico sigue la carátula. Estático permite elegir un color para los botones físicos compatibles.</string>
     <string name="settings_led_compatibility">La respuesta de los LEDs depende de la compatibilidad de la radio y de su integración de hardware.</string>
@@ -568,7 +568,7 @@
     <string name="section_tab_tweaks">Tweaks Android</string>
     <!-- Efectos visuales de salpicadero -->
     <string name="settings_effects_style_title">Estilo visual</string>
-    <string name="settings_effects_style_description">Normal conserva las superficies originales. Estilizado usa superficies mates. En Classic, Minimalista muestra la velocidad digital sobre superficies discretas. Tus preferencias de efectos se conservan.</string>
+    <string name="settings_effects_style_description">Normal ofrece un acabado equilibrado. Estilizado añade tinte ambiental sutil y borde acentuado. Minimalista usa superficies discretas y homogéneas en los tres dashboards. Tus preferencias de efectos se conservan.</string>
     <string name="settings_effects_style_standard">Normal</string>
     <string name="settings_effects_style_enhanced">Estilizado</string>
     <string name="settings_effects_style_minimal">Minimalista</string>

@@ -21,7 +21,9 @@ import java.util.Calendar
 object ThemeManager {
 
     data class ThemeColors(val primary: Int, val secondary: Int, val accent: Int) {
-        val accentStateList: ColorStateList = ColorStateList.valueOf(accent)
+        val accentStateList: ColorStateList by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            ColorStateList.valueOf(accent)
+        }
     }
 
     private const val TAG = "ThemeManager"
@@ -54,6 +56,12 @@ object ThemeManager {
         themes[themeName] ?: checkNotNull(themes[DEFAULT_THEME]) {
             "Tema por defecto no registrado: $DEFAULT_THEME"
         }
+
+    fun isLightColor(color: Int): Boolean =
+        ContrastMath.relativeLuminance(color) > 0.45
+
+    fun isLightTheme(themeName: String?): Boolean =
+        isLightColor(getThemeColors(themeName).primary)
 
     val themeNames: Set<String> get() = themes.keys
 

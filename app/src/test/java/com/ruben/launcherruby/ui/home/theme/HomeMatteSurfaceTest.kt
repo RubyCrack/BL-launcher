@@ -32,7 +32,11 @@ class HomeMatteSurfaceTest {
                 assertEquals(View.GONE, root.findViewById<View>(overlayId).visibility)
                 if (quality == "enhanced") {
                     assertEquals((context.resources.displayMetrics.density + 0.5f).toInt(), card.strokeWidth)
-                    assertEquals(0x30FFFFFF, card.strokeColor)
+                    val expectedRim = androidx.core.graphics.ColorUtils.setAlphaComponent(
+                        androidx.core.graphics.ColorUtils.blendARGB(Color.WHITE, 0xFFFF00FF.toInt(), 0.35f),
+                        0x42
+                    )
+                    assertEquals(expectedRim, card.strokeColor)
                 }
                 if (dashboard == "card") {
                     assertEquals(Color.TRANSPARENT, card.cardBackgroundColor.defaultColor)

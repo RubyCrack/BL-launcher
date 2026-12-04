@@ -387,17 +387,27 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             Prefs.Key.GRAPHICS_QUALITY,
             Prefs.Default.GRAPHICS_QUALITY
         )
-        val minimal = dashboardActual == "classic" && profilePrefs.getBoolean(
+        val classicMinimal = dashboardActual == "classic" && profilePrefs.getBoolean(
             Prefs.Key.CLASSIC_MINIMAL, Prefs.Default.CLASSIC_MINIMAL
         )
-        val normalizedQuality = if (minimal) "minimal" else if (quality == "enhanced") "enhanced" else "standard"
+        val cardMinimal = dashboardActual == "card" && profilePrefs.getBoolean(
+            Prefs.Key.CARD_MINIMAL, Prefs.Default.CARD_MINIMAL
+        )
+        val performanceMinimal = dashboardActual == "performance" && profilePrefs.getBoolean(
+            Prefs.Key.PERFORMANCE_MINIMAL, Prefs.Default.PERFORMANCE_MINIMAL
+        )
+        val normalizedQuality = when {
+            classicMinimal || cardMinimal || performanceMinimal -> "minimal"
+            quality == "enhanced" -> "enhanced"
+            else -> "standard"
+        }
         val hasObd = host.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE).let {
             it.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED) &&
                 !it.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null).isNullOrBlank()
         }
         val wasMinimal = classicDashboard?.isMinimal == true
-        classicDashboard?.setMinimal(minimal, showObd = hasObd)
-        if (wasMinimal != minimal) applyThemeAccents()
+        classicDashboard?.setMinimal(classicMinimal, showObd = hasObd)
+        if (wasMinimal != classicMinimal) applyThemeAccents()
         val artworkAccentAllowed = normalizedQuality == "enhanced" &&
             prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC &&
             prefsCache.globalDynamicBackground
@@ -446,7 +456,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         cardDashboard?.updateWeatherSurfaceAccent(weatherSurfaceAccent)
         val isDynamicArtworkAccent = artworkColor != null
         classicDashboard?.setMinimalSurfaceTone(
-            minimal && androidx.core.graphics.ColorUtils.calculateLuminance(themeColors.primary) > 0.45
+            classicMinimal && ThemeManager.isLightColor(themeColors.primary)
         )
         classicDashboard?.applyThemeColors(
             primary = if (isDynamicArtworkAccent) {
@@ -654,10 +664,15 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun aplicarWowModeEfectos() {
-        val matte = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) == "enhanced"
-        val neon = prefsCache.neonGlowOn && !matte
+        val cardMinimal = dashboardActual == "card" && profilePrefs.getBoolean(
+            Prefs.Key.CARD_MINIMAL, Prefs.Default.CARD_MINIMAL
+        )
+        val performanceMinimal = dashboardActual == "performance" && profilePrefs.getBoolean(
+            Prefs.Key.PERFORMANCE_MINIMAL, Prefs.Default.PERFORMANCE_MINIMAL
+        )
+        val neon = prefsCache.neonGlowOn && !cardMinimal && !performanceMinimal
         val thermal = prefsCache.thermalGlowOn
-        val metal = prefsCache.metalGlowOn && !matte
+        val metal = prefsCache.metalGlowOn && !performanceMinimal
 
         views.tachoViewCard?.isNeonGlowEnabled = neon
         views.radioWaveView?.setThermalGlow(thermal)

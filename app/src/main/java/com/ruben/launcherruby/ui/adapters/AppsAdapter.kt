@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.ui.adapters
 
 import android.content.ComponentName
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -34,14 +35,24 @@ class AppsAdapter(
     private val scope: CoroutineScope,
     private val animationsEnabled: () -> Boolean = { true },
     private val onAppLongClick: ((AppInfo) -> Unit)? = null,
+    initialStyle: TileStyle? = null,
     private val onAppClick: (AppInfo) -> Unit
 ) : ListAdapter<AppInfo, AppsAdapter.ViewHolder>(AppInfo.DIFF_CALLBACK) {
 
+    data class TileStyle(val textColor: Int, val tileFill: Int, val tileStroke: Int)
+
     private val touchInterpolator = com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate
+    private var tileStyle: TileStyle? = initialStyle
 
     init {
         setHasStableIds(true)
         submitList(apps)
+    }
+
+    fun updateStyle(style: TileStyle) {
+        if (tileStyle == style) return
+        tileStyle = style
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
 
     // ── ViewHolder ────────────────────────────────────────────────────────
@@ -115,6 +126,15 @@ class AppsAdapter(
         holder.itemView.scaleX = 1f
         holder.itemView.scaleY = 1f
         holder.name.text = app.label
+        tileStyle?.let { style ->
+            holder.name.setTextColor(style.textColor)
+            val density = holder.itemView.resources.displayMetrics.density
+            holder.icon.background = GradientDrawable().apply {
+                setColor(style.tileFill)
+                cornerRadius = 20f * density
+                setStroke((density + 0.5f).toInt().coerceAtLeast(1), style.tileStroke)
+            }
+        }
 
         // Camino rápido: caché de proceso caliente → icono nítido al instante, sin IO ni corrutina.
         val cached = AppIconCache[component]

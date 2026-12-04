@@ -40,23 +40,24 @@ internal class SettingsControlStyler(
         backButton: TextView
     ) {
         val palette = activePalette()
+        val darkChrome = activeDarkChrome()
         if (palette != null) {
             animatedBackground.setColores(palette.backgroundPrimary, palette.backgroundSecondary)
         }
 
-        sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: DARK_SIDEBAR_SURFACE)
+        sidebarContainer.setCardBackgroundColor(palette?.sidebarSurface ?: darkChrome.sidebarSurface)
         sidebarContainer.cardElevation = dp(2).toFloat()
         sidebarContainer.radius = dp(18).toFloat()
-        sidebarContainer.strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
+        sidebarContainer.strokeColor = palette?.cardStroke ?: darkChrome.cardStroke
         sidebar.background = null
         sidebarSelection.background = roundedSurface(
-            palette?.sidebarSelection ?: DARK_SIDEBAR_SELECTION,
+            palette?.sidebarSelection ?: darkChrome.sidebarSelection,
             radiusDp = 14
         )
         backButton.background = roundedSurface(
-            palette?.backSurface ?: DARK_BACK_SURFACE,
+            palette?.backSurface ?: darkChrome.backSurface,
             radiusDp = 12,
-            strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
+            strokeColor = palette?.cardStroke ?: darkChrome.cardStroke
         )
     }
 
@@ -102,14 +103,15 @@ internal class SettingsControlStyler(
 
     fun applyChoiceCardState(card: MaterialCardView, selected: Boolean) {
         val palette = activePalette()
+        val darkChrome = activeDarkChrome()
         card.isSelected = selected
         card.isChecked = selected
         card.setCardBackgroundColor(
-            if (selected) palette?.selectedSurface ?: DARK_CONTROL_SURFACE
-            else palette?.cardSurface ?: DARK_CARD_SURFACE
+            if (selected) palette?.selectedSurface ?: darkChrome.controlSurface
+            else palette?.cardSurface ?: darkChrome.cardSurface
         )
-        card.strokeColor = if (selected) palette?.textPrimary ?: Color.WHITE
-            else palette?.cardStroke ?: DARK_SURFACE_STROKE
+        card.strokeColor = if (selected) palette?.textPrimary ?: darkChrome.accentStroke
+            else palette?.cardStroke ?: darkChrome.cardStroke
         card.strokeWidth = dp(if (selected) 2 else 1)
     }
 
@@ -391,16 +393,17 @@ internal class SettingsControlStyler(
         }.also { group.setTag(R.id.tag_settings_surface_kind, it) }
 
         val palette = activePalette()
+        val darkChrome = activeDarkChrome()
         group.background = when (kind) {
             SURFACE_KIND_CONTROL -> roundedSurface(
-                palette?.controlSurface ?: DARK_CONTROL_SURFACE,
+                palette?.controlSurface ?: darkChrome.controlSurface,
                 radiusDp = 24,
-                strokeColor = palette?.cardStroke ?: DARK_CONTROL_STROKE
+                strokeColor = palette?.cardStroke ?: darkChrome.cardStroke
             )
             else -> roundedSurface(
-                palette?.cardSurface ?: DARK_CARD_SURFACE,
+                palette?.cardSurface ?: darkChrome.cardSurface,
                 radiusDp = 16,
-                strokeColor = palette?.cardStroke ?: DARK_SURFACE_STROKE
+                strokeColor = palette?.cardStroke ?: darkChrome.cardStroke
             )
         }
     }
@@ -440,6 +443,11 @@ internal class SettingsControlStyler(
 
     private fun activePalette(): SettingsPalette? =
         SettingsPalettePolicy.forTheme(
+            profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        )
+
+    private fun activeDarkChrome(): DarkThemeChrome =
+        SettingsPalettePolicy.darkChrome(
             profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         )
 

@@ -156,4 +156,21 @@ class SettingsPalettePolicyTest {
         assertEquals(1f, selected.alpha)
         assertEquals(1f, inactive.alpha)
     }
+
+    @Test
+    fun `dark chrome produces opaque theme-tinted surfaces across dark themes`() {
+        val dark = SettingsPalettePolicy.darkChrome("Dark")
+        val sky = SettingsPalettePolicy.darkChrome("Sky Glass")
+        val emerald = SettingsPalettePolicy.darkChrome("Emerald Night")
+
+        listOf(dark, sky, emerald).forEach { chrome ->
+            assertEquals(0xFF, chrome.sidebarSurface ushr 24)
+            assertEquals(0xFF, chrome.cardSurface ushr 24)
+            assertEquals(0xFF, chrome.controlSurface ushr 24)
+            assertEquals(0xFF, chrome.accentStroke ushr 24)
+        }
+        assertNotEquals(dark.cardSurface, sky.cardSurface)
+        assertNotEquals(sky.cardSurface, emerald.cardSurface)
+        assertNotEquals(dark.accentStroke, sky.accentStroke)
+    }
 }

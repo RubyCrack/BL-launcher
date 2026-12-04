@@ -1,5 +1,7 @@
 package com.ruben.launcherruby.ui.settings
 
+import com.ruben.launcherruby.core.theme.ThemeManager
+
 internal const val SETTINGS_PERMISSION_GRANTED_TAG = "settings_permission_granted"
 internal const val SETTINGS_PERMISSION_PENDING_TAG = "settings_permission_pending"
 
@@ -20,6 +22,16 @@ data class SettingsPalette(
 data class SettingsOptionStyle(
     val textColor: Int,
     val alpha: Float
+)
+
+data class DarkThemeChrome(
+    val sidebarSurface: Int,
+    val sidebarSelection: Int,
+    val backSurface: Int,
+    val cardSurface: Int,
+    val controlSurface: Int,
+    val cardStroke: Int,
+    val accentStroke: Int
 )
 
 object SettingsPalettePolicy {
@@ -62,5 +74,26 @@ object SettingsPalettePolicy {
             else -> 0xBBFFFFFF.toInt()
         }
         return SettingsOptionStyle(textColor = textColor, alpha = 1f)
+    }
+
+    fun darkChrome(themeName: String?): DarkThemeChrome {
+        val colors = ThemeManager.getThemeColors(themeName)
+        return DarkThemeChrome(
+            sidebarSurface = blendRgb(0xFF0E1117.toInt(), colors.primary, 0.22f),
+            sidebarSelection = blendRgb(0xFF232934.toInt(), colors.primary, 0.22f),
+            backSurface = blendRgb(0xFF232934.toInt(), colors.primary, 0.22f),
+            cardSurface = blendRgb(0xFF171B22.toInt(), colors.primary, 0.16f),
+            controlSurface = blendRgb(0xFF141820.toInt(), colors.primary, 0.14f),
+            cardStroke = 0x20FFFFFF,
+            accentStroke = blendRgb(0xFFFFFFFF.toInt(), colors.accent, 0.55f)
+        )
+    }
+
+    private fun blendRgb(base: Int, tint: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val r = (((base ushr 16) and 0xFF) * inv + ((tint ushr 16) and 0xFF) * ratio + 0.5f).toInt().coerceIn(0, 255)
+        val g = (((base ushr 8) and 0xFF) * inv + ((tint ushr 8) and 0xFF) * ratio + 0.5f).toInt().coerceIn(0, 255)
+        val b = ((base and 0xFF) * inv + (tint and 0xFF) * ratio + 0.5f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 }
