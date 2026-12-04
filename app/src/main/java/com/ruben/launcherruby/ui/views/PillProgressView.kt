@@ -82,6 +82,24 @@ class PillProgressView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setStrokeWidthDp(widthDp: Float) {
+        val target = widthDp * resources.displayMetrics.density
+        if (progressPaint.strokeWidth == target) return
+        trackPaint.strokeWidth = target
+        progressPaint.strokeWidth = target
+        if (width > 0 && height > 0) {
+            val strokeHalf = target / 2f
+            bounds.set(strokeHalf, strokeHalf, width - strokeHalf, height - strokeHalf)
+            pathTrack.reset()
+            val radius = bounds.height() / 2f
+            pathTrack.addRoundRect(bounds, radius, radius, Path.Direction.CW)
+            pathMeasure.setPath(pathTrack, true)
+            pathDirty = true
+            rebuildShader()
+        }
+        invalidate()
+    }
+
     /** Only the outline is a seek target so the transport buttons remain directly tappable. */
     fun isTrackHit(x: Float, y: Float): Boolean {
         val tolerance = resources.displayMetrics.density * TRACK_TOUCH_TOLERANCE_DP
