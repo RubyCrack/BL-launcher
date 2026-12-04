@@ -4,6 +4,7 @@ import android.content.Context
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.dashboardStyle
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
@@ -94,7 +95,7 @@ internal object DiagnosticGraphicsContext {
             "cardMapMode" to cardMapMode.wireValue,
             "mapDynamicZoom" to profile.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM).toString(),
             "mapSurfaceEnabled" to HomeMapSurfacePolicy.requiresMap(dashboard, cardMapEnabled).toString(),
-            "quality" to profile.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY),
+            "quality" to profile.dashboardStyle(dashboard),
             "theme" to profile.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
             "motion" to MotionSettingsManager.normalize(profile.getString(Prefs.Key.MOTION_MODE, Prefs.Default.MOTION_MODE)),
             "touch" to motion.touch.toString(), "transitions" to motion.transitions.toString(),

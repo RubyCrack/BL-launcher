@@ -7,5 +7,9 @@ internal fun ProfilePrefsManager.dashboardStyle(dashboard: String): String {
         "performance" -> getBoolean(Prefs.Key.PERFORMANCE_MINIMAL, Prefs.Default.PERFORMANCE_MINIMAL)
         else -> false
     }
-    return if (minimal) "minimal" else getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY)
+    return when {
+        minimal -> "minimal"
+        getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) == "enhanced" -> "enhanced"
+        else -> "standard"
+    }
 }

@@ -75,4 +75,33 @@ class HomeMatteSurfaceTest {
         HomeGraphicsQualityStyler.apply(root, "card", "standard", 0xFF2962FF.toInt(), allowEntryFeedback = false)
         assertEquals(Color.WHITE, androidx.core.widget.ImageViewCompat.getImageTintList(btnHome)?.defaultColor)
     }
+
+    @Test fun performanceMinimalAndArtworkAccentApplyWithoutBreakingSurfaces() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val root = LayoutInflater.from(context).inflate(R.layout.activity_home_performance, null)
+        val btnHome = root.findViewById<android.widget.ImageView>(R.id.btnHome)
+
+        HomeGraphicsQualityStyler.apply(
+            root = root,
+            dashboardType = "performance",
+            quality = "enhanced",
+            accentColor = 0xFF00E5FF.toInt(),
+            artworkAccentColor = 0xFF882244.toInt(),
+            allowEntryFeedback = false,
+            primaryColor = 0xFF0A192F.toInt(),
+            secondaryColor = 0xFF020C1B.toInt()
+        )
+        assertNotEquals(0, androidx.core.widget.ImageViewCompat.getImageTintList(btnHome)?.defaultColor)
+
+        HomeGraphicsQualityStyler.apply(
+            root = root,
+            dashboardType = "performance",
+            quality = "minimal",
+            accentColor = 0xFF2962FF.toInt(),
+            allowEntryFeedback = false,
+            primaryColor = Color.WHITE,
+            secondaryColor = 0xFFE0E5EC.toInt()
+        )
+        assertNotNull(root.findViewById<View>(R.id.tachoViewPerformance).background)
+    }
 }

@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
+import com.ruben.launcherruby.core.prefs.dashboardStyle
 import android.content.Context
 import android.graphics.Color
 import android.media.AudioManager
@@ -383,24 +384,9 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val dynamicMapZoom = profilePrefs.getBoolean(Prefs.Key.MAP_DYNAMIC_ZOOM, Prefs.Default.MAP_DYNAMIC_ZOOM)
         host.mapManager?.setZoomDinamico(dynamicMapZoom)
         val root = activeDashboard?.root ?: return
-        val quality = profilePrefs.getString(
-            Prefs.Key.GRAPHICS_QUALITY,
-            Prefs.Default.GRAPHICS_QUALITY
-        )
-        val classicMinimal = dashboardActual == "classic" && profilePrefs.getBoolean(
-            Prefs.Key.CLASSIC_MINIMAL, Prefs.Default.CLASSIC_MINIMAL
-        )
-        val cardMinimal = dashboardActual == "card" && profilePrefs.getBoolean(
-            Prefs.Key.CARD_MINIMAL, Prefs.Default.CARD_MINIMAL
-        )
-        val performanceMinimal = dashboardActual == "performance" && profilePrefs.getBoolean(
-            Prefs.Key.PERFORMANCE_MINIMAL, Prefs.Default.PERFORMANCE_MINIMAL
-        )
-        val normalizedQuality = when {
-            classicMinimal || cardMinimal || performanceMinimal -> "minimal"
-            quality == "enhanced" -> "enhanced"
-            else -> "standard"
-        }
+        val dashboard = dashboardActual ?: Prefs.Default.DASHBOARD_TIPO
+        val normalizedQuality = profilePrefs.dashboardStyle(dashboard)
+        val classicMinimal = dashboard == "classic" && normalizedQuality == "minimal"
         val hasObd = host.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE).let {
             it.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED) &&
                 !it.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null).isNullOrBlank()
