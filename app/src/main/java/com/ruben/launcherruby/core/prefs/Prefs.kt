@@ -59,6 +59,8 @@ object Prefs {
         const val MOTION_CUSTOM_MAP         = "motion_custom_map"
         const val REDUCE_MOTION_WHILE_DRIVING = "reduce_motion_while_driving"
         const val CLASSIC_MINIMAL = "classic_minimal"
+        const val CARD_MINIMAL = "card_minimal"
+        const val PERFORMANCE_MINIMAL = "performance_minimal"
         const val GRAPHICS_QUALITY = "graphics_quality"
 
         // ── GPS ───────────────────────────────────────────────────────────
@@ -149,6 +151,8 @@ object Prefs {
 
         const val UI_THEME        = "Dark"
         const val CLASSIC_MINIMAL = false
+        const val CARD_MINIMAL = false
+        const val PERFORMANCE_MINIMAL = false
         const val GRAPHICS_QUALITY = "standard"
         const val OTA_CHANNEL = "stable"
         const val OTA_PREPARE_ON_START = false
