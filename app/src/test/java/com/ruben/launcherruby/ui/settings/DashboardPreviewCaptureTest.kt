@@ -42,7 +42,7 @@ class DashboardPreviewCaptureTest {
         val output = File("build/outputs/dashboard-previews")
         val themes = ThemeManager.themeNames
         for (dashboard in listOf("classic", "card", "performance")) for (theme in themes) {
-            for (quality in listOf("standard", "enhanced")) run {
+            for (quality in listOf("standard", "enhanced", "minimal")) run {
                 val base = org.robolectric.RuntimeEnvironment.getApplication()
                 val config = android.content.res.Configuration(base.resources.configuration).apply {
                     densityDpi = 160
@@ -68,6 +68,7 @@ class DashboardPreviewCaptureTest {
                         if (theme == "Sport Red") emptyList() else listOfNotNull(views.txtVelocidad, views.txtKmh)
                     ThemeManager.applyTheme(theme, views.animatedBackground, views.backgroundGradient, accents)
                     (controller as? HomeClassicDashboardController)?.applyThemeColors(colors.primary, colors.secondary, colors.accent)
+                    (controller as? HomeClassicDashboardController)?.setMinimal(quality == "minimal", showObd = false)
                     // Card's image demonstrates its controls with the optional map disabled.
                     (controller as? HomeCardDashboardController)?.setMapSurfaceEnabled(false)
                     controller.renderTelemetry(com.ruben.launcherruby.ui.home.TelemetryUiState(), 1000L)
@@ -80,9 +81,14 @@ class DashboardPreviewCaptureTest {
                     root.findViewById<TextView>(R.id.txtTitleCruise)?.text = "Tu música"
                     root.findViewById<TextView>(R.id.txtArtistCruise)?.text = "Artista · Álbum"
                     views.musicAnimatedBackground?.setColores(colors.primary, colors.secondary)
-                    HomeGraphicsQualityStyler.apply(root, dashboard, quality, colors.accent, allowEntryFeedback = false)
-                    val neonEnabled = quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
-                    val metalEnabled = quality != "enhanced" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON
+                    HomeGraphicsQualityStyler.apply(
+                        root, dashboard, quality, colors.accent,
+                        allowEntryFeedback = false,
+                        primaryColor = colors.primary,
+                        secondaryColor = colors.secondary
+                    )
+                    val neonEnabled = quality == "standard" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
+                    val metalEnabled = quality == "standard" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON
                     views.tachoViewCard?.isNeonGlowEnabled = neonEnabled
                     (controller as? HomePerformanceDashboardController)?.applyVisualEffects(
                         neon = neonEnabled,
@@ -105,6 +111,6 @@ class DashboardPreviewCaptureTest {
                 } finally { controller.destroy(); owner.lifecycleScope.cancel() }
             }
         }
-        assertTrue(output.walkTopDown().count { it.extension == "webp" } == 54)
+        assertTrue(output.walkTopDown().count { it.extension == "webp" } == 81)
     }
 }
