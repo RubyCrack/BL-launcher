@@ -25,7 +25,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivitySettingsBinding
 import com.ruben.launcherruby.databinding.TabUserProfileBinding
@@ -50,6 +49,7 @@ import com.ruben.launcherruby.ui.settings.SettingsImageController
 import com.ruben.launcherruby.ui.settings.SettingsMusicController
 import com.ruben.launcherruby.ui.settings.SettingsNavigationPolicy
 import com.ruben.launcherruby.ui.settings.SettingsNestedNavigationPolicy
+import com.ruben.launcherruby.ui.settings.SettingsObdExportController
 import com.ruben.launcherruby.ui.settings.SettingsPermissionAction
 import com.ruben.launcherruby.ui.settings.SettingsPermissionCoordinator
 import com.ruben.launcherruby.ui.settings.SettingsRoute
@@ -70,7 +70,6 @@ import androidx.lifecycle.ViewModelProvider
 import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.ui.settings.SettingsSpotifyController
 import com.ruben.launcherruby.ui.settings.SettingsSpotifyViewModel
-import java.io.File
 import java.lang.ref.WeakReference
 
 /** Settings composition root and Android framework owner. */
@@ -136,66 +135,21 @@ class SettingsActivity : AppCompatActivity() {
         SettingsWifiController(this, ::actualizarEstadoBoton)
     }
     private val settingsWifiController by settingsWifiControllerDelegate
-    private var pendingObdTrace: String? = null
     private val obdPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
-    private val obdExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        val snapshot = pendingObdTrace
-        pendingObdTrace = null
-        if (uri != null && snapshot != null) lifecycleScope.launch {
-            val result = try {
-                withContext(ioDispatcher) {
-                    val stream = contentResolver.openOutputStream(uri, "wt")
-                        ?: throw java.io.IOException("No export stream")
-                    stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot) }
-                }
-                R.string.settings_obd_exported
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                R.string.settings_obd_export_failed
-            }
-            if (!isFinishing && !isDestroyed) AlertUtils.show(this@SettingsActivity, getString(result))
+    private val obdDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        settingsObdExportController.onDocumentCreated(uri)
+    }
+    private val settingsObdExportController: SettingsObdExportController by lazy {
+        SettingsObdExportController(this, ioDispatcher) { fileName ->
+            obdDocumentLauncher.launch(fileName)
         }
     }
     private val settingsObdControllerDelegate = lazy {
         SettingsObdController(this, settingsUiStyler,
             requestPermissions = { obdPermissions.launch(it) },
-            export = ::exportObd)
+            export = settingsObdExportController::export)
     }
     private val settingsObdController by settingsObdControllerDelegate
-
-    private fun exportObd(trace: String) {
-        if (pendingObdTrace != null) return
-        if (DiagnosticLogStorage.preferredTreeUri(applicationContext) == null) {
-            chooseObdExportFile(trace)
-            return
-        }
-
-        lifecycleScope.launch {
-            val result = try {
-                withContext(ioDispatcher) { DiagnosticLogStorage.exportObdTrace(applicationContext, trace) }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            if (!isFinishing && !isDestroyed) {
-                if (result?.success == true) AlertUtils.show(this@SettingsActivity, result.message)
-                else chooseObdExportFile(trace)
-            }
-        }
-    }
-
-    private fun chooseObdExportFile(trace: String) {
-        if (pendingObdTrace != null) return
-        pendingObdTrace = trace
-        try {
-            obdExport.launch("bl-obd-${System.currentTimeMillis()}.txt")
-        } catch (_: android.content.ActivityNotFoundException) {
-            pendingObdTrace = null
-            AlertUtils.show(this, getString(R.string.settings_obd_export_failed))
-        }
-    }
 
     private val settingsImageController: SettingsImageController by lazy {
         SettingsImageController(
@@ -424,7 +378,8 @@ class SettingsActivity : AppCompatActivity() {
         outState.putString("tab",     ultimoTab)
         outState.putString("nested_tab", currentNestedTab())
         outState.putString("permission_action", permissionCoordinator.pendingAction()?.name)
-        outState.putString("obd_export", pendingObdTrace)
+        outState.putString("obd_export", settingsObdExportController.pendingTrace())
+        outState.putBoolean("obd_export_picker_pending", settingsObdExportController.pickerPending())
         outState.putBoolean("has_spotify_vm", hadSpotifyViewModel || settingsSpotifyControllerDelegate.isInitialized())
     }
 
@@ -446,7 +401,10 @@ class SettingsActivity : AppCompatActivity() {
         )
         binding.btnVolverSettings.setOnClickListener { finish() }
         permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
-        pendingObdTrace = savedInstanceState?.getString("obd_export")
+        settingsObdExportController.restorePendingTrace(
+            savedInstanceState?.getString("obd_export"),
+            savedInstanceState?.getBoolean("obd_export_picker_pending") == true
+        )
         hadSpotifyViewModel = savedInstanceState?.getBoolean("has_spotify_vm", false) == true
 
         val route = SettingsNavigationPolicy.restore(

@@ -106,7 +106,7 @@ class SettingsEntryWorkTest {
     @Test fun previewAssetsCoverEveryDashboardThemeAndStyle() = withSettings { activity, _, _, _ ->
         for (theme in com.ruben.launcherruby.core.theme.ThemeManager.themeNames) {
             for (dashboard in listOf("classic", "card", "performance")) for (style in listOf("standard", "enhanced")) {
-                val selection = DashboardPreviewSelection(theme, dashboard, style)
+                val selection = PreviewSpec(theme, dashboard, style)
                 val bitmap = activity.assets.open(selection.assetPath).use { android.graphics.BitmapFactory.decodeStream(it) }
                 assertNotNull(selection.assetPath, bitmap)
                 try { assertEquals(640, bitmap!!.width); assertEquals(360, bitmap.height) }
@@ -116,19 +116,19 @@ class SettingsEntryWorkTest {
     }
 
     @Test fun previewStylesAndLightDarkThemesHaveDifferentPixels() = withSettings { activity, _, _, _ ->
-        fun decode(spec: DashboardPreviewSelection) = activity.assets.open(spec.assetPath).use {
+        fun decode(spec: PreviewSpec) = activity.assets.open(spec.assetPath).use {
             checkNotNull(android.graphics.BitmapFactory.decodeStream(it))
         }
         for (dashboard in listOf("classic", "card", "performance")) {
             for (theme in com.ruben.launcherruby.core.theme.ThemeManager.themeNames) {
-                val standard = decode(DashboardPreviewSelection(theme, dashboard, "standard"))
-                val enhanced = decode(DashboardPreviewSelection(theme, dashboard, "enhanced"))
+                val standard = decode(PreviewSpec(theme, dashboard, "standard"))
+                val enhanced = decode(PreviewSpec(theme, dashboard, "enhanced"))
                 try { assertFalse("$dashboard/$theme must show its actual styling difference", standard.sameAs(enhanced)) }
                 finally { standard.recycle(); enhanced.recycle() }
             }
             for (style in listOf("standard", "enhanced")) {
-                val dark = decode(DashboardPreviewSelection("Dark", dashboard, style))
-                val light = decode(DashboardPreviewSelection("Light", dashboard, style))
+                val dark = decode(PreviewSpec("Dark", dashboard, style))
+                val light = decode(PreviewSpec("Light", dashboard, style))
                 try { assertFalse("$dashboard/$style must reflect Light and Dark", dark.sameAs(light)) }
                 finally { dark.recycle(); light.recycle() }
             }

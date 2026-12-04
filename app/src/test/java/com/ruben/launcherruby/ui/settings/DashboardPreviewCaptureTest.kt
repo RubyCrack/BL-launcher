@@ -69,6 +69,9 @@ class DashboardPreviewCaptureTest {
                     ThemeManager.applyTheme(theme, views.animatedBackground, views.backgroundGradient, accents)
                     (controller as? HomeClassicDashboardController)?.applyThemeColors(colors.primary, colors.secondary, colors.accent)
                     (controller as? HomeClassicDashboardController)?.setMinimal(quality == "minimal", showObd = false)
+                    (controller as? HomeClassicDashboardController)?.setMinimalSurfaceTone(
+                        quality == "minimal" && ThemeManager.isLightColor(colors.primary)
+                    )
                     // Card's image demonstrates its controls with the optional map disabled.
                     (controller as? HomeCardDashboardController)?.setMapSurfaceEnabled(false)
                     controller.renderTelemetry(com.ruben.launcherruby.ui.home.TelemetryUiState(), 1000L)
@@ -87,8 +90,8 @@ class DashboardPreviewCaptureTest {
                         primaryColor = colors.primary,
                         secondaryColor = colors.secondary
                     )
-                    val neonEnabled = quality == "standard" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
-                    val metalEnabled = quality == "standard" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON
+                    val neonEnabled = quality != "minimal" && com.ruben.launcherruby.core.prefs.Prefs.Default.NEON_GLOW_ON
+                    val metalEnabled = quality != "minimal" && com.ruben.launcherruby.core.prefs.Prefs.Default.METAL_GLOW_ON
                     views.tachoViewCard?.isNeonGlowEnabled = neonEnabled
                     (controller as? HomePerformanceDashboardController)?.applyVisualEffects(
                         neon = neonEnabled,
