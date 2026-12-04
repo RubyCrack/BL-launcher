@@ -452,7 +452,9 @@ object JancarCanBusClient {
     }
 
     private fun readDashboard(parcel: Parcel, isCallback: Boolean) {
-        require(parcel.dataAvail() >= 72) { "truncated DashboardInfo: ${parcel.dataAvail()} bytes, expected at least 72" }
+        require(parcel.dataAvail() >= DASHBOARD_MIN_PARCEL_BYTES) {
+            "truncated DashboardInfo: ${parcel.dataAvail()} bytes, expected at least 72"
+        }
         parcel.readInt() // Gear is not a validated manual-gear signal on this profile.
         val odo = parcel.readInt()
         val range = parcel.readInt()
@@ -894,6 +896,7 @@ object JancarCanBusClient {
     private const val HEX_SHIFT = 4
     private const val HEX_MASK = 0x0F
     internal const val MAX_RANGE_KM = 2_000
+    private const val DASHBOARD_MIN_PARCEL_BYTES = 72
     private const val UNKNOWN_INT = Int.MIN_VALUE
     private const val MAX_ALARM_RESOURCE_CACHE = 256
     private val HEX_CHARS = "0123456789ABCDEF".toCharArray()

@@ -23,6 +23,7 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 private val AUXILIARY_LOG_PREFIXES = listOf("diagnostic_", "oem_logcat_", "frames_", "bl-obd-")
+private const val MAX_AUTOSAVE_FILES = 12
 
 /** Owns destination validation, verified exports and retention; never the session writer. */
 internal object DiagnosticLogStorage {
@@ -44,7 +45,7 @@ internal object DiagnosticLogStorage {
         DiagnosticFileAllocator.createNewFile(directory, prefix).also { pin(it) }
     }
 
-    private fun isPinned(file: File): Boolean = synchronized(pinnedFiles) { file.absoluteFile in pinnedFiles }
+    internal fun isPinned(file: File): Boolean = synchronized(pinnedFiles) { file.absoluteFile in pinnedFiles }
 
     private fun deleteUnlessPinned(file: File) = synchronized(pinnedFiles) {
         if (file.absoluteFile !in pinnedFiles) runCatching { file.delete() }
@@ -318,6 +319,17 @@ internal object DiagnosticLogStorage {
         }
     }
 
+    fun exportObdTraceToUri(appContext: Context, uri: Uri, traceContent: String): Boolean =
+        try {
+            val stream = appContext.contentResolver.openOutputStream(uri, "wt")
+                ?: throw IOException("No export stream")
+            stream.bufferedWriter(Charsets.UTF_8).use { it.write(traceContent) }
+            true
+        } catch (error: Throwable) {
+            if (error is java.util.concurrent.CancellationException) throw error
+            false
+        }
+
     fun preferredTreeUri(context: Context): Uri? =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_EXPORT_TREE_URI, null)
@@ -441,7 +453,7 @@ internal object DiagnosticLogStorage {
         runCatching {
             val destinationId = DocumentsContract.getDocumentId(destination)
             when {
-                source.name.startsWith("performance_") -> pruneTreeLogs(context, treeUri, "performance_", PERF_TREE_LOG_FILES, destinationId)
+                source.name.startsWith("performance_") -> pruneTreeLogs(context, treeUri, "performance_", MAX_PERFORMANCE_FILES, destinationId)
                 source.name.startsWith("canbus_") -> pruneCanTreeLogs(context, treeUri, destinationId)
                 else -> AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
                     pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES, destinationId)
@@ -607,14 +619,13 @@ internal object DiagnosticLogStorage {
         logs.sortedWith(
             compareByDescending<File> { it.name == preserveFileName || isPinned(it) }
                 .thenByDescending { it.lastModified() }
-        ).drop(PERF_TREE_LOG_FILES).forEach(::deleteUnlessPinned)
+        ).drop(MAX_PERFORMANCE_FILES).forEach(::deleteUnlessPinned)
     }
 
     internal const val MAX_LOG_FILES = 96
+    internal const val MAX_PERFORMANCE_FILES = 10   // agreed retention for performance_* logs
     private const val MAX_AUXILIARY_BYTES = 64L * 1024L * 1024L
     private const val MIN_CAN_FREE_BYTES = 16L * 1024L * 1024L
-    private const val MAX_AUTOSAVE_FILES = 12
-    private const val PERF_TREE_LOG_FILES = 10   // agreed retention for performance_* on USB
     private const val PREFS_NAME = "canbus_diagnostic_logger"
     private const val KEY_EXPORT_TREE_URI = "export_tree_uri"
     private const val DEFAULT_DESTINATION_LABEL = "Descargas/BlackBird/CanBusLogs"
@@ -687,7 +698,6 @@ private inline fun publishDiagnosticCopy(
 private object MediaStoreExporter {
     private const val MIME_TYPE_TEXT = "text/plain"
     private const val DOWNLOAD_RELATIVE_PATH = "Download/BlackBird/CanBusLogs"
-    private const val MAX_LOG_FILES = 96
 
     fun exportWithMediaStore(context: Context, source: File) {
         val resolver = context.contentResolver
@@ -797,17 +807,17 @@ private object MediaStoreExporter {
         val canDeletes = selectDiagnosticFilesToDelete(
             files = documents.filter { it.second.startsWith("canbus_") }
                 .map { DiagnosticLogFile(it.second, it.third, it.first == preserveId, it.first.toString()) },
-            completedLimit = MAX_LOG_FILES,
+            completedLimit = DiagnosticLogStorage.MAX_LOG_FILES,
             autosaveLimit = MAX_AUTOSAVE_FILES
         )
         val perfDeletes = documents.filter { it.second.startsWith("performance_") }
             .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
-            .drop(MAX_PERFORMANCE_FILES)
+            .drop(DiagnosticLogStorage.MAX_PERFORMANCE_FILES)
             .map { DiagnosticLogFile(it.second, it.third, id = it.first.toString()) }
         val auxiliaryDeletes = AUXILIARY_LOG_PREFIXES.flatMap { prefix ->
             documents.filter { it.second.startsWith(prefix) && it.second.endsWith(".txt") }
                 .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
-                .drop(MAX_LOG_FILES)
+                .drop(DiagnosticLogStorage.MAX_LOG_FILES)
                 .map { DiagnosticLogFile(it.second, it.third, id = it.first.toString()) }
         }
         (canDeletes + perfDeletes + auxiliaryDeletes).forEach { candidate ->
@@ -821,7 +831,4 @@ private object MediaStoreExporter {
             }
         }
     }
-
-    private const val MAX_AUTOSAVE_FILES = 12
-    private const val MAX_PERFORMANCE_FILES = 10
 }

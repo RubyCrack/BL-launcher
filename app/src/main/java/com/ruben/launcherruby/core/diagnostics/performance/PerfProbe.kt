@@ -46,8 +46,6 @@ private typealias Decode = PerformanceRuntimeReport.Decode
 private typealias Snapshot = PerformanceRuntimeReport.Snapshot
 
 private typealias PerfSample = PerformanceRuntimeReport.Sample
-private typealias PerfSensors = PerformanceRuntimeReport.Sensors
-
 /**
  * PerfProbe — TEMPORARY diagnostic to explain why BlackBird behaves/renders
  * differently on the real head unit (AC8257 / PowerVR GE8300 / Android 9) than on
@@ -810,7 +808,7 @@ object PerfProbe {
         val rt = Runtime.getRuntime()
         val health = LauncherEventBus.health.value
         val watchdog = ThermalWatchdogDiagnostics.current()
-        val sensors = readThermalSensors()
+        val sensors = readSensors()
         val graphics = DiagnosticGraphicsContext.capture(context)
         val cpuLine = session.cpuSampler.sampleLine(sensors.maxC)
         val s = PerfSample(
@@ -860,49 +858,6 @@ object PerfProbe {
         }
     }
 
-    /** API 29 thermal status if present, plus a best-effort sysfs zone temp (works on API 28). */
-    private fun thermal(context: Context, zone: Int?): String {
-        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.let(::thermalStatusName) ?: "?"
-        } else "n/a"
-        return if (zone != null) "$status/${zone}C" else status
-    }
-
-    private fun readThermalSensors(): PerfSensors {
-        val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
-            ?: return PerfSensors(null, null, "unreadable")
-        var maxC = Int.MIN_VALUE
-        var maxSensor: String? = null
-        val readings = ArrayList<String>()
-        for (z in zones) {
-            val raw = runCatching { File(z, "temp").readText().trim().toInt() }.getOrNull() ?: continue
-            val c = if (raw > 1000) raw / 1000 else raw
-            if (c !in -40..150) continue
-            val type = diagnosticToken(runCatching { File(z, "type").readText() }.getOrNull())
-            val sensor = "${z.name}:$type"
-            if (c > maxC) { maxC = c; maxSensor = sensor }
-            if (readings.size < 16) readings.add("$sensor:${c}C")
-        }
-        return PerfSensors(maxC.takeUnless { it == Int.MIN_VALUE }, maxSensor,
-            readings.joinToString(",").ifEmpty { "unreadable" })
-    }
-
-    private val unsafeDiagnosticToken = Regex("[^A-Za-z0-9._:-]")
-    private fun diagnosticToken(value: String?): String =
-        value?.trim()?.take(96)?.replace(unsafeDiagnosticToken, "_")?.ifEmpty { "unknown" } ?: "unknown"
-
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun thermalStatusName(pm: PowerManager): String = when (pm.currentThermalStatus) {
-        PowerManager.THERMAL_STATUS_NONE -> "NONE"
-        PowerManager.THERMAL_STATUS_LIGHT -> "LIGHT"
-        PowerManager.THERMAL_STATUS_MODERATE -> "MODERATE"
-        PowerManager.THERMAL_STATUS_SEVERE -> "SEVERE"
-        PowerManager.THERMAL_STATUS_CRITICAL -> "CRITICAL"
-        PowerManager.THERMAL_STATUS_EMERGENCY -> "EMERGENCY"
-        PowerManager.THERMAL_STATUS_SHUTDOWN -> "SHUTDOWN"
-        else -> "UNKNOWN"
-    }
-
     private fun writeAndExport(
         context: Context,
         id: String?,
@@ -934,6 +889,51 @@ object PerfProbe {
             retiringSampler?.takeIf { !it.executor.isTerminated }?.sessionId?.let(::add)
         }
         PerformanceRuntimeRetention.prune(File(context.filesDir, PERF_DIR), protected, MAX_FILES)
+    }
+
+    private fun thermal(context: Context, zone: Int?): String {
+        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.let(::thermalStatusName) ?: "?"
+        } else "n/a"
+        return if (zone != null) "$status/${zone}C" else status
+    }
+
+    private fun readSensors(): PerformanceRuntimeReport.Sensors {
+        val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
+            ?: return PerformanceRuntimeReport.Sensors(null, null, "unreadable")
+        var maxC = Int.MIN_VALUE
+        var maxSensor: String? = null
+        val readings = ArrayList<String>()
+        for (z in zones) {
+            val raw = runCatching { File(z, "temp").readText().trim().toInt() }.getOrNull() ?: continue
+            val c = if (raw > 1000) raw / 1000 else raw
+            if (c !in -40..150) continue
+            val type = diagnosticToken(runCatching { File(z, "type").readText() }.getOrNull())
+            val sensor = "${z.name}:$type"
+            if (c > maxC) { maxC = c; maxSensor = sensor }
+            if (readings.size < 16) readings.add("$sensor:${c}C")
+        }
+        return PerformanceRuntimeReport.Sensors(
+            maxC.takeUnless { it == Int.MIN_VALUE },
+            maxSensor,
+            readings.joinToString(",").ifEmpty { "unreadable" }
+        )
+    }
+
+    private val unsafeDiagnosticToken = Regex("[^A-Za-z0-9._:-]")
+    private fun diagnosticToken(value: String?): String =
+        value?.trim()?.take(96)?.replace(unsafeDiagnosticToken, "_")?.ifEmpty { "unknown" } ?: "unknown"
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun thermalStatusName(pm: PowerManager): String = when (pm.currentThermalStatus) {
+        PowerManager.THERMAL_STATUS_NONE -> "NONE"
+        PowerManager.THERMAL_STATUS_LIGHT -> "LIGHT"
+        PowerManager.THERMAL_STATUS_MODERATE -> "MODERATE"
+        PowerManager.THERMAL_STATUS_SEVERE -> "SEVERE"
+        PowerManager.THERMAL_STATUS_CRITICAL -> "CRITICAL"
+        PowerManager.THERMAL_STATUS_EMERGENCY -> "EMERGENCY"
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> "SHUTDOWN"
+        else -> "UNKNOWN"
     }
 
     private const val HOME_ACTIVITY_LABEL = "Home"

@@ -123,7 +123,12 @@ object CanBusDiagnosticLogger {
         executor.execute {
             val contextApp = appContext ?: return@execute
             cleanupBackupCache(contextApp)
-            recoverStoredSessions(contextApp)
+            val logDir = File(contextApp.filesDir, LOG_DIR)
+            val candidates = DiagnosticSessionRecovery.snapshotSessionFiles(logDir)
+            exportExecutor.execute {
+                DiagnosticSessionRecovery.recoverStoredSessions(contextApp, candidates, ::log)
+                executor.execute { DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true) }
+            }
         }
     }
 
@@ -167,20 +172,25 @@ object CanBusDiagnosticLogger {
     /** Reintenta una vez cada exportación pendiente sin tocar sesiones activas ni copias locales. */
     fun retryPendingExports(context: Context): Boolean {
         val contextApp = context.applicationContext
+        var rejectionMessage: String? = null
         val accepted = synchronized(dashboardSignalLock) {
-            if (pendingExportRetryInFlight || sessionAdmission.isAccepting || _state.value.active) {
-                false
-            } else {
-                pendingExportRetryInFlight = true
-                true
+            when {
+                pendingExportRetryInFlight -> {
+                    rejectionMessage = "Ya se están reintentando las exportaciones CAN"
+                    false
+                }
+                sessionAdmission.isAccepting || _state.value.active -> {
+                    rejectionMessage = "Detén el registro CAN antes de reintentar exportaciones locales"
+                    false
+                }
+                else -> {
+                    pendingExportRetryInFlight = true
+                    true
+                }
             }
         }
         if (!accepted) {
-            val message = if (pendingExportRetryInFlight) {
-                "Ya se están reintentando las exportaciones CAN"
-            } else {
-                "Detén el registro CAN antes de reintentar exportaciones locales"
-            }
+            val message = rejectionMessage ?: "Detén el registro CAN antes de reintentar exportaciones locales"
             mainHandler.post { AlertUtils.show(contextApp, message) }
             return false
         }
@@ -188,7 +198,13 @@ object CanBusDiagnosticLogger {
         appContext = contextApp
         _state.update { it.copy(exportStatus = "Reintentando exportaciones CAN locales…") }
         exportExecutor.execute {
-            val message = runCatching { retryPendingLocalExports(contextApp) }
+            val message = runCatching {
+                DiagnosticSessionRecovery.retryPendingExports(
+                    contextApp,
+                    File(contextApp.filesDir, LOG_DIR),
+                    ::log
+                )
+            }
                 .getOrElse { error ->
                     "No se pudieron reintentar los registros CAN: ${error.message ?: error.javaClass.simpleName}. " +
                         "Las copias locales se conservan"
@@ -198,110 +214,6 @@ object CanBusDiagnosticLogger {
             mainHandler.post { AlertUtils.show(contextApp, message) }
         }
         return true
-    }
-
-    private fun retryPendingLocalExports(context: Context): String {
-        val logDir = File(context.filesDir, LOG_DIR)
-        val files = logDir.listFiles { file ->
-            file.isFile && file.name.startsWith("canbus_") &&
-                file.name.endsWith(".txt") && !file.name.endsWith("_autosave.txt")
-        }?.sortedBy { it.lastModified() }.orEmpty()
-        var attempted = 0
-        var verified = 0
-        val unreadableFiles = hashSetOf<String>()
-        val filesByName = files.associateBy { it.name }
-        val retryCandidates = files.map { file ->
-            val disposition = runCatching {
-                file.useLines { lines -> classifyDiagnosticSession(lines) }
-            }.getOrNull()
-            if (disposition == null) {
-                unreadableFiles.add(file.name)
-                DiagnosticLogFile(name = file.name, modifiedAt = file.lastModified())
-            } else {
-                DiagnosticLogFile(
-                    name = file.name,
-                    modifiedAt = file.lastModified(),
-                    pendingExportAttempt = disposition.pendingExportAttempt.takeIf {
-                        disposition.needsManualExportRetry
-                    }
-                )
-            }
-        }
-        val retryCursor = context.getSharedPreferences(MANUAL_EXPORT_RETRY_PREFS, Context.MODE_PRIVATE)
-        val lastVisitedFile = retryCursor.getString(MANUAL_EXPORT_RETRY_CURSOR, null)
-
-        selectDiagnosticManualExportRetryCandidates(
-            retryCandidates,
-            DiagnosticLogStorage.MAX_LOG_FILES,
-            afterName = lastVisitedFile
-        ).forEach { candidate ->
-            val file = filesByName[candidate.name] ?: return@forEach
-            DiagnosticLogStorage.withPinnedSource(file) {
-                val before = runCatching {
-                    file.useLines { lines -> classifyDiagnosticSession(lines) }
-                }.getOrNull()
-                if (before == null) {
-                    unreadableFiles.add(file.name)
-                    return@withPinnedSource
-                }
-                if (!before.needsManualExportRetry) return@withPinnedSource
-
-                attempted++
-                retryFinalExport(context, file, before.pendingExportAttempt ?: 0)
-                val after = runCatching {
-                    file.useLines { lines -> classifyDiagnosticSession(lines) }
-                }.getOrNull()
-                if (after == null) unreadableFiles.add(file.name) else unreadableFiles.remove(file.name)
-                if (after != null && !after.needsManualExportRetry) verified++
-            }
-            retryCursor.edit().putString(MANUAL_EXPORT_RETRY_CURSOR, candidate.name).apply()
-        }
-
-        var remaining = 0
-        files.forEach { file ->
-            val disposition = runCatching { file.useLines { lines -> classifyDiagnosticSession(lines) } }
-                .getOrNull()
-            if (disposition == null) {
-                unreadableFiles.add(file.name)
-            } else {
-                unreadableFiles.remove(file.name)
-                if (disposition.needsManualExportRetry) remaining++
-            }
-        }
-        if (attempted == 0) {
-            return if (remaining == 0 && unreadableFiles.isEmpty()) {
-                "No hay registros CAN pendientes de exportar"
-            } else if (remaining == 0) {
-                val count = unreadableFiles.size
-                if (count == 1) {
-                    "No se pudo leer 1 registro CAN; su copia local se conserva"
-                } else {
-                    "No se pudieron leer $count registros CAN; las copias locales se conservan"
-                }
-            } else {
-                val unreadable = if (unreadableFiles.isEmpty()) "" else "; ${unreadableFiles.size} no se pudieron leer"
-                val pending = if (remaining == 1) "1 registro pendiente sigue local" else
-                    "$remaining registros pendientes siguen locales"
-                "No se reintentaron exportaciones; $pending$unreadable"
-            }
-        }
-        val unreadableMessage = when (unreadableFiles.size) {
-            0 -> ""
-            1 -> "; 1 archivo no se pudo leer, su copia local se conserva"
-            else -> "; ${unreadableFiles.size} archivos no se pudieron leer, sus copias locales se conservan"
-        }
-        return if (remaining == 0) {
-            (if (verified == 1) "1 registro CAN exportado y verificado" else "$verified registros CAN exportados y verificados") +
-                unreadableMessage
-        } else {
-            val remainingMessage = if (remaining == 1) {
-                "1 registro pendiente se conserva localmente"
-            } else {
-                "$remaining registros pendientes se conservan localmente"
-            }
-            "Reintento CAN: $verified de $attempted copias verificadas; " +
-                remainingMessage + unreadableMessage
-        }
     }
 
     private fun openSession(
@@ -465,9 +377,9 @@ object CanBusDiagnosticLogger {
     ) {
         val verified = source?.let {
             if (result.success && result.verified) {
-                markVerifiedExport(it, result)
+                DiagnosticSessionRecovery.markVerifiedExport(it, result)
             } else {
-                appendRecoveryEvent(it, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
+                DiagnosticSessionRecovery.appendRecoveryEvent(it, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
                 false
             }
         } ?: false
@@ -950,87 +862,6 @@ object CanBusDiagnosticLogger {
         if (backupDir.exists()) runCatching { backupDir.delete() }
     }
 
-    private fun recoverStoredSessions(context: Context) {
-        val logDir = File(context.filesDir, LOG_DIR)
-        if (!logDir.isDirectory) return
-        val files = logDir.listFiles { file ->
-            file.isFile && file.name.startsWith("canbus_") &&
-                file.name.endsWith(".txt") && !file.name.endsWith("_autosave.txt")
-        }?.sortedBy { it.lastModified() }.orEmpty()
-
-        exportExecutor.execute {
-            var generalRetryAvailable = true
-            files.forEach { file ->
-                DiagnosticLogStorage.withPinnedSource(file) {
-                    val disposition = runCatching {
-                        file.useLines { lines -> classifyDiagnosticSession(lines) }
-                    }.getOrNull() ?: return@forEach
-                    when {
-                        disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
-                        disposition.needsExportRetry && generalRetryAvailable -> {
-                            generalRetryAvailable = false
-                            retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
-                        }
-                        disposition.needsPreferredRetry && DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
-                            retryPreferredExport(context, file)
-                    }
-                }
-            }
-            executor.execute { DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true) }
-        }
-    }
-
-    private fun recoverInterruptedFile(context: Context, file: File) {
-        if (!appendRecoveryEvent(file, "SESSION_RECOVERED_AFTER_INTERRUPTION")) return
-        val result = exportToDestination(context, file)
-        if (markVerifiedExport(file, result)) {
-            appendRecoveryEvent(
-                file,
-                "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
-            )
-            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
-        }
-    }
-
-    private fun retryPreferredExport(context: Context, file: File) {
-        val result = exportToDestination(context, file)
-        if (markVerifiedExport(file, result) && result.syncedToPreferred) {
-            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
-        }
-    }
-
-    private fun retryFinalExport(context: Context, file: File, previousAttempt: Int) {
-        val result = exportToDestination(context, file)
-        if (result.success && result.verified) {
-            if (markVerifiedExport(file, result)) {
-                DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
-            }
-        } else if (!isMissingLegacyWritePermission(context, result)) {
-            appendRecoveryEvent(
-                file,
-                "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=${(previousAttempt + 1).coerceAtMost(MAX_EXPORT_RETRIES)}"
-            )
-        }
-    }
-
-    private fun isMissingLegacyWritePermission(context: Context, result: DiagnosticExportResult): Boolean =
-        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            result.destination == DiagnosticExportDestination.DOWNLOADS &&
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-
-    private fun appendRecoveryEvent(file: File, event: String): Boolean = runCatching {
-        val line = "${LocalDateTime.now().format(LINE_DATE_FORMAT)} +recovery $event\n"
-        java.io.FileOutputStream(file, true).use { stream ->
-            stream.write(line.toByteArray(Charsets.UTF_8))
-            stream.flush()
-            runCatching { stream.fd.sync() }
-        }
-        true
-    }.getOrDefault(false)
-
     private fun writeExportRoutingMarker(token: Long, result: DiagnosticExportResult) {
         when {
             result.needsPreferredRetry -> writeLine(token, DiagnosticSessionMarkers.PREFERRED_PENDING)
@@ -1038,37 +869,13 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    private fun markVerifiedExport(source: File, result: DiagnosticExportResult): Boolean {
-        if (!result.success || !result.verified) return false
-        // Persist fallback routing before clearing the general retry, including after a power cut.
-        if (!appendExportRoutingMarker(source, result)) return false
-        return appendRecoveryEvent(source, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
-    }
-
-    private fun appendExportRoutingMarker(source: File, result: DiagnosticExportResult): Boolean {
-        val marker = when {
-            result.needsPreferredRetry -> DiagnosticSessionMarkers.PREFERRED_PENDING
-            result.syncedToPreferred -> DiagnosticSessionMarkers.PREFERRED_SYNCED
-            else -> return true
-        }
-        return appendRecoveryEvent(source, marker)
-    }
-
-    private fun exportToDestination(context: Context, source: File, sessionToken: Long? = null): DiagnosticExportResult {
-        val preferred = DiagnosticLogStorage.preferredTreeStatus(context)
-        if (preferred != null && !preferred.available) {
-            val reason = preferred.reason ?: "destino no accesible"
-            val event = "EXPORT_DESTINATION_INVALID label=${preferred.label} reason=${reason.replace(' ', '_')} fallback=downloads"
+    private fun exportToDestination(context: Context, source: File, sessionToken: Long? = null): DiagnosticExportResult =
+        DiagnosticSessionRecovery.exportToDestination(context, source) { event ->
             if (sessionToken != null) writeLine(sessionToken, event) else log(event)
         }
-        return DiagnosticLogStorage.export(context, source, preferred)
-    }
 
     private const val LOG_DIR = "CanBusLogs"
     private const val BACKUP_CACHE_DIR = "CanBusLogBackups"
-    // Keep capped manual retry batches moving even when every destination attempt fails.
-    private const val MANUAL_EXPORT_RETRY_PREFS = "canbus_export_recovery"
-    private const val MANUAL_EXPORT_RETRY_CURSOR = "manual_export_retry_cursor"
     private const val MAX_EVENT_LENGTH = 1_000
     // Flush por lotes para no hacer I/O por línea en la eMMC. NO hay temporizador: el intervalo se
     // comprueba al llegar la SIGUIENTE línea, así que una línea suelta seguida de silencio puede

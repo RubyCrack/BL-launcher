@@ -1,10 +1,10 @@
 package com.ruben.launcherruby.hardware.canbus.client
 
-import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.diagnostics.JancarStatusDiagnosticData
 import com.ruben.launcherruby.hardware.canbus.diagnostics.asBatteryVoltageLogValue
+import com.ruben.launcherruby.hardware.canbus.diagnostics.asDiagnosticLogValue
 import com.ruben.launcherruby.hardware.canbus.policy.ConnectionGeneration
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import com.ruben.launcherruby.hardware.jancar.connection.pingBinderBounded
@@ -75,6 +75,11 @@ object JancarCarServiceClient {
     private val _state = MutableStateFlow(CarServiceState())
     val state: StateFlow<CarServiceState> = _state.asStateFlow()
     private val snapshotInFlight = AtomicBoolean(false)
+    private val diagnosticLogLock = Any()
+    private var lastLoggedCanBoxInfo = ""
+    private val sampleLogGate = com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate(
+        DIAGNOSTIC_LOG_HEARTBEAT_MS
+    )
 
     @Volatile
     private var bound = false
@@ -115,9 +120,6 @@ object JancarCarServiceClient {
             start(context)
         }
     )
-    @Volatile private var lastLoggedCanBoxInfo: String = ""
-    private val sampleLogGate = ChangedOrHeartbeatGate(ICAR_LOG_HEARTBEAT_MS)
-
     // ICarCallback.Stub que implementamos nosotros: el CarService transacta contra
     // este Binder para empujar cambios (event-driven) en vez de que sondeemos. Códigos
     // y orden de lectura verificados en ICarCallback.java (Stub.onTransact). Alimenta el
@@ -365,9 +367,46 @@ object JancarCarServiceClient {
         }
     }
 
-    internal fun resetDiagnosticLogGate() {
+    internal fun resetDiagnosticLogGate() = synchronized(diagnosticLogLock) {
         lastLoggedCanBoxInfo = ""
         sampleLogGate.reset()
+    }
+
+    private fun logDiagnosticSnapshot(state: CarServiceState) = synchronized(diagnosticLogLock) {
+        if (!CanBusDiagnosticLogger.state.value.active) return
+        val info = "carId=${state.carId.asDiagnosticLogValue()} " +
+            "carModelConfig=${state.carModelConfig.asDiagnosticLogValue()} " +
+            "powerStatus=${state.powerStatus.asDiagnosticLogValue()} " +
+            "accOn=${state.accOn?.toString() ?: "--"} " +
+            "fastReverse=${state.fastReverse?.toString() ?: "--"} " +
+            "ccd=${state.ccdStatus.asDiagnosticLogValue()} " +
+            "handbrake=${state.handbrakeStatus.asDiagnosticLogValue()} " +
+            "battery=${state.batteryVoltage.asBatteryVoltageLogValue()} " +
+            "maintenanceDays=${state.maintenanceDays.asDiagnosticLogValue()} " +
+            "maintenanceMileage=${state.maintenanceMileage.asDiagnosticLogValue()} " +
+            "protocolMcu=${state.protocolMcuVersion.ifBlank { "--" }} " +
+            "protocolCan=${state.protocolCanVersion.ifBlank { "--" }} " +
+            "hardware=${state.hardwareVersion.ifBlank { "--" }} " +
+            "cluster=${state.clusterVersion.ifBlank { "--" }} " +
+            "vinPresent=${state.vin.isNotBlank()}"
+        if (info != lastLoggedCanBoxInfo) {
+            lastLoggedCanBoxInfo = info
+            CanBusDiagnosticLogger.log("ICAR_CANBOX_INFO $info")
+        }
+        val sample = JancarStatusDiagnosticData(
+            powerStatus = state.powerStatus,
+            accOn = state.accOn,
+            fastReverse = state.fastReverse,
+            ccdStatus = state.ccdStatus,
+            handbrakeStatus = state.handbrakeStatus
+        ).toStatusLog()
+        val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
+        val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
+        if (decision.shouldLog) {
+            CanBusDiagnosticLogger.log(
+                "PSA_STATUS source=icar_cache validation=unvalidated $sample suppressed=${decision.suppressed}"
+            )
+        }
     }
 
     private fun startPolling() = synchronized(bindingLock) {
@@ -407,7 +446,7 @@ object JancarCarServiceClient {
         try {
             val next = readDecodedSnapshot(currentBinder, revision, readMetadata, startedAtMs) ?: return
             val merged = publishSnapshot(next, revision, currentBinder) ?: return
-            logSnapshot(merged)
+            logDiagnosticSnapshot(merged)
         } catch (_: BinderDeadException) {
             return
         }
@@ -558,45 +597,6 @@ object JancarCarServiceClient {
                 lastBatteryAtMs = if (keepBattery) current.lastBatteryAtMs else next.lastBatteryAtMs
             ).also { _state.value = it }
         }
-    }
-
-    private fun logSnapshot(merged: CarServiceState) {
-        if (CanBusDiagnosticLogger.state.value.active) {
-            logCanBoxInfoIfChanged(merged)
-            val sample = JancarStatusDiagnosticData(
-                powerStatus = merged.powerStatus,
-                accOn = merged.accOn,
-                fastReverse = merged.fastReverse,
-                ccdStatus = merged.ccdStatus,
-                handbrakeStatus = merged.handbrakeStatus
-            ).toStatusLog()
-            val raw = android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
-            val decision = sampleLogGate.evaluate(sample, SystemClock.elapsedRealtime(), raw)
-            if (decision.shouldLog) {
-                CanBusDiagnosticLogger.log("PSA_STATUS source=icar_cache validation=unvalidated $sample suppressed=${decision.suppressed}")
-            }
-        }
-    }
-
-    private fun logCanBoxInfoIfChanged(state: CarServiceState) {
-        val info = "carId=${state.carId.asLogValue()} " +
-            "carModelConfig=${state.carModelConfig.asLogValue()} " +
-            "powerStatus=${state.powerStatus.asLogValue()} " +
-            "accOn=${state.accOn ?: "--"} " +
-            "fastReverse=${state.fastReverse ?: "--"} " +
-            "ccd=${state.ccdStatus.asLogValue()} " +
-            "handbrake=${state.handbrakeStatus.asLogValue()} " +
-            "battery=${state.batteryVoltage.asBatteryVoltageLogValue()} " +
-            "maintenanceDays=${state.maintenanceDays.asLogValue()} " +
-            "maintenanceMileage=${state.maintenanceMileage.asLogValue()} " +
-            "protocolMcu=${state.protocolMcuVersion.ifBlank { "--" }} " +
-            "protocolCan=${state.protocolCanVersion.ifBlank { "--" }} " +
-            "hardware=${state.hardwareVersion.ifBlank { "--" }} " +
-            "cluster=${state.clusterVersion.ifBlank { "--" }} " +
-            "vinPresent=${state.vin.isNotBlank()}"
-        if (info == lastLoggedCanBoxInfo) return
-        lastLoggedCanBoxInfo = info
-        CanBusDiagnosticLogger.log("ICAR_CANBOX_INFO $info")
     }
 
     private fun registerCarCallbacks(service: IBinder, callback: IBinder, attempt: Int = 0) {
@@ -779,11 +779,7 @@ object JancarCarServiceClient {
     private fun Float?.toBatteryVoltage(): Float =
         this?.takeIf { it.isFinite() && it in BATTERY_MIN_V..BATTERY_MAX_V } ?: UNKNOWN_FLOAT
 
-    private fun Int.asLogValue(): String =
-        if (this == UNKNOWN_INT) "--" else toString()
-
     private const val SERVICE_PACKAGE = "com.jancar.services"
-    private const val ICAR_LOG_HEARTBEAT_MS = 30_000L
     private const val SERVICE_CLASS = "com.jancar.services.car.CarService"
     private const val SERVICE_ACTION = "com.jancar.services.action.car"
     private const val CAR_DESCRIPTOR = "com.jancar.services.car.ICar"
@@ -796,6 +792,7 @@ object JancarCarServiceClient {
     private const val TRANSACTION_REGISTER_REAL_TIME_INFO = 5
     private const val TRANSACTION_GET_REAL_TIME_INFO = 9
     private const val TRANSACTION_GET_EXTRA_STATE = 26
+    private const val DIAGNOSTIC_LOG_HEARTBEAT_MS = 30_000L
 
     // Códigos de ICarCallback.Stub (el servicio transacta contra nuestro Binder).
     private const val CB_ACC_CHANGED = 2
