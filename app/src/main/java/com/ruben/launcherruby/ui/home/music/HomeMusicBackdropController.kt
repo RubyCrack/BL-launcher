@@ -126,11 +126,17 @@ class HomeMusicBackdropController(
                 Log.w("HomeMusicBackdrop", "Music artwork backdrop failed", error)
                 if (backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
             } finally {
+                if (backdropState.isPending(token)) backdropState.cancelPending()
                 if (!published && processed != null && !processed.isRecycled) {
                     processed.recycle()
                 }
             }
         }
+    }
+
+    fun onHostHidden() {
+        cancelBackdropWork()
+        backdropState.cancelPending()
     }
 
     fun onFallback() {

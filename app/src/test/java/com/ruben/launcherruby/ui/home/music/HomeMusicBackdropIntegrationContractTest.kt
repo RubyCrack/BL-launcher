@@ -21,6 +21,9 @@ class HomeMusicBackdropIntegrationContractTest {
     private val albumController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeAlbumArtController.kt"
     ).readText()
+    private val backdropHostObserver = File(
+        "src/main/java/com/ruben/launcherruby/ui/home/music/HomeMusicBackdropHostObserver.kt"
+    ).readText()
     private val paletteController = File(
         "src/main/java/com/ruben/launcherruby/ui/home/music/HomeArtworkPaletteController.kt"
     ).readText()
@@ -118,13 +121,18 @@ class HomeMusicBackdropIntegrationContractTest {
 
     @Test
     fun hiddenHostsCancelAndGlobalLayoutRestoresChangedForegroundGeometry() {
-        assertTrue(albumController.contains("ViewTreeObserver.OnGlobalLayoutListener"))
-        assertTrue(albumController.contains("View.OnAttachStateChangeListener"))
-        assertTrue(albumController.contains("val wasShown = lastBackdropHostShown"))
-        assertTrue(albumController.contains("if (presentationLifecycle.allowsDecorativeWork)"))
-        assertTrue(albumController.contains("currentRealArtwork()?.let(backdropController::onArtwork)"))
-        assertTrue(albumController.contains("removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)"))
-        assertTrue(albumController.contains("if (wasShown) currentRealArtwork()?.let(backdropController::onArtwork)"))
+        assertTrue(backdropHostObserver.contains("ViewTreeObserver.OnGlobalLayoutListener"))
+        assertTrue(backdropHostObserver.contains("View.OnAttachStateChangeListener"))
+        assertTrue(backdropHostObserver.contains("val wasShown = lastHostShown"))
+        assertTrue(backdropHostObserver.contains("removeOnGlobalLayoutListener(globalLayoutListener)"))
+        assertTrue(backdropHostObserver.contains("if (wasShown) onPresentationChange(false)"))
+        val destroy = kotlinBlock(albumController, "fun onDestroy()")
+        assertTrue(destroy.contains("backdropHostObserver.onDestroy()"))
+        val refresh = kotlinBlock(albumController, "private fun refreshBackdropForHostPresentationChange(")
+        assertTrue(refresh.contains("if (!isShown)"))
+        assertTrue(refresh.contains("backdropController.onHostHidden()"))
+        assertTrue(refresh.contains("if (presentationLifecycle.allowsDecorativeWork)"))
+        assertTrue(refresh.contains("currentRealArtwork()?.let(backdropController::onArtwork)"))
         val cruise = File(
             "src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeCruisePanelController.kt"
         ).readText()

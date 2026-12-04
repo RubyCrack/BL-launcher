@@ -9,7 +9,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.os.SystemClock
 import android.view.View
-import android.view.ViewTreeObserver
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
@@ -115,93 +114,18 @@ class HomeAlbumArtController(
         onVisualEffectsLowMemory = visualEffectsController::onMemoryPressure,
         onVisualEffectsDestroy = visualEffectsController::onDestroy
     )
-    private val backdropHostGlobalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-        refreshBackdropForHostPresentationChange()
-    }
-    private val backdropHostAttachStateListener = object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(view: View) {
-            if (view === observedBackdropHost) {
-                lastBackdropHostShown = false
-                registerBackdropHostGlobalLayoutListener(view)
-                refreshBackdropForHostPresentationChange()
-            }
-        }
-        override fun onViewDetachedFromWindow(view: View) {
-            if (view === observedBackdropHost) {
-                removeBackdropHostGlobalLayoutListener()
-                lastBackdropHostShown = false
-            }
-        }
-    }
-    private var observedBackdropHost: View? = null
-    private var observedBackdropHostTree: ViewTreeObserver? = null
-    private var lastBackdropHostShown = false
-    private var lastBackdropHostWidth = -1
-    private var lastBackdropHostHeight = -1
+    private val backdropHostObserver = HomeMusicBackdropHostObserver(::refreshBackdropForHostPresentationChange)
 
     init { ensureBackdropHostListener() }
 
     private fun ensureBackdropHostListener() {
-        val host = views.musicBackdropHost ?: return
-        if (observedBackdropHost === host) {
-            if (host.isAttachedToWindow && observedBackdropHostTree == null) {
-                registerBackdropHostGlobalLayoutListener(host)
-                refreshBackdropForHostPresentationChange()
-            }
-            return
-        }
-        observedBackdropHost?.removeOnAttachStateChangeListener(backdropHostAttachStateListener)
-        removeBackdropHostGlobalLayoutListener()
-        observedBackdropHost = host
-        lastBackdropHostShown = false
-        lastBackdropHostWidth = -1
-        lastBackdropHostHeight = -1
-        host.addOnAttachStateChangeListener(backdropHostAttachStateListener)
-        if (host.isAttachedToWindow) {
-            registerBackdropHostGlobalLayoutListener(host)
-            refreshBackdropForHostPresentationChange()
-        }
+        backdropHostObserver.observe(views.musicBackdropHost)
     }
 
-    private fun registerBackdropHostGlobalLayoutListener(host: View) {
-        removeBackdropHostGlobalLayoutListener()
-        val tree = host.viewTreeObserver.takeIf { it.isAlive } ?: return
-        observedBackdropHostTree = tree
-        tree.addOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
-    }
-
-    private fun removeBackdropHostGlobalLayoutListener() {
-        val tree = observedBackdropHostTree?.takeIf { it.isAlive }
-            ?: observedBackdropHost?.viewTreeObserver?.takeIf { it.isAlive }
-        tree?.removeOnGlobalLayoutListener(backdropHostGlobalLayoutListener)
-        observedBackdropHostTree = null
-    }
-
-    private fun refreshBackdropForHostPresentationChange() {
-        val host = observedBackdropHost ?: return
-        val isShown = host.isShown
-        val wasShown = lastBackdropHostShown
-        lastBackdropHostShown = isShown
+    private fun refreshBackdropForHostPresentationChange(isShown: Boolean) {
         if (!isShown) {
-            lastBackdropHostWidth = -1
-            lastBackdropHostHeight = -1
-            if (wasShown) currentRealArtwork()?.let(backdropController::onArtwork)
-            return
-        }
-        val width = host.width
-        val height = host.height
-        if (wasShown && width == lastBackdropHostWidth && height == lastBackdropHostHeight) return
-        lastBackdropHostWidth = width
-        lastBackdropHostHeight = height
-        if (!MusicBackgroundStylePolicy.isArtworkEnabled(
-                prefsCache.animatedBgMode,
-                prefsCache.musicBackgroundStyle,
-                views.musicAlbumBackdrop != null
-            )
-        ) {
-            return
-        }
-        if (presentationLifecycle.allowsDecorativeWork) {
+            backdropController.onHostHidden()
+        } else if (presentationLifecycle.allowsDecorativeWork) {
             currentRealArtwork()?.let(backdropController::onArtwork)
         }
     }
@@ -486,11 +410,7 @@ class HomeAlbumArtController(
 
     fun onDestroy() {
         albumTransition.cancel()
-        observedBackdropHost?.removeOnAttachStateChangeListener(backdropHostAttachStateListener)
-        removeBackdropHostGlobalLayoutListener()
-        observedBackdropHost = null
-        lastBackdropHostWidth = -1
-        lastBackdropHostHeight = -1
+        backdropHostObserver.onDestroy()
         views.imgAlbum?.setImageDrawable(null)
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
@@ -501,8 +421,7 @@ class HomeAlbumArtController(
 
     /** Re-renders accepted artwork after a performance cruise strip becomes visible. */
     fun onBackdropHostVisibilityChanged() {
-        ensureBackdropHostListener()
-        refreshBackdropForHostPresentationChange()
+        backdropHostObserver.sync(views.musicBackdropHost)
     }
 
     fun onTrimMemory() {
