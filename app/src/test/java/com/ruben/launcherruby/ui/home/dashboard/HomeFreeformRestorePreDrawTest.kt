@@ -14,10 +14,8 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +23,50 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class HomeFreeformRestorePreDrawTest {
+    @Test
+    fun manualRequestPendingDoesNotBlockLaterAutomaticRestore() {
+        mockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
+        try {
+            val map = View(RuntimeEnvironment.getApplication())
+            val decor = View(RuntimeEnvironment.getApplication())
+            val home = mockk<HomeActivity>(relaxed = true) {
+                every { window } returns mockk<Window> { every { decorView } returns decor }
+                every { lifecycle } returns mockk<Lifecycle> { every { currentState } returns Lifecycle.State.RESUMED }
+                every { hasWindowFocus() } returns true
+            }
+            val card = mockk<HomeCardDashboardController>(relaxUnitFun = true) {
+                every { mapContainerView } returns map
+            }
+            every { JancarMcuEventMonitor.state } returns MutableStateFlow(McuState())
+            every { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) } returnsMany listOf(
+                FreeformMapWindowLauncher.LaunchResult.FAILED,
+                FreeformMapWindowLauncher.LaunchResult.LAUNCHED
+            )
+            val controller = HomeFreeformController()
+            controller.markNeedsRestore()
+            controller.requestRestore(home, card, { true }, { true }, { null })
+            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
+            map.viewTreeObserver.dispatchOnPreDraw()
+
+            map.viewTreeObserver.dispatchOnPreDraw()
+            verify(exactly = 2) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
+            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
+            map.viewTreeObserver.dispatchOnPreDraw()
+            verify(exactly = 2) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
+
+            controller.markNeedsRestore()
+            controller.requestRestore(home, card, { true }, { true }, { null })
+            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
+            map.viewTreeObserver.dispatchOnPreDraw()
+            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
+            map.viewTreeObserver.dispatchOnPreDraw()
+            verify(exactly = 3) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
+            controller.clearTapExclusion()
+        } finally {
+            unmockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
+        }
+    }
+
     @Test
     fun launchFailureShowsPromptAndSuccessfulRetryClearsIt() {
         mockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
@@ -76,30 +118,19 @@ class HomeFreeformRestorePreDrawTest {
             every { JancarMcuEventMonitor.state } returns MutableStateFlow(McuState())
             every { FreeformMapWindowLauncher.launchInViewBounds(any(), any(), any()) } returns
                 FreeformMapWindowLauncher.LaunchResult.LAUNCHED
-            val coordinator = HomeDashboardCoordinator().apply {
-                attach(home)
-                cardMapEnabledActual = false
-                cardFreeformEnabledActual = true
-                freeformSupportedActual = true
-            }
-            HomeDashboardCoordinator::class.java.getDeclaredField("activeDashboard").apply {
-                isAccessible = true
-                set(coordinator, card)
-            }
-            val results = mutableListOf<Boolean>()
+            val controller = HomeFreeformController()
+            controller.markNeedsRestore()
             var allowed = true
 
-            coordinator.restoreCardFreeformMap(canAttempt = { allowed }, onAttempt = { results.add(it) })
-            coordinator.restoreCardFreeformMap(onAttempt = { fail("Pending automatic restore was replaced") })
+            controller.requestRestore(home, card, { true }, { true }, { null }) { allowed }
+            controller.requestRestore(home, card, { true }, { true }, { null })
             allowed = false
             map.viewTreeObserver.dispatchOnPreDraw()
-            assertEquals(listOf(false), results)
             verify(exactly = 0) { FreeformMapWindowLauncher.launchInViewBounds(any(), any(), any()) }
 
-            coordinator.restoreCardFreeformMap(canAttempt = { allowed }, onAttempt = { results.add(it) })
             allowed = true
+            controller.requestRestore(home, card, { true }, { true }, { null }) { allowed }
             map.viewTreeObserver.dispatchOnPreDraw()
-            assertEquals(listOf(false, true), results)
             verify(exactly = 1) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
         } finally {
             unmockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
@@ -135,7 +166,7 @@ class HomeFreeformRestorePreDrawTest {
             verify(exactly = 0) { FreeformMapWindowLauncher.bringHostToFront(any()) }
 
             controller.markNeedsRestore()
-            controller.restoreOnPreDraw(home, card, { true }, { true }, { "com.waze" })
+            controller.requestRestore(home, card, { true }, { true }, { "com.waze" })
             controller.dismissBeforeRecreate(home, isFreeformActive = true)
             map.viewTreeObserver.dispatchOnPreDraw()
 

@@ -136,10 +136,10 @@ class HomeRadarRuntimeIntegrationContractTest {
             JavapBytecode.invocation("Output.getOnTelemetryPreferencesChanged:"),
             JavapBytecode.invocation("Function0.invoke:")
         )
-        val callback = JavapBytecode.methodContainingInvocation(JavapBytecode.HOME_ACTIVITY,
-            "attachDashboard\$lambda", JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:"))
-        JavapBytecode.assertInOrder(callback, JavapBytecode.invocation("HomeTelemetryCoordinator.setWatchdogEnabled:"),
-            JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:"))
+        JavapBytecode.assertInOrder(
+            JavapBytecode.methodNamed(JavapBytecode.HOME_DASHBOARD, "applyStaticProfileState"),
+            JavapBytecode.invocation("HomeTelemetryCoordinator.applyRadarPreference:")
+        )
         JavapBytecode.assertInOrder(
             JavapBytecode.method(TELEMETRY, "public final void applyRadarPreference();"),
             JavapBytecode.invocation("ProfilePrefsManager.getBoolean:"),

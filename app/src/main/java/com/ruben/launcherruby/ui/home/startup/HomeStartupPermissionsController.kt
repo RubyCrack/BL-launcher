@@ -106,6 +106,11 @@ internal class HomeStartupPermissionsController(
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_STARTUP_PERMISSIONS) return false
         awaitingRuntimeResult = false
+        if (grantResults.isEmpty()) {
+            onRuntimePermissionsHandled(StartupPermissionResult.SKIPPED)
+            onPromptStateChanged()
+            return true
+        }
         val result = fromGrantResults(grantResults)
         prefs.edit {
             putBoolean(KEY_STARTUP_PERMISSIONS_PROMPTED, true)

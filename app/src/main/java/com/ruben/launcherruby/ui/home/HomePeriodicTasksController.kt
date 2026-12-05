@@ -89,13 +89,14 @@ internal class HomePeriodicTasksController(
 
     /** Replace only the dashboard cadence; clock, thermal and weather keep their owners. */
     fun startDashboard(dashboard: Dashboard) {
-        if (detached || this.dashboard == dashboard) return
+        if (detached) return
         if (dashboard == Dashboard.CARD && !port.shouldUpdateCard()) {
             this.dashboard = null
             dashboardJob?.cancel()
             dashboardJob = null
             return
         }
+        if (this.dashboard == dashboard) return
         this.dashboard = dashboard
         dashboardJob?.cancel()
         dashboardJob = null

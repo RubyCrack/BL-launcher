@@ -19,6 +19,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class TripBackgroundLifecycleTest {
+    @Test fun cardCadenceFollowsFreeformPreferenceChanges() = runTest {
+        val pulses = Channel<Unit>(Channel.UNLIMITED)
+        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        val port = mockk<HomePeriodicTasksController.Port>(relaxed = true)
+        var enabled = false
+        every { port.shouldUpdateCard() } answers { enabled }
+        val controller = HomePeriodicTasksController(owner, port, { 1000L }, { pulses.receive() }, { true })
+        try {
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 0) { port.updateCard(any()) }
+            enabled = true
+            controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { port.updateCard(any()) }
+            enabled = false
+            controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
+            pulses.trySend(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { port.updateCard(any()) }
+        } finally {
+            controller.detach()
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            shadowOf(Looper.getMainLooper()).idle()
+            pulses.close()
+        }
+    }
     @Test fun cardTicksWhileStartedOnlyWhenPoweredAndStopsOnDashboardChange() = runTest {
         var awake = true
         val pulses = Channel<Unit>(Channel.UNLIMITED)

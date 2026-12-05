@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import androidx.core.content.ContextCompat
 
@@ -24,6 +25,7 @@ import androidx.core.content.ContextCompat
  * ActivityView with system signature.
  */
 internal object FreeformMapWindowLauncher {
+    private const val TAG = "FreeformMapLauncher"
     private const val SETTING_ENABLE_FREEFORM = "enable_freeform_support"
     private const val SETTING_FORCE_RESIZABLE = "force_resizable_activities"
     private const val EXTRA_DISMISS_FREEFORM = "com.ruben.launcherruby.EXTRA_DISMISS_FREEFORM"
@@ -86,7 +88,7 @@ internal object FreeformMapWindowLauncher {
                 .getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
                 .invoke(options, WINDOWING_MODE_FREEFORM)
             true
-        }.getOrDefault(false)
+        }.onFailure { Log.w(TAG, "Cannot configure freeform windowing mode", it) }.getOrDefault(false)
         if (!windowingConfigured) return null
         return options.toBundle()
     }
@@ -130,21 +132,37 @@ internal object FreeformMapWindowLauncher {
         targetView: View,
         preferredPackage: String?
     ): LaunchResult {
-        if (!isFreeformSupported(context)) return LaunchResult.FREEFORM_DISABLED
-        val bounds = computeTargetBounds(targetView) ?: return LaunchResult.INVALID_BOUNDS
+        if (!isFreeformSupported(context)) {
+            Log.w(TAG, "Freeform setting is disabled or unreadable")
+            return LaunchResult.FREEFORM_DISABLED
+        }
+        val bounds = computeTargetBounds(targetView) ?: run {
+            Log.w(TAG, "Map container bounds are not ready")
+            return LaunchResult.INVALID_BOUNDS
+        }
         val pm = context.packageManager
         val intent = resolveNavigationIntent(preferredPackage) { pm.getLaunchIntentForPackage(it) }
-            ?: return LaunchResult.APP_NOT_FOUND
+            ?: run {
+                Log.w(TAG, "No navigation launch intent found")
+                return LaunchResult.APP_NOT_FOUND
+            }
         val optionsBundle = buildFreeformOptionsBundle(bounds) ?: return LaunchResult.FAILED
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        val feature = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT) }.getOrNull()
+        val forceResizable = runCatching { Settings.Global.getInt(context.contentResolver, SETTING_FORCE_RESIZABLE, 0) }.getOrNull()
+        Log.i(TAG, "Requesting navigation package=${intent.component?.packageName ?: intent.`package`} bounds=$bounds freeformFeature=$feature forceResizable=$forceResizable")
         return try {
             context.startActivity(intent, optionsBundle)
+            Log.i(TAG, "Navigation launch request accepted; window placement is unverified")
             LaunchResult.LAUNCHED
-        } catch (_: ActivityNotFoundException) {
+        } catch (error: ActivityNotFoundException) {
+            Log.w(TAG, "Navigation activity not found", error)
             LaunchResult.APP_NOT_FOUND
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Navigation launch denied", error)
             LaunchResult.FAILED
-        } catch (_: RuntimeException) {
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Navigation launch failed", error)
             LaunchResult.FAILED
         }
     }

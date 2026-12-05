@@ -362,7 +362,7 @@ internal class HomeTelemetryCoordinator {
                     {
                         if (map != null && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                             owner.findViewById<android.view.View>(com.ruben.launcherruby.R.id.mapView)?.isShown == true &&
-                            !state.reverseActive) map.reanudar()
+                            !state.reverseActive) owner.mapPresentationController.resumePresentation()
                     },
                     { if (sensorsRequested) startSensors() },
                     { if (fusionRequested) startFusion() }

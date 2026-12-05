@@ -574,6 +574,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val freeformEnabled = isCardFreeformActive
         val preferredNav = profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV)
         card.setWazeFuelPanel(HomeFreeformController.isWazeFreeformActive(host, freeformEnabled, preferredNav))
+        host.periodicTasksControllerRef?.startDashboard(com.ruben.launcherruby.ui.home.HomePeriodicTasksController.Dashboard.CARD)
         card.setOnRecordingClick(if (freeformEnabled) {
             { host.dock.alternarRegistroCanBusDesdeHome() }
         } else null)
@@ -599,15 +600,15 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun clearFreeformTapExclusion() = freeformController.clearTapExclusion()
 
-    internal fun restoreCardFreeformMap(canAttempt: () -> Boolean = { true }, onAttempt: (Boolean) -> Unit = {}) {
-        freeformController.restoreOnPreDraw(
+    internal fun restoreCardFreeformMap(canRestoreAutomatically: (() -> Boolean)? = null) {
+        val host = activity ?: return
+        freeformController.requestRestore(
             host = host,
             card = cardDashboard,
             isFreeformActive = { isCardFreeformActive },
             isCurrentCard = { it === cardDashboard },
             preferredNavProvider = { profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV) },
-            canAttempt = canAttempt,
-            onAttempt = onAttempt
+            canRestoreAutomatically = canRestoreAutomatically
         )
     }
 
@@ -631,7 +632,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     internal fun buildAccentViews(): List<View> = buildList {
         classicDashboard?.let { c ->
             if (!c.isMinimal) add(c.binding.txtClockMap)
-            add(c.binding.imgWeatherIcon)
+            add(c.binding.classicWeatherCard.imgWeatherIcon)
         }
         views.navProgressBar?.let { add(it) }
         views.musicProgress?.let { add(it) }

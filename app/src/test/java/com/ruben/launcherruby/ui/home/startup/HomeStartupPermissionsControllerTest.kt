@@ -24,6 +24,24 @@ import org.robolectric.shadows.ShadowAlertDialog
 class HomeStartupPermissionsControllerTest {
 
     @Test
+    fun interruptedRequestCanBeShownAgainWithoutNotificationFollowUp() {
+        val activity = Robolectric.buildActivity(TestHostActivity::class.java).setup().get()
+        val prefs = activity.getSharedPreferences("startup_perms_interrupted", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val results = mutableListOf<StartupPermissionResult>()
+        val controller = HomeStartupPermissionsController(activity, prefs, results::add)
+        assertTrue(controller.requestIfNeeded())
+        (ShadowAlertDialog.getLatestDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(controller.onRequestPermissionsResult(1010, intArrayOf()))
+        assertFalse(prefs.getBoolean("startup_permissions_prompted_v1", false))
+        assertFalse(controller.canPromptNotificationListener())
+        assertEquals(listOf(StartupPermissionResult.SKIPPED), results)
+        assertTrue(controller.requestIfNeeded())
+        controller.dismissDialogs()
+    }
+
+    @Test
     fun allGrantedAllowsFollowUp() {
         val result = HomeStartupPermissionsController.fromGrantResults(intArrayOf(0, 0))
 

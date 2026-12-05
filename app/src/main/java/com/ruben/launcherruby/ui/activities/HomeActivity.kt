@@ -222,7 +222,7 @@ class HomeActivity : AppCompatActivity() {
             onDrivingStateChanged = mediaCoordinator::onDrivingStateChanged,
             stopMusicText = { mediaCoordinator.musicTextController.onStop() },
             onDrivingSpeedChanged = { telemetryCoordinator.thermalBudget.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh) },
-            onTelemetryPreferencesChanged = { telemetryCoordinator.setWatchdogEnabled(prefsCache.thermalWatchdogOn); telemetryCoordinator.applyRadarPreference() },
+            onTelemetryPreferencesChanged = { telemetryCoordinator.setWatchdogEnabled(prefsCache.thermalWatchdogOn) },
             updateStatusIcons = telemetryCoordinator::updateStatusIconsIfNeeded,
             bindDeferredMedia = {
                 mediaCoordinator.nativeRadioPresentationController.cacheDefaults()
@@ -619,8 +619,8 @@ class HomeActivity : AppCompatActivity() {
     internal fun solicitarPermisoSiNecesario() {
         if (dashboardCoordinator.musicManager.tienePermisoNotificaciones()) return
         if (prefs.getBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, false)) return
-        prefs.edit { putBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, true) }
         runCatching { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+            .onSuccess { prefs.edit { putBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, true) } }
     }
 
     internal fun createTelemetryThermalBudget(): HomeThermalBudgetController {
@@ -755,11 +755,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     internal fun restoreCardFreeformIfReady() {
-        dashboardCoordinator.freeformController.restoreIfReady(
-            host = this,
-            canRestoreReady = ::canRestoreCardFreeform,
-            scheduleRestore = dashboardCoordinator::restoreCardFreeformMap
-        )
+        dashboardCoordinator.restoreCardFreeformMap(::canRestoreCardFreeform)
     }
 
     private fun canRestoreCardFreeform(): Boolean =
