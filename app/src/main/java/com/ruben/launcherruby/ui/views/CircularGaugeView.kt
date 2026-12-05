@@ -72,8 +72,6 @@ class CircularGaugeView @JvmOverloads constructor(
     private var configuredAccentColor = Color.CYAN
     private var presentationAccentColor: Int? = null
     private var accentColorAlpha = 0
-    private var valueColor = Color.WHITE
-    private var lightSurface = false
 
     var isMetalGlowEnabled = true
         set(value) {
@@ -203,13 +201,6 @@ class CircularGaugeView @JvmOverloads constructor(
         private const val NEEDLE_SNAP_MIN      = 0.002f
         private const val NEEDLE_GLOW_OUTER_ALPHA = 38
         private const val NEEDLE_GLOW_MID_ALPHA = 102
-        private const val DARK_TRACK_COLOR = 0x19FFFFFF
-        private const val LIGHT_TRACK_COLOR = 0x26000000
-        private const val LIGHT_UNIT_COLOR = 0xFF58636E.toInt()
-        private const val LIGHT_NEEDLE_COLOR = 0xFF27313A.toInt()
-        private const val LIGHT_NEUTRAL_VALUE_COLOR = 0xFF404A55.toInt()
-        private const val NEUTRAL_CHANNEL_SPREAD = 8
-        private const val NEUTRAL_VALUE_MIN_CHANNEL = 160
     }
 
     // ── ANIMADORES ───────────────────────────────────────────────────────
@@ -372,9 +363,8 @@ class CircularGaugeView @JvmOverloads constructor(
      * estática), así que basta con invalidar; no hay que reconstruir nada.
      */
     fun setValueColor(color: Int) {
-        if (valueColor == color) return
-        valueColor = color
-        applyValueColor()
+        if (paintValue.color == color) return
+        paintValue.color = color
         frameScheduler.request()
     }
 
@@ -386,40 +376,12 @@ class CircularGaugeView @JvmOverloads constructor(
         frameScheduler.request()
     }
 
-    /** Keeps neutral gauge details legible on a light Minimal dashboard without recoloring alerts. */
-    fun setLightSurface(light: Boolean) {
-        if (lightSurface == light) return
-        lightSurface = light
-        paintTrack.color = if (light) LIGHT_TRACK_COLOR else DARK_TRACK_COLOR
-        paintUnit.color = if (light) LIGHT_UNIT_COLOR else Color.GRAY
-        paintNeedleHub.color = if (light) LIGHT_NEEDLE_COLOR else Color.WHITE
-        applyValueColor()
-        rebuildNeedleFillColor()
-        frameScheduler.request()
-    }
-
     fun setData(value: Float, min: Float, max: Float, label: String, unit: String, color: Int) {
         if (this.minValue != min || this.maxValue != max ||
             this.label != label || this.unit != unit || configuredAccentColor != color) {
             configure(min, max, label, unit, color)
         }
         updateValue(value)
-    }
-
-    private fun applyValueColor() {
-        paintValue.color = if (lightSurface && isNeutralValueColor(valueColor)) {
-            LIGHT_NEUTRAL_VALUE_COLOR
-        } else {
-            valueColor
-        }
-    }
-
-    private fun isNeutralValueColor(color: Int): Boolean {
-        val red = color ushr 16 and 0xFF
-        val green = color ushr 8 and 0xFF
-        val blue = color and 0xFF
-        return maxOf(red, green, blue) - minOf(red, green, blue) <= NEUTRAL_CHANNEL_SPREAD &&
-            red >= NEUTRAL_VALUE_MIN_CHANNEL
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -524,13 +486,6 @@ class CircularGaugeView @JvmOverloads constructor(
             setLocalMatrix(shaderMatrix)
         }
         paintFillShader.shader = sweepGradient
-
-        paintNeedleFill.shader = null
-        rebuildNeedleFillColor()
-    }
-
-    private fun rebuildNeedleFillColor() {
-        paintNeedleFill.color = if (lightSurface) LIGHT_NEEDLE_COLOR else Color.WHITE
     }
 
     // ─────────────────────────────────────────────────────────────────────

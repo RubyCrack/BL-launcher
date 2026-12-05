@@ -27,6 +27,22 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28], application = Application::class, qualifiers = "w1024dp-h600dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeMusicPanelRenderingTest {
+    @Test fun classicPanoramicRadioReservesRoomForTheWave() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val root = LayoutInflater.from(context).inflate(R.layout.activity_home, null)
+        val wave = root.findViewById<View>(R.id.radioWaveView)
+        val panel = wave.parent as ClassicMusicPanelLayout
+        panel.findViewById<View>(R.id.btnPlayPause).visibility = View.GONE
+        wave.visibility = View.VISIBLE
+        panel.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
+        panel.layout(0, 0, 640, 160)
+
+        assertTrue("Radio wave height: ${wave.height}", wave.height >= 16)
+        assertTrue(wave.top >= panel.findViewById<View>(R.id.cardAlbum).bottom)
+        assertTrue(wave.bottom <= panel.findViewById<View>(R.id.controlsLayout).top)
+    }
+
     @Test fun renderRealMusicLayoutsWithLongMetadataAndEveryAvailableProgressStyle() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
         val source = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).apply {

@@ -47,6 +47,7 @@ class HomeClassicDashboardController(
     override val dashboardType: String get() = "classic"
     override val frameSection: String get() = FrameSectionPolicy.SECTION_CLASSIC
     override val root: View get() = binding.root
+    private val weather = binding.classicWeatherCard
     private val speedSource = HomeSpeedSourceCoordinator()
     private val minimalLayout by lazy { ClassicMinimalLayout(binding) }
     private var minimal = false
@@ -267,7 +268,7 @@ class HomeClassicDashboardController(
             views.btnProfileTouchTarget = btnProfile
         }
 
-        binding.classicWeatherCard.setOnClickListener { onWeatherRefresh() }
+        weather.root.setOnClickListener { onWeatherRefresh() }
         binding.rowBluetooth.setOnClickListener {
             navigator.open(ClassicSettingsDestination.BLUETOOTH)
         }
@@ -338,7 +339,7 @@ class HomeClassicDashboardController(
         val value = setpoint?.limit?.name
             ?: setpoint?.celsius?.takeIf(Float::isFinite)
                 ?.let { context.getString(R.string.classic_hvac_celsius, hvacNumberFormat.format(it)) }
-        binding.txtClassicHvac.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
+        weather.txtClassicHvac.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
     }
 
     private fun renderObdStatus() {
@@ -415,16 +416,16 @@ class HomeClassicDashboardController(
     }
 
     override fun renderWeather(state: WeatherUiState) {
-        binding.txtWeatherTemperature.setTextIfChanged(state.tempStr)
-        binding.imgWeatherIcon.imageTintList = null
-        binding.imgWeatherIcon.setImageResource(state.iconRes)
-        binding.txtWeatherDescription.setTextIfChanged(state.weatherDesc)
-        binding.txtWeatherCity.setTextIfChanged(state.cityName)
-        binding.txtWeatherSource.setTextIfChanged(state.sourceLabel)
+        weather.txtWeatherTemperature.setTextIfChanged(state.tempStr)
+        weather.imgWeatherIcon.imageTintList = null
+        weather.imgWeatherIcon.setImageResource(state.iconRes)
+        weather.txtWeatherDescription.setTextIfChanged(state.weatherDesc)
+        weather.txtWeatherCity.setTextIfChanged(state.cityName)
+        weather.txtWeatherSource.setTextIfChanged(state.sourceLabel)
         lastWeatherSourceColor = state.sourceColor
         renderWeatherSourceTextColor()
-        binding.txtWeatherTemperature.setAlphaIfChanged(state.staleAlpha)
-        binding.imgWeatherIcon.setAlphaIfChanged(state.staleAlpha)
+        weather.txtWeatherTemperature.setAlphaIfChanged(state.staleAlpha)
+        weather.imgWeatherIcon.setAlphaIfChanged(state.staleAlpha)
     }
 
     private fun renderWeatherSourceTextColor() {
@@ -433,7 +434,7 @@ class HomeClassicDashboardController(
         } else {
             MusicPanelContrastPolicy.safeForeground(lastWeatherSourceColor)
         }
-        binding.txtWeatherSource.setTextColorIfChanged(textColor)
+        weather.txtWeatherSource.setTextColorIfChanged(textColor)
     }
 
     fun onGnssSignal(snapshot: GnssSignalSnapshot) {
@@ -464,7 +465,7 @@ class HomeClassicDashboardController(
         binding.btnPlayPause.imageTintList = musicTint
         binding.classicVolumeCard.btnVolumeDown.imageTintList = tint
         binding.classicVolumeCard.btnVolumeUp.imageTintList = tint
-        binding.txtWeatherCity.setTextColor(accent)
+        weather.txtWeatherCity.setTextColor(accent)
         binding.txtPhoneStatus.setTextColor(accent)
         lastThemeColors = colors
     }
@@ -515,7 +516,7 @@ class HomeClassicDashboardController(
         stopFapUpdates()
         onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
-        binding.classicWeatherCard.setOnClickListener(null)
+        weather.root.setOnClickListener(null)
         binding.rowBluetooth.setOnClickListener(null)
         binding.rowWifi.setOnClickListener(null)
         binding.rowGps.setOnClickListener(null)

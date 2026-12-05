@@ -87,6 +87,7 @@ private class AndroidHomeNativeRadioPresentationViewPort(
 
     private fun resizeRadioWave(active: Boolean, isCard: Boolean) {
         val wave = views.radioWaveView ?: return
+        if (wave.parent is ClassicMusicPanelLayout) return
         val params = wave.layoutParams ?: return
         val targetHeight = if (active) {
             val heightDp = if (isCard) FM_WAVE_CARD_HEIGHT_DP else FM_WAVE_HEIGHT_DP

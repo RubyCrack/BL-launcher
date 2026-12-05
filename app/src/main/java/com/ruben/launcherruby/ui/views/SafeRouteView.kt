@@ -332,8 +332,8 @@ class SafeRouteView @JvmOverloads constructor(
         val dim = if (light) COLOR_SUB_DIM_LIGHT else COLOR_SUB_DIM
         paintTitle.color = secondary
         paintSubDim.color = dim
-        paintRangeText.color = dim
         paintRangeStroke.color = dim
+        updateRangeText()
         updateRadarColors()
         invalidate()
     }

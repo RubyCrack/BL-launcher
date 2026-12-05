@@ -78,7 +78,7 @@ class ClassicLayoutPresentationTest {
                             for (quality in listOf("standard", "enhanced")) {
                                 f.render(w, h, theme, quality, large = true)
                                 val b = f.binding
-                                val cards = listOf(b.classicConnectivityCard, b.classicWeatherCard, b.classicSafeRouteCard)
+                                val cards = listOf(b.classicConnectivityCard, b.classicWeatherCard.root, b.classicSafeRouteCard)
                                     .map { bounds(b.root, it) }
                                 assertTrue(cards[0].right < cards[1].left && cards[1].right < cards[2].left)
                                 assertTrue(cards.all { it.top == cards[0].top && it.bottom == cards[0].bottom })
@@ -89,20 +89,20 @@ class ClassicLayoutPresentationTest {
                                 for (row in listOf(b.rowBluetooth, b.rowWifi, b.rowGps)) {
                                     assertTrue("Connectivity touch height: ${row.height}", row.height >= 48 * f.context.resources.displayMetrics.density)
                                 }
-                                for (view in listOf(b.imgWeatherIcon, b.txtWeatherTemperature, b.txtWeatherCity, b.txtWeatherSource, b.txtWeatherDescription)) {
+                                for (view in listOf(b.classicWeatherCard.imgWeatherIcon, b.classicWeatherCard.txtWeatherTemperature, b.classicWeatherCard.txtWeatherCity, b.classicWeatherCard.txtWeatherSource, b.classicWeatherCard.txtWeatherDescription)) {
                                     assertTrue("Weather child outside card: ${view.id}", cards[1].contains(bounds(b.root, view)))
                                 }
-                                assertTrue(b.txtWeatherTemperature.textSize / f.context.resources.displayMetrics.scaledDensity >= 34f)
-                                val hero = b.imgWeatherIcon.parent as View
+                                assertTrue(b.classicWeatherCard.txtWeatherTemperature.textSize / f.context.resources.displayMetrics.scaledDensity >= 34f)
+                                val hero = b.classicWeatherCard.imgWeatherIcon.parent as View
                                 assertTrue(abs(bounds(b.root, hero).centerX() - cards[1].centerX()) <= 2)
-                                assertEquals((58 * f.context.resources.displayMetrics.density).toInt(), b.imgWeatherIcon.width)
-                                val icon = bounds(b.root, b.imgWeatherIcon)
-                                val temperature = bounds(b.root, b.txtWeatherTemperature)
+                                assertEquals((58 * f.context.resources.displayMetrics.density).toInt(), b.classicWeatherCard.imgWeatherIcon.width)
+                                val icon = bounds(b.root, b.classicWeatherCard.imgWeatherIcon)
+                                val temperature = bounds(b.root, b.classicWeatherCard.txtWeatherTemperature)
                                 assertEquals((8 * f.context.resources.displayMetrics.density).toInt(), temperature.left - icon.right)
                                 assertTrue(abs(icon.centerY() - temperature.centerY()) <= 1)
-                                assertTrue(bounds(b.root, b.txtWeatherCity).top >= bounds(b.root, b.txtWeatherTemperature).bottom)
-                                assertTrue(bounds(b.root, b.txtWeatherSource).top >= bounds(b.root, b.txtWeatherCity).bottom)
-                                for (text in listOf(b.txtClockMap, b.txtWeatherTemperature, b.txtWeatherCity, b.txtWeatherSource, b.txtWeatherDescription)) {
+                                assertTrue(bounds(b.root, b.classicWeatherCard.txtWeatherCity).top >= bounds(b.root, b.classicWeatherCard.txtWeatherTemperature).bottom)
+                                assertTrue(bounds(b.root, b.classicWeatherCard.txtWeatherSource).top >= bounds(b.root, b.classicWeatherCard.txtWeatherCity).bottom)
+                                for (text in listOf(b.txtClockMap, b.classicWeatherCard.txtWeatherTemperature, b.classicWeatherCard.txtWeatherCity, b.classicWeatherCard.txtWeatherSource, b.classicWeatherCard.txtWeatherDescription)) {
                                     assertTrue("Text clipped vertically: ${text.id}, ${text.layout.height}/${text.height}, $theme/$quality/$font", text.layout.height <= text.height - text.paddingTop - text.paddingBottom)
                                 }
                             }
@@ -118,15 +118,15 @@ class ClassicLayoutPresentationTest {
             val f = Fixture(1f)
             try {
                 f.render(1024, 600, "Dark", "standard")
-                assertTrue(f.binding.classicWeatherCard.performClick())
+                assertTrue(f.binding.classicWeatherCard.root.performClick())
                 f.binding.classicConnectivityCard.performClick()
                 assertEquals(1, f.refreshes)
                 f.controller.renderWeather(WeatherUiState(tempStr = "59°", cityName = "Madrid",
                     sourceLabel = "CAN", sourceColor = Color.CYAN, staleAlpha = 0.62f))
-                assertEquals("59°", f.binding.txtWeatherTemperature.text.toString())
-                assertEquals("CAN", f.binding.txtWeatherSource.text.toString())
-                assertEquals(Color.CYAN, f.binding.txtWeatherSource.currentTextColor)
-                assertEquals(0.62f, f.binding.txtWeatherTemperature.alpha, 0f)
+                assertEquals("59°", f.binding.classicWeatherCard.txtWeatherTemperature.text.toString())
+                assertEquals("CAN", f.binding.classicWeatherCard.txtWeatherSource.text.toString())
+                assertEquals(Color.CYAN, f.binding.classicWeatherCard.txtWeatherSource.currentTextColor)
+                assertEquals(0.62f, f.binding.classicWeatherCard.txtWeatherTemperature.alpha, 0f)
             } finally { f.cleanup() }
         }
     }

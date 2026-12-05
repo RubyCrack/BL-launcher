@@ -138,14 +138,14 @@ class HomeDashboardPresentationTest {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { writes++ }
                 override fun afterTextChanged(s: Editable?) {}
             }
-            listOf(binding.txtWeatherTemperature, binding.txtWeatherDescription, binding.txtWeatherCity, binding.txtWeatherSource)
+            listOf(binding.classicWeatherCard.txtWeatherTemperature, binding.classicWeatherCard.txtWeatherDescription, binding.classicWeatherCard.txtWeatherCity, binding.classicWeatherCard.txtWeatherSource)
                 .forEach { it.addTextChangedListener(watcher) }
             repeat(20) { presentation.renderWeather(weather) }
             assertEquals(0, writes)
             presentation.renderWeather(weather.copy(sourceLabel = "CAN", sourceColor = Color.CYAN, staleAlpha = 0.62f))
             assertEquals(1, writes)
-            assertEquals(Color.CYAN, binding.txtWeatherSource.currentTextColor)
-            assertEquals(0.62f, binding.txtWeatherTemperature.alpha, 0f)
+            assertEquals(Color.CYAN, binding.classicWeatherCard.txtWeatherSource.currentTextColor)
+            assertEquals(0.62f, binding.classicWeatherCard.txtWeatherTemperature.alpha, 0f)
             val motion = ClassicSpeedometerView::class.java.getDeclaredField("motionActive").apply { isAccessible = true }
             presentation.start()
             assertTrue(motion.getBoolean(binding.classicSpeedometer))

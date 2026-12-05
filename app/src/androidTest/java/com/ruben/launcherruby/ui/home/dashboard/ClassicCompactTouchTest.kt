@@ -40,7 +40,7 @@ class ClassicCompactTouchTest {
             val speed = bounds(root, f.binding.classicSpeedCard)
             val volumeBounds = bounds(root, volume)
             assertTrue("Volume overlaps the dial: ${f.case}", speed.bottom <= volumeBounds.top)
-            for (footer in listOf(f.binding.classicConnectivityCard, f.binding.classicWeatherCard, f.binding.classicSafeRouteCard)) {
+            for (footer in listOf(f.binding.classicConnectivityCard, f.binding.classicWeatherCard.root, f.binding.classicSafeRouteCard)) {
                 assertTrue("Volume overlaps a lower card: ${f.case}", volumeBounds.bottom <= bounds(root, footer).top)
             }
             val critical = listOf(R.id.btnNav, R.id.btnSettings, R.id.btnVolumeDown, R.id.btnVolumeUp, R.id.classicVolumeSeek)

@@ -9,7 +9,8 @@ import java.io.File
 
 class HomeClassicLayoutContractTest {
     private val layout = File("src/main/res/layout/activity_home.xml").readText() +
-        File("src/main/res/layout/layout_classic_volume_card.xml").readText()
+        File("src/main/res/layout/layout_classic_volume_card.xml").readText() +
+        File("src/main/res/layout/layout_classic_weather_card.xml").readText()
     private val dock = File("src/main/res/layout/layout_classic_vertical_dock.xml")
 
     @Test

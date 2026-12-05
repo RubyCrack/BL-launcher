@@ -78,14 +78,14 @@ class HomeClassicMinimalTest {
                 controller.setMinimal(true)
                 HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.RED,
                     allowEntryFeedback = false, primaryColor = Color.BLACK)
-                binding.txtWeatherCity.text = "Madrid"
-                binding.txtWeatherSource.text = "Vehículo"
-                binding.txtWeatherDescription.text = "Despejado"
+                binding.classicWeatherCard.txtWeatherCity.text = "Madrid"
+                binding.classicWeatherCard.txtWeatherSource.text = "Vehículo"
+                binding.classicWeatherCard.txtWeatherDescription.text = "Despejado"
                 binding.txtMinimalSpeed.text = "120"
                 layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
                 val speed = binding.classicSpeedCard
                 val music = binding.classicMusicCard
-                val weather = binding.classicWeatherCard
+                val weather = binding.classicWeatherCard.root
                 val route = binding.classicSafeRouteCard
                 val connectivity = binding.classicConnectivityCard
                 val volume = binding.classicVolumeCard.root
@@ -101,9 +101,9 @@ class HomeClassicMinimalTest {
                     assertTrue("connectivity row height ${row.height} < $minTouch", row.height >= minTouch)
                 }
                 assertContained(music, binding.btnPlayPause)
-                assertContained(weather, binding.txtWeatherDescription)
-                assertContained(weather, binding.txtClassicHvac)
-                assertTrue(binding.classicWeatherOutside.right <= binding.classicWeatherHvac.left)
+                assertContained(weather, binding.classicWeatherCard.txtWeatherDescription)
+                assertContained(weather, binding.classicWeatherCard.txtClassicHvac)
+                assertTrue(binding.classicWeatherCard.classicWeatherOutside.right <= binding.classicWeatherCard.classicWeatherHvac.left)
                 assertContained(speed, binding.txtMinimalSpeed)
                 assertContained(speed, binding.txtMinimalUnit)
                 assertContained(volume, binding.classicVolumeCard.classicVolumeSeek)
@@ -118,7 +118,7 @@ class HomeClassicMinimalTest {
                 HomeGraphicsQualityStyler.apply(binding.root, "classic", "standard", Color.RED,
                     allowEntryFeedback = false, primaryColor = Color.BLACK)
                 layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
-                assertEquals(View.GONE, binding.classicWeatherHvac.visibility)
+                assertEquals(View.GONE, binding.classicWeatherCard.classicWeatherHvac.visibility)
                 assertEquals(View.GONE, binding.classicQuickStatus.visibility)
                 assertEquals(normalMusic, listOf(binding.classicMusicCard.left, binding.classicMusicCard.top,
                     binding.classicMusicCard.right, binding.classicMusicCard.bottom))
@@ -182,17 +182,17 @@ class HomeClassicMinimalTest {
         val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
         try {
             controller.renderTelemetry(TelemetryUiState(driverHvacSetpoint = HvacSetpoint(celsius = 21f)), 0)
-            assertEquals(View.GONE, binding.classicWeatherHvac.visibility)
+            assertEquals(View.GONE, binding.classicWeatherCard.classicWeatherHvac.visibility)
             controller.setMinimal(true)
-            assertEquals("21 °C", binding.txtClassicHvac.text.toString())
+            assertEquals("21 °C", binding.classicWeatherCard.txtClassicHvac.text.toString())
             controller.renderTelemetry(
                 TelemetryUiState(coolantTemp = 89, driverHvacSetpoint = HvacSetpoint(limit = HvacSetpoint.Limit.LO)),
                 0
             )
-            assertEquals("LO", binding.txtClassicHvac.text.toString())
+            assertEquals("LO", binding.classicWeatherCard.txtClassicHvac.text.toString())
             assertEquals("89 °C", binding.txtClassicCoolant.text.toString())
             controller.pause()
-            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.txtClassicHvac.text.toString())
+            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.classicWeatherCard.txtClassicHvac.text.toString())
             assertEquals(context.getString(R.string.classic_obd_unavailable), binding.txtClassicObdStatus.text.toString())
             assertEquals(context.getString(R.string.classic_reading_unavailable), binding.txtClassicCoolant.text.toString())
             controller.renderTelemetry(
@@ -200,7 +200,7 @@ class HomeClassicMinimalTest {
                 0
             )
             assertTrue(binding.txtClassicBattery.text.contains("12"))
-            assertEquals("21 °C", binding.txtClassicHvac.text.toString())
+            assertEquals("21 °C", binding.classicWeatherCard.txtClassicHvac.text.toString())
             assertEquals("89 °C", binding.txtClassicCoolant.text.toString())
         } finally {
             controller.destroy()
@@ -266,9 +266,9 @@ class HomeClassicMinimalTest {
                 allowEntryFeedback = false, primaryColor = Color.WHITE)
             controller.renderWeather(WeatherUiState(sourceLabel = "Tiempo", sourceColor = 0x66FFFFFF))
             val weatherBg = ColorUtils.compositeColors(
-                binding.classicWeatherCard.cardBackgroundColor.defaultColor, Color.WHITE)
+                binding.classicWeatherCard.root.cardBackgroundColor.defaultColor, Color.WHITE)
             val pillBg = ColorUtils.compositeColors(0x14000000, weatherBg)
-            assertTrue(ColorUtils.calculateContrast(binding.txtWeatherSource.currentTextColor, pillBg) >= 4.5)
+            assertTrue(ColorUtils.calculateContrast(binding.classicWeatherCard.txtWeatherSource.currentTextColor, pillBg) >= 4.5)
 
             val slider = VerticalVolumeSliderView(context)
             slider.layout(0, 0, 60, 200)

@@ -1,23 +1,48 @@
 package com.ruben.launcherruby.ui.home.theme
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import com.google.android.material.card.MaterialCardView
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.theme.ThemeManager
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class HomeMatteSurfaceTest {
     private data class Dashboard(val name: String, val layout: Int, val card: Int, val overlay: Int)
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun performanceMinimalKeepsTheNeedleVisibleOverTheDarkBackgroundWithLightTheme() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val root = LayoutInflater.from(context).inflate(R.layout.activity_home_performance, null)
+        val colors = ThemeManager.getThemeColors("Light")
+        HomeGraphicsQualityStyler.apply(root, "performance", "minimal", colors.accent,
+            allowEntryFeedback = false, primaryColor = colors.primary, secondaryColor = colors.secondary)
+        val gauge = root.findViewById<View>(R.id.gaugeLoad)
+        val size = View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY)
+        gauge.measure(size, size)
+        gauge.layout(0, 0, 160, 160)
+
+        val bitmap = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+        try {
+            gauge.draw(Canvas(bitmap))
+            assertEquals(Color.WHITE, bitmap.getPixel(80, 80))
+        } finally {
+            bitmap.recycle()
+        }
+    }
 
     @Test fun enhancedSurfacesKeepFineNeutralBordersAndNoGlassAfterStyleSwitches() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)

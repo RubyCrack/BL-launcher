@@ -3,31 +3,30 @@ package com.ruben.launcherruby.ui.home.dashboard
 import android.view.View
 import android.widget.LinearLayout
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.ConstraintSet
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 
 /** Owns only the layout changes made when entering Minimal; view state stays with its controllers. */
 internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
     private val surface = binding.classicMainSurface
-    private val ids = listOf(
-        R.id.classicVerticalSplit, R.id.classicBottomConnectionsSplit, R.id.classicBottomWeatherSplit, R.id.classicTopBottom,
-        R.id.classicVolumeBottom, R.id.classicSpeedCard, R.id.classicMusicCard,
-        R.id.classicVolumeCard, R.id.classicWeatherCard, R.id.classicSafeRouteCard,
-        R.id.classicConnectivityCard
-    )
-    private val original = ids.associateWith { id ->
-        ConstraintLayout.LayoutParams(surface.findViewById<View>(id).layoutParams as ConstraintLayout.LayoutParams)
+    private val minimal = ConstraintSet().apply { load(surface.context, R.xml.classic_minimal_constraints) }
+    private val noObd by lazy {
+        ConstraintSet().apply { load(surface.context, R.xml.classic_minimal_no_obd_constraints) }
     }
-    private val vehicleSplit = ConstraintLayout.LayoutParams(binding.classicVehicleSplit.layoutParams as ConstraintLayout.LayoutParams)
-    private val fapSplit = ConstraintLayout.LayoutParams(binding.classicFapSplit.layoutParams as ConstraintLayout.LayoutParams)
-    private val vehicleReadings = ConstraintLayout.LayoutParams(binding.classicVehicleReadings.layoutParams as ConstraintLayout.LayoutParams)
+    private val noObdIds by lazy { noObd.knownIds.toSet() }
+    private val original = minimal.knownIds.filter { it > 0 }.associate { id ->
+        val view = surface.findViewById<View>(id)
+        view to ConstraintLayout.LayoutParams(view.layoutParams as ConstraintLayout.LayoutParams)
+    }
     private val connectivityContent = binding.classicVehicleSplit.parent as View
     private val connectivityPaddingTop = connectivityContent.paddingTop
     private val connectivityPaddingBottom = connectivityContent.paddingBottom
-    private val weatherRow = binding.imgWeatherIcon.parent as View
+    private val weather = binding.classicWeatherCard
+    private val weatherRow = weather.imgWeatherIcon.parent as View
     private val weatherRowHeight = weatherRow.layoutParams.height
-    private val weatherIconWidth = binding.imgWeatherIcon.layoutParams.width
-    private val weatherIconHeight = binding.imgWeatherIcon.layoutParams.height
+    private val weatherIconWidth = weather.imgWeatherIcon.layoutParams.width
+    private val weatherIconHeight = weather.imgWeatherIcon.layoutParams.height
     private val volume = binding.classicVolumeCard
     private val volumeContent = volume.classicVolumeContent
     private val volumeChildren = (0 until volumeContent.childCount).map { volumeContent.getChildAt(it) }
@@ -51,14 +50,16 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
     private var verticalVolume = false
 
     fun apply(enabled: Boolean, showObd: Boolean = true, speedVisible: Boolean = true) {
+        for ((view, normalParams) in original) {
+            val params = ConstraintLayout.LayoutParams(normalParams)
+            if (enabled) {
+                val constraints = if (!showObd && view.id in noObdIds) noObd else minimal
+                constraints.applyToLayoutParams(view.id, params)
+            }
+            view.layoutParams = params
+        }
         if (!enabled) {
             setVerticalVolume(false)
-            original.forEach { (id, params) ->
-                surface.findViewById<View>(id).layoutParams = ConstraintLayout.LayoutParams(params)
-            }
-            binding.classicVehicleSplit.layoutParams = ConstraintLayout.LayoutParams(vehicleSplit)
-            binding.classicFapSplit.layoutParams = ConstraintLayout.LayoutParams(fapSplit)
-            binding.classicVehicleReadings.layoutParams = ConstraintLayout.LayoutParams(vehicleReadings)
             binding.classicFapReading.visibility = View.GONE
             binding.classicQuickStatus.visibility = View.GONE
             binding.classicQuickStatusDivider.visibility = View.GONE
@@ -75,79 +76,8 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
             }
             return
         }
-        fun change(id: Int, block: ConstraintLayout.LayoutParams.() -> Unit) {
-            val view = surface.findViewById<View>(id)
-            val params = ConstraintLayout.LayoutParams(view.layoutParams as ConstraintLayout.LayoutParams)
-            params.block()
-            view.layoutParams = params
-        }
-        fun ConstraintLayout.LayoutParams.place(start: Int, end: Int, top: Int, bottom: Int) {
-            startToStart = start; startToEnd = UNSET
-            endToEnd = end; endToStart = UNSET
-            topToTop = top; topToBottom = UNSET
-            bottomToBottom = bottom; bottomToTop = UNSET
-            setMargins(0, 0, 0, 0)
-            marginStart = 0; marginEnd = 0
-        }
-        val halfGap = dp(6)
-        val headerGap = dp(8)
-        change(R.id.classicVerticalSplit) { guidePercent = .36f }
-        change(R.id.classicBottomWeatherSplit) { guidePercent = if (showObd) .68f else .89f }
-        change(R.id.classicBottomConnectionsSplit) { orientation = ConstraintLayout.LayoutParams.HORIZONTAL; guidePercent = .40f }
-        change(R.id.classicTopBottom) { guidePercent = .31f }
-        change(R.id.classicVolumeBottom) { guidePercent = .70f }
-        val parent = ConstraintLayout.LayoutParams.PARENT_ID
-        val rightEdge = if (showObd) parent else R.id.classicBottomWeatherSplit
-        change(R.id.classicSpeedCard) {
-            place(parent, R.id.classicVerticalSplit, parent, R.id.classicBottomConnectionsSplit)
-            topToTop = UNSET; topToBottom = R.id.txtClockMap
-            topMargin = headerGap; rightMargin = halfGap; marginEnd = halfGap; bottomMargin = halfGap
-        }
-        change(R.id.classicWeatherCard) {
-            place(parent, R.id.classicVerticalSplit, R.id.classicBottomConnectionsSplit, R.id.classicVolumeBottom)
-            topMargin = halfGap; rightMargin = halfGap; marginEnd = halfGap; bottomMargin = halfGap
-        }
-        change(R.id.classicSafeRouteCard) {
-            place(R.id.classicVerticalSplit, rightEdge, parent, R.id.classicTopBottom)
-            topToTop = UNSET; topToBottom = R.id.txtClockMap
-            topMargin = headerGap; leftMargin = halfGap; marginStart = halfGap; bottomMargin = halfGap
-            if (!showObd) { rightMargin = halfGap; marginEnd = halfGap }
-        }
-        change(R.id.classicConnectivityCard) {
-            place(R.id.classicVerticalSplit, rightEdge, R.id.classicTopBottom, R.id.classicVolumeBottom)
-            topMargin = halfGap; leftMargin = halfGap; marginStart = halfGap; bottomMargin = halfGap
-            if (!showObd) { rightMargin = halfGap; marginEnd = halfGap }
-        }
-        if (showObd) {
-            change(R.id.classicMusicCard) {
-                place(parent, R.id.classicBottomWeatherSplit, R.id.classicVolumeBottom, parent)
-                topMargin = halfGap; rightMargin = halfGap; marginEnd = halfGap
-            }
-            change(R.id.classicVolumeCard) {
-                place(R.id.classicBottomWeatherSplit, parent, R.id.classicVolumeBottom, parent)
-                topMargin = halfGap; leftMargin = halfGap; marginStart = halfGap
-            }
-            binding.classicVehicleSplit.layoutParams = ConstraintLayout.LayoutParams(vehicleSplit).apply { guidePercent = .25f }
-            binding.classicFapSplit.layoutParams = ConstraintLayout.LayoutParams(fapSplit).apply { guidePercent = .52f }
-            binding.classicVehicleReadings.layoutParams = ConstraintLayout.LayoutParams(vehicleReadings).apply {
-                endToEnd = UNSET; endToStart = R.id.classicFapSplit
-            }
-            volumeContent.setPaddingRelative(dp(6), volumePaddingTop, dp(6), volumePaddingBottom)
-        } else {
-            change(R.id.classicMusicCard) {
-                place(parent, parent, R.id.classicVolumeBottom, parent)
-                topMargin = halfGap
-            }
-            change(R.id.classicVolumeCard) {
-                place(R.id.classicBottomWeatherSplit, parent, parent, R.id.classicVolumeBottom)
-                topToTop = UNSET; topToBottom = R.id.txtClockMap
-                topMargin = headerGap; leftMargin = halfGap; marginStart = halfGap; bottomMargin = halfGap
-            }
-            binding.classicVehicleSplit.layoutParams = ConstraintLayout.LayoutParams(vehicleSplit).apply { guidePercent = .44f }
-            binding.classicFapSplit.layoutParams = ConstraintLayout.LayoutParams(fapSplit)
-            binding.classicVehicleReadings.layoutParams = ConstraintLayout.LayoutParams(vehicleReadings)
-            volumeContent.setPaddingRelative(dp(6), dp(8), dp(6), dp(8))
-        }
+        volumeContent.setPaddingRelative(dp(6), if (showObd) volumePaddingTop else dp(8),
+            dp(6), if (showObd) volumePaddingBottom else dp(8))
         binding.classicFapReading.visibility = if (showObd) View.VISIBLE else View.GONE
         binding.classicQuickStatus.visibility = if (showObd) View.VISIBLE else View.GONE
         binding.classicQuickStatusDivider.visibility = if (showObd) View.VISIBLE else View.GONE
@@ -210,14 +140,14 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
     }
 
     private fun applyWeatherLayout(enabled: Boolean) {
-        binding.classicWeatherContent.orientation = if (enabled) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        binding.classicWeatherOutside.layoutParams = (binding.classicWeatherOutside.layoutParams as LinearLayout.LayoutParams).apply {
+        weather.classicWeatherContent.orientation = if (enabled) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        weather.classicWeatherOutside.layoutParams = (weather.classicWeatherOutside.layoutParams as LinearLayout.LayoutParams).apply {
             width = if (enabled) 0 else LinearLayout.LayoutParams.MATCH_PARENT
             weight = if (enabled) 1f else 0f
         }
-        binding.classicWeatherHvac.visibility = if (enabled) View.VISIBLE else View.GONE
+        weather.classicWeatherHvac.visibility = if (enabled) View.VISIBLE else View.GONE
         weatherRow.layoutParams = weatherRow.layoutParams.apply { height = if (enabled) dp(46) else weatherRowHeight }
-        binding.imgWeatherIcon.layoutParams = binding.imgWeatherIcon.layoutParams.apply {
+        weather.imgWeatherIcon.layoutParams = weather.imgWeatherIcon.layoutParams.apply {
             width = if (enabled) dp(36) else weatherIconWidth
             height = if (enabled) dp(36) else weatherIconHeight
         }
@@ -225,7 +155,4 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
 
     private fun dp(value: Int) = (value * surface.resources.displayMetrics.density + .5f).toInt()
 
-    private companion object {
-        const val UNSET = ConstraintLayout.LayoutParams.UNSET
-    }
 }

@@ -73,34 +73,33 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         resize(previous,if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
         resize(following,if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
         modes.forEach { resize(it,if(ringActive && panoramic) 52 else if(panoramic || roomy) 56 else 52) }
-        // Keep 16dp of visible wave after its two 6dp margins; size album early to compute available width.
-        val size=if(panoramic) {
+        val controlParams=controls.layoutParams as LayoutParams
+        val defaultTopSpace=(contentHeight-controlParams.height-dp(8)).coerceAtLeast(1)
+        val compact=defaultTopSpace<dp(90)
+        val targetBottomMargin=dp(if((ringActive && panoramic) || compact) 4 else 8)
+        val topSpace=(contentHeight-controlParams.height-targetBottomMargin).coerceAtLeast(1)
+        // The wave needs 16dp below the album plus its two 6dp margins.
+        val waveVisible=wave.visibility==VISIBLE
+        val fullHeightAlbum=panoramic && !waveVisible
+        val albumSize=if(fullHeightAlbum) {
             minOf(contentHeight, dp(164)).coerceAtLeast(1)
         } else {
-            minOf(dp(if(roomy) 124 else 112),(measuredHeight-paddingTop-paddingBottom-dp(72)-if(wave.visibility==VISIBLE) dp(28) else 0).coerceAtLeast(1))
+            minOf(dp(if(roomy) 124 else 112),(topSpace-if(waveVisible) dp(28) else 0).coerceAtLeast(1))
         }
-        val availableRight=contentWidth-size-dp(12)
+        val availableRight=contentWidth-albumSize-dp(12)
         val ringTimesFlanking=panoramic && ringActive && availableRight>=dp(420)
-        val controlParams=controls.layoutParams as LayoutParams
         val targetMaxWidth=dp(if(ringTimesFlanking) 256 else if(ringActive && panoramic) 320 else 260)
         val targetControlMargin=dp(if(ringTimesFlanking) 48 else 6)
         if(controlParams.matchConstraintMaxWidth!=targetMaxWidth ||
-            controlParams.marginStart!=targetControlMargin || controlParams.marginEnd!=targetControlMargin) {
+            controlParams.marginStart!=targetControlMargin || controlParams.marginEnd!=targetControlMargin ||
+            controlParams.bottomMargin!=targetBottomMargin) {
             controlParams.matchConstraintMaxWidth=targetMaxWidth
             controlParams.marginStart=targetControlMargin
             controlParams.marginEnd=targetControlMargin
-            controls.layoutParams=controlParams
-            changed=true
-        }
-        val defaultTopSpace=(measuredHeight-paddingTop-paddingBottom-controlParams.height-dp(8)).coerceAtLeast(1)
-        val compact=defaultTopSpace<dp(90)
-        val targetBottomMargin=dp(if(ringActive && panoramic) 4 else if(compact) 4 else 8)
-        if(controlParams.bottomMargin!=targetBottomMargin) {
             controlParams.bottomMargin=targetBottomMargin
             controls.layoutParams=controlParams
             changed=true
         }
-        val topSpace=(measuredHeight-paddingTop-paddingBottom-controlParams.height-targetBottomMargin).coerceAtLeast(1)
         val timeSize=(if(panoramic) 16f else if(compact) 12f else if(roomy) 15f else 13.5f)*resources.displayMetrics.scaledDensity
         if(time.textSize!=timeSize || total.textSize!=timeSize) {
             time.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); total.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); changed=true
@@ -194,7 +193,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         show(artist,showArtist)
         show(nextSlot,next.visibility==VISIBLE && metadataSpace>=title.lineHeight+(if(showArtist) dp(3)+artist.lineHeight else 0)+dp(2)+next.lineHeight)
         val albumParams=album.layoutParams as LayoutParams
-        val targetAlbumBottom=if(panoramic) LayoutParams.PARENT_ID else LayoutParams.UNSET
+        val targetAlbumBottom=if(fullHeightAlbum) LayoutParams.PARENT_ID else LayoutParams.UNSET
         if(albumParams.bottomToBottom!=targetAlbumBottom) {
             albumParams.bottomToBottom=targetAlbumBottom
             album.layoutParams=albumParams; changed=true
@@ -211,10 +210,9 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             shuffleParams.marginStart=targetShuffleMargin
             shuffle.layoutParams=shuffleParams; changed=true
         }
-        // Keep 16dp of visible wave after its two 6dp margins; album size matches the panoramic/normal target.
-        val finalAlbumSize=if(panoramic) size else minOf(dp(if(roomy) 124 else 112),(topSpace-if(wave.visibility==VISIBLE) dp(28) else 0).coerceAtLeast(1))
-        if(album.layoutParams.width!=finalAlbumSize || album.layoutParams.height!=finalAlbumSize) {
-            album.layoutParams=album.layoutParams.apply { width=finalAlbumSize; height=finalAlbumSize }; changed=true
+        if(albumParams.width!=albumSize || albumParams.height!=albumSize) {
+            albumParams.width=albumSize; albumParams.height=albumSize
+            album.layoutParams=albumParams; changed=true
         }
         if(changed) super.onMeasure(widthMeasureSpec,heightMeasureSpec)
     }

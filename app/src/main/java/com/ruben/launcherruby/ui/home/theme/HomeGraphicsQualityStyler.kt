@@ -381,10 +381,7 @@ internal object HomeGraphicsQualityStyler {
         }
         root.findViewById<SafeRouteView>(R.id.safeRouteViewPerformance)?.setLightSurface(minimal && surfaces.isLight)
         for (id in PERFORMANCE_GAUGES) {
-            root.findViewById<CircularGaugeView>(id)?.apply {
-                setPresentationAccentColor(accentColor.takeIf { minimal })
-                setLightSurface(minimal && surfaces.isLight)
-            }
+            root.findViewById<CircularGaugeView>(id)?.setPresentationAccentColor(accentColor.takeIf { minimal })
         }
         styleBottomDock(root, enhanced, accentColor, minimal, surfaces.contrastSurface)
     }
