@@ -33,6 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,8 +129,8 @@ internal class SettingsDashboardPreviews(
             refresh()
             var lastSpecs = emptyMap<ImageView, PreviewSpec>()
             try {
-                selection.collectLatest { prefsState ->
-                    val desired = targets.mapValues { (_, fixedDashboard) ->
+                selection.map { prefsState ->
+                    targets.mapValues { (_, fixedDashboard) ->
                         val dashboard = fixedDashboard ?: prefsState.activeDashboard
                         PreviewSpec(
                             theme = prefsState.theme,
@@ -137,47 +139,39 @@ internal class SettingsDashboardPreviews(
                             showCardMap = dashboard == "card" && prefsState.cardMapEnabled
                         )
                     }
+                }.distinctUntilChanged().collectLatest { desired ->
                     val changed = desired.filter { (view, spec) ->
                         lastSpecs[view] != spec || view.drawable == null
                     }
                     if (changed.isEmpty()) return@collectLatest
 
                     val decoded = decodePreviews(changed, targets)
-                    val settled = mutableListOf<Pair<ImageView, BitmapDrawable>>()
+                    val transitions = mutableListOf<Pair<ImageView, TransitionDrawable>>()
                     val updatedSpecs = lastSpecs.toMutableMap()
+                    var publishedCount = 0
                     try {
                         for ((view, spec, bitmap) in decoded) {
-                            if (bitmap == null) {
-                                view.setImageDrawable(null)
-                                updatedSpecs.remove(view)
-                                continue
-                            }
-                            val drawable = BitmapDrawable(view.resources, bitmap)
-                            val previous = (view.drawable as? TransitionDrawable)?.let {
-                                it.getDrawable(it.numberOfLayers - 1)
-                            } ?: view.drawable
-                            val transition = if (previous != null && themeTransitionsEnabled(prefs)) {
+                            val drawable = bitmap?.let { BitmapDrawable(view.resources, it) }
+                            val previous = view.drawable
+                            val transition = if (previous != null && drawable != null && themeTransitionsEnabled(prefs)) {
                                 TransitionDrawable(arrayOf(previous, drawable)).apply {
                                     isCrossFadeEnabled = true
                                     startTransition(THEME_FADE_DURATION_MS)
                                 }
                             } else null
                             view.setImageDrawable(transition ?: drawable)
+                            publishedCount++
+                            if (drawable == null) updatedSpecs.remove(view) else updatedSpecs[view] = spec
                             view.contentDescription = spec.description
-                            updatedSpecs[view] = spec
-                            if (transition != null) settled.add(view to drawable)
+                            if (transition != null) transitions.add(view to transition)
                         }
                         lastSpecs = updatedSpecs
-                        if (settled.isNotEmpty()) {
-                            delay(THEME_FADE_DURATION_MS.toLong())
-                            for ((view, drawable) in settled) {
-                                if (view.drawable is TransitionDrawable) view.setImageDrawable(drawable)
-                            }
-                        }
+                        if (transitions.isNotEmpty()) delay(THEME_FADE_DURATION_MS.toLong())
                     } finally {
-                        for ((view, _, bitmap) in decoded) {
-                            if (bitmap != null && !updatedSpecs.containsKey(view)) bitmap.recycle()
+                        for ((view, transition) in transitions) {
+                            if (view.drawable === transition) view.setImageDrawable(transition.getDrawable(1))
                         }
+                        for (index in publishedCount until decoded.size) decoded[index].bitmap?.recycle()
                     }
                 }
             } finally {
@@ -195,37 +189,38 @@ internal class SettingsDashboardPreviews(
     private suspend fun decodePreviews(
         changed: Map<ImageView, PreviewSpec>,
         targets: Map<ImageView, String?>
-    ): List<DecodedPreview> = coroutineScope {
+    ): List<DecodedPreview> {
         val pendingBitmaps = java.util.Collections.synchronizedList(mutableListOf<Bitmap>())
         var published = false
         try {
-            val results = changed.entries.map { (view, spec) ->
-                val fullSize = targets[view] == null
-                async(DispatcherProvider.artwork) {
-                    val bitmap = try {
-                        val options = BitmapFactory.Options().apply {
-                            inScaled = false
-                            inSampleSize = if (fullSize) 1 else 2
+            val results = coroutineScope {
+                changed.map { (view, spec) ->
+                    val fullSize = targets[view] == null
+                    async(DispatcherProvider.artwork) {
+                        val bitmap = try {
+                            val options = BitmapFactory.Options().apply {
+                                inScaled = false
+                                inSampleSize = if (fullSize) 1 else 2
+                            }
+                            val base = activity.assets.open(spec.assetPath).use {
+                                BitmapFactory.decodeStream(it, null, options)
+                            } ?: throw IOException("Invalid dashboard preview: ${spec.assetPath}")
+                            if (spec.showCardMap) composeCardMapPreview(base) else base
+                        } catch (error: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            Log.w("Settings", "Cannot load dashboard preview", error)
+                            null
                         }
-                        val base = activity.assets.open(spec.assetPath).use {
-                            BitmapFactory.decodeStream(it, null, options)
-                        } ?: throw IOException("Invalid dashboard preview: ${spec.assetPath}")
-                        if (spec.showCardMap) composeCardMapPreview(base) else base
-                    } catch (error: IOException) {
-                        currentCoroutineContext().ensureActive()
-                        Log.w("Settings", "Cannot load dashboard preview", error)
-                        null
+                        bitmap?.let(pendingBitmaps::add)
+                        DecodedPreview(view, spec, bitmap)
                     }
-                    bitmap?.let(pendingBitmaps::add)
-                    DecodedPreview(view, spec, bitmap)
-                }
-            }.awaitAll()
-            published = true
-            results
-        } finally {
-            if (!published) {
-                pendingBitmaps.forEach { if (!it.isRecycled) it.recycle() }
+                }.awaitAll()
             }
+            published = true
+            return results
+        } finally {
+            // coroutineScope has joined all decoders, including children cancelled during decodeStream.
+            if (!published) pendingBitmaps.forEach(Bitmap::recycle)
         }
     }
 

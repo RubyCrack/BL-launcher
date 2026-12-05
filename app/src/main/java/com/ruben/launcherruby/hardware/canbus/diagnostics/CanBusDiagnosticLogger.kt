@@ -335,7 +335,7 @@ object CanBusDiagnosticLogger {
         }
         exportExecutor.execute {
             val exportResult = try {
-                exportStoppedSession(context, source).also { recordStoppedSessionExport(context, source, it) }
+                DiagnosticSessionRecovery.publishStoppedSession(context, source)
             } finally {
                 source?.let(DiagnosticLogStorage::unpin)
             }
@@ -355,36 +355,6 @@ object CanBusDiagnosticLogger {
                     mainHandler.post { AlertUtils.show(appContext, statusMessage) }
                 }
             }
-        }
-    }
-
-    private fun exportStoppedSession(context: Context?, source: File?): DiagnosticExportResult =
-        if (source != null && context != null) {
-            DiagnosticLogStorage.export(context, source)
-        } else {
-            DiagnosticExportResult(
-                success = false, verified = false,
-                destination = DiagnosticExportDestination.DOWNLOADS,
-                usedFallback = false, preferredConfigured = false,
-                message = "No se encontró el archivo de sesión"
-            )
-        }
-
-    private fun recordStoppedSessionExport(
-        context: Context?,
-        source: File?,
-        result: DiagnosticExportResult
-    ) {
-        val verified = source?.let {
-            if (result.success && result.verified) {
-                DiagnosticSessionRecovery.markVerifiedExport(it, result)
-            } else {
-                DiagnosticSessionRecovery.appendRecoveryEvent(it, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
-                false
-            }
-        } ?: false
-        if (source != null && context != null && verified) {
-            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
         }
     }
 

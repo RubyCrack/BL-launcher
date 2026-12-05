@@ -107,11 +107,41 @@ internal object DiagnosticSessionRecovery {
         return formatRetrySummary(attempted, verified, remaining, unreadableFiles.size)
     }
 
-    fun markVerifiedExport(source: File, result: DiagnosticExportResult): Boolean {
+    fun publishStoppedSession(context: Context?, source: File?): DiagnosticExportResult {
+        val result = if (context != null && source != null) {
+            DiagnosticLogStorage.export(context, source)
+        } else {
+            DiagnosticExportResult(
+                success = false, verified = false,
+                destination = DiagnosticExportDestination.DOWNLOADS,
+                usedFallback = false, preferredConfigured = false,
+                message = "No se encontró el archivo de sesión"
+            )
+        }
+        if (source != null) {
+            if (context != null && result.success && result.verified) {
+                finalizeVerifiedExport(context, source, result)
+            } else {
+                appendRecoveryEvent(source, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
+            }
+        }
+        return result
+    }
+
+    private fun finalizeVerifiedExport(
+        context: Context,
+        source: File,
+        result: DiagnosticExportResult,
+        recoveryMarker: String? = null,
+        cleanCheckpoint: Boolean = true
+    ): Boolean {
         if (!result.success || !result.verified) return false
         // Persist fallback routing before clearing the general retry, including after a power cut.
         if (!appendExportRoutingMarker(source, result)) return false
-        return appendRecoveryEvent(source, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)
+        if (recoveryMarker != null && !appendRecoveryEvent(source, recoveryMarker)) return false
+        if (!appendRecoveryEvent(source, DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED)) return false
+        if (cleanCheckpoint) DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), result)
+        return true
     }
 
     fun appendRecoveryEvent(file: File, event: String): Boolean = runCatching {
@@ -119,7 +149,7 @@ internal object DiagnosticSessionRecovery {
         FileOutputStream(file, true).use { stream ->
             stream.write(line.toByteArray(Charsets.UTF_8))
             stream.flush()
-            runCatching { stream.fd.sync() }
+            stream.fd.sync()
         }
         true
     }.getOrDefault(false)
@@ -149,14 +179,8 @@ internal object DiagnosticSessionRecovery {
     private fun recoverInterruptedFile(context: Context, file: File, onLog: (String) -> Unit): Boolean {
         if (!appendRecoveryEvent(file, "SESSION_RECOVERED_AFTER_INTERRUPTION")) return false
         val result = exportToDestination(context, file, onLog)
-        if (markVerifiedExport(file, result)) {
-            appendRecoveryEvent(
-                file,
-                "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
-            )
-            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
-            return true
-        }
+        val recoveryMarker = "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
+        if (finalizeVerifiedExport(context, file, result, recoveryMarker)) return true
         if (!isMissingLegacyWritePermission(context, result)) {
             appendRecoveryEvent(file, "${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
         }
@@ -165,9 +189,7 @@ internal object DiagnosticSessionRecovery {
 
     private fun retryPreferredExport(context: Context, file: File, onLog: (String) -> Unit) {
         val result = exportToDestination(context, file, onLog)
-        if (markVerifiedExport(file, result) && result.syncedToPreferred) {
-            DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
-        }
+        finalizeVerifiedExport(context, file, result, cleanCheckpoint = result.syncedToPreferred)
     }
 
     private fun retryFinalExport(
@@ -177,13 +199,7 @@ internal object DiagnosticSessionRecovery {
         onLog: (String) -> Unit
     ): Boolean {
         val result = exportToDestination(context, file, onLog)
-        if (result.success && result.verified) {
-            if (markVerifiedExport(file, result)) {
-                DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(file.name), result)
-                return true
-            }
-            return false
-        }
+        if (result.success && result.verified) return finalizeVerifiedExport(context, file, result)
         if (!isMissingLegacyWritePermission(context, result)) {
             appendRecoveryEvent(
                 file,

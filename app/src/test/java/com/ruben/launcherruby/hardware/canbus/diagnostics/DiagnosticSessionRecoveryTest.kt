@@ -6,6 +6,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -79,5 +80,28 @@ class DiagnosticSessionRecoveryTest {
         } finally {
             DiagnosticLogStorage.unpin(pinnedLive)
         }
+    }
+
+    @Test
+    fun stoppedSessionPersistsFallbackRoutingBeforeDeletingCheckpoint() {
+        val context = RuntimeEnvironment.getApplication()
+        val source = File(logDir, "canbus_stopped.txt").apply {
+            writeText("00:00:00.000 +0ms SESSION_START\n00:00:00.100 +100ms SESSION_STOP_MANUAL\n")
+        }
+        val fallback = DiagnosticExportResult(
+            success = true, verified = true,
+            destination = DiagnosticExportDestination.DOWNLOADS,
+            usedFallback = true, preferredConfigured = true, message = "OK"
+        )
+        mockkObject(DiagnosticLogStorage)
+        every { DiagnosticLogStorage.export(context, source) } returns fallback
+        every { DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), fallback) } answers {
+            val text = source.readText()
+            val preferred = text.indexOf(DiagnosticSessionMarkers.PREFERRED_PENDING)
+            assertTrue(text, preferred >= 0 && text.indexOf(DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED) > preferred)
+        }
+
+        assertEquals(fallback, DiagnosticSessionRecovery.publishStoppedSession(context, source))
+        verify(exactly = 1) { DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), fallback) }
     }
 }
