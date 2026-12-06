@@ -60,8 +60,12 @@ class SettingsDashboardPreviewsTest {
             previews.refresh()
             runCurrent()
             assertTrue(thumbnails.keys.all { it.drawable is TransitionDrawable })
-            prefs.putString(Prefs.Key.DASHBOARD_TIPO, "performance")
+            prefs.putBoolean(Prefs.Key.CARD_MAP_ENABLED, false)
             previews.refresh()
+            runCurrent()
+            val list = thumbnails.keys.toList()
+            assertTrue(list[0].drawable is BitmapDrawable)
+            assertTrue(list[2].drawable is BitmapDrawable)
             advanceUntilIdle()
 
             assertTrue(thumbnails.keys.all { it.drawable is BitmapDrawable })
