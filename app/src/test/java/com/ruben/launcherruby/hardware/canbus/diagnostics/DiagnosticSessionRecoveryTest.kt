@@ -60,7 +60,7 @@ class DiagnosticSessionRecoveryTest {
                 message = "Sin destino"
             )
 
-            DiagnosticSessionRecovery.recoverStoredSessions(context, snapshot) {}
+            DiagnosticSessionRecovery.recoverStoredSessions(context, snapshot)
             assertFalse(pinnedLive.readText().contains("SESSION_RECOVERED_AFTER_INTERRUPTION"))
             assertTrue(interrupted.readText().contains("SESSION_RECOVERED_AFTER_INTERRUPTION"))
 
@@ -73,7 +73,7 @@ class DiagnosticSessionRecoveryTest {
                 message = "OK"
             )
 
-            val summary = DiagnosticSessionRecovery.retryPendingExports(context, logDir) {}
+            val summary = DiagnosticSessionRecovery.retryPendingExports(context, logDir)
             assertTrue(summary, summary.contains("1 registro CAN exportado y verificado"))
             assertTrue(interrupted.readText().contains(DiagnosticSessionMarkers.RECOVERY_EXPORTED))
             verify(atLeast = 1) { DiagnosticLogStorage.deleteCheckpointCopies(any(), any(), any()) }

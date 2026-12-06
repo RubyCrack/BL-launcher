@@ -126,7 +126,7 @@ object CanBusDiagnosticLogger {
             val logDir = File(contextApp.filesDir, LOG_DIR)
             val candidates = DiagnosticSessionRecovery.snapshotSessionFiles(logDir)
             exportExecutor.execute {
-                DiagnosticSessionRecovery.recoverStoredSessions(contextApp, candidates, ::log)
+                DiagnosticSessionRecovery.recoverStoredSessions(contextApp, candidates)
                 executor.execute { DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true) }
             }
         }
@@ -201,16 +201,17 @@ object CanBusDiagnosticLogger {
             val message = runCatching {
                 DiagnosticSessionRecovery.retryPendingExports(
                     contextApp,
-                    File(contextApp.filesDir, LOG_DIR),
-                    ::log
+                    File(contextApp.filesDir, LOG_DIR)
                 )
             }
                 .getOrElse { error ->
                     "No se pudieron reintentar los registros CAN: ${error.message ?: error.javaClass.simpleName}. " +
                         "Las copias locales se conservan"
                 }
-            synchronized(dashboardSignalLock) { pendingExportRetryInFlight = false }
-            _state.update { it.copy(exportStatus = message) }
+            synchronized(dashboardSignalLock) {
+                _state.update { it.copy(exportStatus = message) }
+                pendingExportRetryInFlight = false
+            }
             mainHandler.post { AlertUtils.show(contextApp, message) }
         }
         return true
@@ -839,10 +840,8 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    private fun exportToDestination(context: Context, source: File, sessionToken: Long? = null): DiagnosticExportResult =
-        DiagnosticSessionRecovery.exportToDestination(context, source) { event ->
-            if (sessionToken != null) writeLine(sessionToken, event) else log(event)
-        }
+    private fun exportToDestination(context: Context, source: File): DiagnosticExportResult =
+        DiagnosticSessionRecovery.exportToDestination(context, source, writeEvent = ::log)
 
     private const val LOG_DIR = "CanBusLogs"
     private const val BACKUP_CACHE_DIR = "CanBusLogBackups"

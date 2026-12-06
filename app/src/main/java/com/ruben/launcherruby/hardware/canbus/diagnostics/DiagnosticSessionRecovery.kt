@@ -24,27 +24,28 @@ internal object DiagnosticSessionRecovery {
             .sortedBy { it.lastModified() }
     }
 
-    fun recoverStoredSessions(context: Context, files: List<File>, onLog: (String) -> Unit) {
+    fun recoverStoredSessions(context: Context, files: List<File>) {
         var generalRetryAvailable = true
         files.forEach { file ->
             if (DiagnosticLogStorage.isPinned(file)) return@forEach
             DiagnosticLogStorage.withPinnedSource(file) {
                 val disposition = classify(file) ?: return@withPinnedSource
                 when {
-                    disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file, onLog)
+                    disposition.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
                     disposition.needsExportRetry && generalRetryAvailable -> {
                         generalRetryAvailable = false
-                        retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0, onLog)
+                        retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
                     }
-                    disposition.needsPreferredRetry &&
-                        DiagnosticLogStorage.preferredTreeStatus(context)?.available == true ->
-                        retryPreferredExport(context, file, onLog)
+                    disposition.needsPreferredRetry -> {
+                        val preferred = DiagnosticLogStorage.preferredTreeStatus(context)
+                        if (preferred?.available == true) retryPreferredExport(context, file, preferred)
+                    }
                 }
             }
         }
     }
 
-    fun retryPendingExports(context: Context, logDir: File, onLog: (String) -> Unit): String {
+    fun retryPendingExports(context: Context, logDir: File): String {
         val files = listSessionFiles(logDir).filterNot(DiagnosticLogStorage::isPinned)
         var attempted = 0
         var verified = 0
@@ -86,9 +87,9 @@ internal object DiagnosticSessionRecovery {
             DiagnosticLogStorage.withPinnedSource(file) {
                 attempted++
                 val succeeded = if (before.needsInterruptionRecovery) {
-                    recoverInterruptedFile(context, file, onLog)
+                    recoverInterruptedFile(context, file)
                 } else {
-                    retryFinalExport(context, file, before.pendingExportAttempt ?: 0, onLog)
+                    retryFinalExport(context, file, before.pendingExportAttempt ?: 0)
                 }
                 val after = classify(file)
                 if (after == null) {
@@ -157,12 +158,13 @@ internal object DiagnosticSessionRecovery {
     fun exportToDestination(
         context: Context,
         source: File,
-        writeEvent: (String) -> Unit
+        preferred: DiagnosticLogStorage.TreeDestinationStatus? = DiagnosticLogStorage.preferredTreeStatus(context),
+        writeEvent: ((String) -> Unit)? = null
     ): DiagnosticExportResult {
-        val preferred = DiagnosticLogStorage.preferredTreeStatus(context)
         if (preferred != null && !preferred.available) {
             val reason = preferred.reason ?: "destino no accesible"
-            writeEvent("EXPORT_DESTINATION_INVALID label=${preferred.label} reason=${reason.replace(' ', '_')} fallback=downloads")
+            val event = "EXPORT_DESTINATION_INVALID label=${preferred.label} reason=${reason.replace(' ', '_')} fallback=downloads"
+            if (writeEvent != null) writeEvent(event) else appendRecoveryEvent(source, event)
         }
         return DiagnosticLogStorage.export(context, source, preferred)
     }
@@ -176,9 +178,9 @@ internal object DiagnosticSessionRecovery {
     private fun classify(file: File): DiagnosticSessionDisposition? =
         runCatching { file.useLines { lines -> classifyDiagnosticSession(lines) } }.getOrNull()
 
-    private fun recoverInterruptedFile(context: Context, file: File, onLog: (String) -> Unit): Boolean {
+    private fun recoverInterruptedFile(context: Context, file: File): Boolean {
         if (!appendRecoveryEvent(file, "SESSION_RECOVERED_AFTER_INTERRUPTION")) return false
-        val result = exportToDestination(context, file, onLog)
+        val result = exportToDestination(context, file)
         val recoveryMarker = "${DiagnosticSessionMarkers.RECOVERY_EXPORTED} destination=${result.destination}"
         if (finalizeVerifiedExport(context, file, result, recoveryMarker)) return true
         if (!isMissingLegacyWritePermission(context, result)) {
@@ -187,18 +189,17 @@ internal object DiagnosticSessionRecovery {
         return false
     }
 
-    private fun retryPreferredExport(context: Context, file: File, onLog: (String) -> Unit) {
-        val result = exportToDestination(context, file, onLog)
+    private fun retryPreferredExport(context: Context, file: File, preferred: DiagnosticLogStorage.TreeDestinationStatus) {
+        val result = exportToDestination(context, file, preferred = preferred)
         finalizeVerifiedExport(context, file, result, cleanCheckpoint = result.syncedToPreferred)
     }
 
     private fun retryFinalExport(
         context: Context,
         file: File,
-        previousAttempt: Int,
-        onLog: (String) -> Unit
+        previousAttempt: Int
     ): Boolean {
-        val result = exportToDestination(context, file, onLog)
+        val result = exportToDestination(context, file)
         if (result.success && result.verified) return finalizeVerifiedExport(context, file, result)
         if (!isMissingLegacyWritePermission(context, result)) {
             appendRecoveryEvent(
