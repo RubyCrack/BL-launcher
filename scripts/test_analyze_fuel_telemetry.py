@@ -129,5 +129,124 @@ class EstimatedConsumptionTest(unittest.TestCase):
         self.assertIn("Estimated average fuel: unavailable", output.getvalue())
 
 
+
+class ObdComparisonTest(unittest.TestCase):
+    def test_comparison_uses_shared_distance_and_excludes_explicit_failure(self):
+        times = [1000, 2000, 3000, 4000, 5000]
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in times]
+        channels = {"010D": [(t, 50.0) for t in times],
+                    "015E": [(1000, 3.0), (2000, 3.0), (3000, None), (4000, 3.0), (5000, 3.0)]}
+        pairs, distance, can_liters, obd_liters, coverage = fuel_telemetry.compare_obd(can, channels, 500)
+        self.assertEqual(len(pairs), 4)
+        self.assertAlmostEqual(distance, 50 * 2 / 3600)
+        self.assertAlmostEqual(100 * can_liters / distance, 8)
+        self.assertAlmostEqual(100 * obd_liters / distance, 6)
+        self.assertEqual(coverage, [(1000, 2000), (4000, 5000)])
+
+    def test_does_not_integrate_between_fresh_endpoints_with_a_gap_in_the_middle(self):
+        times = [1000, 2000, 3000, 4000]
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in times]
+        channels = {"010D": [(1000, 50.0), (4000, 50.0)],
+                    "015E": [(1000, 3.0), (4000, 3.0)]}
+        _, _, _, _, coverage = fuel_telemetry.compare_obd(can, channels, 1000)
+        self.assertEqual(coverage, [(1000, 2000), (3000, 4000)])
+        channels["discontinuity"] = [(3500, None)]
+        _, _, _, _, coverage = fuel_telemetry.compare_obd(can, channels, 1000)
+        self.assertEqual(coverage, [(1000, 2000)])
+
+    def test_an_instant_pair_cannot_borrow_a_pid_across_a_disconnect(self):
+        times = [1000, 2000, 3000]
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in times]
+        channels = {"010D": [(100, 50.0), (2100, 50.0), (3000, 50.0)],
+                    "015E": [(100, 3.0), (2100, 3.0), (3000, 3.0)],
+                    "discontinuity": [(500, None)]}
+        pairs, _, _, _, coverage = fuel_telemetry.compare_obd(can, channels, 1000)
+        self.assertEqual([pair[0] for pair in pairs], [2000, 3000])
+        self.assertEqual(coverage, [(2000, 3000)])
+
+    def test_maf_estimate_requires_calibration_and_is_pure(self):
+        channels = {"0110": [(1000, 10.0), (2000, None)], "015E": []}
+        series, basis = fuel_telemetry.fuel_rate_from_maf(channels, None, None)
+        self.assertIsNone(basis)
+        self.assertEqual([], series)
+        series, basis = fuel_telemetry.fuel_rate_from_maf(channels, 20.0, 900.0)
+        self.assertIn("MAF estimate", basis)
+        self.assertEqual(series, [(1000, 2.0), (2000, None)])
+        self.assertEqual([], channels["015E"])
+        channels["015E"] = [(1000, 3.0)]
+        series, basis = fuel_telemetry.fuel_rate_from_maf(channels, 20.0, 900.0)
+        self.assertEqual(basis, "direct PID 015E")
+        self.assertEqual(series, [(1000, 3.0)])
+
+    def test_compare_obd_rejects_can_sentinel_6553_5(self):
+        can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
+               (2000, {"fuelUnit": "L/100km", "instFuelSample": "6553.5"}),
+               (3000, {"fuelUnit": "L/100km", "instFuelSample": "8"})]
+        channels = {"010D": [(t, 50.0) for t in (1000, 2000, 3000)],
+                    "015E": [(t, 3.0) for t in (1000, 2000, 3000)]}
+        pairs, distance, _, _, coverage = fuel_telemetry.compare_obd(can, channels, 500)
+        self.assertEqual([1000, 3000], [p[0] for p in pairs])
+        self.assertEqual(0.0, distance)
+        self.assertEqual([], coverage)
+
+    def test_reads_invalid_response_power_backpressure_and_rejects_mixed_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd.txt")
+            path.write_text(
+                "diagnosticSessionId=abc startedAtElapsedMs=1\n"
+                "LOGGER_BACKPRESSURE dropped=4\n"
+                "OBD_POWER state=suspended sampleElapsedMs=2\n"
+                "OBD_STATE stage=LIVE sampleElapsedMs=3\n"
+                "OBD_PID pid=015E sampleElapsedMs=4 latencyMs=3 status=invalid_response value=0 unit=L/h\n"
+                "OBD_PID pid=010D sampleElapsedMs=5 latencyMs=1 status=ok value=60 unit=km/h\n",
+                encoding="utf-8",
+            )
+            channels, _, latencies, _ = fuel_telemetry.read_obd(path)
+            self.assertEqual(channels["discontinuity"], [(2, None)])
+            self.assertEqual(channels["backpressure_dropped"], [(0, 4)])
+            self.assertEqual(channels["015E"], [(4, None)])
+            self.assertEqual(channels["010D"], [(5, 60)])
+            self.assertEqual(latencies["015E"], [3])
+            self.assertEqual(fuel_telemetry.recording_identity(path), ("abc", "1"))
+            with path.open("a", encoding="utf-8") as log:
+                log.write("diagnosticSessionId=def startedAtElapsedMs=2\n")
+            self.assertIsNone(fuel_telemetry.recording_identity(path))
+
+    def test_compare_launcher_interval_reports_window_and_unavailable_reason(self):
+        import contextlib
+        import io
+        can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
+               (2000, {"fuelUnit": "L/100km", "instFuelSample": "8"})]
+        channels = {"010D": [(1000, 50.0), (2000, 50.0)], "015E": [(1000, 3.0), (2000, 3.0)]}
+        display = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                   (2000, {"epoch": "1", "distanceKm": "10.0138889", "fuelLiters": "0.5011111"})]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fuel_telemetry.compare_launcher_interval(can, channels, display, 500)
+        self.assertIn("Capture window averages:", out.getvalue())
+
+        out_bad = io.StringIO()
+        with contextlib.redirect_stdout(out_bad):
+            fuel_telemetry.compare_launcher_interval(can, channels, display[:1], 500)
+        self.assertIn("unavailable", out_bad.getvalue())
+
+    def test_summarize_obd_without_speed_samples_does_not_raise_keyerror(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd_no_speed.txt")
+            path.write_text(
+                "diagnosticSessionId=abc startedAtElapsedMs=1\n"
+                "OBD_PID pid=015E sampleElapsedMs=1000 latencyMs=12 status=ok value=2.4 unit=L/h\n",
+                encoding="utf-8",
+            )
+            can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "6.0"})]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                fuel_telemetry.summarize_obd(can, path, 500)
+            self.assertIn("CAN vs OBD instant: unavailable", out.getvalue())
+            self.assertIn("CAN vs OBD averages: unavailable", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

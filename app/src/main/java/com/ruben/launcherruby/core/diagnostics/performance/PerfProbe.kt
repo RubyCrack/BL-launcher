@@ -469,10 +469,7 @@ object PerfProbe {
 
     /** Begin a perf session. No-op if already active. */
     fun start(context: Context, recording: DiagnosticSessionContext? = null): Boolean {
-        val session = recording ?: DiagnosticSessionContext(
-            "${LocalDateTime.now().format(FILE_DATE)}_${java.util.UUID.randomUUID().toString().take(8)}",
-            SystemClock.elapsedRealtime(), DiagnosticSessionContext.Mode.PERFORMANCE
-        )
+        val session = recording ?: DiagnosticSessionContext.create(DiagnosticSessionContext.Mode.PERFORMANCE)
         val started = synchronized(sessionLock) {
             val retiring = retiringSampler
             if (retiring != null) {
@@ -514,8 +511,11 @@ object PerfProbe {
             }
             true
         }
-        if (started && session.mode != DiagnosticSessionContext.Mode.COMBINED) {
-            com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
+        if (started) {
+            if (session.mode != DiagnosticSessionContext.Mode.COMBINED) {
+                com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
+            }
+            com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         }
         return started
     }
@@ -582,6 +582,7 @@ object PerfProbe {
         }
 
         val (snap, sampling, samplerToStop, durationMs) = payload
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         val app = context.applicationContext
         try {
             exportExecutor.execute {
@@ -678,6 +679,7 @@ object PerfProbe {
         lastSessionId = snap.sessionId
         lastExportStatus = status
         exporting.value = false
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         Handler(android.os.Looper.getMainLooper()).post {
             if (onResult != null) onResult(saved)
             else AlertUtils.show(app, status)
@@ -851,7 +853,7 @@ object PerfProbe {
             journal.appendBatch(PerformanceRuntimeReport.journalLines(s))
             journal.failure?.let { session.journalFailure = it }
         }
-        if (session.context.mode == DiagnosticSessionContext.Mode.COMBINED) {
+        if (session.context.includesCanAndPerformance) {
             CanBusDiagnosticLogger.recordGraphicsContext(session.context.id, graphics)
             CanBusDiagnosticLogger.recordMapWork(session.context.id, s.mapWork)
             CanBusDiagnosticLogger.recordPerformanceCpu(session.context.id, s.elapsedMs, cpuLine)

@@ -85,6 +85,7 @@ object FrameMetricsLogger {
         }
         if (started) {
             com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
+            com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         }
     }
 
@@ -107,6 +108,7 @@ object FrameMetricsLogger {
             return
         }
         val (id, durationMs, sections) = snapshot
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         val app = context.applicationContext
         try {
             exportExecutor.execute {
@@ -138,6 +140,7 @@ object FrameMetricsLogger {
                     lastSessionId = id
                     lastExportStatus = status
                     exporting.value = false
+                    com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
                     Handler(Looper.getMainLooper()).post {
                         if (onResult != null) onResult(saved)
                         else AlertUtils.show(app, if (saved) "Registro FPS terminado" else "No se pudo guardar el registro FPS")
@@ -148,6 +151,7 @@ object FrameMetricsLogger {
             lastSessionId = id
             lastExportStatus = "Error: ${error.javaClass.simpleName}"
             exporting.value = false
+            com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
             Handler(Looper.getMainLooper()).post {
                 if (onResult != null) onResult(false)
                 else AlertUtils.show(app, "No se pudo guardar el registro FPS")

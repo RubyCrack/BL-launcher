@@ -111,6 +111,10 @@ class BlackBirdApplication : Application() {
         JancarCanBusClient.start(this)
         JancarCarServiceClient.start(this)
         JancarMcuEventMonitor.start(this) { awake ->
+            if (!awake) {
+                CanBusDiagnosticLogger.flushNow()
+                com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.checkpointOnSleep()
+            }
             JancarCanBusClient.setPowerAwake(this, awake)
             JancarCarServiceClient.setPowerAwake(this, awake)
             JancarSystemClient.setPowerAwake(this, awake)

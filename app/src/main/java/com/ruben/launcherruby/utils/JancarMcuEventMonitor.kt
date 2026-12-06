@@ -98,9 +98,6 @@ object JancarMcuEventMonitor {
 
             // Process-owned: Home may be stopped behind another app during ACC/QuickBoot.
             if (previous.powerAwake != current.powerAwake) {
-                if (!current.powerAwake) {
-                    CanBusDiagnosticLogger.flushNow()
-                }
                 onPowerChanged(current.powerAwake)
             }
         }
@@ -213,10 +210,10 @@ object JancarMcuEventMonitor {
         return if (brakeState != -1) brakeState == 1 else intent.getBooleanExtra("brake", false)
     }
 
-    fun start(context: Context, onPowerChanged: (Boolean) -> Unit = {}) {
+    fun start(context: Context, onPowerChanged: ((Boolean) -> Unit)? = null) {
         val appContext = context.applicationContext ?: context
         synchronized(this) {
-            this.onPowerChanged = onPowerChanged
+            if (onPowerChanged != null) this.onPowerChanged = onPowerChanged
             if (initialized) return
             val filter = IntentFilter().apply {
                 addAction(ACTION_BACKCAR_STARTED)

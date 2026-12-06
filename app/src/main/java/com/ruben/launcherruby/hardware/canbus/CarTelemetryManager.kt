@@ -139,9 +139,10 @@ class CarTelemetryManager(
 
     private val averageHistory = com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionHistory(appContext)
     val averageConsumption get() = averageHistory.reading?.let {
-        if (powerSuspended || elapsedRealtime() - averageHistory.readingElapsedMs !in 0..5_000L) it.copy(historical = true) else it
+        if (powerSuspended || averageHistory.isStale(elapsedRealtime())) it.copy(historical = true) else it
     }
     private var averageSampleJob: Job? = null
+    private val averageLogGate = ChangedOrHeartbeatGate(5_000L)
 
     fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long) {
         val resolution = synchronized(stateLock) {
@@ -151,8 +152,14 @@ class CarTelemetryManager(
             val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
                 ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
             val epoch = averageHistory.sampleEpoch
+            val obdSession = com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.sessionId
             averageSampleJob = scope.launch(DispatcherProvider.io) {
                 averageHistory.update(nowMs, System.currentTimeMillis(), instant.reading, speed, epoch)
+                if (obdSession != null && averageLogGate.evaluate(obdSession, nowMs).shouldLog) {
+                    com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.log(
+                        obdSession, "FUEL_AVERAGE_DISPLAY sampleElapsedMs=$nowMs ${averageHistory.diagnosticSnapshot()}"
+                    )
+                }
             }
             return@synchronized instant
         }

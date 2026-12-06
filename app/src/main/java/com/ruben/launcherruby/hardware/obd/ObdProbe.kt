@@ -224,8 +224,12 @@ internal object ObdProbe {
         return reading
     }
 
-    internal suspend fun exchange(port: ObdTransport, trace: ObdTrace?, command: String, timeoutMs: Long = 5_000): String {
+    internal suspend fun exchange(
+        port: ObdTransport, trace: ObdTrace?, command: String, timeoutMs: Long = 5_000,
+        onPartialReply: ((String) -> Unit)? = null
+    ): String {
         var sent = false
+        val reply = StringBuilder()
         try {
             return withTimeout(timeoutMs) {
                 val payload = "$command\r".toByteArray(Charsets.US_ASCII)
@@ -233,7 +237,6 @@ internal object ObdProbe {
                 port.write(payload)
                 sent = true
                 trace?.record("TX", payload)
-                val reply = StringBuilder()
                 do {
                     val bytes = port.read()
                     if (bytes.isEmpty()) throw IOException("Transport EOF")
@@ -253,6 +256,8 @@ internal object ObdProbe {
             if (sent) throw timeout
             trace?.event("TX_TIMEOUT command=$command")
             throw ObdWriteTimeoutException(command, timeout)
+        } finally {
+            onPartialReply?.invoke(reply.toString())
         }
     }
 }

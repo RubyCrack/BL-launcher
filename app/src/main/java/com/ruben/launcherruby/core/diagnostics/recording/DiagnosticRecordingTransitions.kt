@@ -5,6 +5,7 @@ import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
+import com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording
 import com.ruben.launcherruby.ui.common.AlertUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +28,8 @@ internal object DiagnosticRecordingTransitions {
             combinedId = CombinedDiagnosticRecording.state.value.takeIf { it.owned }?.session?.id,
             combinedStopping = CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.STOPPING,
             performanceId = PerfProbe.activeRecordingContext?.id,
-            fpsId = FrameMetricsLogger.activeRecordingId
+            fpsId = FrameMetricsLogger.activeRecordingId,
+            obdSessionId = ObdDiagnosticRecording.sessionId
         )
 
         override fun stopCan(target: RecordingTransitionCoordinator.Target, complete: (Boolean) -> Unit) {
@@ -55,6 +57,7 @@ internal object DiagnosticRecordingTransitions {
                 PerfProbe.stop(application)
                 FrameMetricsLogger.stop(application)
                 CanBusDiagnosticLogger.stopSession(reason = "user_stop")
+                ObdDiagnosticRecording.sessionId?.let { ObdDiagnosticRecording.stop(application, it) {} }
             }
         }
         override fun permissionDenied(target: RecordingTransitionCoordinator.Target) {
@@ -74,6 +77,7 @@ internal object DiagnosticRecordingTransitions {
     }, onState = { next ->
         if (!next.busy) coordinator = null
         mutableState.value = next
+        DiagnosticRecordingState.refresh()
     })
 
     suspend fun request(context: Context, target: RecordingTransitionCoordinator.Target): RecordingTransitionCoordinator.Result {

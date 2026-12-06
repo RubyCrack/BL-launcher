@@ -48,6 +48,17 @@ internal class AverageConsumptionHistory(context: Context) {
     @Volatile var sampleEpoch = 0L
         private set
 
+    fun diagnosticSnapshot(): String = synchronized(sampleLock) {
+        val current = reading
+        "average=${current?.litersPer100Km ?: "--"} historical=${readingElapsedMs == 0L || current?.historical != false} " +
+            "distanceKm=${accumulator.distanceKm} fuelLiters=${accumulator.liters} epoch=$sampleEpoch"
+    }
+
+    fun isStale(nowMs: Long, maxAgeMs: Long = 5_000L): Boolean {
+        val elapsed = readingElapsedMs
+        return elapsed == 0L || nowMs - elapsed !in 0..maxAgeMs
+    }
+
     fun pause() = synchronized(sampleLock) {
         sampleEpoch++
         accumulator.pause()

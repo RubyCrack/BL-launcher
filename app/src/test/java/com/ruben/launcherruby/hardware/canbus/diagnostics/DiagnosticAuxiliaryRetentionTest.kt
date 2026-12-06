@@ -100,6 +100,26 @@ class DiagnosticAuxiliaryRetentionTest {
         assertEquals(96, temporaryFolder.root.listFiles()!!.size)
     }
 
+    @Test fun `obd prefix retention caps completed files while keeping newest`() {
+        val logs = (0 until 97).map { index ->
+            createLog("obd_$index.txt", index.toLong()).apply {
+                writeText("SESSION_START\nSESSION_STOP_MANUAL\n")
+                check(setLastModified(index.toLong()))
+            }
+        }
+        val canSibling = createLog("canbus_keep.txt", 0L).apply {
+            writeText("SESSION_START\nSESSION_STOP_MANUAL\n")
+            check(setLastModified(0L))
+        }
+
+        DiagnosticLogStorage.pruneOldLogs(temporaryFolder.root, protectInterrupted = true, prefix = "obd_")
+
+        assertFalse(logs.first().exists())
+        assertTrue(logs.last().exists())
+        assertEquals(96, logs.count { it.exists() })
+        assertTrue(canSibling.exists())
+    }
+
     @Test fun `protected CAN saturation rejects new recording without deleting pending files`() {
         val pending = (0 until 96).map { index ->
             createLog("canbus_$index.txt", index.toLong()).apply {

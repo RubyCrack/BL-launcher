@@ -26,6 +26,7 @@ internal object DiagnosticSessionRecovery {
 
     fun recoverStoredSessions(context: Context, files: List<File>) {
         var generalRetryAvailable = true
+        val preferred by lazy(LazyThreadSafetyMode.NONE) { DiagnosticLogStorage.preferredTreeStatus(context) }
         files.forEach { file ->
             if (DiagnosticLogStorage.isPinned(file)) return@forEach
             DiagnosticLogStorage.withPinnedSource(file) {
@@ -37,8 +38,8 @@ internal object DiagnosticSessionRecovery {
                         retryFinalExport(context, file, disposition.pendingExportAttempt ?: 0)
                     }
                     disposition.needsPreferredRetry -> {
-                        val preferred = DiagnosticLogStorage.preferredTreeStatus(context)
-                        if (preferred?.available == true) retryPreferredExport(context, file, preferred)
+                        val destination = preferred
+                        if (destination?.available == true) retryPreferredExport(context, file, destination)
                     }
                 }
             }
@@ -52,6 +53,7 @@ internal object DiagnosticSessionRecovery {
         val unreadableFiles = hashSetOf<String>()
         val filesByName = files.associateBy { it.name }
         val dispositions = HashMap<String, DiagnosticSessionDisposition>(files.size)
+        val preferred by lazy(LazyThreadSafetyMode.NONE) { DiagnosticLogStorage.preferredTreeStatus(context) }
         val retryCandidates = files.map { file ->
             val disposition = classify(file)
             if (disposition == null) {
@@ -62,6 +64,7 @@ internal object DiagnosticSessionRecovery {
                 val attempt = when {
                     disposition.needsManualExportRetry -> disposition.pendingExportAttempt
                     disposition.needsInterruptionRecovery -> 0
+                    disposition.needsPreferredRetry && preferred?.available == true -> 0
                     else -> null
                 }
                 DiagnosticLogFile(
@@ -81,15 +84,16 @@ internal object DiagnosticSessionRecovery {
         ).forEach { candidate ->
             val file = filesByName[candidate.name] ?: return@forEach
             val before = dispositions[file.name] ?: return@forEach
-            if (!before.needsManualExportRetry && !before.needsInterruptionRecovery) return@forEach
+            val retryPreferred = before.needsPreferredRetry && preferred?.available == true
+            if (!before.needsManualExportRetry && !before.needsInterruptionRecovery && !retryPreferred) return@forEach
             if (DiagnosticLogStorage.isPinned(file)) return@forEach
 
             DiagnosticLogStorage.withPinnedSource(file) {
                 attempted++
-                val succeeded = if (before.needsInterruptionRecovery) {
-                    recoverInterruptedFile(context, file)
-                } else {
-                    retryFinalExport(context, file, before.pendingExportAttempt ?: 0)
+                val succeeded = when {
+                    before.needsInterruptionRecovery -> recoverInterruptedFile(context, file)
+                    before.needsManualExportRetry -> retryFinalExport(context, file, before.pendingExportAttempt ?: 0)
+                    else -> retryPreferredExport(context, file, requireNotNull(preferred))
                 }
                 val after = classify(file)
                 if (after == null) {
@@ -98,19 +102,23 @@ internal object DiagnosticSessionRecovery {
                 } else {
                     unreadableFiles.remove(file.name)
                     dispositions[file.name] = after
-                    if (succeeded || (!after.needsManualExportRetry && !after.needsInterruptionRecovery)) verified++
+                    val stillPending = after.needsManualExportRetry || after.needsInterruptionRecovery ||
+                        (after.needsPreferredRetry && preferred?.available == true)
+                    if (succeeded || !stillPending) verified++
                 }
             }
             retryCursor.edit().putString(RETRY_CURSOR, candidate.name).apply()
         }
 
-        val remaining = dispositions.values.count { it.needsManualExportRetry || it.needsInterruptionRecovery }
+        val remaining = dispositions.values.count {
+            it.needsManualExportRetry || it.needsInterruptionRecovery || it.needsPreferredRetry
+        }
         return formatRetrySummary(attempted, verified, remaining, unreadableFiles.size)
     }
 
     fun publishStoppedSession(context: Context?, source: File?): DiagnosticExportResult {
         val result = if (context != null && source != null) {
-            DiagnosticLogStorage.export(context, source)
+            exportToDestination(context, source)
         } else {
             DiagnosticExportResult(
                 success = false, verified = false,
@@ -171,7 +179,7 @@ internal object DiagnosticSessionRecovery {
 
     private fun listSessionFiles(logDir: File): List<File> =
         logDir.listFiles { file ->
-            file.isFile && file.name.startsWith("canbus_") &&
+            file.isFile && (file.name.startsWith("canbus_") || file.name.startsWith("obd_")) &&
                 file.name.endsWith(".txt") && !file.name.endsWith("_autosave.txt")
         }?.toList().orEmpty()
 
@@ -189,9 +197,10 @@ internal object DiagnosticSessionRecovery {
         return false
     }
 
-    private fun retryPreferredExport(context: Context, file: File, preferred: DiagnosticLogStorage.TreeDestinationStatus) {
+    private fun retryPreferredExport(context: Context, file: File, preferred: DiagnosticLogStorage.TreeDestinationStatus): Boolean {
         val result = exportToDestination(context, file, preferred = preferred)
-        finalizeVerifiedExport(context, file, result, cleanCheckpoint = result.syncedToPreferred)
+        return finalizeVerifiedExport(context, file, result, cleanCheckpoint = result.syncedToPreferred) &&
+            result.syncedToPreferred
     }
 
     private fun retryFinalExport(
@@ -230,9 +239,9 @@ internal object DiagnosticSessionRecovery {
     private fun formatRetrySummary(attempted: Int, verified: Int, remaining: Int, unreadableCount: Int): String {
         if (attempted == 0) {
             return when {
-                remaining == 0 && unreadableCount == 0 -> "No hay registros CAN pendientes de exportar"
-                remaining == 0 && unreadableCount == 1 -> "No se pudo leer 1 registro CAN; su copia local se conserva"
-                remaining == 0 -> "No se pudieron leer $unreadableCount registros CAN; las copias locales se conservan"
+                remaining == 0 && unreadableCount == 0 -> "No hay registros de diagnóstico pendientes de exportar"
+                remaining == 0 && unreadableCount == 1 -> "No se pudo leer 1 registro de diagnóstico; su copia local se conserva"
+                remaining == 0 -> "No se pudieron leer $unreadableCount registros de diagnóstico; las copias locales se conservan"
                 else -> {
                     val unreadable = if (unreadableCount == 0) "" else "; $unreadableCount no se pudieron leer"
                     val pending = if (remaining == 1) "1 registro pendiente sigue local" else "$remaining registros pendientes siguen locales"
@@ -246,11 +255,11 @@ internal object DiagnosticSessionRecovery {
             else -> "; $unreadableCount archivos no se pudieron leer, sus copias locales se conservan"
         }
         return if (remaining == 0) {
-            (if (verified == 1) "1 registro CAN exportado y verificado" else "$verified registros CAN exportados y verificados") +
+            (if (verified == 1) "1 registro de diagnóstico exportado y verificado" else "$verified registros de diagnóstico exportados y verificados") +
                 unreadableMessage
         } else {
             val remainingMessage = if (remaining == 1) "1 registro pendiente se conserva localmente" else "$remaining registros pendientes se conservan localmente"
-            "Reintento CAN: $verified de $attempted copias verificadas; $remainingMessage$unreadableMessage"
+            "Reintento de diagnóstico: $verified de $attempted copias verificadas; $remainingMessage$unreadableMessage"
         }
     }
 }

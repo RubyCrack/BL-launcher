@@ -127,7 +127,11 @@ object CanBusDiagnosticLogger {
             val candidates = DiagnosticSessionRecovery.snapshotSessionFiles(logDir)
             exportExecutor.execute {
                 DiagnosticSessionRecovery.recoverStoredSessions(contextApp, candidates)
-                executor.execute { DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true) }
+                executor.execute {
+                    for (prefix in listOf("canbus_", "obd_")) {
+                        DiagnosticLogStorage.pruneOldLogs(logDir, protectInterrupted = true, prefix = prefix)
+                    }
+                }
             }
         }
     }
@@ -141,10 +145,7 @@ object CanBusDiagnosticLogger {
     ): Boolean {
         initialize(context)
         val contextApp = context.applicationContext
-        val session = recording ?: DiagnosticSessionContext(
-            "${LocalDateTime.now().format(FILE_DATE_FORMAT)}_${java.util.UUID.randomUUID().toString().take(8)}",
-            SystemClock.elapsedRealtime(), DiagnosticSessionContext.Mode.CAN
-        )
+        val session = recording ?: DiagnosticSessionContext.create(DiagnosticSessionContext.Mode.CAN)
         val accepted = synchronized(dashboardSignalLock) {
             val token = if (pendingExportRetryInFlight) null else sessionAdmission.start { sessionToken ->
                 val opened = runCatching {
@@ -159,6 +160,7 @@ object CanBusDiagnosticLogger {
             }
             token != null
         }
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         // Notify the common owner outside the admission lock to avoid lock inversion.
         if (accepted && session.mode != DiagnosticSessionContext.Mode.COMBINED) {
             com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
@@ -189,6 +191,7 @@ object CanBusDiagnosticLogger {
                 }
             }
         }
+        if (accepted) com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         if (!accepted) {
             val message = rejectionMessage ?: "Detén el registro CAN antes de reintentar exportaciones locales"
             mainHandler.post { AlertUtils.show(contextApp, message) }
@@ -196,7 +199,7 @@ object CanBusDiagnosticLogger {
         }
 
         appContext = contextApp
-        _state.update { it.copy(exportStatus = "Reintentando exportaciones CAN locales…") }
+        _state.update { it.copy(exportStatus = "Reintentando exportaciones locales…") }
         exportExecutor.execute {
             val message = runCatching {
                 DiagnosticSessionRecovery.retryPendingExports(
@@ -205,13 +208,14 @@ object CanBusDiagnosticLogger {
                 )
             }
                 .getOrElse { error ->
-                    "No se pudieron reintentar los registros CAN: ${error.message ?: error.javaClass.simpleName}. " +
+                    "No se pudieron reintentar los registros: ${error.message ?: error.javaClass.simpleName}. " +
                         "Las copias locales se conservan"
                 }
             synchronized(dashboardSignalLock) {
                 _state.update { it.copy(exportStatus = message) }
                 pendingExportRetryInFlight = false
             }
+            com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
             mainHandler.post { AlertUtils.show(contextApp, message) }
         }
         return true
@@ -238,7 +242,8 @@ object CanBusDiagnosticLogger {
         writerCost = DiagnosticWriterCost()
         _state.value = SessionState()
         val logDir = File(context.filesDir, LOG_DIR)
-        check((logDir.isDirectory || logDir.mkdirs()) && logDir.isDirectory) {
+        logDir.mkdirs()
+        check(logDir.isDirectory) {
             "No se pudo crear el directorio interno de registros CAN"
         }
         DiagnosticLogStorage.pruneAndEnsureCanCapacity(logDir)
@@ -266,6 +271,7 @@ object CanBusDiagnosticLogger {
         JancarCarServiceClient.resetDiagnosticLogGate()
         stateOwnerToken = token
         _state.value = SessionState(active = true, fileName = file.name)
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         check(writeLine(token, "SESSION_START")) { "No se pudo escribir el inicio de la sesión" }
         check(writeLine(token, "SESSION_MODE passive_read_only=true rawCanWrite=false rawUartAccess=false")) {
             "No se pudo escribir el modo de la sesión"
@@ -297,6 +303,7 @@ object CanBusDiagnosticLogger {
             onExport?.let { callback -> mainHandler.post { callback(false) } }
             return
         }
+        com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         cancelPeriodicBackups(token)
         cancelHealthSummaries(token)
         cancelDashboardGapChecks(token)
@@ -349,6 +356,7 @@ object CanBusDiagnosticLogger {
                         fileName = source?.name,
                         exportStatus = statusMessage
                     )
+                    com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
                 }
                 if (onExport != null) {
                     mainHandler.post { onExport(completed) }
@@ -375,7 +383,7 @@ object CanBusDiagnosticLogger {
     }
 
     fun logObd(event: String) {
-        if (!isAcceptingEvents) return
+        if (!isAcceptingEvents || activeRecordingContext?.mode == DiagnosticSessionContext.Mode.COMBINED) return
         val context = appContext ?: return
         val enabled = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
             .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
@@ -620,6 +628,7 @@ object CanBusDiagnosticLogger {
                 fileName = resourceForSession(currentFile, currentFileOwnerToken, token)?.name,
                 exportStatus = message
             )
+            com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         }
         if (acceptedFailure) {
             val failureCallback = writerFailureCallback
@@ -735,7 +744,7 @@ object CanBusDiagnosticLogger {
         val now = SystemClock.elapsedRealtime()
         sessionContext?.let { writeGraphicsContext(token, DiagnosticGraphicsContext.capture(it)) }
         // Combined mode receives the same five-second snapshot as the performance report.
-        if (writerRecordingContext?.mode != DiagnosticSessionContext.Mode.COMBINED) {
+        if (writerRecordingContext?.includesCanAndPerformance != true) {
             writeLine(token, MapWorkDiagnostics.snapshot(now).reportLine())
         }
         val can = JancarCanBusClient.state.value
@@ -757,7 +766,7 @@ object CanBusDiagnosticLogger {
         // PERF_CPU: atribución térmica sin adb — temp del SoC + top de hilos del proceso
         // (androidmapsapi-* = mapa, RenderThread = Canvas/GPU, main). Ya estamos en el
         // executor del logger, fuera del Main. Ver CpuThreadSampler.
-        if (writerRecordingContext?.mode != DiagnosticSessionContext.Mode.COMBINED) {
+        if (writerRecordingContext?.includesCanAndPerformance != true) {
             writeLine(token, cpuSampler.sampleLine())
         }
     }

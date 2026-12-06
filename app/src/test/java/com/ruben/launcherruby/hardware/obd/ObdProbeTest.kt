@@ -32,7 +32,12 @@ class ObdProbeTest {
             listOf("NO DATA>", "41 0B BE>", "41 05 82>")
         val port = Port(*replies.toTypedArray())
         val readings = mutableListOf<ObdDashboardReading?>()
-        val job = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        val rpmSamples = mutableListOf<ObdPidReading>()
+        val job = launch {
+            ObdDashboardTelemetry.poll(port, onPid = { command, reading ->
+                if (command == "010C") rpmSamples += reading
+            }) { readings += it }
+        }
         try {
             advanceTimeBy(1_751)
             assertEquals(8, readings.size)
@@ -43,6 +48,9 @@ class ObdProbeTest {
             ), readings[6])
             assertEquals(0.9f, checkNotNull(readings[6]?.boostBar), 0.001f)
             assertNull(checkNotNull(readings.last()).rpm)
+            assertEquals(2_000, rpmSamples.first().value)
+            assertEquals(ObdPidStatus.NO_DATA, rpmSamples.last().status)
+            assertEquals(8, rpmSamples.size)
             assertEquals(8, port.sent.count { it == "010C\r" })
             assertFalse(port.sent.any { it == "010D\r" })
         } finally {
@@ -711,6 +719,24 @@ class ObdProbeTest {
         }
     }
 
+    @Test fun timedOutExchangeRetainsTheReplyPrefixForDiagnostics() = runTest {
+        val port = object : ObdTransport {
+            private var sentPartial = false
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) = Unit
+            override suspend fun read(): ByteArray {
+                if (sentPartial) awaitCancellation()
+                sentPartial = true
+                return "41 5E 00".toByteArray()
+            }
+            override fun close() = Unit
+        }
+        var partial = ""
+        val failure = runCatching { ObdProbe.exchange(port, null, "015E", 1250) { partial = it } }.exceptionOrNull()
+        assertTrue(failure is TimeoutCancellationException)
+        assertEquals("41 5E 00", partial)
+    }
+
     @Test fun forgetRemovesSavedDashboardAdapterPreference() {
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)
         val prefs = mockk<SharedPreferences>()
@@ -721,5 +747,36 @@ class ObdProbeTest {
 
         verify { editor.remove(Prefs.Key.OBD_DASHBOARD_ADAPTER) }
         verify { editor.apply() }
+    }
+
+    @Test fun fuelComparisonStepRespectsSleepIcarAndSpeedFallback() {
+        val acc = com.ruben.launcherruby.hardware.canbus.state.FuelAverageAccumulator()
+        val sleeping = ObdFuelComparisonCapture.step(
+            accumulator = acc,
+            nowMs = 1_000L,
+            powerAwake = false,
+            powerRevision = 2L,
+            previousRevision = 1L,
+            admitAfterMs = 0L,
+            telemetrySource = com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.SOURCE_AUTO,
+            can = com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState(connected = true, speed = 50, lastSpeedAtMs = 1_000L),
+            obdSpeed = ObdPidReading(45, "km/h", 1_000L, 10L, null, ObdPidStatus.OK)
+        )
+        assertEquals("", sleeping.logLine)
+        assertEquals(1_000L, sleeping.admitAfterMs)
+
+        val obdFallback = ObdFuelComparisonCapture.step(
+            accumulator = acc,
+            nowMs = 2_000L,
+            powerAwake = true,
+            powerRevision = 2L,
+            previousRevision = 2L,
+            admitAfterMs = 1_000L,
+            telemetrySource = com.ruben.launcherruby.hardware.canbus.CarTelemetryManager.SOURCE_ICAR,
+            can = com.ruben.launcherruby.hardware.canbus.client.JancarCanBusClient.NativeCanState(connected = true, speed = 50, lastSpeedAtMs = 2_000L),
+            obdSpeed = ObdPidReading(45, "km/h", 2_000L, 10L, null, ObdPidStatus.OK)
+        )
+        assertTrue(obdFallback.logLine.contains("speedSource=OBD"))
+        assertTrue(obdFallback.logLine.contains("canStatus=DISABLED"))
     }
 }

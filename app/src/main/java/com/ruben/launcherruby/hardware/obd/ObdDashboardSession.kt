@@ -22,7 +22,29 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal enum class ObdLiveStage { UNAVAILABLE, CONNECTING, INITIALIZING, CHECKING_ECU, LIVE }
-internal data class ObdLiveState(val stage: ObdLiveStage, val reading: ObdDashboardReading? = null) {
+internal data class ObdPidReading(
+    val value: Number?,
+    val unit: String,
+    val receivedAtMs: Long,
+    val latencyMs: Long,
+    val intervalMs: Long?,
+    val status: ObdPidStatus
+)
+
+internal enum class ObdPidStatus { OK, NO_DATA, INVALID_RESPONSE }
+
+internal enum class ObdLiveFailure {
+    BLUETOOTH_UNAVAILABLE, BLUETOOTH_DISABLED, PERMISSION, ADAPTER_TIMEOUT,
+    UNRECOGNIZED_ADAPTER, ECU_UNAVAILABLE, TRANSPORT
+}
+
+internal data class ObdLiveState(
+    val stage: ObdLiveStage,
+    val reading: ObdDashboardReading? = null,
+    val pids: Map<String, ObdPidReading?> = emptyMap(),
+    val awaitingPids: Set<String> = emptySet(),
+    val failure: ObdLiveFailure? = null
+) {
     companion object { val unavailable = ObdLiveState(ObdLiveStage.UNAVAILABLE) }
 }
 

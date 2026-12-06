@@ -1,0 +1,260 @@
+package com.ruben.launcherruby.hardware.obd
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSource
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticSessionAdmission
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticSessionMarkers
+import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticSessionRecovery
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileOutputStream
+import java.time.Instant
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+/** Explicit OBD capture uses the live poller and a separate, bounded file queue. */
+internal object ObdDiagnosticRecording {
+    private val lock = Any()
+    private val executor = Executors.newSingleThreadExecutor { Thread(it, "obd-recording").apply { isDaemon = true } }
+    private val exportExecutor = Executors.newSingleThreadExecutor { Thread(it, "obd-export").apply { isDaemon = true } }
+    private val admission = DiagnosticSessionAdmission(enqueue = executor::execute)
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val scope by lazy { CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate) }
+
+    @Volatile var sessionId: String? = null
+        private set
+    private var demand: Job? = null
+
+    // Only the writer executor touches the file resources.
+    private var output: Output? = null
+    private var writerOwnerToken: Long? = null
+
+    private class Output(val file: File, val stream: FileOutputStream) {
+        val writer: BufferedWriter = stream.bufferedWriter()
+        var lastFlush = SystemClock.elapsedRealtime()
+
+        fun checkpoint() {
+            writer.flush()
+            stream.fd.sync()
+            lastFlush = SystemClock.elapsedRealtime()
+        }
+
+        fun close() {
+            try {
+                writer.close()
+            } finally {
+                DiagnosticLogStorage.unpin(file)
+            }
+        }
+    }
+
+    fun start(context: Context, session: DiagnosticSessionContext, ready: (Boolean) -> Unit, failed: () -> Unit): Boolean =
+        synchronized(lock) {
+            if (sessionId != null) return@synchronized false
+            val app = context.applicationContext
+            val startedToken = admission.start { token ->
+                output?.let { runCatching { it.close() } }
+                output = null
+                writerOwnerToken = null
+                val opened = runCatching {
+                    val dir = File(app.filesDir, "CanBusLogs")
+                    dir.mkdirs()
+                    check(dir.isDirectory) { "No se pudo crear el directorio interno de registros OBD" }
+                    DiagnosticLogStorage.pruneAndEnsureCanCapacity(dir, prefix = "obd_")
+                    val file = DiagnosticLogStorage.allocatePinned(dir, "obd_${session.id}")
+                    val stream = try {
+                        FileOutputStream(file)
+                    } catch (error: Exception) {
+                        DiagnosticLogStorage.unpin(file)
+                        throw error
+                    }
+                    val openedOutput = Output(file, stream)
+                    output = openedOutput
+                    writerOwnerToken = token
+                    openedOutput.writer.appendLine("SESSION_START schema=1 utc=${Instant.now()}")
+                    openedOutput.writer.appendLine(session.reportLine())
+                    openedOutput.checkpoint()
+                }.isSuccess
+                val failedOwnSession = !opened && closeFailedWriter(token)
+                main.post {
+                    synchronized(lock) {
+                        if (opened && sessionId == session.id && admission.isAccepting) {
+                            demand = scope.launch {
+                                val states = ObdDashboardTelemetry.live(app).states
+                                if (DiagnosticSource.CAN in session.sources) {
+                                    launch(DispatcherProvider.io) {
+                                        ObdFuelComparisonCapture(app, session.id).record { states.value.pids["010D"] }
+                                    }
+                                }
+                                states.map { it.stage }
+                                    .distinctUntilChanged()
+                                    .collect { stage ->
+                                        log(session.id, "OBD_STATE stage=$stage sampleElapsedMs=${SystemClock.elapsedRealtime()}")
+                                    }
+                            }
+                        } else if (failedOwnSession && sessionId == session.id) {
+                            sessionId = null
+                            onFailure = null
+                            DiagnosticRecordingState.refresh()
+                        }
+                    }
+                    ready(opened)
+                }
+            } ?: return@synchronized false
+            check(startedToken > 0L)
+            sessionId = session.id
+            onFailure = failed
+            DiagnosticRecordingState.refresh()
+            true
+        }
+
+    private var onFailure: (() -> Unit)? = null
+
+    fun log(id: String?, line: String) = synchronized(lock) {
+        if (id == null || id != sessionId || !admission.isAccepting) return@synchronized
+        val failed = onFailure
+        val safeLine = line.replace('\r', ' ').replace('\n', ' ').take(4096)
+        admission.log(safeLine) write@{ token, event, dropped ->
+            val current = if (writerOwnerToken == token) output else return@write
+            if (current == null) return@write
+            try {
+                if (dropped > 0) current.writer.appendLine("LOGGER_BACKPRESSURE dropped=$dropped")
+                current.writer.appendLine(event)
+                if (SystemClock.elapsedRealtime() - current.lastFlush >= 5_000) current.checkpoint()
+            } catch (_: Exception) {
+                if (closeFailedWriter(token)) {
+                    main.post { handleMidSessionFailure(id, failed) }
+                }
+            }
+        }
+        Unit
+    }
+
+    fun checkpointOnSleep() {
+        val (token, id, failed) = synchronized(lock) {
+            val currentId = sessionId ?: return
+            if (!admission.isAccepting) return
+            Triple(admission.activeToken, currentId, onFailure)
+        }
+        admission.enqueueIfAccepting(token, DiagnosticSessionAdmission.PeriodicWork.BACKUP) {
+            val current = if (writerOwnerToken == token) output else return@enqueueIfAccepting
+            if (current == null) return@enqueueIfAccepting
+            try {
+                current.writer.appendLine("OBD_POWER state=suspended sampleElapsedMs=${SystemClock.elapsedRealtime()}")
+                current.checkpoint()
+            } catch (_: Exception) {
+                if (closeFailedWriter(token)) {
+                    main.post { handleMidSessionFailure(id, failed) }
+                }
+            }
+        }
+    }
+
+    fun stop(context: Context, id: String, result: (Boolean) -> Unit) {
+        var failImmediately = false
+        synchronized(lock) {
+            if (sessionId != id) {
+                failImmediately = true
+                return@synchronized
+            }
+            demand?.cancel()
+            demand = null
+            val app = context.applicationContext
+            val queued = admission.stop { token, dropped ->
+                val current = if (writerOwnerToken == token) output else null
+                output = null
+                writerOwnerToken = null
+                val closed = current != null && try {
+                    if (dropped > 0) current.writer.appendLine("LOGGER_BACKPRESSURE dropped=$dropped")
+                    current.writer.appendLine("${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
+                    current.writer.appendLine("SESSION_STOP_MANUAL utc=${Instant.now()}")
+                    current.checkpoint()
+                    current.writer.close()
+                    true
+                } catch (_: Exception) {
+                    runCatching { current.writer.close() }
+                    false
+                }
+                if (current == null) {
+                    main.post { finish(id, false, result) }
+                } else {
+                    try {
+                        exportExecutor.execute {
+                            val saved = try {
+                                if (closed) {
+                                    val export = DiagnosticSessionRecovery.publishStoppedSession(app, current.file)
+                                    export.success && export.verified
+                                } else {
+                                    false
+                                }
+                            } catch (_: Throwable) {
+                                false
+                            } finally {
+                                DiagnosticLogStorage.unpin(current.file)
+                            }
+                            main.post { finish(id, saved, result) }
+                        }
+                    } catch (_: Throwable) {
+                        DiagnosticLogStorage.unpin(current.file)
+                        main.post { finish(id, false, result) }
+                    }
+                }
+            }
+            if (queued == null) {
+                sessionId = null
+                onFailure = null
+                failImmediately = true
+            }
+        }
+        if (failImmediately) {
+            DiagnosticRecordingState.refresh()
+            result(false)
+        }
+    }
+
+    private fun finish(id: String, saved: Boolean, result: (Boolean) -> Unit) {
+        synchronized(lock) {
+            if (sessionId == id) {
+                sessionId = null
+                onFailure = null
+            }
+        }
+        DiagnosticRecordingState.refresh()
+        result(saved)
+    }
+
+    private fun handleMidSessionFailure(id: String, failed: (() -> Unit)?) {
+        val invokeFailure = synchronized(lock) {
+            if (sessionId != id) return
+            demand?.cancel()
+            demand = null
+            sessionId = null
+            onFailure = null
+            failed
+        }
+        DiagnosticRecordingState.refresh()
+        invokeFailure?.invoke()
+    }
+
+    private fun closeFailedWriter(token: Long): Boolean {
+        val transitioned = admission.fail(token)
+        if (writerOwnerToken == token) {
+            output?.let { runCatching { it.close() } }
+            output = null
+            writerOwnerToken = null
+        }
+        return transitioned
+    }
+}

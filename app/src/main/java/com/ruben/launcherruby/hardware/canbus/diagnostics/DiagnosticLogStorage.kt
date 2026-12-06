@@ -109,20 +109,21 @@ internal object DiagnosticLogStorage {
     }
 
     @WorkerThread
-    fun pruneAndEnsureCanCapacity(logDir: File) {
+    fun pruneAndEnsureCanCapacity(logDir: File, prefix: String = "canbus_") {
         val protectedByFile = hashMapOf<String, Boolean>()
-        pruneOldLogs(logDir, protectInterrupted = true, protectionCache = protectedByFile)
-        ensureCanCapacity(logDir, protectionCache = protectedByFile)
+        pruneOldLogs(logDir, protectInterrupted = true, protectionCache = protectedByFile, prefix = prefix)
+        ensureCanCapacity(logDir, protectionCache = protectedByFile, prefix = prefix)
     }
 
     fun pruneOldLogs(
         logDir: File,
         protectInterrupted: Boolean = false,
         preserveFileName: String? = null,
-        protectionCache: MutableMap<String, Boolean>? = null
+        protectionCache: MutableMap<String, Boolean>? = null,
+        prefix: String = "canbus_"
     ) {
         val logs = logDir.listFiles { file ->
-            file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt")
+            file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".txt")
         } ?: return
         val byName = logs.associateBy { it.name }
         selectDiagnosticFilesToDelete(
@@ -158,19 +159,20 @@ internal object DiagnosticLogStorage {
     }
 
     @WorkerThread
-    fun ensureCanCapacity(logDir: File, protectionCache: MutableMap<String, Boolean>? = null) {
+    fun ensureCanCapacity(logDir: File, protectionCache: MutableMap<String, Boolean>? = null, prefix: String = "canbus_") {
+        val source = if (prefix == "obd_") "OBD" else "CAN"
         val protectedCount = logDir.listFiles { file ->
-            file.isFile && file.name.startsWith("canbus_") && file.name.endsWith(".txt") &&
+            file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".txt") &&
                 !file.name.endsWith("_autosave.txt")
         }?.count { file ->
             isProtectedCanLog(file, protectionCache)
         } ?: 0
         check(protectedCount < MAX_LOG_FILES) {
-            "Hay $protectedCount registros CAN pendientes guardados localmente; reintenta su exportación o libera " +
+            "Hay $protectedCount registros $source pendientes guardados localmente; reintenta su exportación o libera " +
                 "espacio antes de grabar. Las copias locales se conservan"
         }
         check(logDir.usableSpace >= MIN_CAN_FREE_BYTES) {
-            "Espacio interno insuficiente para grabar CAN; se necesitan al menos 16 MiB libres"
+            "Espacio interno insuficiente para grabar $source; se necesitan al menos 16 MiB libres"
         }
     }
 
@@ -455,6 +457,7 @@ internal object DiagnosticLogStorage {
             when {
                 source.name.startsWith("performance_") -> pruneTreeLogs(context, treeUri, "performance_", MAX_PERFORMANCE_FILES, destinationId)
                 source.name.startsWith("canbus_") -> pruneCanTreeLogs(context, treeUri, destinationId)
+                source.name.startsWith("obd_") -> pruneCanTreeLogs(context, treeUri, destinationId, prefix = "obd_")
                 else -> AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
                     pruneTreeLogs(context, treeUri, prefix, MAX_LOG_FILES, destinationId)
                 }
@@ -543,8 +546,8 @@ internal object DiagnosticLogStorage {
             .forEach { (documentId, _, _) -> deleteTreeDocument(context, treeUri, documentId) }
     }
 
-    private fun pruneCanTreeLogs(context: Context, treeUri: Uri, preserveId: String) {
-        val documents = listTreeLogs(context, treeUri, "canbus_")
+    private fun pruneCanTreeLogs(context: Context, treeUri: Uri, preserveId: String, prefix: String = "canbus_") {
+        val documents = listTreeLogs(context, treeUri, prefix)
         selectDiagnosticFilesToDelete(
             files = documents.map { DiagnosticLogFile(it.second, it.third, it.first == preserveId, it.first.toString()) },
             completedLimit = MAX_LOG_FILES,
@@ -603,12 +606,13 @@ internal object DiagnosticLogStorage {
                 android.util.Log.w("DiagnosticLogStorage", "No se pudo borrar el archivo temporal de Descargas")
             }
         }
-        pruneOldLogs(destinationDir, preserveFileName = source.name)
-        if (source.name.startsWith("performance_")) {
-            prunePerformanceLegacyLogs(destinationDir, source.name)
-        }
-        AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
-            pruneAuxiliaryLogs(destinationDir, prefix, source.name)
+        when {
+            source.name.startsWith("canbus_") -> pruneOldLogs(destinationDir, preserveFileName = source.name)
+            source.name.startsWith("obd_") -> pruneOldLogs(destinationDir, preserveFileName = source.name, prefix = "obd_")
+            source.name.startsWith("performance_") -> prunePerformanceLegacyLogs(destinationDir, source.name)
+            else -> AUXILIARY_LOG_PREFIXES.firstOrNull { source.name.startsWith(it) }?.let { prefix ->
+                pruneAuxiliaryLogs(destinationDir, prefix, source.name)
+            }
         }
     }
 
@@ -804,12 +808,14 @@ private object MediaStoreExporter {
                 )
             }
         }
-        val canDeletes = selectDiagnosticFilesToDelete(
-            files = documents.filter { it.second.startsWith("canbus_") }
-                .map { DiagnosticLogFile(it.second, it.third, it.first == preserveId, it.first.toString()) },
-            completedLimit = DiagnosticLogStorage.MAX_LOG_FILES,
-            autosaveLimit = MAX_AUTOSAVE_FILES
-        )
+        val canDeletes = listOf("canbus_", "obd_").flatMap { prefix ->
+            selectDiagnosticFilesToDelete(
+                files = documents.filter { it.second.startsWith(prefix) }
+                    .map { DiagnosticLogFile(it.second, it.third, it.first == preserveId, it.first.toString()) },
+                completedLimit = DiagnosticLogStorage.MAX_LOG_FILES,
+                autosaveLimit = MAX_AUTOSAVE_FILES
+            )
+        }
         val perfDeletes = documents.filter { it.second.startsWith("performance_") }
             .sortedWith(compareByDescending<Triple<Long, String, Long>> { it.first == preserveId }.thenByDescending { it.third })
             .drop(DiagnosticLogStorage.MAX_PERFORMANCE_FILES)

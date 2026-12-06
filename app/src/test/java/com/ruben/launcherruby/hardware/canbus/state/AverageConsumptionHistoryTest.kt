@@ -83,6 +83,7 @@ class AverageConsumptionHistoryTest {
             val oldEpoch = history.sampleEpoch
             history.pause()
             assertEquals(0L, history.readingElapsedMs)
+            assertTrue(history.isStale(1_000L))
             history.update(2_500, 11_500, sample, 60.0, oldEpoch)
             history.update(3_000, 12_000, sample, 100.0)
             assertTrue(history.reading!!.historical)

@@ -11,6 +11,12 @@ import android.view.View
 import android.widget.ScrollView
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -80,6 +86,51 @@ class CombinedDiagnosticRecordingTest {
         }
     }
 
+    @Test fun obdOnlyKeepsAnIndependentFileAndClosesBeforePublishing() {
+        context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean(Prefs.Key.OBD_ENABLED, true)
+            .putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, "CLASSIC|00:00:00:00:00:00").commit()
+        instrumentation.runOnMainSync {
+            assertTrue(CombinedDiagnosticRecording.start(context, setOf(DiagnosticSource.OBD)))
+        }
+        await { CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.RECORDING }
+        val session = CombinedDiagnosticRecording.state.value.session!!
+        sessionId = session.id
+        assertFalse(CanBusDiagnosticLogger.isAcceptingEvents)
+        assertFalse(PerfProbe.isActive)
+        ObdDiagnosticRecording.log(session.id, "OBD_PID pid=015E status=ok value=2.5 unit=L/h")
+        instrumentation.runOnMainSync { assertTrue(CombinedDiagnosticRecording.stop()) }
+        await { !CombinedDiagnosticRecording.ownsSession }
+        assertEquals(mapOf(DiagnosticSource.OBD to true), CombinedDiagnosticRecording.state.value.saved)
+        val content = File(context.filesDir, "CanBusLogs/obd_${session.id}.txt").readText()
+        assertTrue(content.contains(session.reportLine()))
+        assertTrue(content.contains("value=2.5"))
+        assertTrue(content.contains("SESSION_STOP_MANUAL"))
+        assertFalse(content.contains("GPS_SAMPLE"))
+        val exported = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BlackBird/CanBusLogs/obd_${session.id}.txt")
+        assertTrue(exported.isFile && exported.length() > 0L)
+    }
+
+    @Test fun canAndObdCaptureAComparisonAverageWithSettingsOpen() {
+        context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean(Prefs.Key.OBD_ENABLED, true)
+            .putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, "CLASSIC|00:00:00:00:00:00").commit()
+        instrumentation.runOnMainSync {
+            assertTrue(CombinedDiagnosticRecording.start(context, setOf(DiagnosticSource.CAN, DiagnosticSource.OBD)))
+        }
+        await { CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.RECORDING }
+        val session = CombinedDiagnosticRecording.state.value.session!!
+        sessionId = session.id
+        val obd = File(context.filesDir, "CanBusLogs/obd_${session.id}.txt")
+        await { obd.readText().contains("FUEL_COMPARISON_AVERAGE ") }
+        instrumentation.runOnMainSync { assertTrue(CombinedDiagnosticRecording.stop()) }
+        await { !CombinedDiagnosticRecording.ownsSession }
+        assertEquals(mapOf(DiagnosticSource.CAN to true, DiagnosticSource.OBD to true), CombinedDiagnosticRecording.state.value.saved)
+        assertTrue(obd.readText().contains("FUEL_COMPARISON_AVERAGE "))
+        assertTrue(canFile().readText().contains(session.reportLine()))
+        assertFalse(PerfProbe.isActive)
+    }
+
     @After fun closeHost() {
         instrumentation.runOnMainSync { CombinedDiagnosticRecording.stop() }
         await { !CombinedDiagnosticRecording.ownsSession }
@@ -112,7 +163,7 @@ class CombinedDiagnosticRecordingTest {
             await { finished }
             assertTrue(CanBusDiagnosticLogger.state.value.exportStatus.orEmpty().contains("Error al exportar"))
             instrumentation.runOnMainSync {
-                controller.updateCanLogState(binding, CanBusDiagnosticLogger.state.value)
+                controller.updateCanLogState(binding)
                 assertTrue(binding.rowCanLogValue.text.contains("Error al exportar"))
                 assertFalse(binding.rowCanLogValue.text.contains("CAN: guardado"))
             }
@@ -167,9 +218,13 @@ class CombinedDiagnosticRecordingTest {
             assertTrue(binding.btnStartCombinedLog.height >= (64 * activity.resources.displayMetrics.density).toInt())
             assertEquals(1, binding.btnStartCombinedLog.layout.lineCount)
             binding.btnStartCombinedLog.performClick()
-            assertFalse(binding.btnStartCombinedLog.isEnabled)
-            assertFalse(CombinedDiagnosticRecording.start(context))
+            assertFalse(CombinedDiagnosticRecording.ownsSession)
         }
+        onView(withText("CAN")).inRoot(isDialog()).perform(click())
+        onView(withText("Rendimiento")).inRoot(isDialog()).perform(click())
+        onView(withText(R.string.recording_continue)).inRoot(isDialog()).perform(click())
+        assertFalse(CombinedDiagnosticRecording.ownsSession)
+        onView(withText(R.string.recording_start)).inRoot(isDialog()).perform(click())
         await { CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.RECORDING }
         val session = CombinedDiagnosticRecording.state.value.session!!
         assertEquals(session.id, PerfProbe.activeRecordingContext?.id)
@@ -182,10 +237,10 @@ class CombinedDiagnosticRecordingTest {
         DiagnosticGraphicsContext.home.apply(homeToken, mapOf("profile" to "RUBEN", "dashboard" to dashboard, "quality" to "standard"))
         SystemClock.sleep(5500)
         instrumentation.runOnMainSync {
-            controller.updateCanLogState(binding, CanBusDiagnosticLogger.state.value)
-            assertTrue(binding.rowCanLogValue.text.contains("CAN + rendimiento"))
+            controller.updateCanLogState(binding)
+            assertTrue(binding.rowCanLogValue.text.contains("CAN + Rendimiento"))
             binding.btnStopCanLog.performClick()
-            controller.updateCanLogState(binding, CanBusDiagnosticLogger.state.value)
+            controller.updateCanLogState(binding)
             assertFalse(binding.btnStartCombinedLog.isEnabled)
         }
         await { !CombinedDiagnosticRecording.ownsSession }
@@ -225,14 +280,17 @@ class CombinedDiagnosticRecordingTest {
         assertEquals(2, exports.size)
         exports.forEach { assertTrue(it.length() > 0) }
         instrumentation.runOnMainSync {
-            controller.updateCanLogState(binding, CanBusDiagnosticLogger.state.value)
+            controller.updateCanLogState(binding)
             assertTrue(binding.btnStartCombinedLog.isEnabled)
             assertTrue(binding.rowCanLogValue.text.contains("CAN: guardado"))
             assertTrue(binding.rowCanLogValue.text.contains("Rendimiento: guardado"))
         }
     }
 
-    private fun canFile(): File = File(context.filesDir, "CanBusLogs").listFiles()!!.single { it.name.contains(sessionId ?: CombinedDiagnosticRecording.state.value.session!!.id) }
+    private fun canFile(): File {
+        val id = sessionId ?: CombinedDiagnosticRecording.state.value.session!!.id
+        return File(context.filesDir, "CanBusLogs/canbus_$id.txt")
+    }
 
     private fun await(condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + 15000

@@ -74,7 +74,7 @@ class DiagnosticSessionRecoveryTest {
             )
 
             val summary = DiagnosticSessionRecovery.retryPendingExports(context, logDir)
-            assertTrue(summary, summary.contains("1 registro CAN exportado y verificado"))
+            assertTrue(summary, summary.contains("1 registro de diagnóstico exportado y verificado"))
             assertTrue(interrupted.readText().contains(DiagnosticSessionMarkers.RECOVERY_EXPORTED))
             verify(atLeast = 1) { DiagnosticLogStorage.deleteCheckpointCopies(any(), any(), any()) }
         } finally {
@@ -94,7 +94,8 @@ class DiagnosticSessionRecoveryTest {
             usedFallback = true, preferredConfigured = true, message = "OK"
         )
         mockkObject(DiagnosticLogStorage)
-        every { DiagnosticLogStorage.export(context, source) } returns fallback
+        every { DiagnosticLogStorage.preferredTreeStatus(context) } returns null
+        every { DiagnosticLogStorage.export(context, source, any()) } returns fallback
         every { DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), fallback) } answers {
             val text = source.readText()
             val preferred = text.indexOf(DiagnosticSessionMarkers.PREFERRED_PENDING)
@@ -103,5 +104,34 @@ class DiagnosticSessionRecoveryTest {
 
         assertEquals(fallback, DiagnosticSessionRecovery.publishStoppedSession(context, source))
         verify(exactly = 1) { DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), fallback) }
+    }
+
+    @Test
+    fun manualRetrySyncsPreferredPendingSessionsWhenSafTreeIsAvailable() {
+        val context = RuntimeEnvironment.getApplication()
+        val source = File(logDir, "obd_preferred_pending.txt").apply {
+            writeText(
+                "00:00:00.000 +0ms SESSION_START\n" +
+                    "00:00:00.100 +100ms ${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0\n" +
+                    "00:00:00.200 +200ms SESSION_STOP_MANUAL\n" +
+                    "00:00:00.300 +300ms ${DiagnosticSessionMarkers.PREFERRED_PENDING}\n" +
+                    "00:00:00.400 +400ms ${DiagnosticSessionMarkers.EXPORT_RETRY_SUCCEEDED}\n"
+            )
+        }
+        val safUri = android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ALogs")
+        val tree = DiagnosticLogStorage.TreeDestinationStatus(safUri, available = true, label = "USB")
+        val synced = DiagnosticExportResult(
+            success = true, verified = true,
+            destination = DiagnosticExportDestination.PREFERRED,
+            usedFallback = false, preferredConfigured = true, message = "OK"
+        )
+        mockkObject(DiagnosticLogStorage)
+        every { DiagnosticLogStorage.preferredTreeStatus(context) } returns tree
+        every { DiagnosticLogStorage.export(context, source, tree) } returns synced
+        every { DiagnosticLogStorage.deleteCheckpointCopies(context, autosaveNameFor(source.name), synced) } returns Unit
+
+        val summary = DiagnosticSessionRecovery.retryPendingExports(context, logDir)
+        assertTrue(summary, summary.contains("1 registro de diagnóstico exportado y verificado"))
+        assertTrue(source.readText().contains(DiagnosticSessionMarkers.PREFERRED_SYNCED))
     }
 }

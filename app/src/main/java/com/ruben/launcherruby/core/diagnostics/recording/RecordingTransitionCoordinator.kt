@@ -18,7 +18,8 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
         val combinedId: String? = null,
         val combinedStopping: Boolean = false,
         val performanceId: String? = null,
-        val fpsId: String? = null
+        val fpsId: String? = null,
+        val obdSessionId: String? = null
     )
     interface Port {
         fun snapshot(): Snapshot
@@ -70,6 +71,7 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
             Target.STOP_ALL -> current.canToken == expectedRecording.canToken &&
                 current.combinedId == expectedRecording.combinedId &&
                 current.performanceId == expectedRecording.performanceId && current.fpsId == expectedRecording.fpsId &&
+                current.obdSessionId == expectedRecording.obdSessionId &&
                 current.performanceActive == expectedRecording.performanceActive && current.fpsActive == expectedRecording.fpsActive
             else -> current.canToken == expectedRecording.canToken
         }
@@ -99,7 +101,7 @@ internal class RecordingTransitionCoordinator(private val port: Port, private va
         when (target) {
             Target.STOP_COMBINED -> snapshot.combinedId != null && !snapshot.combinedStopping
             Target.STOP_ALL -> !snapshot.exporting && !snapshot.canClosing && !snapshot.combinedStopping &&
-                (snapshot.canAccepting || snapshot.performanceActive || snapshot.fpsActive || snapshot.combinedId != null)
+                (snapshot.canAccepting || snapshot.performanceActive || snapshot.fpsActive || snapshot.combinedId != null || snapshot.obdSessionId != null)
             else -> snapshot.canAccepting && !snapshot.canClosing && !snapshot.performanceActive &&
                 !snapshot.fpsActive && !snapshot.exporting && snapshot.combinedId == null
         }
