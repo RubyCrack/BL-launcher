@@ -21,7 +21,7 @@ class HomeArtworkAccentPolicyTest {
         val themeAccent = 0xFFFFAB00.toInt()
 
         assertEquals(themeAccent, HomeArtworkAccentPolicy.resolve(null, themeAccent))
-        assertEquals(themeAccent, HomeArtworkAccentPolicy.buttonAccent(null, null, themeAccent))
+        assertEquals(themeAccent, HomeArtworkAccentPolicy.resolveBundle(null, null, themeAccent).homeButton)
     }
 
     @Test
@@ -33,7 +33,7 @@ class HomeArtworkAccentPolicyTest {
 
         assertEquals(silverAccent, HomeArtworkAccentPolicy.resolve(whiteCover, themeAccent))
         listOf(whiteCover, silverAccent, cyanCover).forEach { artworkColor ->
-            val buttonAccent = HomeArtworkAccentPolicy.buttonAccent(artworkColor, null, themeAccent)
+            val buttonAccent = HomeArtworkAccentPolicy.resolveBundle(artworkColor, null, themeAccent).homeButton
             assertTrue(
                 "white icon contrast for #${buttonAccent.toUInt().toString(16)} must be at least 4.5:1",
                 whiteContrastRatio(buttonAccent) >= 4.5

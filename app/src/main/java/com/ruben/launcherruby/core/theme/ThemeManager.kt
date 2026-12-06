@@ -134,7 +134,7 @@ object ThemeManager {
      * Determines a safe text color derived from the accent color, ensuring contrast on light backgrounds.
      */
     fun getSafeAccentTextColor(themeName: String?, accentColor: Int): Int {
-        return if (themeName == "Light" && luminance(accentColor) > LUMINANCE_THRESHOLD_LIGHT) {
+        return if (isLightTheme(themeName) && luminance(accentColor) > LUMINANCE_THRESHOLD_LIGHT) {
             Color.BLACK
         } else {
             accentColor

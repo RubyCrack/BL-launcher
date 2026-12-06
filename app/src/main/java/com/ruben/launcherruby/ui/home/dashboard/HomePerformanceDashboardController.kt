@@ -60,6 +60,8 @@ class HomePerformanceDashboardController(
     private var vehicleTelemetry: TelemetryUiState? = null
     private var obdReading: ObdDashboardReading? = null
     private var lastTelemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN
+    private var lightMinimalSurface = false
+    private var lastThermal: Triple<String, Boolean, Boolean>? = null
     private val _obdActiveState = MutableStateFlow(false)
     internal val obdActiveState: StateFlow<Boolean> = _obdActiveState.asStateFlow()
 
@@ -217,14 +219,24 @@ class HomePerformanceDashboardController(
         binding.tachoViewPerformance.renderSweep(rpm)
     }
 
+    internal fun setLightSurface(light: Boolean) {
+        if (lightMinimalSurface == light) return
+        lightMinimalSurface = light
+        cacheFap = null
+        renderFapReading(lastFapReading)
+        lastThermal?.let { (text, hot, available) -> renderThermalStatus(text, hot, available) }
+    }
+
     fun renderDate(date: String) { binding.txtWeatherDateCruise.setTextIfChanged(date) }
 
     fun renderThermalStatus(text: String, hot: Boolean, temperatureAvailable: Boolean = true) {
-        val color = if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
+        lastThermal = Triple(text, hot, temperatureAvailable)
+        val perfColor = if (hot) COLOR_TEXT_WARNING else COLOR_TEXT_MUTED
+        val cruiseColor = if (hot) COLOR_TEXT_WARNING else if (lightMinimalSurface) COLOR_LIGHT_MUTED else COLOR_TEXT_MUTED
         binding.txtThermalStatusPerf.setTextIfChanged(text)
-        binding.txtThermalStatusPerf.setTextColorIfChanged(color)
+        binding.txtThermalStatusPerf.setTextColorIfChanged(perfColor)
         binding.txtThermalStatusCruise.setTextIfChanged(text)
-        binding.txtThermalStatusCruise.setTextColorIfChanged(color)
+        binding.txtThermalStatusCruise.setTextColorIfChanged(cruiseColor)
         val occupancy = if (temperatureAvailable || hot) View.VISIBLE else View.GONE
         binding.txtThermalStatusCruise.visibility = occupancy
         binding.thermalStatusDividerCruise.visibility = occupancy
@@ -351,11 +363,13 @@ class HomePerformanceDashboardController(
             binding.root.context.getString(R.string.performance_fap_regeneration_time, time)
         } else binding.root.context.getString(R.string.performance_fap_regeneration_sample)
         binding.txtFapRegenLabelPerf.text = label
+        val dimColor = if (lightMinimalSurface) COLOR_LIGHT_MUTED else COLOR_TEXT_DIM
+        val brightColor = if (lightMinimalSurface) COLOR_LIGHT_PRIMARY else COLOR_TEXT_BRIGHT
         if (reading == null) {
             binding.txtFapRegenPerf.text = "--"
-            binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_DIM)
+            binding.txtFapRegenPerf.setTextColor(dimColor)
             binding.txtFapLastRegenPerf.text = "--"
-            binding.txtFapLastRegenPerf.setTextColor(COLOR_TEXT_DIM)
+            binding.txtFapLastRegenPerf.setTextColor(dimColor)
             return
         }
         if (reading.regenerationActive) {
@@ -363,12 +377,12 @@ class HomePerformanceDashboardController(
             binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_WARNING)
         } else {
             binding.txtFapRegenPerf.text = "INACTIVA"
-            binding.txtFapRegenPerf.setTextColor(COLOR_TEXT_BRIGHT)
+            binding.txtFapRegenPerf.setTextColor(brightColor)
         }
         val distance = if (speedInKm) reading.distanceSinceRegenerationKm
             else HomeTelemetryFormatter.kmToMiles(reading.distanceSinceRegenerationKm.toFloat()).roundToInt()
         binding.txtFapLastRegenPerf.text = distance.toString()
-        binding.txtFapLastRegenPerf.setTextColor(COLOR_TEXT_BRIGHT)
+        binding.txtFapLastRegenPerf.setTextColor(brightColor)
     }
 
     private fun renderTrip() {
@@ -427,6 +441,8 @@ class HomePerformanceDashboardController(
         private const val LABEL_VOLTAGE = "VOLTAGE"
         private val COLOR_TEXT_BRIGHT = "#FFFFFFFF".toColorInt()
         private val COLOR_TEXT_MUTED = "#B3FFFFFF".toColorInt()
+        private val COLOR_LIGHT_PRIMARY = 0xFF14181F.toInt()
+        private val COLOR_LIGHT_MUTED = 0xFF4A5568.toInt()
         private val COLOR_GAUGE_TURBO   = "#4CAF50".toColorInt()
         private val COLOR_GAUGE_COOLANT = "#2196F3".toColorInt()
         private val COLOR_GAUGE_LOAD    = "#FF9800".toColorInt()

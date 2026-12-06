@@ -115,12 +115,21 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val laneHeight=if(seek.visibility==VISIBLE) dp(if(panoramic) 44 else if(compact) 44 else 48)
             else if(ringTimesFlanking) dp(36)
             else if(time.visibility==VISIBLE) time.lineHeight else 0
-        var textSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
-        if(title.textSize!=textSize) { title.setTextSize(TypedValue.COMPLEX_UNIT_PX,textSize); changed=true }
-        if(compact && seek.visibility==VISIBLE && title.lineHeight+laneHeight>topSpace) {
+        val baseTitleSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
+        val currentSize=title.textSize
+        val estimatedLineHeight=if(currentSize>0f && title.lineHeight>0) {
+            title.lineHeight.toFloat()*(baseTitleSize/currentSize)
+        } else {
+            title.lineHeight.toFloat()
+        }
+        val targetTitleSize=if(compact && seek.visibility==VISIBLE && estimatedLineHeight+laneHeight>topSpace) {
             val budget=(topSpace-laneHeight).coerceAtLeast(1)
-            val fitted=(textSize*((budget-1).coerceAtLeast(1).toFloat()/title.lineHeight.coerceAtLeast(1))).coerceAtLeast(13f*resources.displayMetrics.density)
-            if(title.textSize!=fitted) { title.setTextSize(TypedValue.COMPLEX_UNIT_PX,fitted); changed=true }
+            (baseTitleSize*((budget-1).coerceAtLeast(1).toFloat()/estimatedLineHeight.coerceAtLeast(1f))).coerceAtLeast(13f*resources.displayMetrics.density)
+        } else {
+            baseTitleSize
+        }
+        if(kotlin.math.abs(currentSize-targetTitleSize)>0.5f) {
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX,targetTitleSize); changed=true
         }
         for((view,size) in listOf(artist to if(roomy) 22f else 18f,next to if(roomy) 18f else 16f)) {
             val target=size*resources.displayMetrics.scaledDensity
@@ -135,48 +144,62 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val expandedTimeline=(roomy || panoramic) && seek.visibility==VISIBLE
         val centeredTimeline=expandedTimeline && !panoramic && topSpace>=dp(124)+laneHeight+dp(6)
         val ringTimesAbove=panoramic && ringActive && !ringTimesFlanking
-        val timelineEnd=when {
-            expandedTimeline -> LayoutParams.PARENT_ID
-            ringTimesAbove -> R.id.controlsLayout
-            else -> R.id.txtSongName
+        val placement = when {
+            ringTimesFlanking -> TimelinePlacement(
+                startToStart = LayoutParams.UNSET,
+                startToEnd = R.id.btnShuffle,
+                endToEnd = LayoutParams.UNSET,
+                endToStart = R.id.btnRepeat,
+                topToTop = R.id.controlsLayout,
+                topToBottom = LayoutParams.UNSET,
+                bottomToTop = LayoutParams.UNSET,
+                bottomToBottom = R.id.controlsLayout,
+                bias = .5f,
+                marginStart = dp(6),
+                marginEnd = dp(6)
+            )
+            ringTimesAbove -> TimelinePlacement(
+                startToStart = R.id.controlsLayout,
+                startToEnd = LayoutParams.UNSET,
+                endToEnd = R.id.controlsLayout,
+                endToStart = LayoutParams.UNSET,
+                topToTop = LayoutParams.UNSET,
+                topToBottom = R.id.classicMusicMetadataBottom,
+                bottomToTop = R.id.controlsLayout,
+                bottomToBottom = LayoutParams.UNSET,
+                bias = 1f,
+                marginStart = dp(8),
+                marginEnd = dp(8)
+            )
+            else -> TimelinePlacement(
+                startToStart = if(centeredTimeline) LayoutParams.PARENT_ID else LayoutParams.UNSET,
+                startToEnd = if(centeredTimeline) LayoutParams.UNSET else R.id.cardAlbum,
+                endToEnd = if(expandedTimeline) LayoutParams.PARENT_ID else R.id.txtSongName,
+                endToStart = LayoutParams.UNSET,
+                topToTop = LayoutParams.UNSET,
+                topToBottom = R.id.classicMusicMetadataBottom,
+                bottomToTop = R.id.controlsLayout,
+                bottomToBottom = LayoutParams.UNSET,
+                bias = if(expandedTimeline && panoramic) .55f else if(expandedTimeline) 1f else .75f,
+                marginStart = if(centeredTimeline) 0 else dp(12),
+                marginEnd = 0
+            )
         }
-        val timelineBias=if(ringTimesFlanking) .5f else if(expandedTimeline && panoramic) .55f else if(expandedTimeline || ringTimesAbove) 1f else .75f
-        val timelineStart=if(centeredTimeline) LayoutParams.PARENT_ID else LayoutParams.UNSET
-        val timelineAfter=if(centeredTimeline) LayoutParams.UNSET else R.id.cardAlbum
-        val timelineMargin=if(centeredTimeline) 0 else dp(12)
-        val timelineEndToEnd=when {
-            ringTimesFlanking -> LayoutParams.UNSET
-            ringTimesAbove -> R.id.controlsLayout
-            else -> timelineEnd
-        }
-        val timelineEndToStart=if(ringTimesFlanking) R.id.btnRepeat else LayoutParams.UNSET
-        val timelineStartAnchor=if(ringTimesAbove) R.id.controlsLayout else if(ringTimesFlanking) LayoutParams.UNSET else timelineStart
-        val timelineAfterAnchor=when {
-            ringTimesFlanking -> R.id.btnShuffle
-            ringTimesAbove -> LayoutParams.UNSET
-            else -> timelineAfter
-        }
-        val timelineTopToTop=if(ringTimesFlanking) R.id.controlsLayout else LayoutParams.UNSET
-        val timelineTopToBottom=if(ringTimesFlanking) LayoutParams.UNSET else R.id.classicMusicMetadataBottom
-        val timelineBottomToTop=if(ringTimesFlanking) LayoutParams.UNSET else R.id.controlsLayout
-        val timelineBottomToBottom=if(ringTimesFlanking) R.id.controlsLayout else LayoutParams.UNSET
-        val timelineStartMargin=if(ringTimesFlanking) dp(6) else if(ringTimesAbove) dp(8) else timelineMargin
-        val timelineEndMargin=if(ringTimesFlanking) dp(6) else if(ringTimesAbove) dp(8) else 0
         val gap=if(ringTimesFlanking) 0 else if(panoramic && seek.visibility==VISIBLE) dp(8) else if(compact) (topSpace-title.lineHeight-laneHeight).coerceIn(0,dp(4)) else dp(4)
         val bottomGap=if(ringTimesFlanking) 0 else if(compact && !panoramic) 0 else dp(2)
-        if(laneParams.endToEnd!=timelineEndToEnd || laneParams.endToStart!=timelineEndToStart ||
-            laneParams.verticalBias!=timelineBias || laneParams.startToStart!=timelineStartAnchor ||
-            laneParams.startToEnd!=timelineAfterAnchor || laneParams.topToTop!=timelineTopToTop ||
-            laneParams.topToBottom!=timelineTopToBottom || laneParams.bottomToTop!=timelineBottomToTop ||
-            laneParams.bottomToBottom!=timelineBottomToBottom || laneParams.marginStart!=timelineStartMargin ||
-            laneParams.marginEnd!=timelineEndMargin || laneParams.height!=laneHeight ||
+        if(laneParams.endToEnd!=placement.endToEnd || laneParams.endToStart!=placement.endToStart ||
+            laneParams.verticalBias!=placement.bias || laneParams.startToStart!=placement.startToStart ||
+            laneParams.startToEnd!=placement.startToEnd || laneParams.topToTop!=placement.topToTop ||
+            laneParams.topToBottom!=placement.topToBottom || laneParams.bottomToTop!=placement.bottomToTop ||
+            laneParams.bottomToBottom!=placement.bottomToBottom || laneParams.marginStart!=placement.marginStart ||
+            laneParams.marginEnd!=placement.marginEnd || laneParams.height!=laneHeight ||
             laneParams.topMargin!=gap || laneParams.bottomMargin!=bottomGap) {
-            laneParams.endToEnd=timelineEndToEnd; laneParams.endToStart=timelineEndToStart
-            laneParams.verticalBias=timelineBias
-            laneParams.startToStart=timelineStartAnchor; laneParams.startToEnd=timelineAfterAnchor
-            laneParams.topToTop=timelineTopToTop; laneParams.topToBottom=timelineTopToBottom
-            laneParams.bottomToTop=timelineBottomToTop; laneParams.bottomToBottom=timelineBottomToBottom
-            laneParams.marginStart=timelineStartMargin; laneParams.marginEnd=timelineEndMargin
+            laneParams.endToEnd=placement.endToEnd; laneParams.endToStart=placement.endToStart
+            laneParams.verticalBias=placement.bias
+            laneParams.startToStart=placement.startToStart; laneParams.startToEnd=placement.startToEnd
+            laneParams.topToTop=placement.topToTop; laneParams.topToBottom=placement.topToBottom
+            laneParams.bottomToTop=placement.bottomToTop; laneParams.bottomToBottom=placement.bottomToBottom
+            laneParams.marginStart=placement.marginStart; laneParams.marginEnd=placement.marginEnd
             laneParams.height=laneHeight; laneParams.topMargin=gap; laneParams.bottomMargin=bottomGap
             timeline.layoutParams=laneParams; changed=true
         }
@@ -218,4 +241,18 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
     }
 
     private fun dp(value: Int)=(value*resources.displayMetrics.density+.5f).toInt()
+
+    private data class TimelinePlacement(
+        val startToStart: Int,
+        val startToEnd: Int,
+        val endToEnd: Int,
+        val endToStart: Int,
+        val topToTop: Int,
+        val topToBottom: Int,
+        val bottomToTop: Int,
+        val bottomToBottom: Int,
+        val bias: Float,
+        val marginStart: Int,
+        val marginEnd: Int
+    )
 }

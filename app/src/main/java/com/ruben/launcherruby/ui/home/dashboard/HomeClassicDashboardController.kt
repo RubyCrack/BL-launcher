@@ -286,7 +286,7 @@ class HomeClassicDashboardController(
     }
 
     fun setMinimal(enabled: Boolean, showObd: Boolean = true) {
-        if (minimal == enabled && this.showObd == showObd) return
+        if (minimal == enabled && (!enabled || this.showObd == showObd)) return
         minimal = enabled
         this.showObd = showObd
         minimalLayout.apply(enabled, showObd, speedVisible)
@@ -302,7 +302,7 @@ class HomeClassicDashboardController(
             stopFapUpdates()
         }
         syncObdActive()
-        renderWeatherSourceTextColor()
+        renderWeatherSourceBadge()
         binding.classicSpeedometer.setMotionActive(started && !enabled)
         renderSpeed(speedSource.speedKmh)
     }
@@ -310,7 +310,7 @@ class HomeClassicDashboardController(
     internal fun setMinimalSurfaceTone(lightMinimal: Boolean) {
         if (lightMinimalSurface == lightMinimal) return
         lightMinimalSurface = lightMinimal
-        renderWeatherSourceTextColor()
+        renderWeatherSourceBadge()
     }
 
     internal fun onObdState(state: ObdLiveState) {
@@ -426,6 +426,19 @@ class HomeClassicDashboardController(
         renderWeatherSourceTextColor()
         weather.txtWeatherTemperature.setAlphaIfChanged(state.staleAlpha)
         weather.imgWeatherIcon.setAlphaIfChanged(state.staleAlpha)
+    }
+
+    private fun renderWeatherSourceBadge() {
+        val badge = weather.txtWeatherSource
+        if (minimal && lightMinimalSurface) {
+            badge.background = GradientDrawable().apply {
+                setColor(0x14000000)
+                cornerRadius = 999f * badge.resources.displayMetrics.density
+            }
+        } else {
+            badge.setBackgroundResource(R.drawable.bg_classic_pill_badge)
+        }
+        renderWeatherSourceTextColor()
     }
 
     private fun renderWeatherSourceTextColor() {

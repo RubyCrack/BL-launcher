@@ -68,7 +68,7 @@ class HomeMediaVolumeController internal constructor(
         verticalSlider?.onVolumeInteraction = { progress, finished ->
             tracking = receiverRegistered && !finished
             if (progress != null) enqueue(replacePendingSet = true) { set(progress) }
-            if (finished) refresh()
+            else if (finished) refresh()
         }
         decrease.setOnClickListener { adjustVolume(AudioManager.ADJUST_LOWER) }
         increase.setOnClickListener { adjustVolume(AudioManager.ADJUST_RAISE) }

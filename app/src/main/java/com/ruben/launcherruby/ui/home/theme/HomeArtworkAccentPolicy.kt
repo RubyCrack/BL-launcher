@@ -41,11 +41,6 @@ internal object HomeArtworkAccentPolicy {
         )
     }
 
-    fun buttonAccent(dominantColor: Int?, vibrantColor: Int?, themeAccent: Int): Int {
-        if (dominantColor == null) return themeAccent
-        return darkenForWhiteForeground(resolve(dominantColor, themeAccent, vibrantColor))
-    }
-
     fun rpmSurfaceColor(artworkAccentColor: Int?): Int =
         artworkAccentColor?.let { blendColor(RPM_SURFACE_BASE, it, RPM_SURFACE_ARTWORK_BLEND) }
             ?: TRANSPARENT

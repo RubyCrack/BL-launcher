@@ -239,65 +239,73 @@ class AppsActivity : AppCompatActivity() {
         }
     }
 
+    private data class AppsPresentationPalette(
+        val topBarBackground: Int,
+        val dividerColor: Int,
+        val foreground: Int,
+        val closeFill: Int,
+        val closeStroke: Int,
+        val tileStyle: AppsAdapter.TileStyle
+    )
+
     private fun applyPresentation(themeName: String, style: String, isLight: Boolean) {
         val colors = ThemeManager.getThemeColors(themeName)
         val density = resources.displayMetrics.density
         val strokePx = (density + 0.5f).toInt().coerceAtLeast(1)
-        val tileStyle: AppsAdapter.TileStyle
-        if (isLight) {
+        val palette = if (isLight) {
             binding.animatedBackground.setColores(0xFFD0D7E0.toInt(), 0xFFBEC8D3.toInt())
             val foreground = 0xFF1B2130.toInt()
-            binding.topBarApps.setBackgroundColor(0xFFE6EBF1.toInt())
-            binding.topBarAppsDivider.setBackgroundColor(0x1F000000)
-            binding.txtAppsTitle.setTextColor(foreground)
-            binding.txtAppsEmpty.setTextColor(foreground)
-            binding.progressBarApps.indeterminateTintList = ColorStateList.valueOf(foreground)
-            binding.btnCerrarApps.background = GradientDrawable().apply {
-                setColor(0xFFD4DCE6.toInt())
-                cornerRadius = 16f * density
-                setStroke(strokePx, 0x22000000)
-            }
-            ImageViewCompat.setImageTintList(binding.btnCerrarApps, ColorStateList.valueOf(foreground))
-            tileStyle = AppsAdapter.TileStyle(
-                textColor = foreground,
-                tileFill = 0xFFEEF2F6.toInt(),
-                tileStroke = if (style == "enhanced") ColorUtils.setAlphaComponent(colors.accent, 0x55) else 0x1A000000
+            AppsPresentationPalette(
+                topBarBackground = 0xFFE6EBF1.toInt(),
+                dividerColor = 0x1F000000,
+                foreground = foreground,
+                closeFill = 0xFFD4DCE6.toInt(),
+                closeStroke = 0x22000000,
+                tileStyle = AppsAdapter.TileStyle(
+                    textColor = foreground,
+                    tileFill = 0xFFEEF2F6.toInt(),
+                    tileStroke = if (style == "enhanced") ColorUtils.setAlphaComponent(colors.accent, 0x55) else 0x1A000000
+                )
             )
         } else {
-            ThemeManager.applyTheme(themeName, binding.animatedBackground, binding.backgroundGradient)
-            binding.topBarApps.setBackgroundColor(
-                ColorUtils.setAlphaComponent(ColorUtils.blendARGB(0xFF0E1218.toInt(), colors.primary, 0.25f), 0xE6)
-            )
-            binding.topBarAppsDivider.setBackgroundColor(
-                if (style == "enhanced") ColorUtils.setAlphaComponent(colors.accent, 0x45) else 0x1FFFFFFF
-            )
-            binding.txtAppsTitle.setTextColor(Color.WHITE)
-            binding.txtAppsEmpty.setTextColor(Color.WHITE)
-            binding.progressBarApps.indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
-            binding.btnCerrarApps.background = GradientDrawable().apply {
-                setColor(ColorUtils.blendARGB(0xFF1A202B.toInt(), colors.primary, 0.20f))
-                cornerRadius = 16f * density
-                setStroke(strokePx, 0x26FFFFFF)
-            }
-            ImageViewCompat.setImageTintList(binding.btnCerrarApps, ColorStateList.valueOf(Color.WHITE))
-            val tileFill = when (style) {
-                "minimal" -> ColorUtils.blendARGB(0xFF141820.toInt(), colors.primary, 0.14f)
-                "enhanced" -> ColorUtils.blendARGB(0xFF1A202B.toInt(), colors.primary, 0.22f)
-                else -> ColorUtils.blendARGB(0xFF171C24.toInt(), colors.primary, 0.16f)
-            }
-            val tileStroke = when (style) {
-                "minimal" -> 0x16FFFFFF
-                "enhanced" -> ColorUtils.setAlphaComponent(ColorUtils.blendARGB(Color.WHITE, colors.accent, 0.45f), 0x48)
-                else -> 0x22FFFFFF
-            }
-            tileStyle = AppsAdapter.TileStyle(
-                textColor = 0xEBFFFFFF.toInt(),
-                tileFill = tileFill,
-                tileStroke = tileStroke
+            ThemeManager.applyTheme(themeName, binding.animatedBackground, null)
+            AppsPresentationPalette(
+                topBarBackground = ColorUtils.setAlphaComponent(
+                    ColorUtils.blendARGB(0xFF0E1218.toInt(), colors.primary, 0.25f),
+                    0xE6
+                ),
+                dividerColor = if (style == "enhanced") ColorUtils.setAlphaComponent(colors.accent, 0x45) else 0x1FFFFFFF,
+                foreground = Color.WHITE,
+                closeFill = ColorUtils.blendARGB(0xFF1A202B.toInt(), colors.primary, 0.20f),
+                closeStroke = 0x26FFFFFF,
+                tileStyle = AppsAdapter.TileStyle(
+                    textColor = 0xEBFFFFFF.toInt(),
+                    tileFill = when (style) {
+                        "minimal" -> ColorUtils.blendARGB(0xFF141820.toInt(), colors.primary, 0.14f)
+                        "enhanced" -> ColorUtils.blendARGB(0xFF1A202B.toInt(), colors.primary, 0.22f)
+                        else -> ColorUtils.blendARGB(0xFF171C24.toInt(), colors.primary, 0.16f)
+                    },
+                    tileStroke = when (style) {
+                        "minimal" -> 0x16FFFFFF
+                        "enhanced" -> ColorUtils.setAlphaComponent(ColorUtils.blendARGB(Color.WHITE, colors.accent, 0.45f), 0x48)
+                        else -> 0x22FFFFFF
+                    }
+                )
             )
         }
-        currentTileStyle = tileStyle
-        appsAdapter?.updateStyle(tileStyle)
+        binding.topBarApps.setBackgroundColor(palette.topBarBackground)
+        binding.topBarAppsDivider.setBackgroundColor(palette.dividerColor)
+        binding.txtAppsTitle.setTextColor(palette.foreground)
+        binding.txtAppsEmpty.setTextColor(palette.foreground)
+        binding.progressBarApps.indeterminateTintList = ColorStateList.valueOf(palette.foreground)
+        binding.btnCerrarApps.background = GradientDrawable().apply {
+            setColor(palette.closeFill)
+            cornerRadius = 16f * density
+            setStroke(strokePx, palette.closeStroke)
+        }
+        ImageViewCompat.setImageTintList(binding.btnCerrarApps, ColorStateList.valueOf(palette.foreground))
+        currentTileStyle = palette.tileStyle
+        appsAdapter?.updateStyle(palette.tileStyle)
     }
 
     private companion object {

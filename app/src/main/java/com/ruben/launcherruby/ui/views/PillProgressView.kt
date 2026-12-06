@@ -88,14 +88,7 @@ class PillProgressView @JvmOverloads constructor(
         trackPaint.strokeWidth = target
         progressPaint.strokeWidth = target
         if (width > 0 && height > 0) {
-            val strokeHalf = target / 2f
-            bounds.set(strokeHalf, strokeHalf, width - strokeHalf, height - strokeHalf)
-            pathTrack.reset()
-            val radius = bounds.height() / 2f
-            pathTrack.addRoundRect(bounds, radius, radius, Path.Direction.CW)
-            pathMeasure.setPath(pathTrack, true)
-            pathDirty = true
-            rebuildShader()
+            rebuildTrackGeometry(width, height)
         }
         invalidate()
     }
@@ -122,9 +115,12 @@ class PillProgressView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        rebuildTrackGeometry(w, h)
+    }
+
+    private fun rebuildTrackGeometry(w: Int, h: Int) {
         val strokeHalf = progressPaint.strokeWidth / 2f
         bounds.set(strokeHalf, strokeHalf, w - strokeHalf, h - strokeHalf)
-
         pathTrack.reset()
         val radius = bounds.height() / 2f
         pathTrack.addRoundRect(bounds, radius, radius, Path.Direction.CW)

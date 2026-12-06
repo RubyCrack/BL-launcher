@@ -96,8 +96,9 @@ class SettingsThemeController(
     /** Visibility never rewrites the profile's stored choices. */
     fun refreshDashboardEffectsVisibility(binding: TabAppearanceDashboardEffectsBinding) {
         val dashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
-        val minimal = profilePrefs.dashboardStyle(dashboard) == "minimal"
-        val enhanced = profilePrefs.getString(Prefs.Key.GRAPHICS_QUALITY, Prefs.Default.GRAPHICS_QUALITY) == GRAPHICS_ENHANCED
+        val style = profilePrefs.dashboardStyle(dashboard)
+        val minimal = style == "minimal"
+        val enhanced = style == GRAPHICS_ENHANCED
         val previewAvailable = dashboard == "classic" || dashboard == "card" || dashboard == "performance"
         binding.btnGraphicsQualityMinimal.visibility = if (previewAvailable) View.VISIBLE else View.GONE
         binding.imgDashboardStylePreview.visibility = if (previewAvailable) View.VISIBLE else View.GONE

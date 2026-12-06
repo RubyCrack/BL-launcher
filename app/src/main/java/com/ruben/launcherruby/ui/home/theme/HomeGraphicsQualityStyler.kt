@@ -43,7 +43,6 @@ internal object HomeGraphicsQualityStyler {
 
     private data class MinimalSurfaces(
         val base: Int,
-        val raised: Int,
         val stroke: Int,
         val isLight: Boolean,
         val contrastSurface: Int,
@@ -65,11 +64,12 @@ internal object HomeGraphicsQualityStyler {
         artworkAccentViews: List<View> = emptyList(),
         allowEntryFeedback: Boolean,
         primaryColor: Int? = null,
-        secondaryColor: Int? = null
+        secondaryColor: Int? = null,
+        resolvedAccents: HomeArtworkAccentPolicy.ResolvedAccents? = null
     ) {
         val enhanced = quality == QUALITY_ENHANCED
         val artworkAccentApplied = enhanced && artworkAccentColor != null
-        val accents = if (enhanced) {
+        val accents = resolvedAccents ?: if (enhanced) {
             HomeArtworkAccentPolicy.resolveBundle(
                 dominantColor = artworkAccentColor,
                 vibrantColor = artworkVibrantColor,
@@ -155,16 +155,6 @@ internal object HomeGraphicsQualityStyler {
         root.findViewById<View>(R.id.classicVehicleDivider)?.setBackgroundColor(dividerColor)
         root.findViewById<View>(R.id.classicQuickStatusDivider)?.setBackgroundColor(dividerColor)
         root.findViewById<SafeRouteView>(R.id.safeRouteViewClassic)?.setLightSurface(isLightMinimal)
-        root.findViewById<TextView>(R.id.txtWeatherSource)?.let { badge ->
-            if (isLightMinimal) {
-                badge.background = GradientDrawable().apply {
-                    setColor(0x14000000)
-                    cornerRadius = dp(root, 999f).toFloat()
-                }
-            } else {
-                badge.setBackgroundResource(R.drawable.bg_classic_pill_badge)
-            }
-        }
         clock?.setTextColor(
             if (minimal) minimalText else if (enhanced && artworkAccentApplied) decorativeAccent else accentColor
         )
@@ -253,9 +243,7 @@ internal object HomeGraphicsQualityStyler {
         styleClock(clock, enhanced)
         clock?.setTextColor(if (artworkAccentApplied) decorativeAccent else Color.WHITE)
         // Keep the capped music palette opaque, including over custom wallpaper.
-        val musicAnimatedBackground = root.findViewById<View>(R.id.musicAnimatedBackground)?.apply {
-            alpha = 1f
-        }
+        root.findViewById<View>(R.id.musicAnimatedBackground)?.alpha = 1f
         root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
             if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
         root.findViewById<MaterialCardView>(R.id.mapContainer)
@@ -265,7 +253,7 @@ internal object HomeGraphicsQualityStyler {
             }
         styleCardRim(root.findViewById(R.id.weatherWidget), enhanced, minimal, instrumentStroke, accentColor)
         root.findViewById<MaterialCardView>(R.id.musicWidget)?.let { card ->
-            val opaqueAnimatedBackdrop = musicAnimatedBackground?.visibility == View.VISIBLE
+            val opaqueAnimatedBackdrop = style.opaqueMusicBackdrop
             styleCardRim(card, enhanced, minimal, instrumentStroke, accentColor)
             card.setCardBackgroundColor(
                 when {
@@ -494,7 +482,6 @@ internal object HomeGraphicsQualityStyler {
             val base = ColorUtils.blendARGB(themePrimary, themeSecondary, MINIMAL_LIGHT_BASE_BLEND)
             MinimalSurfaces(
                 base = base,
-                raised = ColorUtils.blendARGB(themeSecondary, themePrimary, MINIMAL_LIGHT_RAISED_BLEND),
                 stroke = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, Color.BLACK, 0.2f), MINIMAL_LIGHT_STROKE_ALPHA),
                 isLight = true,
                 contrastSurface = minimalDarkDockSurface(primary),
@@ -505,7 +492,6 @@ internal object HomeGraphicsQualityStyler {
             val stroke = withAlpha(Color.WHITE, MINIMAL_CARD_STROKE_ALPHA)
             MinimalSurfaces(
                 base = base,
-                raised = ColorUtils.blendARGB(PANEL_TOP_BASE, themeSecondary, MINIMAL_THEME_TINT),
                 stroke = stroke,
                 isLight = false,
                 contrastSurface = base,
@@ -579,7 +565,6 @@ internal object HomeGraphicsQualityStyler {
     private const val MINIMAL_CARD_STROKE_ALPHA = 0x16
     private const val MINIMAL_THEME_TINT = 0.08f
     private const val MINIMAL_LIGHT_BASE_BLEND = 0.28f
-    private const val MINIMAL_LIGHT_RAISED_BLEND = 0.18f
     private const val MINIMAL_LIGHT_STROKE_ALPHA = 0x38
     private const val MINIMAL_PRIMARY_TEXT_BLEND = 0.88f
     private const val MINIMAL_SECONDARY_TEXT_BLEND = 0.62f

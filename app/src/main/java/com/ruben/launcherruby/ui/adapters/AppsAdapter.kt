@@ -61,6 +61,8 @@ class AppsAdapter(
         val icon: ImageView = view.findViewById(R.id.imgAppIcon)
         val name: TextView  = view.findViewById(R.id.txtAppName)
         var loadJob: Job?   = null
+        var appliedStyle: TileStyle? = null
+        var tileBackground: GradientDrawable? = null
 
         init {
             itemView.setOnClickListener {
@@ -127,12 +129,17 @@ class AppsAdapter(
         holder.itemView.scaleY = 1f
         holder.name.text = app.label
         tileStyle?.let { style ->
-            holder.name.setTextColor(style.textColor)
-            val density = holder.itemView.resources.displayMetrics.density
-            holder.icon.background = GradientDrawable().apply {
-                setColor(style.tileFill)
-                cornerRadius = 20f * density
-                setStroke((density + 0.5f).toInt().coerceAtLeast(1), style.tileStroke)
+            if (holder.appliedStyle != style) {
+                holder.appliedStyle = style
+                holder.name.setTextColor(style.textColor)
+                val density = holder.itemView.resources.displayMetrics.density
+                val bg = holder.tileBackground ?: GradientDrawable().also {
+                    it.cornerRadius = 20f * density
+                    holder.tileBackground = it
+                }
+                bg.setColor(style.tileFill)
+                bg.setStroke((density + 0.5f).toInt().coerceAtLeast(1), style.tileStroke)
+                holder.icon.background = bg
             }
         }
 
