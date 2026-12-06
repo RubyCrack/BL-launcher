@@ -1,105 +1,139 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
+import android.app.Application
+import android.view.View
+import android.widget.TextView
+import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
+import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
+import com.ruben.launcherruby.testing.MapSettingsTestActivity
+import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.views.SafeRouteLogBadgeState
+import com.ruben.launcherruby.ui.views.SafeRouteView
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
 class AndroidHomePerformanceSafetyRendererTest {
-
-    private val views = FakeViewPort()
-    private val renderer = AndroidHomePerformanceSafetyRenderer(views)
 
     @Test
     fun safetyModeShowsSafetySurfacesAndHidesPerformanceAndSpeed() {
-        renderer.setMode(active = true, showSpeed = true)
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val binding = ActivityHomePerformanceBinding.inflate(activity.layoutInflater)
+        val perfSafeRoute = SafeRouteView(activity)
+        val kmh = TextView(activity)
+        val views = HomeViews().apply {
+            safeRouteViewPerformance = perfSafeRoute
+            txtKmh = kmh
+        }
+        val cardDashboard = mockk<HomeCardDashboardController>(relaxed = true)
+        val cruisePanel = mockk<HomeCruisePanelController>(relaxed = true)
+        val renderer = AndroidHomePerformanceSafetyRenderer(
+            performanceBinding = { binding },
+            views = views,
+            cardDashboard = { cardDashboard },
+            cruisePanel = { cruisePanel }
+        )
+        try {
+            renderer.setMode(active = true, showSpeed = true)
 
-        assertEquals(true, views.cardSafetyMode)
-        assertEquals(false, views.performanceTachoVisible)
-        assertEquals(true, views.performanceSafetyVisible)
-        assertEquals(true, views.cruiseSafetyMode)
-        assertEquals(false, views.performanceTelemetryVisible)
-        assertEquals(false, views.speedVisible)
+            verify { cardDashboard.setSafetyMode(true) }
+            verify { cruisePanel.setSafetyMode(true) }
+            assertEquals(View.GONE, binding.tachoViewPerformance.visibility)
+            assertEquals(View.VISIBLE, perfSafeRoute.visibility)
+            assertEquals(View.GONE, binding.txtRpmPerf.visibility)
+            assertEquals(View.GONE, binding.txtVelocidadPerf.visibility)
+            assertEquals(View.GONE, kmh.visibility)
+        } finally {
+            owner.pause().stop().destroy()
+        }
     }
 
     @Test
     fun tachoModeRestoresPerformanceSurfacesAndConfiguredSpeed() {
-        renderer.setMode(active = false, showSpeed = true)
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val binding = ActivityHomePerformanceBinding.inflate(activity.layoutInflater)
+        val perfSafeRoute = SafeRouteView(activity)
+        val kmh = TextView(activity)
+        val views = HomeViews().apply {
+            safeRouteViewPerformance = perfSafeRoute
+            txtKmh = kmh
+        }
+        val cardDashboard = mockk<HomeCardDashboardController>(relaxed = true)
+        val cruisePanel = mockk<HomeCruisePanelController>(relaxed = true)
+        val renderer = AndroidHomePerformanceSafetyRenderer(
+            performanceBinding = { binding },
+            views = views,
+            cardDashboard = { cardDashboard },
+            cruisePanel = { cruisePanel }
+        )
+        try {
+            renderer.setMode(active = false, showSpeed = true)
 
-        assertEquals(false, views.cardSafetyMode)
-        assertEquals(true, views.performanceTachoVisible)
-        assertEquals(false, views.performanceSafetyVisible)
-        assertEquals(false, views.cruiseSafetyMode)
-        assertEquals(true, views.performanceTelemetryVisible)
-        assertEquals(true, views.speedVisible)
+            verify { cardDashboard.setSafetyMode(false) }
+            verify { cruisePanel.setSafetyMode(false) }
+            assertEquals(View.VISIBLE, binding.tachoViewPerformance.visibility)
+            assertEquals(View.GONE, perfSafeRoute.visibility)
+            assertEquals(View.VISIBLE, binding.txtRpmPerf.visibility)
+            assertEquals(View.VISIBLE, binding.txtVelocidadPerf.visibility)
+            assertEquals(View.VISIBLE, kmh.visibility)
 
-        renderer.setMode(active = false, showSpeed = false)
-
-        assertEquals(false, views.speedVisible)
+            renderer.setMode(active = false, showSpeed = false)
+            assertEquals(View.GONE, binding.txtVelocidadPerf.visibility)
+            assertEquals(View.GONE, kmh.visibility)
+        } finally {
+            owner.pause().stop().destroy()
+        }
     }
 
     @Test
     fun renderDeliversTheSameSnapshotToAllSafetySurfaces() {
+        val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val activity = owner.get()
+        val cardView = SafeRouteView(activity)
+        val perfView = SafeRouteView(activity)
+        val classicView = SafeRouteView(activity)
+        val views = HomeViews().apply {
+            safeRouteViewCard = cardView
+            safeRouteViewPerformance = perfView
+            safeRouteViewClassic = classicView
+        }
+        val renderer = AndroidHomePerformanceSafetyRenderer(
+            performanceBinding = { null },
+            views = views,
+            cardDashboard = { null },
+            cruisePanel = { null }
+        )
+        val badge = SafeRouteLogBadgeState.resolve(canLogActive = true, perfLogActive = false, fpsLogActive = false)
         val snapshot = HomePerformanceSafetyController.Snapshot(
             radarTitle = "RADAR",
             radarDistance = "300 m",
             radarAhead = true,
-            canLogActive = true,
-            perfLogActive = false,
+            radarStatus = RadarRuntimeStatus.READY,
+            radarPositionFresh = true,
             rangeKm = 420,
-            fpsLogActive = true
+            recordingBadge = badge
         )
+        try {
+            renderer.render(snapshot)
 
-        renderer.render(snapshot)
-
-        assertEquals(snapshot, views.cardSnapshot)
-        assertEquals(snapshot, views.performanceSnapshot)
-        assertEquals(snapshot, views.classicSnapshot)
-    }
-
-    private class FakeViewPort : HomePerformanceSafetyViewPort {
-        var cardSafetyMode: Boolean? = null
-        var performanceTachoVisible: Boolean? = null
-        var performanceSafetyVisible: Boolean? = null
-        var cruiseSafetyMode: Boolean? = null
-        var performanceTelemetryVisible: Boolean? = null
-        var speedVisible: Boolean? = null
-        var cardSnapshot: HomePerformanceSafetyController.Snapshot? = null
-        var performanceSnapshot: HomePerformanceSafetyController.Snapshot? = null
-        var classicSnapshot: HomePerformanceSafetyController.Snapshot? = null
-
-        override fun setCardSafetyMode(active: Boolean) {
-            cardSafetyMode = active
-        }
-
-        override fun setPerformanceTachoVisible(visible: Boolean) {
-            performanceTachoVisible = visible
-        }
-
-        override fun setPerformanceSafetyVisible(visible: Boolean) {
-            performanceSafetyVisible = visible
-        }
-
-        override fun setCruiseSafetyMode(active: Boolean) {
-            cruiseSafetyMode = active
-        }
-
-        override fun setPerformanceTelemetryVisible(visible: Boolean) {
-            performanceTelemetryVisible = visible
-        }
-
-        override fun setSpeedVisible(visible: Boolean) {
-            speedVisible = visible
-        }
-
-        override fun renderCard(snapshot: HomePerformanceSafetyController.Snapshot) {
-            cardSnapshot = snapshot
-        }
-
-        override fun renderPerformance(snapshot: HomePerformanceSafetyController.Snapshot) {
-            performanceSnapshot = snapshot
-        }
-
-        override fun renderClassic(snapshot: HomePerformanceSafetyController.Snapshot) {
-            classicSnapshot = snapshot
+            listOf(cardView, perfView, classicView).forEach { view ->
+                val text = view.contentDescription?.toString().orEmpty()
+                assertTrue(text, text.contains("RADAR"))
+                assertTrue(text, text.contains("420"))
+                assertTrue(text, text.contains("CAN"))
+            }
+        } finally {
+            owner.pause().stop().destroy()
         }
     }
 }

@@ -119,7 +119,7 @@ class HomeDockControllerTest {
             verify(exactly = 0) {
                 home.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), HomeActivity.REQ_CAN_LOG_WRITE_STORAGE)
             }
-            verify(exactly = 0) { safetyController.refresh() }
+            verify(exactly = 0) { home.refreshRecordingStateUi() }
 
             // Also verify detach nulls host and suppresses post-suspension actions.
             every { dashboardCoordinator.destructionPrepared } returns false
@@ -129,7 +129,7 @@ class HomeDockControllerTest {
             controller.detach()
             thirdGate.complete(RecordingTransitionCoordinator.Result.REQUEST_PERMISSION)
             advanceUntilIdle()
-            verify(exactly = 0) { safetyController.refresh() }
+            verify(exactly = 0) { home.refreshRecordingStateUi() }
         } finally {
             unmockkObject(DiagnosticRecordingTransitions)
             scope.cancel()

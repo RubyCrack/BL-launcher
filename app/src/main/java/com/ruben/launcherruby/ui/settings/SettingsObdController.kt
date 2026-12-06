@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.content.Intent
+import android.os.SystemClock
+import java.time.Instant
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.provider.Settings
@@ -56,7 +58,11 @@ internal class SettingsObdController(
     private var operation: Job? = null
     private val liveActive = MutableStateFlow(false)
     private var kind = ObdConnectionKind.BLE
-    private var trace = ObdTrace(CanBusDiagnosticLogger::logObd)
+    private var trace = ObdTrace()
+    private var adapterLabelKey: String? = null
+    private var adapterLabel: String? = null
+    private var latestLive = ObdLiveState.unavailable
+    private var lastFapAttempt: Pair<String, String>? = null
     private var generation = 0
     private val devices = linkedMapOf<String, TextView>()
     private val identifiedDevices = mutableSetOf<String>()
@@ -89,7 +95,19 @@ internal class SettingsObdController(
                     view.obdStatus.setText(R.string.settings_obd_settings_unavailable)
                 }
         }
-        view.btnObdExport.setOnClickListener { export(trace.snapshot()) }
+        view.btnObdExport.setOnClickListener {
+            val live = latestLive
+            val details = compilePidDetails(live, SystemClock.elapsedRealtime())
+            val fap = lastFapAttempt?.takeIf { it.first == prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) }?.second
+            export(buildString {
+                append(trace.snapshot())
+                if (details.isNotEmpty() || live.stage != ObdLiveStage.UNAVAILABLE || live.failure != null || fap != null) {
+                    appendLine("BL OBD diagnostic utc=${Instant.now()} stage=${live.stage} failure=${live.failure ?: "--"}")
+                    if (details.isNotEmpty()) appendLine(details)
+                    if (fap != null) appendLine("FAP $fap")
+                }
+            })
+        }
         styleKind(view)
         applyEnabled(view, obdEnabled())
         return activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -142,6 +160,7 @@ internal class SettingsObdController(
 
     private fun releaseView(view: TabConnectionsObdBinding) {
         liveActive.value = false
+        latestLive = ObdLiveState.unavailable
         view.obdLiveReading.visibility = View.GONE
         view.obdProgress.visibility = View.GONE
         binding = null
@@ -174,10 +193,10 @@ internal class SettingsObdController(
     }
 
     private fun renderLiveReading(view: TabConnectionsObdBinding, state: ObdLiveState, awake: Boolean) {
-        val reading = state.reading
         val stage = state.stage
         view.obdStatus.visibility = View.VISIBLE
         if (!liveActive.value) {
+            latestLive = ObdLiveState.unavailable
             view.obdLiveReading.visibility = View.GONE
             return
         }
@@ -187,26 +206,89 @@ internal class SettingsObdController(
             stage == ObdLiveStage.CONNECTING -> R.string.settings_obd_live_connecting
             stage == ObdLiveStage.INITIALIZING -> R.string.settings_obd_live_initializing
             stage == ObdLiveStage.CHECKING_ECU -> R.string.settings_obd_checking_ecu
-            stage == ObdLiveStage.LIVE && reading?.hasEcuData == true -> R.string.settings_obd_ecu_live
+            stage == ObdLiveStage.LIVE -> R.string.settings_obd_ecu_live
+            state.failure == ObdLiveFailure.BLUETOOTH_UNAVAILABLE -> R.string.settings_obd_bluetooth_unavailable
+            state.failure == ObdLiveFailure.BLUETOOTH_DISABLED -> R.string.settings_obd_bluetooth_disabled
+            state.failure == ObdLiveFailure.PERMISSION -> R.string.settings_obd_permission_help
+            state.failure == ObdLiveFailure.ADAPTER_TIMEOUT -> R.string.settings_obd_timeout
+            state.failure == ObdLiveFailure.UNRECOGNIZED_ADAPTER -> R.string.settings_obd_unrecognized
+            state.failure == ObdLiveFailure.ECU_UNAVAILABLE -> R.string.settings_obd_ecu_no_supported
+            state.failure == ObdLiveFailure.TRANSPORT -> R.string.settings_obd_failed
             else -> R.string.settings_obd_live_unavailable
         }
-        val statusText = activity.getString(status)
+        val transport = selectedAdapterLabel()
+        val text = activity.getString(status)
+        val statusText = if (transport == null) text else "$transport · $text"
         if (view.obdStatus.text != statusText) view.obdStatus.text = statusText
-        val live = awake && stage == ObdLiveStage.LIVE && reading?.hasEcuData == true
-        view.obdLiveReading.visibility = if (live) View.VISIBLE else View.GONE
-        if (!live) return
-        view.obdProbeDetail.visibility = View.GONE
-        val values = listOfNotNull(
-            reading.rpm?.let { "$it RPM" },
-            (reading.moduleVoltage ?: reading.adapterVoltage)?.let {
-                activity.getString(R.string.settings_obd_live_voltage, it)
-            },
-            reading.coolantC?.let { "$it °C" },
-            reading.mapKpa?.let { "$it kPa" },
-            reading.loadPercent?.let { activity.getString(R.string.settings_obd_live_load, it.toInt()) }
-        )
-        val text = values.joinToString(" · ")
-        if (view.obdLiveReading.text != text) view.obdLiveReading.text = text
+        latestLive = if (awake) state else ObdLiveState.unavailable
+        val details = compilePidDetails(latestLive, SystemClock.elapsedRealtime()).ifEmpty {
+            latestLive.reading?.let { reading ->
+                listOfNotNull(reading.rpm?.let { "$it RPM" }, reading.coolantC?.let { "$it °C" },
+                    (reading.moduleVoltage ?: reading.adapterVoltage)?.let {
+                        activity.getString(R.string.settings_obd_live_voltage, it)
+                    }).joinToString(" · ")
+            }.orEmpty()
+        }
+        view.obdLiveReading.visibility = if (details.isNotEmpty()) View.VISIBLE else View.GONE
+        if (stage == ObdLiveStage.LIVE) view.obdProbeDetail.visibility = View.GONE
+        if (view.obdLiveReading.text != details) view.obdLiveReading.text = details
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun selectedAdapterLabel(): String? {
+        val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null)
+        if (saved != adapterLabelKey) {
+            adapterLabelKey = saved
+            val transport = when (saved?.substringBefore('|')) {
+                ObdConnectionKind.CLASSIC.name -> activity.getString(R.string.settings_obd_transport_classic)
+                ObdConnectionKind.BLE.name -> activity.getString(R.string.settings_obd_transport_ble)
+                else -> null
+            }
+            val name = if (transport == null || saved == null) null else runCatching {
+                discovery.adapter?.getRemoteDevice(saved.substringAfter('|'))?.name
+            }.getOrNull()?.takeIf(String::isNotBlank)
+            adapterLabel = listOfNotNull(name, transport).joinToString(" · ").ifEmpty { null }
+        }
+        return adapterLabel
+    }
+
+    private fun compilePidDetails(state: ObdLiveState, now: Long): String =
+        (state.pids.keys + state.awaitingPids).sorted().joinToString("\n") { command ->
+            val sample = state.pids[command]
+            val label = when (command) {
+                "ATRV" -> activity.getString(R.string.settings_obd_voltage_adapter)
+                "0142" -> activity.getString(R.string.settings_obd_voltage_ecu)
+                "010D" -> activity.getString(R.string.settings_obd_speed_pid)
+                "015E" -> activity.getString(R.string.settings_obd_fuel_pid)
+                "0110" -> activity.getString(R.string.settings_obd_maf_pid)
+                else -> "PID $command"
+            }
+            if (sample == null) {
+                val message = when {
+                    command !in state.awaitingPids -> R.string.settings_obd_pid_unsupported
+                    command in ObdDashboardTelemetry.RECORDING_PIDS && ObdDiagnosticRecording.sessionId == null -> R.string.settings_obd_pid_in_recording
+                    else -> R.string.settings_obd_pid_waiting
+                }
+                activity.getString(message, label)
+            } else {
+                val value = when (sample.status) {
+                    ObdPidStatus.OK -> "${sample.value} ${sample.unit}"
+                    ObdPidStatus.NO_DATA -> activity.getString(R.string.settings_obd_pid_no_data)
+                    ObdPidStatus.INVALID_RESPONSE -> activity.getString(R.string.settings_obd_pid_invalid)
+                }
+                val age = (now - sample.receivedAtMs).coerceAtLeast(0)
+                val stale = if (sample.value != null && age > 5_000) " · " + activity.getString(R.string.settings_obd_pid_stale) else ""
+                activity.getString(R.string.settings_obd_pid_details, label, value, sample.latencyMs,
+                    sample.intervalMs?.toString() ?: "—", age) + stale
+            }
+        }
+
+    private fun newTrace(operation: String): ObdTrace {
+        val recording = ObdDiagnosticRecording.sessionId
+        return ObdTrace { event ->
+            if (recording != null) ObdDiagnosticRecording.log(recording, "OBD_PROBE $event")
+            else CanBusDiagnosticLogger.logObd(event)
+        }.apply { event("PROBE operation=$operation utc=${Instant.now()}") }
     }
 
     private fun applyEnabled(view: TabConnectionsObdBinding, enabled: Boolean) {
@@ -348,7 +430,7 @@ internal class SettingsObdController(
         if (!obdEnabled()) return
         val name = device.name?.takeIf(String::isNotBlank) ?: activity.getString(R.string.settings_obd_unnamed)
         startOperation(view) { _ ->
-            val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd).apply {
+            val sessionTrace = newTrace("connect").apply {
                 event("SESSION transport=$selectedKind")
             }
             trace = sessionTrace
@@ -386,7 +468,7 @@ internal class SettingsObdController(
         val address = saved.substringAfter('|', "")
         startOperation(view) { powerRevision ->
             view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_checking)
-            val sessionTrace = ObdTrace(CanBusDiagnosticLogger::logObd)
+            val sessionTrace = newTrace("fap")
             trace = sessionTrace
             view.obdStatus.setText(R.string.settings_obd_checking_ecu)
             try {
@@ -396,7 +478,7 @@ internal class SettingsObdController(
                     if (binding === view && power.powerAwake && power.powerRevision == powerRevision &&
                         prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) == saved) {
                         showProbeResult(view, activity.getString(R.string.settings_obd_unnamed), result)
-                        view.obdC4FapReading.text = when (val fap = result.c4FapResult) {
+                        val summary = when (val fap = result.c4FapResult) {
                             is C4FapResult.Success -> {
                                 C4FapProbe.publish(fap.reading, powerRevision)
                                 formatC4FapReading(C4FapProbe.currentReading())
@@ -404,16 +486,19 @@ internal class SettingsObdController(
                             C4FapResult.Unvalidated -> activity.getString(R.string.settings_obd_c4_fap_unvalidated)
                             else -> activity.getString(R.string.settings_obd_c4_fap_unavailable)
                         }
+                        showFapAttempt(view, saved, summary, sessionTrace)
                     }
                 }
             } catch (timeout: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                if (binding === view) view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_unavailable)
+                if (binding === view) showFapAttempt(view, saved, activity.getString(R.string.settings_obd_timeout), sessionTrace)
                 throw timeout
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (binding === view && currentCoroutineContext().isActive) view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_unavailable)
+                if (binding === view && currentCoroutineContext().isActive) showFapAttempt(
+                    view, saved, activity.getString(R.string.settings_obd_c4_fap_unavailable), sessionTrace
+                )
                 throw failure
             }
         }
@@ -428,9 +513,18 @@ internal class SettingsObdController(
         }
     }
 
+    private fun showFapAttempt(view: TabConnectionsObdBinding, adapter: String, result: String, trace: ObdTrace) {
+        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
+        val summary = "$date · $result"
+        lastFapAttempt = adapter to summary
+        trace.event("FAP_RESULT utc=${Instant.now()} result=$result")
+        view.obdC4FapReading.text = summary
+    }
+
     private fun resetC4FapReading(view: TabConnectionsObdBinding) {
         val reading = C4FapProbe.currentReading()
-        view.obdC4FapReading.text = if (reading == null) activity.getString(R.string.settings_obd_c4_fap_ready)
+        val attempt = lastFapAttempt?.takeIf { it.first == prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) }
+        view.obdC4FapReading.text = attempt?.second ?: if (reading == null) activity.getString(R.string.settings_obd_c4_fap_ready)
             else formatC4FapReading(reading)
     }
 
@@ -525,7 +619,7 @@ internal class SettingsObdController(
                 result.metrics.rpm?.let { "$it RPM" },
                 result.metrics.coolantTempC?.let { "$it°C" },
                 result.metrics.speedKmh?.let { "$it km/h" },
-                result.metrics.engineLoadPercent?.let { "${it.toInt()}% carga" }
+                result.metrics.engineLoadPercent?.let { activity.getString(R.string.settings_obd_live_load, it.toInt()) }
             )
             val summary = if (parts.isEmpty()) "" else " (${parts.joinToString(" · ")})"
             return if (failure == null) {

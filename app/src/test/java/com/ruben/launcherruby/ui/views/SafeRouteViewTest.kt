@@ -40,11 +40,8 @@ class SafeRouteViewTest {
                 radarAhead = true,
                 radarStatus = RadarRuntimeStatus.READY,
                 positionFresh = true,
-                canLogActive = false,
-                perfLogActive = false,
                 rangeKm = 420,
-                fpsLogActive = false,
-                combinedPhase = null
+                recordingBadge = SafeRouteLogBadgeState.IDLE
             )
 
             val initialPresentation = field(view, "radarPresentation")
@@ -58,11 +55,8 @@ class SafeRouteViewTest {
                 radarAhead = true,
                 radarStatus = RadarRuntimeStatus.READY,
                 positionFresh = true,
-                canLogActive = false,
-                perfLogActive = false,
                 rangeKm = 420,
-                fpsLogActive = false,
-                combinedPhase = null
+                recordingBadge = SafeRouteLogBadgeState.IDLE
             )
 
             assertFalse(shadowOf(view).wasInvalidated())

@@ -441,12 +441,6 @@ class HomeActivity : AppCompatActivity() {
                 override fun shouldUpdateCard(): Boolean = dashboardCoordinator.isCardFreeformActive
                 override fun updateCard(nowMillis: Long) {
                     val card = dashboardCoordinator.cardDashboard ?: return
-                    card.renderRecordingState(com.ruben.launcherruby.ui.home.dashboard.HomePerformanceSafetyController.Snapshot(
-                        canLogActive = CanBusDiagnosticLogger.state.value.active,
-                        perfLogActive = PerfProbe.isActive,
-                        fpsLogActive = FrameMetricsLogger.isActive,
-                        combinedPhase = CombinedDiagnosticRecording.state.value.phase.name.takeUnless { it == "IDLE" }
-                    ))
                     if (!card.isWazeFuelPanelVisible) return
                     val gps = telemetryCoordinator.speedSnapshot
                     val car = viewModel.carManager
@@ -536,9 +530,7 @@ class HomeActivity : AppCompatActivity() {
                 telemetryCoordinator.observeMcu(this)
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
-                launch { CanBusDiagnosticLogger.state.collectLatest { onCanBusLoggerStateChanged(it) } }
-                launch { CombinedDiagnosticRecording.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
-                launch { DiagnosticRecordingTransitions.state.collectLatest { dashboardCoordinator.performanceSafetyController.refresh() } }
+                launch { com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.status.collectLatest { onRecordingStatusChanged(it) } }
                 dashboardCoordinator.perfDashboard?.let { performance ->
                     launch { com.ruben.launcherruby.hardware.obd.C4FapProbe.latestReading.collectLatest { performance.onC4FapReading(it) } }
                 }
@@ -577,8 +569,14 @@ class HomeActivity : AppCompatActivity() {
         dashboardCoordinator.performanceSafetyController.onMapSafetyState(state)
     }
 
-    internal fun onCanBusLoggerStateChanged(state: CanBusDiagnosticLogger.SessionState) {
-        dashboardCoordinator.performanceSafetyController.onCanLog(state.active)
+    internal fun onRecordingStatusChanged(status: com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingStatus) {
+        val badge = com.ruben.launcherruby.ui.views.SafeRouteLogBadgeState.resolve(status)
+        dashboardCoordinator.performanceSafetyController.onRecordingBadge(badge)
+        dashboardCoordinator.cardDashboard?.renderRecordingState(badge)
+    }
+
+    internal fun refreshRecordingStateUi() {
+        onRecordingStatusChanged(com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.current())
     }
 
     override fun onRequestPermissionsResult(
@@ -591,7 +589,7 @@ class HomeActivity : AppCompatActivity() {
             val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
             DiagnosticRecordingTransitions.permissionResult(granted)
             if (dashboardCoordinator.isAttached) {
-                dashboardCoordinator.performanceSafetyController.refresh()
+                refreshRecordingStateUi()
             }
             return
         }
@@ -721,6 +719,7 @@ class HomeActivity : AppCompatActivity() {
                 dashboardCoordinator.themeMotionController.onResume()
                 dashboardCoordinator.phoneCardController.onResume()
                 dashboardCoordinator.applyGraphicsQualityPresentation(allowEntryFeedback = true)
+                refreshRecordingStateUi()
                 dashboardCoordinator.renderTelemetryState(viewModel.telemetryUiState.value)
                 dashboardCoordinator.freeformController.consumePendingDismissAfterRecreate(
                     this,

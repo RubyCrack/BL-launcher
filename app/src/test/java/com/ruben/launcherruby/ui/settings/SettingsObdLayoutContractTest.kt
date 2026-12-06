@@ -357,18 +357,19 @@ class SettingsObdLayoutContractTest {
             runCurrent()
             assertTrue(view.obdC4FapReading.text.contains("226"))
             assertEquals(1, collectors)
-            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdStatus.text.toString())
+            assertTrue(view.obdStatus.text.contains(activity.getString(R.string.settings_obd_transport_ble)))
+            assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_live_unavailable)))
             assertEquals(View.GONE, view.obdLiveReading.visibility)
             power.value = power.value.copy(powerAwake = false)
             runCurrent()
-            assertEquals(activity.getString(R.string.settings_obd_suspended), view.obdStatus.text.toString())
+            assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_suspended)))
             power.value = power.value.copy(powerAwake = true)
             runCurrent()
-            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdStatus.text.toString())
+            assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_live_unavailable)))
 
             samples.value = ObdDashboardReading(rpm = 0, adapterVoltage = 12.2f)
             runCurrent()
-            assertEquals(activity.getString(R.string.settings_obd_ecu_live), view.obdStatus.text.toString())
+            assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_ecu_live)))
             assertEquals(View.VISIBLE, view.obdLiveReading.visibility)
             assertTrue(view.obdLiveReading.text.contains("0 RPM"))
             assertEquals(View.GONE, view.obdEmpty.visibility)
@@ -386,7 +387,7 @@ class SettingsObdLayoutContractTest {
 
             samples.value = null
             runCurrent()
-            assertEquals(activity.getString(R.string.settings_obd_live_unavailable), view.obdStatus.text.toString())
+            assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_live_unavailable)))
             assertEquals(View.GONE, view.obdLiveReading.visibility)
 
             view.btnObdSearch.performClick()

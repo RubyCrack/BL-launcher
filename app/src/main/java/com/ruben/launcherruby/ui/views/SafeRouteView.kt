@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import com.ruben.launcherruby.core.diagnostics.recording.CombinedRecordingCoordinator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -260,7 +261,7 @@ class SafeRouteView @JvmOverloads constructor(
         perfLogActive: Boolean = false,
         rangeKm: Int = UNKNOWN_RANGE_KM,
         fpsLogActive: Boolean = false,
-        combinedPhase: String? = null
+        combinedPhase: CombinedRecordingCoordinator.Phase? = null
     ) {
         setData(
             radarTitle = radarTitle,
@@ -268,11 +269,8 @@ class SafeRouteView @JvmOverloads constructor(
             radarAhead = radarAhead,
             radarStatus = RadarRuntimeStatus.DISABLED,
             positionFresh = true,
-            canLogActive = canLogActive,
-            perfLogActive = perfLogActive,
             rangeKm = rangeKm,
-            fpsLogActive = fpsLogActive,
-            combinedPhase = combinedPhase
+            recordingBadge = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive, combinedPhase)
         )
     }
 
@@ -282,16 +280,13 @@ class SafeRouteView @JvmOverloads constructor(
         radarAhead: Boolean,
         radarStatus: RadarRuntimeStatus,
         positionFresh: Boolean,
-        canLogActive: Boolean,
-        perfLogActive: Boolean = false,
         rangeKm: Int = UNKNOWN_RANGE_KM,
-        fpsLogActive: Boolean = false,
-        combinedPhase: String? = null
+        recordingBadge: SafeRouteLogBadgeState = SafeRouteLogBadgeState.IDLE
     ) {
         val nextRadar = SafeRouteRadarPresentation.resolve(
             radarStatus, radarTitle, radarDistance, radarAhead, positionFresh
         )
-        val nextBadgeState = SafeRouteLogBadgeState.resolve(canLogActive, perfLogActive, fpsLogActive, combinedPhase)
+        val nextBadgeState = recordingBadge
         val radarChanged = radarPresentation != nextRadar || this.radarAhead != radarAhead
         val rangeChanged = this.rangeKm != rangeKm
         if (!radarChanged && !rangeChanged && nextBadgeState == logBadgeState) return

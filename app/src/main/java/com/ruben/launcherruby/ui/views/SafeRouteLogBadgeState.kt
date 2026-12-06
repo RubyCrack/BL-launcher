@@ -1,5 +1,9 @@
 package com.ruben.launcherruby.ui.views
 
+import com.ruben.launcherruby.core.diagnostics.recording.CombinedRecordingCoordinator
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingStatus
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSource
+
 internal data class SafeRouteLogBadgeState(
     val label: String,
     val description: String,
@@ -36,31 +40,75 @@ internal data class SafeRouteLogBadgeState(
         private val FPS_ONLY = SafeRouteLogBadgeState(
             label = "FPS REC",
             description = "registro de FPS por apartado activo",
-            actionDescription = "abrir Ajustes para detener el registro FPS",
+            actionDescription = "detener y guardar el registro FPS",
+            tone = Tone.Active
+        )
+        private val OBD_ONLY = SafeRouteLogBadgeState(
+            label = "OBD REC",
+            description = "registro OBD activo",
+            actionDescription = "detener y guardar el registro OBD",
             tone = Tone.Active
         )
         private val CAN_ONLY = SafeRouteLogBadgeState(
             label = "CAN REC",
             description = "registro CAN activo, rendimiento apagado",
-            actionDescription = "iniciar el registro de rendimiento",
+            actionDescription = "detener y guardar el registro CAN",
             tone = Tone.Can
         )
-        private val IDLE = SafeRouteLogBadgeState(
-            label = "LOG OFF",
+        internal val IDLE = SafeRouteLogBadgeState(
+            label = "REGISTROS",
             description = "registros apagados",
-            actionDescription = "iniciar el registro CAN",
+            actionDescription = "elegir fuentes de registro",
             tone = Tone.Idle
         )
+
+        fun resolve(status: DiagnosticRecordingStatus): SafeRouteLogBadgeState = when {
+            status.recordingSources.isNotEmpty() || status.combinedPhase != null ||
+                status.perfActive || status.fpsActive || status.canActive ->
+                resolve(
+                    canLogActive = status.canActive,
+                    perfLogActive = status.perfActive,
+                    fpsLogActive = status.fpsActive,
+                    combinedPhase = status.combinedPhase,
+                    sources = status.recordingSources
+                )
+            status.obdActive -> OBD_ONLY
+            else -> IDLE
+        }
 
         fun resolve(
             canLogActive: Boolean,
             perfLogActive: Boolean,
             fpsLogActive: Boolean,
-            combinedPhase: String? = null
+            combinedPhase: CombinedRecordingCoordinator.Phase? = null,
+            sources: Set<DiagnosticSource> = emptySet()
         ): SafeRouteLogBadgeState = when {
-            combinedPhase == "STOPPING" -> STOPPING
-            combinedPhase == "STARTING" -> STARTING
-            combinedPhase == "RECORDING" || (canLogActive && perfLogActive) -> RECORDING
+            sources.isNotEmpty() -> {
+                val ordered = DiagnosticSource.entries.filter(sources::contains)
+                val labels = ordered.joinToString(" + ") { if (it == DiagnosticSource.PERFORMANCE) "PERF" else it.label }
+                val singleCan = ordered.singleOrNull() == DiagnosticSource.CAN
+                SafeRouteLogBadgeState(
+                    label = when (combinedPhase) {
+                        CombinedRecordingCoordinator.Phase.STOPPING -> "GUARDANDO"
+                        CombinedRecordingCoordinator.Phase.STARTING -> "INICIANDO"
+                        else -> if (ordered.size == DiagnosticSource.entries.size) "TODOS REC" else labels
+                    },
+                    description = when (combinedPhase) {
+                        CombinedRecordingCoordinator.Phase.STOPPING -> "guardando $labels"
+                        CombinedRecordingCoordinator.Phase.STARTING -> "iniciando $labels"
+                        else -> "registro activo: $labels"
+                    },
+                    actionDescription = if (combinedPhase == CombinedRecordingCoordinator.Phase.RECORDING || combinedPhase == null) {
+                        "detener y guardar"
+                    } else {
+                        "esperar"
+                    },
+                    tone = if (singleCan && combinedPhase == CombinedRecordingCoordinator.Phase.RECORDING) Tone.Can else Tone.Active
+                )
+            }
+            combinedPhase == CombinedRecordingCoordinator.Phase.STOPPING -> STOPPING
+            combinedPhase == CombinedRecordingCoordinator.Phase.STARTING -> STARTING
+            combinedPhase == CombinedRecordingCoordinator.Phase.RECORDING || (canLogActive && perfLogActive) -> RECORDING
             perfLogActive -> PERF_ONLY
             fpsLogActive -> FPS_ONLY
             canLogActive -> CAN_ONLY

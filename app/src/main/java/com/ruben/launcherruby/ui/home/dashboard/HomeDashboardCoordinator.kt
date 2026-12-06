@@ -218,10 +218,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                     views = views,
                     cardDashboard = { cardDashboard },
                     cruisePanel = { cruisePanel }
-                ),
-                isPerformanceActive = { PerfProbe.isActive },
-                isFpsActive = { FrameMetricsLogger.isActive },
-                combinedPhase = { CombinedDiagnosticRecording.state.value.phase.name.takeUnless { it == "IDLE" } }
+                )
             )
 
         }.also { performanceSafetyControllerRef = it }
@@ -588,7 +585,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         card.setWazeFuelPanel(HomeFreeformController.isWazeFreeformActive(host, freeformEnabled, preferredNav))
         host.periodicTasksControllerRef?.startDashboard(com.ruben.launcherruby.ui.home.HomePeriodicTasksController.Dashboard.CARD)
         card.setOnRecordingClick(if (freeformEnabled) {
-            { host.dock.alternarRegistroCanBusDesdeHome() }
+            { host.dock.mostrarRegistrosDesdeHome() }
         } else null)
         if (freeformEnabled && !hadFreeform) freeformController.markNeedsRestore()
         else if (!freeformEnabled) freeformController.dismissInPlace(host, hadFreeform)

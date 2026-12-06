@@ -2,9 +2,9 @@ package com.ruben.launcherruby.ui.home
 
 import android.content.Context
 import android.content.Intent
-import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.ui.common.DiagnosticRecordingDialog
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.Prefs
-import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
 import android.Manifest
 import android.view.View
 import androidx.core.content.edit
@@ -12,16 +12,12 @@ import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBacken
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizer
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryOptimizerController
 import com.ruben.launcherruby.ui.home.memory.HomeMemoryProtectedPackages
-import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.core.prefs.getSafeString
-import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
-import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingPolicy
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
 import com.ruben.launcherruby.core.diagnostics.recording.RecordingTransitionCoordinator
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.jancar.system.JancarSystemClient
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import kotlinx.coroutines.*
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.activities.AppsActivity
@@ -126,41 +122,22 @@ internal class HomeDockController(activity: HomeActivity) {
     internal fun configurarCanBusLogToggle() {
         activity.views.safeRouteViewCard?.apply {
             badgeScopedLogToggle = true
-            onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
+            onLogBadgeClick = { mostrarRegistrosDesdeHome() }
         }
         activity.views.safeRouteViewClassic?.apply {
             badgeScopedLogToggle = true
-            onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
+            onLogBadgeClick = { mostrarRegistrosDesdeHome() }
         }
         activity.views.safeRouteViewPerformance?.apply {
             badgeScopedLogToggle = true
-            onLogBadgeClick = { alternarRegistroCanBusDesdeHome() }
+            onLogBadgeClick = { mostrarRegistrosDesdeHome() }
         }
     }
 
-    internal fun alternarRegistroCanBusDesdeHome() {
+    internal fun mostrarRegistrosDesdeHome() {
         val currentHost = host ?: return
-        if (com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger.isActive) {
-            AlertUtils.show(appContext, "Registro FPS en curso — páralo en Ajustes antes de grabar CAN")
-            return
-        }
-        when (DiagnosticRecordingPolicy.next(
-            canActive = CanBusDiagnosticLogger.isAcceptingEvents,
-            perfActive = com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.isActive,
-            handoffInProgress = DiagnosticRecordingTransitions.isBusy ||
-                (CanBusDiagnosticLogger.state.value.active && !CanBusDiagnosticLogger.isAcceptingEvents) ||
-                PerfProbe.isExporting || FrameMetricsLogger.isExporting,
-            combinedOwned = CombinedDiagnosticRecording.ownsSession
-        )) {
-            DiagnosticRecordingPolicy.Action.START_CAN -> {
-                CanBusDiagnosticLogger.startSession(currentHost)
-                currentHost.dashboardCoordinator.performanceSafetyController.onCanLog(true)
-                currentHost.dashboardCoordinator.performanceSafetyController.refresh()
-            }
-            DiagnosticRecordingPolicy.Action.STOP_CAN_THEN_START_PERF -> requestRecordingTransition(RecordingTransitionCoordinator.Target.PERFORMANCE)
-            DiagnosticRecordingPolicy.Action.STOP_PERF -> requestRecordingTransition(RecordingTransitionCoordinator.Target.STOP_ALL)
-            DiagnosticRecordingPolicy.Action.STOP_COMBINED -> requestRecordingTransition(RecordingTransitionCoordinator.Target.STOP_COMBINED)
-            DiagnosticRecordingPolicy.Action.IGNORE -> Unit
+        DiagnosticRecordingDialog.show(currentHost) {
+            requestRecordingTransition(RecordingTransitionCoordinator.Target.STOP_ALL)
         }
     }
 
@@ -176,7 +153,7 @@ internal class HomeDockController(activity: HomeActivity) {
             if (result == RecordingTransitionCoordinator.Result.REQUEST_PERMISSION) {
                 currentHost.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), HomeActivity.REQ_CAN_LOG_WRITE_STORAGE)
             }
-            currentHost.dashboardCoordinator.performanceSafetyController.refresh()
+            currentHost.refreshRecordingStateUi()
         }
     }
 

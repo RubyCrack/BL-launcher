@@ -64,9 +64,7 @@ class SettingsHealthIntegrationContractTest {
 
     @Test fun logsObserveAllRecordingTransitionsWithoutHealthSampling() {
         val observer = body(logs, "observe")
-        listOf("CanBusDiagnosticLogger.state", "CombinedDiagnosticRecording.state", "PerfProbe.exportState",
-            "FrameMetricsLogger.exportState", "DiagnosticRecordingTransitions.state")
-            .forEach { assertTrue(it, observer.contains(it)) }
+        assertTrue(observer.contains("DiagnosticRecordingState.status"))
         assertTrue(observer.contains("repeatOnLifecycle(Lifecycle.State.STARTED)"))
         assertFalse(observer.contains("LauncherDiagnostics"))
         assertFalse(observer.contains("LauncherEventBus.health"))

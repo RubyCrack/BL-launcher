@@ -39,9 +39,7 @@ class HomeTelemetrySpeedContractTest {
             "telemetryCoordinator.observeMcu(this)",
             "MapSafetyState.state.collectLatest",
             "NavigationState.state.collectLatest",
-            "CanBusDiagnosticLogger.state.collectLatest",
-            "CombinedDiagnosticRecording.state.collectLatest",
-            "DiagnosticRecordingTransitions.state.collectLatest"
+            "DiagnosticRecordingState.status.collectLatest"
         )
         var previous = -1
         expected.forEach { marker ->

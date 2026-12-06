@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
+import com.ruben.launcherruby.ui.views.SafeRouteLogBadgeState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,21 +11,7 @@ import org.junit.Test
 class HomePerformanceSafetyControllerTest {
 
     private val renderer = FakeRenderer()
-    private var performanceActive = false
-    private var fpsActive = false
-    private var performanceQueries = 0
-    private var fpsQueries = 0
-    private val controller = HomePerformanceSafetyController(
-        renderer = renderer,
-        isPerformanceActive = {
-            performanceQueries++
-            performanceActive
-        },
-        isFpsActive = {
-            fpsQueries++
-            fpsActive
-        }
-    )
+    private val controller = HomePerformanceSafetyController(renderer = renderer)
 
     @Test
     fun latestInputsAreRenderedWhenSafetyBecomesActive() {
@@ -46,30 +33,25 @@ class HomePerformanceSafetyControllerTest {
         controller.applyMode(safety = true, showSpeed = false)
         renderer.snapshots.clear()
 
+        val activeBadge = SafeRouteLogBadgeState.resolve(canLogActive = true, perfLogActive = false, fpsLogActive = false)
         controller.onMapSafetyState(STATE_WITH_RADAR)
         controller.onMapSafetyState(STATE_WITH_RADAR.copy())
         controller.onRange(300)
         controller.onRange(300)
-        controller.onCanLog(true)
-        controller.onCanLog(true)
+        controller.onRecordingBadge(activeBadge)
+        controller.onRecordingBadge(activeBadge.copy())
 
         assertEquals(3, renderer.snapshots.size)
     }
 
     @Test
-    fun refreshReadsPerformanceAndFpsProviders() {
+    fun recordingBadgeIsForwardedToSnapshot() {
         controller.applyMode(safety = true, showSpeed = false)
-        performanceQueries = 0
-        fpsQueries = 0
-        performanceActive = true
-        fpsActive = true
+        val badge = SafeRouteLogBadgeState.resolve(canLogActive = false, perfLogActive = true, fpsLogActive = true)
 
-        controller.refresh()
+        controller.onRecordingBadge(badge)
 
-        assertEquals(1, performanceQueries)
-        assertEquals(1, fpsQueries)
-        assertTrue(renderer.snapshots.last().perfLogActive)
-        assertTrue(renderer.snapshots.last().fpsLogActive)
+        assertEquals(badge, renderer.snapshots.last().recordingBadge)
     }
 
     @Test

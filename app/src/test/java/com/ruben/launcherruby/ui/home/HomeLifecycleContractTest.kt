@@ -219,11 +219,11 @@ class HomeLifecycleContractTest {
         )
         JavapBytecode.assertInOrder(
             homeMethod(
-                "private final void onCanBusLoggerStateChanged(" +
-                    "com.ruben.launcherruby.hardware.canbus.diagnostics." +
-                    "CanBusDiagnosticLogger\$SessionState);"
+                "private final void onRecordingStatusChanged(" +
+                    "com.ruben.launcherruby.core.diagnostics.recording." +
+                    "DiagnosticRecordingStatus);"
             ),
-            JavapBytecode.invocation("HomePerformanceSafetyController.onCanLog:")
+            JavapBytecode.invocation("HomePerformanceSafetyController.onRecordingBadge\$app:")
         )
         JavapBytecode.assertInOrder(
             homeMethod(
@@ -663,7 +663,7 @@ internal object JavapBytecode {
         if (name == "initializePendingMapIfSafe") return method(HOME_MAP,
             "public final boolean initializeIfSafe();")
         if (name == "memoryOptimizationProtectedPackages") return methodNamed(HOME_DOCK, name)
-        val owner = if (name in setOf("onMapSafetyStateChanged", "onCanBusLoggerStateChanged")) HOME_ACTIVITY else HOME_DASHBOARD
+        val owner = if (name in setOf("onMapSafetyStateChanged", "onRecordingStatusChanged")) HOME_ACTIVITY else HOME_DASHBOARD
         return methodNamed(owner, name)
     }
 

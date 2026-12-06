@@ -59,7 +59,8 @@ class HomeCardDashboardController(
     private var safetyModeActive = false
     private var wazeFuelPanelEnabled = false
     private var onRecordingClick: (() -> Unit)? = null
-    private var recordingState = SafeRouteLogBadgeState.resolve(false, false, false)
+    private var recordingState = SafeRouteLogBadgeState.IDLE
+    private var renderedRecordingState: SafeRouteLogBadgeState? = null
     private var hasFuelReadings = false
     private var lastFuelRange: Int? = null
     private var lastFuelInstant: InstantConsumptionReading? = null
@@ -301,11 +302,18 @@ class HomeCardDashboardController(
             binding.root.context.getString(R.string.card_recording_action, recordingState.description, recordingState.actionDescription)
     }
 
-    fun renderRecordingState(snapshot: HomePerformanceSafetyController.Snapshot) {
-        recordingState = SafeRouteLogBadgeState.resolve(
-            snapshot.canLogActive, snapshot.perfLogActive, snapshot.fpsLogActive, snapshot.combinedPhase
-        )
+    internal fun renderRecordingState(state: SafeRouteLogBadgeState) {
+        if (renderedRecordingState == state) return
+        renderedRecordingState = state
+        recordingState = state
         binding.cardRecordingStatus.setTextIfChanged(recordingState.label)
+        binding.cardRecordingStatus.setBackgroundColor(
+            when (recordingState.tone) {
+                SafeRouteLogBadgeState.Tone.Active -> 0xCC2E7D32.toInt()
+                SafeRouteLogBadgeState.Tone.Can -> 0xCCE65100.toInt()
+                SafeRouteLogBadgeState.Tone.Idle -> 0xCC001010.toInt()
+            }
+        )
         if (binding.rpmWidget.isClickable) {
             binding.rpmWidget.contentDescription = binding.root.context.getString(
                 R.string.card_recording_action, recordingState.description, recordingState.actionDescription
