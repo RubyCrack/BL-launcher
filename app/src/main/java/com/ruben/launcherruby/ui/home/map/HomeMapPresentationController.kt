@@ -330,6 +330,16 @@ class HomeMapPresentationController(
         }
     }
 
+    fun resumeIfVisible(owner: HomeActivity, reverseActive: Boolean) {
+        if (manager != null &&
+            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            root?.findViewById<View>(R.id.mapView)?.isShown == true &&
+            !reverseActive
+        ) {
+            resumePresentation()
+        }
+    }
+
     fun resumePresentation() {
         if (detached || mapWorkCancelled) return
         if (manager == null) {

@@ -64,9 +64,6 @@ import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.home.dashboard.*
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
@@ -130,11 +127,15 @@ class HomeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         PerfProbe.startupMilestone(StartupMilestone.HOME_STARTED)
         if (LegalNoticeController(this).shouldShowOnFirstInstall(prefs)) {
+            HomeFreeformController.clearPendingDismissAfterRecreate()
             startActivity(MainActivity.profileSelectorIntent(this))
             finish()
             return
         }
-        if (routeSystemEntry(initialCreate = true)) return
+        if (routeSystemEntry(initialCreate = true)) {
+            HomeFreeformController.clearPendingDismissAfterRecreate()
+            return
+        }
         attachDashboard()
         initializeHome(savedInstanceState)
     }
@@ -374,7 +375,9 @@ class HomeActivity : AppCompatActivity() {
             attachDashboard()
             bindDashboardPresentation(null)
             if (dashboardCoordinator.isCardFreeformActive) dashboardCoordinator.freeformController.markNeedsRestore()
-            else if (hadFreeform) dashboardCoordinator.freeformController.dismissInPlace(this, true)
+            else if (hadFreeform && dashboardCoordinator.cardDashboard == null) {
+                dashboardCoordinator.freeformController.dismissInPlace(this, true)
+            }
             telemetryCoordinator.applyRadarPreference()
             dashboardCoordinator.finishDeferredViewBindings()
             dock.bind()
@@ -559,18 +562,7 @@ class HomeActivity : AppCompatActivity() {
                         classic.onObdState(ObdLiveState.unavailable)
                         return@collectLatest
                     }
-                    val session = ObdDashboardTelemetry.live(applicationContext)
-                    var lastRevision: Long? = null
-                    val powerStates = JancarMcuEventMonitor.state
-                        .map { Triple(it.powerAwake, it.reverseActive, it.powerRevision) }
-                        .distinctUntilChanged()
-                    combine(session.states, powerStates) { state, power -> state to power }
-                        .collect { (state, power) ->
-                            val (awake, reversing, revision) = power
-                            val revisionChanged = lastRevision != null && lastRevision != revision
-                            lastRevision = revision
-                            classic.onObdState(if (revisionChanged || !awake || reversing) ObdLiveState.unavailable else state)
-                        }
+                    ObdDashboardTelemetry.live(applicationContext).states.collect(classic::onObdState)
                 }
             }
         }

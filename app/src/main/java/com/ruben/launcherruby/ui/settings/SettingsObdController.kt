@@ -108,17 +108,13 @@ internal class SettingsObdController(
                         liveActive.collectLatest { active ->
                             if (!active) return@collectLatest
                             val session = ObdDashboardTelemetry.live(activity)
-                            var powerRevision: Long? = null
-                            val powerStates = JancarMcuEventMonitor.state
-                                .map { Triple(it.powerAwake, it.reverseActive, it.powerRevision) }
+                            val awakeStates = JancarMcuEventMonitor.state
+                                .map { it.powerAwake }
                                 .distinctUntilChanged()
-                            combine(session.states, powerStates) { state, power -> state to power }
-                                .collect { (state, power) ->
-                                    val (awake, reversing, revision) = power
-                                    val revisionChanged = powerRevision != null && powerRevision != revision
-                                    powerRevision = revision
+                            combine(session.states, awakeStates) { state, awake -> state to awake }
+                                .collect { (state, awake) ->
                                     if (generation == activation && binding === view) {
-                                        renderLiveReading(view, if (revisionChanged || !awake || reversing) ObdLiveState.unavailable else state, awake)
+                                        renderLiveReading(view, if (awake) state else ObdLiveState.unavailable, awake)
                                     }
                                 }
                         }

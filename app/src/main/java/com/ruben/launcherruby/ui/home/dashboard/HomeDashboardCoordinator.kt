@@ -43,6 +43,7 @@ import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.maps.location.movingGpsBearing
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.*
 
@@ -387,10 +388,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val dashboard = dashboardActual ?: Prefs.Default.DASHBOARD_TIPO
         val normalizedQuality = profilePrefs.dashboardStyle(dashboard)
         val classicMinimal = dashboard == "classic" && normalizedQuality == "minimal"
-        val hasObd = host.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE).let {
-            it.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED) &&
-                !it.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null).isNullOrBlank()
-        }
+        val hasObd = ObdDashboardTelemetry.hasConfiguredAdapter(prefs)
         val wasMinimal = classicDashboard?.isMinimal == true
         classicDashboard?.setMinimal(classicMinimal, showObd = hasObd)
         if (wasMinimal != classicMinimal) applyThemeAccents()
@@ -409,12 +407,23 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val themeColors = ThemeManager.getThemeColors(theme)
         val artworkColor = artworkDominantColor.takeIf { artworkAccentAllowed }
         val artworkVibrant = artworkVibrantColor.takeIf { artworkAccentAllowed }
-        val surfaceAccent = artworkColor?.let {
-            HomeArtworkAccentPolicy.resolve(it, themeColors.accent, artworkVibrant)
-        } ?: themeColors.accent
+        val resolvedAccents = if (normalizedQuality == "enhanced") {
+            HomeArtworkAccentPolicy.resolveBundle(
+                dominantColor = artworkColor,
+                vibrantColor = artworkVibrant,
+                themeAccent = themeColors.accent
+            )
+        } else {
+            HomeArtworkAccentPolicy.ResolvedAccents(
+                surface = themeColors.accent,
+                decorativeText = themeColors.accent,
+                homeButton = themeColors.accent
+            )
+        }
+        val surfaceAccent = resolvedAccents.surface
         val weatherSurfaceAccent = surfaceAccent.takeIf { artworkColor != null }
         artworkMusicModeAccentColor = if (artworkColor != null) {
-            HomeArtworkAccentPolicy.decorativeTextColor(surfaceAccent)
+            resolvedAccents.decorativeText
         } else {
             null
         }
@@ -428,19 +437,22 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             dashboardType = dashboardActual ?: Prefs.Default.DASHBOARD_TIPO,
             quality = normalizedQuality,
             accentColor = themeColors.accent,
-            primaryColor = themeColors.primary,
-            secondaryColor = themeColors.secondary,
             artworkAccentColor = artworkColor,
             artworkVibrantColor = artworkVibrant,
             artworkAccentViews = artworkAccentViews(),
             allowEntryFeedback = allowEntryFeedback &&
                 normalizedQuality == "enhanced" &&
                 (!hasResumedGraphicsPresentation || graphicsQualityAtLastResume != normalizedQuality) &&
-                isTransitionMotionAllowed()
+                isTransitionMotionAllowed(),
+            primaryColor = themeColors.primary,
+            secondaryColor = themeColors.secondary,
+            resolvedAccents = resolvedAccents
         )
         aplicarWowModeEfectos()
         cardDashboard?.updateWeatherSurfaceAccent(weatherSurfaceAccent)
+        val lightMinimalSurface = normalizedQuality == "minimal" && ThemeManager.isLightColor(themeColors.primary)
         val isDynamicArtworkAccent = artworkColor != null
+        perfDashboard?.setLightSurface(lightMinimalSurface)
         classicDashboard?.setMinimalSurfaceTone(
             classicMinimal && ThemeManager.isLightColor(themeColors.primary)
         )
@@ -578,7 +590,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         card.setOnRecordingClick(if (freeformEnabled) {
             { host.dock.alternarRegistroCanBusDesdeHome() }
         } else null)
-        if (!freeformEnabled) freeformController.dismissInPlace(host, hadFreeform)
+        if (freeformEnabled && !hadFreeform) freeformController.markNeedsRestore()
+        else if (!freeformEnabled) freeformController.dismissInPlace(host, hadFreeform)
         card.setMapSurfaceEnabled(
             enabled = cardMapEnabledActual,
             freeformEnabled = freeformEnabled,
@@ -588,6 +601,8 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         )
         publishFrameMetricsSection()
     }
+
+    internal fun launchCardFreeformMap(): Boolean = cardDashboard?.let(::launchCardFreeformMap) == true
 
     private fun launchCardFreeformMap(card: HomeCardDashboardController): Boolean =
         freeformController.launch(
@@ -600,7 +615,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun clearFreeformTapExclusion() = freeformController.clearTapExclusion()
 
-    internal fun restoreCardFreeformMap(canRestoreAutomatically: (() -> Boolean)? = null) {
+    internal fun restoreCardFreeformMap(canRestoreAutomatically: () -> Boolean) {
         val host = activity ?: return
         freeformController.requestRestore(
             host = host,
@@ -651,12 +666,9 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     }
 
     internal fun aplicarWowModeEfectos() {
-        val cardMinimal = dashboardActual == "card" && profilePrefs.getBoolean(
-            Prefs.Key.CARD_MINIMAL, Prefs.Default.CARD_MINIMAL
-        )
-        val performanceMinimal = dashboardActual == "performance" && profilePrefs.getBoolean(
-            Prefs.Key.PERFORMANCE_MINIMAL, Prefs.Default.PERFORMANCE_MINIMAL
-        )
+        val style = profilePrefs.dashboardStyle(dashboardActual ?: Prefs.Default.DASHBOARD_TIPO)
+        val cardMinimal = dashboardActual == "card" && style == "minimal"
+        val performanceMinimal = dashboardActual == "performance" && style == "minimal"
         val neon = prefsCache.neonGlowOn && !cardMinimal && !performanceMinimal
         val thermal = prefsCache.thermalGlowOn
         val metal = prefsCache.metalGlowOn && !performanceMinimal
@@ -871,6 +883,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         if (destructionPrepared) return
         destructionPrepared = true
         com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+            { freeformController.cancelPendingRestore() },
             { clearFreeformTapExclusion() },
             { phoneCardControllerRef?.onDestroy() },
             { themeMotionControllerRef?.onDestroy() },

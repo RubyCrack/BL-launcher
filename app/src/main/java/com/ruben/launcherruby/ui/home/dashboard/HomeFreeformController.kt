@@ -18,9 +18,8 @@ internal class HomeFreeformController {
     private var restoreOnResume = false
     private var pendingRestore: PendingRestore? = null
 
-    private class PendingRestore(val automatic: Boolean) {
+    private class PendingRestore {
         lateinit var listener: OneShotPreDrawListener
-        var onFailure: (() -> Unit)? = null
     }
 
     val hasTapExclusion: Boolean
@@ -110,35 +109,31 @@ internal class HomeFreeformController {
         isFreeformActive: () -> Boolean,
         isCurrentCard: (HomeCardDashboardController) -> Boolean,
         preferredNavProvider: () -> String?,
-        canRestoreAutomatically: (() -> Boolean)? = null
+        canRestoreAutomatically: () -> Boolean
     ) {
         if (card == null || !isFreeformActive() || host.isFinishing || host.isDestroyed) return
-        if (canRestoreAutomatically != null && (!restoreOnResume || !canRestoreAutomatically())) return
+        if (!restoreOnResume || !canRestoreAutomatically()) return
         val mcu = JancarMcuEventMonitor.state.value
         if (!mcu.powerAwake || mcu.reverseActive) return
+        if (pendingRestore != null) return
 
-        val automatic = canRestoreAutomatically != null
-        val retry = {
-            requestRestore(host, card, isFreeformActive, isCurrentCard, preferredNavProvider, canRestoreAutomatically)
-        }
-        pendingRestore?.let { pending ->
-            // A manual launch can satisfy the automatic request. Retry once if the manual attempt fails.
-            if (automatic && !pending.automatic) pending.onFailure = retry
-            return
-        }
-
-        val attempt = PendingRestore(automatic)
+        val attempt = PendingRestore()
         val map = card.mapContainerView
         attempt.listener = map.doOnPreDraw {
             if (pendingRestore !== attempt) return@doOnPreDraw
             pendingRestore = null
-            val revisionChanged = automatic && JancarMcuEventMonitor.state.value.powerRevision != mcu.powerRevision
-            val launched = !revisionChanged && isCurrentCard(card) && isFreeformActive() &&
+            val revisionChanged = JancarMcuEventMonitor.state.value.powerRevision != mcu.powerRevision
+            if (revisionChanged) {
+                requestRestore(host, card, isFreeformActive, isCurrentCard, preferredNavProvider, canRestoreAutomatically)
+                return@doOnPreDraw
+            }
+            if (isCurrentCard(card) && isFreeformActive() &&
                 !host.isFinishing && !host.isDestroyed && host.hasWindowFocus() &&
                 host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                (canRestoreAutomatically?.invoke() != false) &&
+                canRestoreAutomatically()
+            ) {
                 launch(host, card, isFreeformActive = true, isCurrentCard = true, preferredNav = preferredNavProvider())
-            if (revisionChanged) retry() else if (!launched) attempt.onFailure?.invoke()
+            }
         }
         pendingRestore = attempt
         map.postInvalidateOnAnimation()
@@ -146,6 +141,10 @@ internal class HomeFreeformController {
 
     companion object {
         @Volatile private var pendingDismissAfterRecreate = false
+
+        fun clearPendingDismissAfterRecreate() {
+            pendingDismissAfterRecreate = false
+        }
 
         fun isWazeFreeformActive(context: Context, freeformEnabled: Boolean, preferredNav: String?): Boolean {
             if (!freeformEnabled) return false

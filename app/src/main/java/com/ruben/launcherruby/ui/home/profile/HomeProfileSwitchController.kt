@@ -118,6 +118,7 @@ internal class HomeProfileSwitchController(
         if (switchInProgress) return
         switchInProgress = true
         scope.launch(DispatcherProvider.main) {
+            var switched = false
             try {
                 val currentProfile = profilePrefs.activeProfile
                 val nextProfile = HomeProfileSwitchPolicy.nextProfile(currentProfile)
@@ -148,9 +149,12 @@ internal class HomeProfileSwitchController(
                     activity.getString(R.string.perfil_cambiado, name)
                 )
 
+                switched = true
                 onProfileSwitched()
             } finally {
-                switchInProgress = false
+                if (!switched || activity.isFinishing || activity.isDestroyed) {
+                    switchInProgress = false
+                }
             }
         }
     }

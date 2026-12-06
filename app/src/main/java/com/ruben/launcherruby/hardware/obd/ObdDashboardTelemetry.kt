@@ -90,6 +90,10 @@ internal object ObdDashboardTelemetry {
         }
     }
 
+    fun hasConfiguredAdapter(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED) &&
+            !prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null).isNullOrBlank()
+
     internal fun selectedAdapter(prefs: SharedPreferences): Flow<String?> = callbackFlow {
         fun publish() {
             val enabled = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)

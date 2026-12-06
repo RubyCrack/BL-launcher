@@ -325,45 +325,36 @@ internal class HomeTelemetryCoordinator {
         }
     }
 
+    private fun pausePowerResources(owner: HomeActivity) {
+        BestEffortCleanupRunner.run(
+            { output?.onPowerChanged?.invoke(false) },
+            { radarRuntimeController?.onPowerChanged(false) },
+            { owner.mapPresentationController.pauseTransientWork() },
+            { owner.mapPresentationController.manager?.pausar() },
+            ::pauseSensors
+        )?.let {
+            android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
+        }
+    }
+
     private fun onMcuStateChanged(state: McuState) {
         val owner = activity ?: return
         val revisionChanged = observedPowerRevision != state.powerRevision
         observedPowerRevision = state.powerRevision
         if (revisionChanged && powerAwake && state.powerAwake) {
-            BestEffortCleanupRunner.run(
-                { output?.onPowerChanged?.invoke(false) },
-                { radarRuntimeController?.onPowerChanged(false) },
-                { owner.mapPresentationController.pauseTransientWork() },
-                { owner.mapPresentationController.manager?.pausar() },
-                ::pauseSensors
-            )?.let {
-                android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
-            }
+            pausePowerResources(owner)
             powerAwake = false
         }
         if (powerAwake != state.powerAwake) {
             powerAwake = state.powerAwake
-            val map = owner.mapPresentationController.manager
             if (!powerAwake) {
-                BestEffortCleanupRunner.run(
-                    { output?.onPowerChanged?.invoke(false) },
-                    { radarRuntimeController?.onPowerChanged(state.powerAwake) },
-                    { owner.mapPresentationController.pauseTransientWork() },
-                    { map?.pausar() },
-                    ::pauseSensors
-                )?.let {
-                    android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
-                }
+                pausePowerResources(owner)
             } else {
                 BestEffortCleanupRunner.run(
                     { output?.onPowerChanged?.invoke(true) },
                     { radarRuntimeController?.onPowerChanged(state.powerAwake) },
                     { owner.mapPresentationController.initializeIfSafe() },
-                    {
-                        if (map != null && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
-                            owner.findViewById<android.view.View>(com.ruben.launcherruby.R.id.mapView)?.isShown == true &&
-                            !state.reverseActive) owner.mapPresentationController.resumePresentation()
-                    },
+                    { owner.mapPresentationController.resumeIfVisible(owner, state.reverseActive) },
                     { if (sensorsRequested) startSensors() },
                     { if (fusionRequested) startFusion() }
                 )?.let { android.util.Log.w("HomeTelemetry", "Could not resume all map resources", it) }

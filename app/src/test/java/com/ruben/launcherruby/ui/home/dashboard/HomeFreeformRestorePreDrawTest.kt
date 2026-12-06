@@ -24,7 +24,7 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class HomeFreeformRestorePreDrawTest {
     @Test
-    fun manualRequestPendingDoesNotBlockLaterAutomaticRestore() {
+    fun pendingAutomaticRestoreDeduplicatesAndRetriesAfterRevisionChange() {
         mockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
         try {
             val map = View(RuntimeEnvironment.getApplication())
@@ -37,30 +37,23 @@ class HomeFreeformRestorePreDrawTest {
             val card = mockk<HomeCardDashboardController>(relaxUnitFun = true) {
                 every { mapContainerView } returns map
             }
-            every { JancarMcuEventMonitor.state } returns MutableStateFlow(McuState())
-            every { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) } returnsMany listOf(
-                FreeformMapWindowLauncher.LaunchResult.FAILED,
+            val mcu = MutableStateFlow(McuState())
+            every { JancarMcuEventMonitor.state } returns mcu
+            every { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) } returns
                 FreeformMapWindowLauncher.LaunchResult.LAUNCHED
-            )
             val controller = HomeFreeformController()
             controller.markNeedsRestore()
-            controller.requestRestore(home, card, { true }, { true }, { null })
-            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
+            controller.requestRestore(home, card, { true }, { true }, { null }) { true }
+            controller.requestRestore(home, card, { true }, { true }, { null }) { true }
+            mcu.value = McuState(powerRevision = 2L)
             map.viewTreeObserver.dispatchOnPreDraw()
+            verify(exactly = 0) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
 
             map.viewTreeObserver.dispatchOnPreDraw()
-            verify(exactly = 2) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
-            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
+            verify(exactly = 1) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
+            controller.requestRestore(home, card, { true }, { true }, { null }) { true }
             map.viewTreeObserver.dispatchOnPreDraw()
-            verify(exactly = 2) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
-
-            controller.markNeedsRestore()
-            controller.requestRestore(home, card, { true }, { true }, { null })
-            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
-            map.viewTreeObserver.dispatchOnPreDraw()
-            controller.requestRestore(home, card, { true }, { true }, { null }, canRestoreAutomatically = { true })
-            map.viewTreeObserver.dispatchOnPreDraw()
-            verify(exactly = 3) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
+            verify(exactly = 1) { FreeformMapWindowLauncher.launchInViewBounds(home, map, any()) }
             controller.clearTapExclusion()
         } finally {
             unmockkObject(FreeformMapWindowLauncher, JancarMcuEventMonitor)
@@ -123,7 +116,6 @@ class HomeFreeformRestorePreDrawTest {
             var allowed = true
 
             controller.requestRestore(home, card, { true }, { true }, { null }) { allowed }
-            controller.requestRestore(home, card, { true }, { true }, { null })
             allowed = false
             map.viewTreeObserver.dispatchOnPreDraw()
             verify(exactly = 0) { FreeformMapWindowLauncher.launchInViewBounds(any(), any(), any()) }
@@ -166,7 +158,7 @@ class HomeFreeformRestorePreDrawTest {
             verify(exactly = 0) { FreeformMapWindowLauncher.bringHostToFront(any()) }
 
             controller.markNeedsRestore()
-            controller.requestRestore(home, card, { true }, { true }, { "com.waze" })
+            controller.requestRestore(home, card, { true }, { true }, { "com.waze" }) { true }
             controller.dismissBeforeRecreate(home, isFreeformActive = true)
             map.viewTreeObserver.dispatchOnPreDraw()
 
