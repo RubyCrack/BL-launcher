@@ -473,6 +473,11 @@
     <string name="recording_active">Grabando %1$s</string>
     <string name="recording_stop_save">Detener y guardar</string>
     <string name="recording_configure_obd">OBD · configura un adaptador en Ajustes</string>
+    <string name="recording_picker_subtitle">Selecciona uno o varios registros</string>
+    <string name="recording_source_can_summary">Tramas del vehículo, clima y buses</string>
+    <string name="recording_source_obd_summary">PIDs en directo, tensión y filtro FAP</string>
+    <string name="recording_source_obd_disabled_summary">Configura un adaptador OBD en Ajustes</string>
+    <string name="recording_source_perf_summary">FPS, arranque, memoria y estabilidad</string>
     <string name="recording_continue">Continuar</string>
     <string name="recording_confirm">¿Iniciar registro de %1$s?</string>
     <string name="recording_fps_confirm">¿Iniciar registro de FPS por apartado?</string>
@@ -672,4 +677,5 @@
     <string name="classic_quick_temp_c">%1$d °C</string>
     <string name="classic_quick_turbo_bar">%1$.1f bar</string>
     <string name="classic_quick_load_pct">%1$d%%</string>
+    <string name="music_select_app">Seleccionar música</string>
 </resources>

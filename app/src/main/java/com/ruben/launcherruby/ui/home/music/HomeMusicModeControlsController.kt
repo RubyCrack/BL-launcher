@@ -113,6 +113,12 @@ class HomeMusicModeControlsController(
 private class AndroidHomeMusicModeControlsViewPort(
     private val views: HomeViews
 ) : HomeMusicModeControlsViewPort {
+    private var lastShuffleView: View? = null
+    private var lastShuffleTint: Int? = null
+    private var lastRepeatView: View? = null
+    private var lastRepeatIconRes: Int? = null
+    private var lastRepeatTint: Int? = null
+
     override fun renderShuffle(
         visible: Boolean,
         enabled: Boolean,
@@ -121,18 +127,27 @@ private class AndroidHomeMusicModeControlsViewPort(
         tintColor: Int
     ) {
         views.btnShuffle?.apply {
-            visibility = visible.toVisibility()
-            isEnabled = enabled
-            isSelected = selected
-            this.alpha = alpha
-            imageTintList = ColorStateList.valueOf(tintColor)
-            contentDescription = context.getString(
+            if (lastShuffleView !== this) {
+                lastShuffleView = this
+                lastShuffleTint = null
+            }
+            val targetVis = visible.toVisibility()
+            if (visibility != targetVis) visibility = targetVis
+            if (isEnabled != enabled) isEnabled = enabled
+            if (isSelected != selected) isSelected = selected
+            if (this.alpha != alpha) this.alpha = alpha
+            if (lastShuffleTint != tintColor) {
+                imageTintList = ColorStateList.valueOf(tintColor)
+                lastShuffleTint = tintColor
+            }
+            val desc = context.getString(
                 when {
                     !enabled -> R.string.music_shuffle_unavailable
                     selected -> R.string.music_shuffle_on
                     else -> R.string.music_shuffle_off
                 }
             )
+            if (contentDescription != desc) contentDescription = desc
         }
     }
 
@@ -146,13 +161,25 @@ private class AndroidHomeMusicModeControlsViewPort(
         tintColor: Int
     ) {
         views.btnRepeat?.apply {
-            visibility = visible.toVisibility()
-            isEnabled = enabled
-            isSelected = selected
-            this.alpha = alpha
-            setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(tintColor)
-            contentDescription = context.getString(
+            if (lastRepeatView !== this) {
+                lastRepeatView = this
+                lastRepeatIconRes = null
+                lastRepeatTint = null
+            }
+            val targetVis = visible.toVisibility()
+            if (visibility != targetVis) visibility = targetVis
+            if (isEnabled != enabled) isEnabled = enabled
+            if (isSelected != selected) isSelected = selected
+            if (this.alpha != alpha) this.alpha = alpha
+            if (lastRepeatIconRes != iconRes) {
+                setImageResource(iconRes)
+                lastRepeatIconRes = iconRes
+            }
+            if (lastRepeatTint != tintColor) {
+                imageTintList = ColorStateList.valueOf(tintColor)
+                lastRepeatTint = tintColor
+            }
+            val desc = context.getString(
                 when {
                     !enabled -> R.string.music_repeat_unavailable
                     !selected -> R.string.music_repeat_off
@@ -160,10 +187,13 @@ private class AndroidHomeMusicModeControlsViewPort(
                     else -> R.string.music_repeat_all
                 }
             )
+            if (contentDescription != desc) contentDescription = desc
         }
     }
 
     override fun applyProgressColors(progressColor: Int, trackColor: Int) {
+        // HomeDashboardCoordinator/ThemeManager overwrite progress tints with raw accent first,
+        // so always restore progressColor (HorizontalFillProgressView/PillProgressView skip no-ops internally).
         views.musicProgress?.apply {
             progressTintList = ColorStateList.valueOf(progressColor)
             progressBackgroundTintList = ColorStateList.valueOf(trackColor)

@@ -13,6 +13,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
 import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
@@ -69,7 +70,11 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
                     Log.w(TAG, "No se pudieron consultar las apps de música", e)
                     return@launch
                 }
-                if (activity.isFinishing || activity.isDestroyed) return@launch
+                if (
+                    activity.isFinishing ||
+                    activity.isDestroyed ||
+                    !activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                ) return@launch
                 showDialog(apps)
             } finally {
                 if (selectionJob === coroutineContext[Job]) selectionJob = null
@@ -101,7 +106,7 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
         }.setView(binding.root).create()
         selectorDialog = dialog
         AppSelectionDialogStyler.apply(binding)
-        binding.dialogHeader.txtTitle.text = "Seleccionar música"
+        binding.dialogHeader.txtTitle.text = activity.getString(R.string.music_select_app)
         binding.rvAppList.layoutManager = LinearLayoutManager(activity)
         binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
             musicManager.abrirAppManualmente(packageName)

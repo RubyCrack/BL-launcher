@@ -22,6 +22,8 @@ class HomeMusicUiController {
     private var btnNext: View? = null
     private var btnSelectorMusica: View? = null
     private var isCardLayout = false
+    private var lastPlayIconRes: Int? = null
+    private var lastPlayPlaying: Boolean? = null
 
     fun clear() {
         musicProgress = null
@@ -36,6 +38,8 @@ class HomeMusicUiController {
         btnPrev = null
         btnNext = null
         btnSelectorMusica = null
+        lastPlayIconRes = null
+        lastPlayPlaying = null
     }
 
     data class MusicViews(
@@ -67,6 +71,8 @@ class HomeMusicUiController {
         this.btnNext = views.btnNext
         this.btnSelectorMusica = views.btnSelectorMusica
         this.isCardLayout = isCardLayout
+        lastPlayIconRes = null
+        lastPlayPlaying = null
     }
 
     fun updateControls(
@@ -89,9 +95,15 @@ class HomeMusicUiController {
         btnPlayPause?.visibility = if (isRadio) View.GONE else View.VISIBLE
 
         val playIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        (btnPlayPause as? ImageView)?.setImageResource(playIcon)
-        btnPlayPause?.let { button ->
-            button.contentDescription = button.context.getString(if (playing) R.string.music_pause else R.string.music_play)
+        if (lastPlayIconRes != playIcon) {
+            (btnPlayPause as? ImageView)?.setImageResource(playIcon)
+            lastPlayIconRes = playIcon
+        }
+        if (lastPlayPlaying != playing) {
+            btnPlayPause?.let { button ->
+                button.contentDescription = button.context.getString(if (playing) R.string.music_pause else R.string.music_play)
+            }
+            lastPlayPlaying = playing
         }
         (btnSelectorMusica as? MiniEqualizerView)?.setPlaying(playing, animate = !isRadio)
 
@@ -113,7 +125,7 @@ class HomeMusicUiController {
         fun resize(view: View?, sizeDp: Int, widthToo: Boolean) {
             view ?: return
             val size = (sizeDp * density + 0.5f).toInt()
-            val params = view.layoutParams
+            val params = view.layoutParams ?: return
             if (params.height == size && (!widthToo || params.width == size)) return
             params.height = size
             if (widthToo) params.width = size
@@ -153,9 +165,10 @@ class HomeMusicUiController {
     }
 
     private fun updateStationButtonsEnabled(seeking: Boolean) {
+        val targetAlpha = if (seeking) SEEKING_BUTTON_ALPHA else 1f
         listOfNotNull(btnPrev, btnNext).forEach { button ->
-            button.isEnabled = !seeking
-            button.alpha = if (seeking) SEEKING_BUTTON_ALPHA else 1f
+            if (button.isEnabled == seeking) button.isEnabled = !seeking
+            if (button.alpha != targetAlpha) button.alpha = targetAlpha
         }
     }
 

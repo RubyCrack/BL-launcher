@@ -73,18 +73,20 @@ class HomeRadioWaveController(
     )
 
     private var resumed = false
+    private var destroyed = false
     private var thermalLevel = ThermalLevel.NORMAL
     private var stopPending = false
     private var stopGeneration = 0L
 
     /** Called only after Home's profile and presentation restoration succeeds. */
     fun onResume() {
+        if (destroyed) return
         resumed = true
         gestionar(port.currentMusicState())
     }
 
     fun gestionar(state: MusicManager.MusicState) {
-        if (!allowsWave() || !port.areAnimatorsEnabled()) {
+        if (destroyed || !allowsWave() || !port.areAnimatorsEnabled()) {
             ocultar()
             return
         }
@@ -132,7 +134,7 @@ class HomeRadioWaveController(
     }
 
     fun setThermalLevel(level: ThermalLevel) {
-        if (thermalLevel == level) return
+        if (destroyed || thermalLevel == level) return
         thermalLevel = level
         if (level == ThermalLevel.HOT) {
             ocultar()
@@ -148,6 +150,7 @@ class HomeRadioWaveController(
     }
 
     fun onDestroy() {
+        destroyed = true
         port.setAnimatorScaleChangeListener(null)
         detener()
     }
@@ -198,9 +201,19 @@ private class AndroidHomeRadioWavePort(
 ) : HomeRadioWavePort {
     private var stopJob: Job? = null
     private var animatorScaleChangeListener: ((Boolean) -> Unit)? = null
+    private var observedWaveView: com.ruben.launcherruby.ui.views.RadioWaveView? = null
 
-    private fun wave() = views.radioWaveView?.also {
-        it.setAnimatorScaleChangeListener(animatorScaleChangeListener)
+    private fun wave() = views.radioWaveView?.also { current ->
+        val previous = observedWaveView
+        if (previous !== current) {
+            previous?.setAnimatorScaleChangeListener(null)
+            observedWaveView = current
+        }
+        current.setAnimatorScaleChangeListener(animatorScaleChangeListener)
+    } ?: run {
+        observedWaveView?.setAnimatorScaleChangeListener(null)
+        observedWaveView = null
+        null
     }
 
     override fun currentMusicState() = musicManager.state.value

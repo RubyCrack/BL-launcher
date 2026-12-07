@@ -366,23 +366,26 @@ internal class HomeMediaCoordinator {
         reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
     )
 
-    private fun vinylMotionAllowed(): Boolean =
-        (output?.startupMotionAllowed?.invoke() == true) &&
-            !(output?.motionSuppressedBySpeed?.invoke() == true) &&
-            !com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive &&
-            com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake
+    private fun vinylMotionAllowed(): Boolean {
+        if (output?.startupMotionAllowed?.invoke() != true ||
+            output?.motionSuppressedBySpeed?.invoke() == true
+        ) return false
+        val mcu = JancarMcuEventMonitor.state.value
+        return !mcu.reverseActive && mcu.powerAwake
+    }
 
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
+        val mcu = JancarMcuEventMonitor.state.value
         val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
             hostResumed = (hostResumed || (visibleFreeformMusic && host.dashboardCoordinator.isCardFreeformActive &&
                 host.dashboardCoordinator.hasFreeformTapExclusion)) &&
-                com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake,
+                mcu.powerAwake,
             startupMotionAllowed = output?.startupMotionAllowed?.invoke() == true,
             ambientMotionEnabled = prefsCache.motion.ambient,
             thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,
             suppressedBySpeed = output?.motionSuppressedBySpeed?.invoke() == true,
-            reverseActive = com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.reverseActive
+            reverseActive = mcu.reverseActive
         )
         (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
             ?.setAnimationBudget(interval)
@@ -425,14 +428,15 @@ internal class HomeMediaCoordinator {
         if (detached) return
         val wasNativeRadio = nativeRadioPresentationControllerRef?.isActive ?: false
         spotifyLibraryControllerRef?.onEnvironmentChanged(profilePrefs.activeProfile, state.paqueteApp)
+        val mcu = JancarMcuEventMonitor.state.value
         musicStateCoordinator.onMusicStateChanged(
             state = state,
             timestampMs = SystemClock.elapsedRealtime(),
             allowRadioWave = (output?.startupMotionAllowed?.invoke() == true) &&
                 (output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL) != ThermalLevel.HOT &&
                 !(output?.motionSuppressedBySpeed?.invoke() == true) &&
-                !JancarMcuEventMonitor.state.value.reverseActive &&
-                JancarMcuEventMonitor.state.value.powerAwake
+                !mcu.reverseActive &&
+                mcu.powerAwake
         )
         if (nativeRadioPresentationControllerRef?.isActive != wasNativeRadio) {
             musicTextControllerRef?.onStop()
@@ -442,10 +446,13 @@ internal class HomeMediaCoordinator {
     fun registrarPosicionControles(state: MusicManager.MusicState) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val controles = views.controlsLayout ?: return
+        layoutCallbacks.forEach { controlsLayoutView?.removeCallbacks(it) }
+        layoutCallbacks.clear()
         controlsLayoutView = controles
         lateinit var callback: Runnable
         callback = Runnable {
             layoutCallbacks.remove(callback)
+            if (layoutCallbacks.isEmpty() && controlsLayoutView === controles) controlsLayoutView = null
             if (activity?.isDestroyed != false) return@Runnable
             val loc = IntArray(2)
             controles.getLocationOnScreen(loc)
@@ -547,7 +554,9 @@ internal class HomeMediaCoordinator {
         nativeRadioPresentationControllerRef = null
         try { clearCruiseListener?.invoke() } finally {
             try { destroyLibrary() } finally {
-                try { text?.clear(); controls?.clear() } finally {
+                try {
+                    try { text?.clear() } finally { controls?.clear() }
+                } finally {
                     try { releasePlaybackUi() } finally {
                         try { dismissSelector() } finally {
                             try { boundViews?.clearMusicViews() } finally { viewRefs = null }
