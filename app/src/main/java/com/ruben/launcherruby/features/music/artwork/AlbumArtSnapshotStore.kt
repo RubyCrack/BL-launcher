@@ -129,13 +129,18 @@ class AlbumArtSnapshotStore(context: Context) {
 
     private fun scaleForSnapshot(bitmap: Bitmap, targetSize: AlbumArtSnapshotSize): Bitmap {
         val scaled = Bitmap.createBitmap(targetSize.width, targetSize.height, Bitmap.Config.RGB_565)
-        Canvas(scaled).drawBitmap(
-            bitmap,
-            null,
-            RectF(0f, 0f, targetSize.width.toFloat(), targetSize.height.toFloat()),
-            SCALE_PAINT
-        )
-        return scaled
+        try {
+            Canvas(scaled).drawBitmap(
+                bitmap,
+                null,
+                RectF(0f, 0f, targetSize.width.toFloat(), targetSize.height.toFloat()),
+                SCALE_PAINT
+            )
+            return scaled
+        } catch (failure: Throwable) {
+            scaled.recycle()
+            throw failure
+        }
     }
 
     private companion object {

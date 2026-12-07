@@ -9,12 +9,12 @@ import com.ruben.launcherruby.features.music.queue.QueueTrack
 
 /** Mutable only on Main after delivery from the Binder reader. */
 internal data class MusicSessionSnapshot(
-    var metadata: MediaMetadata? = null,
-    var playback: PlaybackState? = null,
-    var queue: List<QueueTrack> = emptyList(),
-    var compatActions: Long? = null,
-    var shuffle: Int? = null,
-    var repeat: Int? = null
+    @Volatile var metadata: MediaMetadata? = null,
+    @Volatile var playback: PlaybackState? = null,
+    @Volatile var queue: List<QueueTrack> = emptyList(),
+    @Volatile var compatActions: Long? = null,
+    @Volatile var shuffle: Int? = null,
+    @Volatile var repeat: Int? = null
 ) {
     val actions: Long? get() = compatActions ?: playback?.actions
 

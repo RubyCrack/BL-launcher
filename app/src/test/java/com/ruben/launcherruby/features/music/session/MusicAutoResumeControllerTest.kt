@@ -175,6 +175,19 @@ class MusicAutoResumeControllerTest {
         assertEquals(0, playRequests)
     }
 
+    @Test
+    fun `mark replaces previous pending package`() {
+        val controller = controller()
+        controller.mark(SPOTIFY)
+        controller.mark(OTHER_PLAYER)
+
+        controller.evaluate(session(packageName = SPOTIFY))
+        assertEquals(0, playRequests)
+
+        controller.evaluate(session(packageName = OTHER_PLAYER))
+        assertEquals(1, playRequests)
+    }
+
     private fun controller(diagnosticToken: Long? = null) = MusicAutoResumeController(
         windowMs = 30_000L,
         retryIntervalMs = 3_000L,
@@ -187,8 +200,8 @@ class MusicAutoResumeControllerTest {
         onPlayError = { pkg, error -> playErrors += pkg to error }
     )
 
-    private fun session(playing: Boolean = false) = MusicAutoResumeSession(
-        packageName = SPOTIFY,
+    private fun session(packageName: String = SPOTIFY, playing: Boolean = false) = MusicAutoResumeSession(
+        packageName = packageName,
         playingOrBuffering = playing,
         playAllowed = !playing,
         radioActive = false,
@@ -197,5 +210,6 @@ class MusicAutoResumeControllerTest {
 
     private companion object {
         const val SPOTIFY = "com.spotify.music"
+        const val OTHER_PLAYER = "com.example.music"
     }
 }

@@ -45,6 +45,7 @@ internal class MusicAutoResumeController(
 
     fun mark(packageName: String) {
         if (packageName.isBlank()) return
+        requests.clear()
         requests[packageName] = Request(markedAtMs = nowMs())
     }
 

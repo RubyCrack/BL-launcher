@@ -28,13 +28,16 @@ internal class BinderSession(private val lock: Any = Any()) {
         binderValue === binder && generationValue == generation
     }
 
-    /** Invalidates callbacks from the previous connection and unlinks its recipient. */
-    fun invalidate(): Long = synchronized(lock) {
-        detachLocked(incrementGeneration = true)
-        generationValue
+    /** Invalidates callbacks from the previous connection and unlinks its recipient outside the lock. */
+    fun invalidate(): Long {
+        val (nextGeneration, detached) = synchronized(lock) {
+            ++generationValue to clearAttachedLocked()
+        }
+        unlink(detached)
+        return nextGeneration
     }
 
-    /** Attaches to the generation already opened by the caller with [invalidate]. */
+    /** Attaches to the current generation without holding [lock] during Binder death registration. */
     fun attach(
         binder: IBinder,
         onDeath: (BinderSessionIdentity) -> Unit
@@ -43,11 +46,13 @@ internal class BinderSession(private val lock: Any = Any()) {
             if (binderValue != null) return null
             val identity = BinderSessionIdentity(binder, generationValue)
             val recipient = IBinder.DeathRecipient {
-                synchronized(lock) {
-                    if (!isCurrentLocked(identity)) return@synchronized
-                    detachLocked(incrementGeneration = true)
-                    onDeath(identity)
+                val detached = synchronized(lock) {
+                    if (!isCurrentLocked(identity)) return@DeathRecipient
+                    generationValue++
+                    clearAttachedLocked()
                 }
+                unlink(detached)
+                onDeath(identity)
             }
             binderValue = binder
             deathRecipient = recipient
@@ -55,9 +60,10 @@ internal class BinderSession(private val lock: Any = Any()) {
         }
 
         if (runCatching { binder.linkToDeath(recipient, 0) }.isFailure) {
-            synchronized(lock) {
-                if (isCurrentLocked(identity)) detachLocked(incrementGeneration = false)
+            val detached = synchronized(lock) {
+                if (isCurrentLocked(identity)) clearAttachedLocked() else null
             }
+            unlink(detached)
             return null
         }
 
@@ -69,14 +75,21 @@ internal class BinderSession(private val lock: Any = Any()) {
     private fun isCurrentLocked(identity: BinderSessionIdentity): Boolean =
         binderValue === identity.binder && generationValue == identity.generation
 
-    private fun detachLocked(incrementGeneration: Boolean) {
+    private fun clearAttachedLocked(): Pair<IBinder, IBinder.DeathRecipient>? {
         val oldBinder = binderValue
         val oldRecipient = deathRecipient
         binderValue = null
         deathRecipient = null
+        return if (oldBinder != null && oldRecipient != null) oldBinder to oldRecipient else null
+    }
+
+    internal fun detachLocked(incrementGeneration: Boolean = true): Pair<IBinder, IBinder.DeathRecipient>? {
         if (incrementGeneration) generationValue++
-        if (oldBinder != null && oldRecipient != null) {
-            runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
-        }
+        return clearAttachedLocked()
+    }
+
+    internal fun unlink(detached: Pair<IBinder, IBinder.DeathRecipient>?) {
+        val (oldBinder, oldRecipient) = detached ?: return
+        runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
     }
 }

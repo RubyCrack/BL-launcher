@@ -97,6 +97,7 @@ object JancarBluetoothClient {
     @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
     private val snapshotLock = Any()
+    private val serviceBindingLock = Any()
     private var callbackGeneration = 0L
     private var callback: IBinder? = null
     private var deathRecipient: IBinder.DeathRecipient? = null
@@ -105,11 +106,18 @@ object JancarBluetoothClient {
     internal val isStartupReady: Boolean get() = synchronized(snapshotLock) { serviceBinder != null && listenerReady }
     @Volatile private var appContext: Context? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
-        synchronized(snapshotLock) {
-            if (!powerAwake) return@synchronized
-            val current = serviceBinder?.takeIf { it.isBinderAlive }
-            if (current != null) registerCallback(current)
-            else appContext?.let { rebind(it, "rebind") }
+        synchronized(serviceBindingLock) {
+            val targetContext = synchronized(snapshotLock) {
+                if (!powerAwake) return@onMainThread
+                val current = serviceBinder?.takeIf { it.isBinderAlive }
+                if (current != null) {
+                    registerCallback(current)
+                    null
+                } else {
+                    appContext
+                }
+            }
+            targetContext?.let { rebindLocked(it, "rebind") }
         }
     }
 
@@ -231,50 +239,94 @@ object JancarBluetoothClient {
         }
     }
 
-    private fun clearConnection(event: String) = synchronized(snapshotLock) {
+    private fun clearConnection(event: String) {
+        val detached = synchronized(snapshotLock) { clearConnectionLocked(event) }
+        detached?.let { (oldBinder, oldRecipient) ->
+            runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+        }
+    }
+
+    private fun clearConnectionLocked(event: String): Pair<IBinder, IBinder.DeathRecipient>? {
         callbackGeneration++
         registrationJob?.cancel()
         registrationJob = null
-        deathRecipient?.let { recipient -> runCatching { serviceBinder?.unlinkToDeath(recipient, 0) } }
+        val prevBinder = serviceBinder
+        val prevRecipient = deathRecipient
         deathRecipient = null
         callback = null
         listenerReady = false
         serviceBinder = null
         update(event) { it.clearedForServiceLoss() }
+        return if (prevBinder != null && prevRecipient != null) prevBinder to prevRecipient else null
     }
 
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             log("IBLUETOOTH_SERVICE_CONNECTED component=$name")
-            synchronized(snapshotLock) {
+            val setup = synchronized(snapshotLock) {
                 if (!bound || !powerAwake) return
                 registrationJob?.cancel()
                 registrationJob = null
-                deathRecipient?.let { recipient -> runCatching { serviceBinder?.unlinkToDeath(recipient, 0) } }
+                val prevBinder = serviceBinder
+                val prevRecipient = deathRecipient
                 listenerReady = false
                 serviceBinder = service
                 val generation = ++callbackGeneration
                 callback = createCallback(service, generation)
                 val recipient = IBinder.DeathRecipient {
-                    synchronized(snapshotLock) {
+                    val detached = synchronized(snapshotLock) {
                         if (callbackGeneration != generation || serviceBinder !== service) return@DeathRecipient
                         log("IBLUETOOTH_BINDER_DIED")
-                        clearConnection("binderDied")
-                        reconnect.schedule()
+                        clearConnectionLocked("binderDied")
                     }
+                    detached?.let { (oldBinder, oldRecipient) ->
+                        runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+                    }
+                    reconnect.schedule()
                 }
                 deathRecipient = recipient
-                val linked = runCatching { service.linkToDeath(recipient, 0) }.onFailure { error ->
-                    log("IBLUETOOTH_LINK_DEATH_ERROR ${error.javaClass.simpleName}:${error.message}")
-                }.isSuccess
-                if (serviceBinder !== service || callbackGeneration != generation) return
+                Triple(
+                    generation,
+                    recipient,
+                    if (prevBinder != null && prevRecipient != null) prevBinder to prevRecipient else null
+                )
+            }
+            val (generation, recipient, previous) = setup
+            previous?.let { (oldBinder, oldRecipient) ->
+                runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+            }
+            val linked = runCatching { service.linkToDeath(recipient, 0) }.onFailure { error ->
+                log("IBLUETOOTH_LINK_DEATH_ERROR ${error.javaClass.simpleName}:${error.message}")
+            }.isSuccess
+            var linkFailedSchedule = false
+            var invalidated: Pair<IBinder, IBinder.DeathRecipient>? = null
+            val stillCurrent = synchronized(snapshotLock) {
                 if (!linked) {
-                    clearConnection("linkDeathFailed")
-                    reconnect.schedule()
-                    return
+                    if (serviceBinder === service && callbackGeneration == generation) {
+                        invalidated = clearConnectionLocked("linkDeathFailed")
+                        linkFailedSchedule = true
+                    }
+                    false
+                } else if (serviceBinder !== service || callbackGeneration != generation) {
+                    false
+                } else if (!bound || !powerAwake) {
+                    invalidated = clearConnectionLocked("connectionInvalidated")
+                    false
+                } else {
+                    reconnect.cancelPending()
+                    registerCallback(service)
+                    true
                 }
-                reconnect.cancelPending()
-                registerCallback(service)
+            }
+            if (!linked) {
+                invalidated?.let { (oldBinder, oldRecipient) ->
+                    runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+                }
+                if (linkFailedSchedule) reconnect.schedule()
+            } else if (!stillCurrent) {
+                invalidated?.let { (oldBinder, oldRecipient) ->
+                    runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+                } ?: runCatching { service.unlinkToDeath(recipient, 0) }
             }
         }
 
@@ -294,73 +346,125 @@ object JancarBluetoothClient {
             releaseDeadBinding("nullBinding")
         }
 
-        private fun releaseDeadBinding(event: String) = synchronized(snapshotLock) {
-            if (!bound) return@synchronized
-            clearConnection(event)
-            runCatching { appContext?.unbindService(connection) }
-            bound = false
-            reconnect.schedule()
-        }
-    }
-
-    fun start(context: Context) = synchronized(snapshotLock) {
-        val contextApp = context.applicationContext
-        appContext = contextApp
-        if (!powerAwake || bound) return@synchronized
-        val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
-        bound = runCatching {
-            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.onFailure { error ->
-            log("IBLUETOOTH_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
-        }.getOrDefault(false)
-        log("IBLUETOOTH_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
-        if (!bound) reconnect.schedule()
-    }
-
-    internal fun setPowerAwake(context: Context, awake: Boolean): Unit = synchronized(snapshotLock) {
-        if (powerAwake == awake) return@synchronized
-        powerAwake = awake
-        val revision = ++powerRevision
-        wakeProbe?.cancel()
-        wakeProbe = null
-        reconnect.setEnabled(awake)
-        if (!awake) {
-            registrationJob?.cancel()
-            registrationJob = null
-            update("powerSuspended") { it.clearedForServiceLoss() }
-            return@synchronized
-        }
-        reconnect.connected()
-        appContext ?: return@synchronized
-        val service = serviceBinder
-        if (service == null || !listenerReady) {
-            rebind(context.applicationContext, "powerResumedRebind")
-            return@synchronized
-        }
-        val generation = callbackGeneration
-        fun isCurrentWake() = powerAwake && powerRevision == revision &&
-            serviceBinder === service && callbackGeneration == generation
-        wakeProbe = scope.launch(wakeDispatcher) {
-            if (!synchronized(snapshotLock) { isCurrentWake() }) return@launch
-            val alive = service.pingBinderBounded()
-            synchronized(snapshotLock) {
-                if (!isCurrentWake()) return@launch
-                if (alive) {
-                    listenerReady = false
-                    registerCallback(service)
-                } else {
-                    rebind(context.applicationContext, "powerResumedRebind")
+        private fun releaseDeadBinding(event: String) {
+            synchronized(serviceBindingLock) {
+                val contextToUnbind = synchronized(snapshotLock) {
+                    if (!bound) return
+                    bound = false
+                    appContext
                 }
+                clearConnection(event)
+                runCatching { contextToUnbind?.unbindService(connection) }
+                reconnect.schedule()
             }
         }
     }
 
-    private fun rebind(context: Context, event: String) {
+    fun start(context: Context) {
+        synchronized(serviceBindingLock) { startLocked(context) }
+    }
+
+    private fun startLocked(context: Context) {
+        val contextApp = context.applicationContext
+        val shouldBind = synchronized(snapshotLock) {
+            appContext = contextApp
+            if (!powerAwake || bound) return
+            bound = true
+            true
+        }
+        if (!shouldBind) return
+        val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
+        val accepted = runCatching {
+            contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }.onFailure { error ->
+            log("IBLUETOOTH_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
+        }.getOrDefault(false)
+        if (!accepted) {
+            synchronized(snapshotLock) { if (serviceBinder == null) bound = false }
+            reconnect.schedule()
+        }
+        log("IBLUETOOTH_BIND_REQUEST accepted=$accepted component=$SERVICE_PACKAGE/$SERVICE_CLASS")
+    }
+
+    internal fun setPowerAwake(context: Context, awake: Boolean) {
+        val wakeState = synchronized(snapshotLock) {
+            if (powerAwake == awake) return
+            powerAwake = awake
+            val revision = ++powerRevision
+            wakeProbe?.cancel()
+            wakeProbe = null
+            reconnect.setEnabled(awake)
+            if (!awake) {
+                registrationJob?.cancel()
+                registrationJob = null
+                update("powerSuspended") { it.clearedForServiceLoss() }
+                return
+            }
+            reconnect.connected()
+            appContext ?: return
+            val service = serviceBinder
+            if (service == null || !listenerReady) {
+                null to revision
+            } else {
+                (service to callbackGeneration) to revision
+            }
+        }
+        val (serviceWithGen, revision) = wakeState
+        if (serviceWithGen == null) {
+            synchronized(serviceBindingLock) {
+                if (synchronized(snapshotLock) { powerAwake && powerRevision == revision && (serviceBinder == null || !listenerReady) }) {
+                    rebindLocked(context.applicationContext, "powerResumedRebind")
+                }
+            }
+            return
+        }
+        val (service, generation) = serviceWithGen
+        fun isCurrentWake() = powerAwake && powerRevision == revision &&
+            serviceBinder === service && callbackGeneration == generation
+        val job = scope.launch(wakeDispatcher) {
+            if (!synchronized(snapshotLock) { isCurrentWake() }) return@launch
+            val alive = service.pingBinderBounded()
+            synchronized(serviceBindingLock) {
+                val deadRebind = synchronized(snapshotLock) {
+                    if (!isCurrentWake()) return@launch
+                    if (alive) {
+                        listenerReady = false
+                        registerCallback(service)
+                        null
+                    } else {
+                        val detached = clearConnectionLocked("powerResumedRebind")
+                        val hadBound = bound
+                        bound = false
+                        detached to hadBound
+                    }
+                }
+                if (deadRebind != null) {
+                    deadRebind.first?.let { (oldBinder, oldRecipient) ->
+                        runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+                    }
+                    val app = context.applicationContext
+                    if (deadRebind.second) runCatching { app.unbindService(connection) }
+                    startLocked(app)
+                }
+            }
+        }
+        synchronized(snapshotLock) {
+            if (isCurrentWake()) wakeProbe = job else job.cancel()
+        }
+    }
+
+    private fun rebindLocked(context: Context, event: String) {
         val app = context.applicationContext
-        if (bound) runCatching { app.unbindService(connection) }
-        bound = false
-        clearConnection(event)
-        start(app)
+        val (shouldUnbind, detached) = synchronized(snapshotLock) {
+            val hadBound = bound
+            bound = false
+            hadBound to clearConnectionLocked(event)
+        }
+        detached?.let { (oldBinder, oldRecipient) ->
+            runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+        }
+        if (shouldUnbind) runCatching { app.unbindService(connection) }
+        startLocked(app)
     }
 
     internal fun retryIfExhausted() {
@@ -389,12 +493,17 @@ object JancarBluetoothClient {
             descriptor = IBLUETOOTH_DESCRIPTOR,
             code = TRANSACTION_REQUEST_LISTENER,
             onDeadObject = {
-                synchronized(snapshotLock) {
+                val cleared = synchronized(snapshotLock) {
                     if (serviceBinder === service && callbackGeneration == generation) {
-                        clearConnection("deadObject")
-                        reconnect.schedule()
+                        clearConnectionLocked("deadObject") to true
+                    } else {
+                        null to false
                     }
                 }
+                cleared.first?.let { (oldBinder, oldRecipient) ->
+                    runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+                }
+                if (cleared.second) reconnect.schedule()
             },
             onError = { error -> log("IBLUETOOTH_LISTENER_ERROR ${error.javaClass.simpleName}:${error.message}") },
             write = { it.writeStrongBinder(listener) },

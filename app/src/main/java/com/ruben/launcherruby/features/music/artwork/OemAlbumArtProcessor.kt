@@ -71,7 +71,7 @@ internal class OemAlbumArtProcessor(
                 val raw = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 try {
                     raw.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-                    AlbumArtProcessor().scale(raw)
+                    AlbumArtProcessor.convert(raw)
                 } finally { raw.recycle() }
             } catch (_: IllegalArgumentException) { null
             } catch (_: OutOfMemoryError) { null }

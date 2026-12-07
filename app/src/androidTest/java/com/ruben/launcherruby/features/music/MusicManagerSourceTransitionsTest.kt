@@ -383,17 +383,17 @@ class MusicManagerSourceTransitionsTest {
             ))
             val publish = manager.javaClass.getDeclaredMethod("publicarEstadoControlador", Long::class.javaPrimitiveType,
                 MediaController::class.java, MusicAppProfile::class.java, MusicPlaybackSnapshotResolver.Snapshot::class.java,
-                Bitmap::class.java, String::class.java, NextTrack::class.java).apply { isAccessible = true }
+                Bitmap::class.java, String::class.java, NextTrack::class.java, MediaMetadata::class.java).apply { isAccessible = true }
             val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
             val firstSnapshot = snapshot("A")
             assertEquals(MetadataOrigin.OEM_BLUETOOTH, firstSnapshot.metadataOrigin)
-            publish.invoke(manager, generation, controller, null, firstSnapshot, null, "stale-controller-id", null)
+            publish.invoke(manager, generation, controller, null, firstSnapshot, null, "stale-controller-id", null, null)
             val first = manager.state.value
             assertEquals("", first.mediaId)
-            publish.invoke(manager, generation, controller, null, snapshot("B"), null, "stale-controller-id", null)
+            publish.invoke(manager, generation, controller, null, snapshot("B"), null, "stale-controller-id", null, null)
             assertNotEquals(first.playbackIdentity(), manager.state.value.playbackIdentity())
             publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.MEDIA_SESSION),
-                null, "captured-track-id", null)
+                null, "captured-track-id", null, null)
             assertEquals("captured-track-id", manager.state.value.mediaId)
         } finally { session.release() }
     }

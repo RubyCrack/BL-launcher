@@ -80,10 +80,10 @@ class JancarBluetoothClientTest {
         assertTrue(bindingDied.contains("""releaseDeadBinding("bindingDied")"""))
         assertTrue(nullBinding.contains("""releaseDeadBinding("nullBinding")"""))
         assertTrue(releaseDead.contains("synchronized(snapshotLock)"))
-        assertTrue(releaseDead.contains("if (!bound) return@synchronized"))
+        assertTrue(releaseDead.contains("if (!bound) return"))
+        assertTrue(releaseDead.contains("bound = false"))
         assertTrue(releaseDead.contains("clearConnection(event)"))
         assertTrue(releaseDead.contains("unbindService(connection)"))
-        assertTrue(releaseDead.contains("bound = false"))
         assertTrue(releaseDead.contains("reconnect.schedule()"))
         assertTrue(disconnected.contains("reconnect.schedule()"))
     }

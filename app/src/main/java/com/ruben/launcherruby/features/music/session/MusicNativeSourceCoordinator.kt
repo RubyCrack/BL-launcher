@@ -42,6 +42,7 @@ internal class MusicNativeSourceCoordinator(
     private val autoReturnGate = NativeRadioAutoReturnGate(AUTO_RETURN_WINDOW_MS)
     private var lastCallActive = false
     private var powerJob: Job? = null
+    private val powerLock = Any()
     private var observedPower = powerState.value
     private var sourceJob: Job? = null
     private var radioJob: Job? = null
@@ -103,10 +104,13 @@ internal class MusicNativeSourceCoordinator(
 
     /** Read live state too: StateFlow may conflate a complete OFF/ON cycle. */
     fun powerSessionRevision(): Long? {
-        val current = powerState.value
-        val invalidated = current.powerRevision != observedPower.powerRevision ||
-            (!current.powerAwake && observedPower.powerAwake)
-        observedPower = current
+        val (current, invalidated) = synchronized(powerLock) {
+            val live = powerState.value
+            val changed = live.powerRevision != observedPower.powerRevision ||
+                (!live.powerAwake && observedPower.powerAwake)
+            observedPower = live
+            live to changed
+        }
         if (invalidated) {
             continuityJob?.cancel()
             autoReturnGate.clear()
@@ -240,11 +244,14 @@ internal class MusicNativeSourceCoordinator(
         )
         // El backend OEM cambia a IO internamente; volver a Main antes de refrescar
         // la caché de perfil mantiene el mismo hilo que las callbacks MediaSession.
-        continuityJob = scopeProvider().launch(DispatcherProvider.main) {
+        continuityJob?.cancel()
+        val job = scopeProvider().launch(DispatcherProvider.main) {
             var reopened = false
+            var attempted = false
             try {
                 if (automaticPlaybackBlocked(nativeRadioLaunch = true) || powerSessionRevision() != powerRevision || !homeForeground || !isCurrentGeneration(generation) ||
                     !isNoMediaSource(mediaSource.value) || !NativeRadioContinuityProcess.isCurrent(recovery)) return@launch
+                attempted = true
                 reopened = onNativeRadioContinuityRequired(recovery.packageName, frequency)
                 onDiagnostic("IRADIO_CONTINUITY_RESULT package=${recovery.packageName} reopened=$reopened attempt=${recovery.attempt}")
                 if (reopened && powerSessionRevision() == powerRevision && isCurrentGeneration(generation)) onStateRefreshRequested()
@@ -253,15 +260,20 @@ internal class MusicNativeSourceCoordinator(
             } catch (error: Exception) {
                 onDiagnostic("IRADIO_CONTINUITY_FAILURE type=${error.javaClass.simpleName} attempt=${recovery.attempt}")
             } finally {
-                NativeRadioContinuityProcess.completed(recovery, reopened, this@MusicNativeSourceCoordinator.nowMs())?.let {
-                    if (!automaticPlaybackBlocked(nativeRadioLaunch = true) && powerSessionRevision() == powerRevision && homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
-                        isNoMediaSource(mediaSource.value)) scheduleContinuityRecheck(generation, it)
+                if (attempted) {
+                    NativeRadioContinuityProcess.completed(recovery, reopened, this@MusicNativeSourceCoordinator.nowMs())?.let {
+                        if (!automaticPlaybackBlocked(nativeRadioLaunch = true) && powerSessionRevision() == powerRevision && homeForeground && observerGeneration == generation && isCurrentGeneration(generation) &&
+                            isNoMediaSource(mediaSource.value)) scheduleContinuityRecheck(generation, it)
+                    }
                 }
             }
         }
+        job.invokeOnCompletion { NativeRadioContinuityProcess.abandon(recovery) }
+        continuityJob = job
     }
 
     private fun scheduleContinuityRecheck(generation: Long, delayMs: Long) {
+        continuityJob?.cancel()
         continuityJob = scopeProvider().launch(DispatcherProvider.main) {
             delay(delayMs)
             if (homeForeground && observerGeneration == generation && isCurrentGeneration(generation)) {

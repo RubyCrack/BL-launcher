@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -58,16 +59,16 @@ internal class MusicSessionConnectionController(
     private var snapshotRead: Job? = null
     private var receivedDuringRead = 0
 
-    var snapshot = MusicSessionSnapshot()
+    @Volatile var snapshot = MusicSessionSnapshot()
         private set
 
-    var activeController: MediaController? = null
+    @Volatile var activeController: MediaController? = null
         private set
 
     @Volatile var seekRevision = 0L
         private set
 
-    var compatController: MediaControllerCompat? = null
+    @Volatile var compatController: MediaControllerCompat? = null
         private set
 
     var isStarted: Boolean = false
@@ -121,8 +122,19 @@ internal class MusicSessionConnectionController(
             manager.addOnActiveSessionsChangedListener(listener, notificationListenerComponent, mainHandler)
             isStarted = true
             discoveryJob = reads.launch {
-                val initial = readActiveSessions(manager)
-                if (generation == callbackGeneration && initial != null) connect(initial)
+                repeat(DISCOVERY_ATTEMPTS) { attempt ->
+                    when (val result = readActiveSessions(manager)) {
+                        is DiscoveryResult.Found -> {
+                            if (isActive && generation == callbackGeneration && isStarted) connect(result.controllers)
+                            return@launch
+                        }
+                        DiscoveryResult.Denied -> return@launch
+                        DiscoveryResult.TransientFailure -> {
+                            if (generation != callbackGeneration || !isStarted) return@launch
+                            if (attempt + 1 < DISCOVERY_ATTEMPTS) delay(DISCOVERY_RETRY_DELAY_MS)
+                        }
+                    }
+                }
             }
         } catch (e: SecurityException) {
             stop()
@@ -321,10 +333,17 @@ internal class MusicSessionConnectionController(
     private fun MediaMetadata.artistForSeek(): String? =
         (getText(MediaMetadata.METADATA_KEY_ARTIST) ?: getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.toString()
 
-    private suspend fun readActiveSessions(manager: MediaSessionManager): List<MediaController>? = try {
-        blockingReads.run(READ_TIMEOUT_MS) {
+    private sealed interface DiscoveryResult {
+        class Found(val controllers: List<MediaController>) : DiscoveryResult
+        object Denied : DiscoveryResult
+        object TransientFailure : DiscoveryResult
+    }
+
+    private suspend fun readActiveSessions(manager: MediaSessionManager): DiscoveryResult = try {
+        val controllers = discoveryReads.run(READ_TIMEOUT_MS) {
             manager.getActiveSessions(notificationListenerComponent)
         }
+        if (controllers != null) DiscoveryResult.Found(controllers) else DiscoveryResult.TransientFailure
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (security: SecurityException) {
@@ -332,9 +351,9 @@ internal class MusicSessionConnectionController(
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
             CanBusDiagnosticLogger.log("MUSIC_DISCOVERY_DENIED msg=${security.message}")
         }
-        null
+        DiscoveryResult.Denied
     } catch (_: RuntimeException) {
-        null
+        DiscoveryResult.TransientFailure
     }
 
     suspend fun <T> read(block: () -> T): T? = try {
@@ -549,7 +568,10 @@ internal class MusicSessionConnectionController(
         private const val TAG = "MusicSessionConnCtrl"
         private const val READ_WORKERS = 2
         private val blockingReads = IsolatedBlockingCallExecutor("MediaSessionRead", threads = READ_WORKERS)
+        private val discoveryReads = IsolatedBlockingCallExecutor("MediaSessionDiscovery", threads = 1)
         private const val READ_TIMEOUT_MS = 1_000L
+        private const val DISCOVERY_ATTEMPTS = 4
+        private const val DISCOVERY_RETRY_DELAY_MS = 250L
         private const val CANDIDATE_RETRY_DELAY_MS = 1_000L
         private const val RECOVERY_RETRY_DELAY_MS = 5_000L
         private const val MAX_RECOVERY_RETRIES = 6

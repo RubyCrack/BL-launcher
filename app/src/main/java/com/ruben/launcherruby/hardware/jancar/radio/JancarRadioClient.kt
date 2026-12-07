@@ -15,6 +15,7 @@ import com.ruben.launcherruby.features.music.policy.RadioMetadataStabilizer
 import com.ruben.launcherruby.features.music.policy.RadioSeekTracker
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.jancar.connection.BinderSession
+import com.ruben.launcherruby.hardware.jancar.connection.BinderSessionIdentity
 import com.ruben.launcherruby.hardware.jancar.media.JancarMediaSourceClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +107,7 @@ object JancarRadioClient {
     @Volatile private var powerAwake = true
     @Volatile private var powerRevision = 0L
     private val bindingLock = Any()
+    private val serviceBindingLock = Any()
     private val binderSession = BinderSession(bindingLock)
     private val binder: IBinder? get() = binderSession.binder
     private val connectionGeneration: Long get() = binderSession.generation
@@ -115,14 +117,17 @@ object JancarRadioClient {
     @Volatile private var appContext: Context? = null
     private var wakeProbe: Job? = null
     private val reconnect: ServiceReconnectController = ServiceReconnectController.onMainThread {
-        val context = synchronized(bindingLock) {
-            if (!powerAwake) return@onMainThread
-            val ctx = appContext ?: return@onMainThread
-            if (bound) runCatching { ctx.unbindService(connection) }
-            bound = false
-            ctx
+        synchronized(serviceBindingLock) {
+            val (context, shouldUnbind) = synchronized(bindingLock) {
+                if (!powerAwake) return@onMainThread
+                val ctx = appContext ?: return@onMainThread
+                val hadBound = bound
+                bound = false
+                ctx to hadBound
+            }
+            if (shouldUnbind) runCatching { context.unbindService(connection) }
+            startLocked(context)
         }
-        start(context)
     }
 
     internal fun retryIfExhausted() {
@@ -162,21 +167,33 @@ object JancarRadioClient {
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             CanBusDiagnosticLogger.log("IRADIO_SERVICE_CONNECTED component=$name")
-            synchronized(bindingLock) {
+            val (generation, prevDetached) = synchronized(bindingLock) {
                 if (!bound || !powerAwake) return
-                clearConnection("service_connected")
-                val generation = connectionGeneration
-                val identity = binderSession.attach(service) { onBinderDied() }
-                if (identity == null) {
-                    if (connectionGeneration == generation) {
-                        clearConnection("link_death_failed")
-                        reconnect.schedule()
-                    }
-                    return
+                val detached = clearConnectionLocked("service_connected")
+                connectionGeneration to detached
+            }
+            binderSession.unlink(prevDetached)
+            val identity = binderSession.attach(service) { onBinderDied(it) }
+            if (identity == null) {
+                val detached = synchronized(bindingLock) {
+                    if (connectionGeneration == generation) clearConnectionLocked("link_death_failed") to true
+                    else null to false
+                }
+                binderSession.unlink(detached.first)
+                if (detached.second) reconnect.schedule()
+                return
+            }
+            var invalidated: Pair<IBinder, IBinder.DeathRecipient>? = null
+            synchronized(bindingLock) {
+                if (!binderSession.isCurrent(identity)) return
+                if (!bound || !powerAwake) {
+                    invalidated = binderSession.detachLocked(incrementGeneration = true)
+                    return@synchronized
                 }
                 reconnect.connected()
                 startPolling()
             }
+            binderSession.unlink(invalidated)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -195,67 +212,112 @@ object JancarRadioClient {
             releaseDeadBinding("null_binding")
         }
 
-        private fun releaseDeadBinding(event: String) = synchronized(bindingLock) {
-            if (!bound) return@synchronized
-            clearConnection(event)
-            runCatching { appContext?.unbindService(connection) }
-            bound = false
-            reconnect.schedule()
+        private fun releaseDeadBinding(event: String) {
+            synchronized(serviceBindingLock) {
+                val (contextToUnbind, detached) = synchronized(bindingLock) {
+                    if (!bound) return
+                    bound = false
+                    appContext to clearConnectionLocked(event)
+                }
+                binderSession.unlink(detached)
+                runCatching { contextToUnbind?.unbindService(connection) }
+                reconnect.schedule()
+            }
         }
     }
 
-    fun start(context: Context) = synchronized(bindingLock) {
+    fun start(context: Context) {
+        synchronized(serviceBindingLock) { startLocked(context) }
+    }
+
+    private fun startLocked(context: Context) {
         val contextApp = context.applicationContext
-        appContext = contextApp
-        if (!powerAwake || bound) return@synchronized
+        val shouldBind = synchronized(bindingLock) {
+            appContext = contextApp
+            if (!powerAwake || bound) return
+            bound = true
+            true
+        }
+        if (!shouldBind) return
         val intent = Intent(SERVICE_ACTION).setComponent(ComponentName(SERVICE_PACKAGE, SERVICE_CLASS))
-        bound = runCatching {
+        val accepted = runCatching {
             contextApp.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }.onFailure { error ->
             CanBusDiagnosticLogger.log("IRADIO_BIND_ERROR ${error.javaClass.simpleName}:${error.message}")
         }.getOrDefault(false)
-        CanBusDiagnosticLogger.log("IRADIO_BIND_REQUEST accepted=$bound component=$SERVICE_PACKAGE/$SERVICE_CLASS")
-        if (!bound) reconnect.schedule()
+        if (!accepted) {
+            synchronized(bindingLock) { if (binder == null) bound = false }
+            reconnect.schedule()
+        }
+        CanBusDiagnosticLogger.log("IRADIO_BIND_REQUEST accepted=$accepted component=$SERVICE_PACKAGE/$SERVICE_CLASS")
     }
 
-    internal fun setPowerAwake(context: Context, awake: Boolean): Unit = synchronized(bindingLock) {
-        if (powerAwake == awake) return@synchronized
-        powerAwake = awake
-        val revision = ++powerRevision
-        wakeProbe?.cancel()
-        wakeProbe = null
-        reconnect.setEnabled(awake)
-        if (!awake) {
-            resetTransientState()
-            publish(RadioSnapshot(lastEvent = "power_suspended"))
-            return@synchronized
+    internal fun setPowerAwake(context: Context, awake: Boolean) {
+        val wakeState = synchronized(bindingLock) {
+            if (powerAwake == awake) return
+            powerAwake = awake
+            val revision = ++powerRevision
+            wakeProbe?.cancel()
+            wakeProbe = null
+            reconnect.setEnabled(awake)
+            if (!awake) {
+                resetTransientState()
+                publish(RadioSnapshot(lastEvent = "power_suspended"))
+                return
+            }
+            reconnect.connected()
+            appContext ?: return
+            val service = binder
+            if (service == null) {
+                null to revision
+            } else {
+                (service to connectionGeneration) to revision
+            }
         }
-        reconnect.connected()
-        appContext ?: return@synchronized
-        val service = binder
-        if (service == null) {
-            if (bound) runCatching { context.applicationContext.unbindService(connection) }
-            bound = false
-            start(context)
-            return@synchronized
-        }
-        val generation = connectionGeneration
-        fun isCurrentWake() = powerAwake && powerRevision == revision &&
-            binder === service && connectionGeneration == generation
-        wakeProbe = scope.launch(wakeDispatcher) {
-            if (!synchronized(bindingLock) { isCurrentWake() }) return@launch
-            val alive = service.pingBinderBounded()
-            synchronized(bindingLock) {
-                if (!isCurrentWake()) return@launch
-                if (alive) {
-                    startPolling()
-                } else {
-                    clearConnection("wake_dead")
-                    if (bound) runCatching { context.applicationContext.unbindService(connection) }
+        val (serviceWithGen, revision) = wakeState
+        if (serviceWithGen == null) {
+            synchronized(serviceBindingLock) {
+                val shouldUnbind = synchronized(bindingLock) {
+                    if (!powerAwake || powerRevision != revision || binder != null) return@synchronized false
+                    val hadBound = bound
                     bound = false
-                    start(context)
+                    hadBound
+                }
+                if (shouldUnbind) runCatching { context.applicationContext.unbindService(connection) }
+                if (synchronized(bindingLock) { powerAwake && powerRevision == revision && binder == null }) {
+                    startLocked(context)
                 }
             }
+            return
+        }
+        val (service, generation) = serviceWithGen
+        fun isCurrentWake() = powerAwake && powerRevision == revision &&
+            binder === service && connectionGeneration == generation
+        val job = scope.launch(wakeDispatcher) {
+            if (!synchronized(bindingLock) { isCurrentWake() }) return@launch
+            val alive = service.pingBinderBounded()
+            synchronized(serviceBindingLock) {
+                val deadRebind = synchronized(bindingLock) {
+                    if (!isCurrentWake()) return@launch
+                    if (alive) {
+                        startPolling()
+                        null
+                    } else {
+                        val detached = clearConnectionLocked("wake_dead")
+                        val hadBound = bound
+                        bound = false
+                        detached to hadBound
+                    }
+                }
+                if (deadRebind != null) {
+                    binderSession.unlink(deadRebind.first)
+                    if (deadRebind.second) runCatching { context.applicationContext.unbindService(connection) }
+                    startLocked(context)
+                }
+            }
+        }
+        synchronized(bindingLock) {
+            if (isCurrentWake()) wakeProbe = job else job.cancel()
         }
     }
 
@@ -265,7 +327,7 @@ object JancarRadioClient {
 
     /** Starts bounded UI feedback for either the Binder seek or its service fallback. */
     fun beginSeekFeedback(): Unit = synchronized(bindingLock) {
-        if (!JancarMcuEventMonitor.state.value.powerAwake) return
+        if (!powerAwake || !JancarMcuEventMonitor.state.value.powerAwake) return
         val generation = connectionGeneration
         val nowMs = android.os.SystemClock.elapsedRealtime()
         seekTracker.start(_snapshot.value.freqRaw, nowMs)
@@ -274,7 +336,8 @@ object JancarRadioClient {
         seekFeedbackJob = scope.launch {
             delay(SEEK_TIMEOUT_MS)
             synchronized(bindingLock) {
-                if (connectionGeneration != generation) return@launch
+                if (!powerAwake || !JancarMcuEventMonitor.state.value.powerAwake ||
+                    connectionGeneration != generation) return@launch
                 val stillSeeking = seekTracker.update(
                     _snapshot.value.freqRaw,
                     android.os.SystemClock.elapsedRealtime()
@@ -326,26 +389,30 @@ object JancarRadioClient {
     /** Solicita búsqueda de emisora en el servicio OEM; el FmService queda como fallback externo. */
     fun requestSeek(forward: Boolean, onFailure: () -> Unit = {}): Boolean {
         val power = JancarMcuEventMonitor.state.value
-        if (!power.powerAwake) return false
+        if (!powerAwake || !power.powerAwake) return false
         val (currentBinder, frequency, generation) = synchronized(bindingLock) {
+            if (!powerAwake) return false
             val owner = binder ?: return false
             val freq = _snapshot.value.freqRaw.takeIf { it != UNKNOWN_INT } ?: return false
             Triple(owner, freq, connectionGeneration)
         }
+        fun stillCurrent(): Boolean = synchronized(bindingLock) {
+            val currentPower = JancarMcuEventMonitor.state.value
+            powerAwake && currentPower.powerAwake && currentPower.powerRevision == power.powerRevision &&
+                binder === currentBinder && connectionGeneration == generation
+        }
         scope.launch {
-            val stillCurrent = synchronized(bindingLock) {
-                val currentPower = JancarMcuEventMonitor.state.value
-                currentPower.powerAwake && currentPower.powerRevision == power.powerRevision &&
-                    binder === currentBinder && connectionGeneration == generation
-            }
-            if (!stillCurrent) return@launch
+            if (!stillCurrent()) return@launch
             val code = if (forward) TRANSACTION_SCAN_UP else TRANSACTION_SCAN_DOWN
             val accepted = transactUnit(currentBinder, generation, code) { data -> data.writeInt(frequency) }
             CanBusDiagnosticLogger.log(
                 "IRADIO_SEEK direction=${if (forward) "next" else "previous"} " +
                     "freq=$frequency accepted=$accepted"
             )
-            if (accepted) readRadio() else withContext(DispatcherProvider.main) { onFailure() }
+            if (!stillCurrent()) return@launch
+            if (accepted) readRadio() else withContext(DispatcherProvider.main) {
+                if (stillCurrent()) onFailure()
+            }
         }
         return true
     }
@@ -436,15 +503,28 @@ object JancarRadioClient {
         _snapshot.value = snapshot
     }
 
-    private fun clearConnection(event: String, invalidateSession: Boolean = true): Unit = synchronized(bindingLock) {
-        if (invalidateSession) binderSession.invalidate()
-        resetTransientState()
-        publish(RadioSnapshot(lastEvent = event))
+    private fun clearConnection(event: String, invalidateSession: Boolean = true) {
+        val detached = synchronized(bindingLock) { clearConnectionLocked(event, invalidateSession) }
+        binderSession.unlink(detached)
     }
 
-    private fun onBinderDied() = synchronized(bindingLock) {
-        CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
-        clearConnection("binder_died", invalidateSession = false)
+    private fun clearConnectionLocked(
+        event: String,
+        invalidateSession: Boolean = true
+    ): Pair<IBinder, IBinder.DeathRecipient>? {
+        val detached = if (invalidateSession) binderSession.detachLocked(incrementGeneration = true) else null
+        resetTransientState()
+        publish(RadioSnapshot(lastEvent = event))
+        return detached
+    }
+
+    private fun onBinderDied(identity: BinderSessionIdentity) {
+        val detached = synchronized(bindingLock) {
+            if (!powerAwake || binder != null || connectionGeneration != identity.generation + 1) return
+            CanBusDiagnosticLogger.log("IRADIO_BINDER_DIED")
+            clearConnectionLocked("binder_died", invalidateSession = false)
+        }
+        binderSession.unlink(detached)
         reconnect.schedule()
     }
 
@@ -497,9 +577,12 @@ object JancarRadioClient {
         read = { true }
     ) == true
 
-    private fun handleDeadBinder(deadBinder: IBinder, generation: Long) = synchronized(bindingLock) {
-        if (!binderSession.isCurrent(deadBinder, generation)) return@synchronized
-        clearConnection("dead_object")
+    private fun handleDeadBinder(deadBinder: IBinder, generation: Long) {
+        val detached = synchronized(bindingLock) {
+            if (!binderSession.isCurrent(deadBinder, generation)) return
+            clearConnectionLocked("dead_object")
+        }
+        binderSession.unlink(detached)
         reconnect.schedule()
     }
 

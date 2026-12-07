@@ -50,6 +50,9 @@ internal object NativeRadioContinuityProcess {
         powerAllowsRecovery() && gate.isCurrent(recovery)
 
     @Synchronized
+    fun abandon(recovery: NativeRadioContinuityGate.Recovery) = gate.abandon(recovery)
+
+    @Synchronized
     fun completed(recovery: NativeRadioContinuityGate.Recovery, reopened: Boolean, nowMs: Long): Long? =
         if (powerAllowsRecovery()) gate.completed(recovery, reopened, nowMs) else null
 

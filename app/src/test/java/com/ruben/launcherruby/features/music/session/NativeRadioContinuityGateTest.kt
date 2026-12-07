@@ -8,6 +8,17 @@ import org.junit.Test
 
 class NativeRadioContinuityGateTest {
 
+    @Test fun abandonedRecoveryCanBeAttemptedAgainWithoutConsumingTheRetry() {
+        val gate = armedGate()
+        gate.evaluate(true, true, false, 2_000L)
+        val abandoned = gate.evaluate(true, false, true, 3_000L)!!
+        gate.abandon(abandoned)
+        val retried = gate.evaluate(true, false, true, 3_001L)!!
+        assertEquals(1, retried.attempt)
+        gate.abandon(abandoned)
+        assertTrue(gate.isCurrent(retried))
+    }
+
     @Test fun nativeRadioCloseAfterReturningHome_requestsOneRecovery() {
         val gate = armedGate()
 

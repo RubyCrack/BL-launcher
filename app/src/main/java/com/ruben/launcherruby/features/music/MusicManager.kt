@@ -193,8 +193,8 @@ class MusicManager(
     private val publicationLock = Any()
     private val lifecycleGeneration = AtomicLong(0L)
     @Volatile private var playbackContextRevision = 0L
-    private var playbackProfileId = profilePrefs.activeProfile
-    private var playbackMediaSource = JancarMediaSourceClient.source.value
+    @Volatile private var playbackProfileId = profilePrefs.activeProfile
+    @Volatile private var playbackMediaSource = JancarMediaSourceClient.source.value
     private val optimisticPlaybackCoordinator = MusicOptimisticPlaybackCoordinator(
         publicationLock = publicationLock,
         scopeProvider = { scope },
@@ -339,7 +339,10 @@ class MusicManager(
                 if (!JancarAppCatalog.isNativeRadioPackage(pendingAutoResumeReturnPackage)) cancelAutoResumeReturn()
                 pauseStandardSession()
             }
-            synchronizePlaybackContext()
+            synchronized(publicationLock) {
+                synchronizePlaybackContext()
+                pendingProfileSelectionRefresh = false
+            }
             invalidatePerfilCache()
             sessionConnectionController.refreshSelection()
             nextTrackPublicationCache.clear()
@@ -368,6 +371,7 @@ class MusicManager(
         selectPackage = { packageName ->
             cancelAutoResumeReturn()
             onMusicAppOpening?.invoke(packageName)
+            synchronizePlaybackContext()
             paquetePreferido = packageName
             precargarNombreApp(packageName)
             sessionConnectionController.refreshSelection()
@@ -438,7 +442,7 @@ class MusicManager(
 
     fun liberar() {
         lifecycleGeneration.incrementAndGet()
-        playbackContextRevision++
+        synchronized(publicationLock) { playbackContextRevision++ }
         publicationJob?.cancel()
         publicationJob = null
         updateCoalescer.clear()
@@ -677,8 +681,9 @@ class MusicManager(
     private fun rememberActiveSession(controller: MediaController) {
         if (!isSesionActiva(controller)) return
         if (JancarMediaSourceClient.isRadioActive && !fuenteEsRadioNativa(controller.packageName)) return
-        val resolved = paquetePersistibleParaSesion(controller.packageName) ?: return
         synchronized(publicationLock) {
+            synchronizePlaybackContext()
+            val resolved = paquetePersistibleParaSesion(controller.packageName) ?: return
             if (selectionProfileId == preferredPackageProfileId && resolved != paquetePreferido) {
                 paquetePreferido = resolved
             }
@@ -766,7 +771,17 @@ class MusicManager(
 
     private fun publicarEstado(generation: Long, session: MusicSessionSnapshot) {
         if (generation != lifecycleGeneration.get()) return
-        synchronizePlaybackContext()
+        val refreshProfileSelection = synchronized(publicationLock) {
+            synchronizePlaybackContext()
+            val pending = pendingProfileSelectionRefresh
+            if (pending) pendingProfileSelectionRefresh = false
+            pending
+        }
+        val previousController = controladorActivo
+        if (refreshProfileSelection) {
+            sessionConnectionController.refreshSelection()
+            if (controladorActivo !== previousController) return
+        }
         val ctrl = controladorActivo
         val localMetadata = localOemMetadata(ctrl?.packageName)
         if (localMetadata != null) {
@@ -871,16 +886,6 @@ class MusicManager(
         snapshot: MusicPlaybackSnapshotResolver.Snapshot,
         caratulaRaw: Bitmap?,
         mediaId: String,
-        nextTrack: NextTrack?
-    ) = publicarEstadoControlador(generation, ctrl, perfil, snapshot, caratulaRaw, mediaId, nextTrack, null)
-
-    private fun publicarEstadoControlador(
-        generation: Long,
-        ctrl: MediaController,
-        perfil: MusicAppProfile?,
-        snapshot: MusicPlaybackSnapshotResolver.Snapshot,
-        caratulaRaw: Bitmap?,
-        mediaId: String,
         nextTrack: NextTrack?,
         sampledMetadata: MediaMetadata?
     ) {
@@ -937,33 +942,59 @@ class MusicManager(
         true
     }
 
+    private suspend inline fun <T> onMainThread(crossinline block: () -> T): T =
+        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        else withContext(DispatcherProvider.mainImmediate) { block() }
+
+    private class SeekPreflight(
+        val ctrl: MediaController,
+        val contextRevision: Long,
+        val powerRevision: Long,
+        val generation: Long,
+        val profile: String,
+        val source: Int,
+        val sessionRevision: Long
+    )
+
     internal suspend fun seekTo(positionMs: Long, expectedState: MusicState): Boolean {
-        synchronizePlaybackContext()
-        val contextRevision = expectedState.playbackContextRevision
-        if (contextRevision != playbackContextRevision) return false
-        val ctrl = controladorActivo ?: return false
-        val power = JancarMcuEventMonitor.state.value
-        if (!power.powerAwake) return false
-        val generation = lifecycleGeneration.get()
-        val profile = playbackProfileId
-        val source = playbackMediaSource
         val connection = sessionConnectionController
-        val sessionRevision = connection.seekRevision
+        val preflight = onMainThread {
+            synchronizePlaybackContext()
+            val contextRevision = expectedState.playbackContextRevision
+            if (contextRevision != playbackContextRevision) return@onMainThread null
+            val ctrl = controladorActivo ?: return@onMainThread null
+            val power = JancarMcuEventMonitor.state.value
+            if (!power.powerAwake) return@onMainThread null
+            SeekPreflight(
+                ctrl = ctrl,
+                contextRevision = contextRevision,
+                powerRevision = power.powerRevision,
+                generation = lifecycleGeneration.get(),
+                profile = playbackProfileId,
+                source = playbackMediaSource,
+                sessionRevision = connection.seekRevision
+            )
+        } ?: return false
         fun isCurrent(): Boolean {
             val livePower = JancarMcuEventMonitor.state.value
-            return generation == lifecycleGeneration.get() && sessionRevision == connection.seekRevision &&
-                contextRevision == playbackContextRevision &&
-                profilePrefs.activeProfile == profile && JancarMediaSourceClient.source.value == source &&
-                livePower.powerAwake && livePower.powerRevision == power.powerRevision
+            return preflight.generation == lifecycleGeneration.get() &&
+                preflight.sessionRevision == connection.seekRevision &&
+                preflight.contextRevision == playbackContextRevision &&
+                profilePrefs.activeProfile == preflight.profile &&
+                JancarMediaSourceClient.source.value == preflight.source &&
+                livePower.powerAwake && livePower.powerRevision == preflight.powerRevision
         }
 
         // Publication is sampled; query the live track before sending to the captured controller.
-        val live = connection.read { ctrl.metadata to ctrl.playbackState } ?: return false
-        if (!isCurrent()) return false
-        publicarEstado(generation, connection.snapshot.copy(metadata = live.first, playback = live.second))
-        if (expectedState.playbackIdentity() != _state.value.playbackIdentity()) return false
+        val live = connection.read { preflight.ctrl.metadata to preflight.ctrl.playbackState } ?: return false
+        val seekTarget = onMainThread {
+            if (!isCurrent()) return@onMainThread null
+            publicarEstado(preflight.generation, connection.snapshot.copy(metadata = live.first, playback = live.second))
+            if (expectedState.playbackIdentity() != _state.value.playbackIdentity()) return@onMainThread null
+            _state.value.duracion to (perfilActual()?.ignorarDuracion == true)
+        } ?: return false
         val job = currentCoroutineContext().job
-        return transportController.seekTo(positionMs, _state.value.duracion, perfilActual()?.ignorarDuracion == true) { send ->
+        return transportController.seekTo(positionMs, seekTarget.first, seekTarget.second) { send ->
             connection.read { job.isActive && isCurrent() && send() } == true
         }
     }

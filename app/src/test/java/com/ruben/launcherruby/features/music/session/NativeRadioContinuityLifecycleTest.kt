@@ -26,6 +26,40 @@ class NativeRadioContinuityLifecycleTest {
     @Test fun anotherSourceCancelsTheDelayedRetry() = scenario(changeSource = true)
     @Test fun callCancelsFmRetryBeforeCollectorAndHangupDoesNotRearmIt() = scenario(changeSource = false, call = true)
 
+    @Test fun returningAfterCancellingBeforeLaunchStillRecoversRadio() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val source = MutableStateFlow(1)
+        var attempts = 0
+        val coordinator = MusicNativeSourceCoordinator(
+            scopeProvider = { backgroundScope }, isCurrentGeneration = { true }, mediaSource = source,
+            mediaMetadata = { MutableStateFlow(JancarMediaSourceClient.MediaMetadataSnapshot()) },
+            radioSnapshot = MutableStateFlow(JancarRadioClient.RadioSnapshot(freqRaw = 100_300)),
+            bluetoothSnapshot = MutableStateFlow(JancarBluetoothClient.BtSnapshot()),
+            isRadioSource = { it == 1 }, isNoMediaSource = { it == 0 }, isBluetoothMusicSource = { it == 2 },
+            isNativeRadioPackage = { it == "com.jancar.radio" }, onStateRefreshRequested = {},
+            onNativeRadioReady = {}, onNativeRadioContinuityRequired = { _, _ -> attempts++; false },
+            onDiagnostic = {}, nowMs = { 1_000L + testScheduler.currentTime }
+        )
+        try {
+            coordinator.start(1L)
+            coordinator.onHomeForegroundChanged(true)
+            runCurrent()
+            coordinator.recordNativeRadioLaunch("com.jancar.radio", 1_000L)
+            source.value = 0
+            coordinator.onHomeForegroundChanged(true)
+            coordinator.onHomeForegroundChanged(false)
+            runCurrent()
+            assertEquals(0, attempts)
+            coordinator.onHomeForegroundChanged(true)
+            runCurrent()
+            assertEquals(1, attempts)
+        } finally {
+            coordinator.stop()
+            NativeRadioContinuityProcess.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun powerOffAndConflatedWakeRetireOldRadioAndPlaybackRequests() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val source = MutableStateFlow(1)

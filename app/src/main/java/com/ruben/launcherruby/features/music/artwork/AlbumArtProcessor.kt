@@ -135,7 +135,7 @@ class AlbumArtProcessor(
         return null
     }
 
-    /** Blocking conversion for worker-only callers, currently the OEM decoder. */
+    /** Blocking conversion for cached scaling tests or synchronous callers. */
     fun scale(src: Bitmap?): Bitmap? {
         if (src == null || src.isRecycled) { reset(); return null }
         if (matches(src)) return ultimaCaratulaProcesada
@@ -171,13 +171,13 @@ class AlbumArtProcessor(
         ultimaCaratulaHeight = src.height
     }
 
-    private companion object {
+    internal companion object {
         // Covers the ~538px artwork widget without upscaling on supported head units.
         const val MAX_CARATULA_PX = 640
         const val URI_RETRY_DELAY_MS = 2_000L
         val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
 
-        fun convert(src: Bitmap): Bitmap? {
+        internal fun convert(src: Bitmap): Bitmap? {
             if (src.width <= MAX_CARATULA_PX && src.height <= MAX_CARATULA_PX)
                 return src.copy(Bitmap.Config.RGB_565, false)
             val ratio = MAX_CARATULA_PX.toFloat() / maxOf(src.width, src.height)

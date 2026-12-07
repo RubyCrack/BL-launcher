@@ -61,6 +61,13 @@ internal class NativeRadioContinuityGate(private val windowMs: Long) {
 
     fun isCurrent(recovery: Recovery): Boolean = pending?.activeRecovery === recovery
 
+    fun abandon(recovery: Recovery) {
+        val request = pending ?: return
+        if (request.activeRecovery !== recovery) return
+        request.activeRecovery = null
+        request.attempts--
+    }
+
     fun completed(recovery: Recovery, reopened: Boolean, nowMs: Long): Long? {
         val request = pending ?: return null
         if (request.activeRecovery !== recovery) return null

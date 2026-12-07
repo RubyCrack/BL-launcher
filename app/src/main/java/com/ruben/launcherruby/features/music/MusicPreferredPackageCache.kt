@@ -5,6 +5,7 @@ internal class MusicPreferredPackageCache(
     private val readStored: () -> String?,
     private val writeStored: (String?) -> Unit
 ) {
+    @Volatile
     private var cached: String? = normalize(readStored())
 
     var value: String?
