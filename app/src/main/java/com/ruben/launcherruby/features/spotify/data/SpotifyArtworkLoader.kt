@@ -14,12 +14,16 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -28,6 +32,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
@@ -35,76 +40,60 @@ import okio.Buffer
 /** Caller-owned work; cached images may remain displayed after their cache entry is evicted. */
 internal class SpotifyArtworkLoader(
     context: Context,
-    private val callFactory: Call.Factory? = null,
-    initialPurgeDisk: Boolean = false
+    private val callFactory: Call.Factory? = null
 ) {
     private data class Key(val profile: String, val generation: Long, val epoch: Long, val url: String, val size: Int)
+    private data class ProfileDiskClient(val disk: Cache, val client: OkHttpClient)
     private val application = context.applicationContext
     private val lock = Any()
     private val epochs = mutableMapOf<String, Long>()
     private val calls = mutableMapOf<String, MutableSet<Call>>()
-    private var purgeDisk = initialPurgeDisk
-    private val diskPurge = Mutex()
+    private val purges = mutableMapOf<String, Job>()
+    private val diskClients = ConcurrentHashMap<String, ProfileDiskClient>()
     private val permits = Semaphore(2)
     private val memory = object : LruCache<Key, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
     }
-    private val disk by lazy { Cache(File(application.cacheDir, "spotify-artwork"), 16L * 1024 * 1024) }
-    private val client by lazy { SpotifyHttpClient.CLIENT.newBuilder().cache(disk).build() }
 
-    suspend fun load(profileId: String, generation: Long, url: String, sizePx: Int): Bitmap? = withContext(DispatcherProvider.network) {
-        if (!ProfilePrefsManager.PROFILES.contains(profileId) || sizePx <= 0) return@withContext null
-        val address = allowedUrl(url) ?: return@withContext null
+    suspend fun load(profileId: String, generation: Long, url: String, sizePx: Int): Bitmap? {
+        if (!ProfilePrefsManager.PROFILES.contains(profileId) || sizePx <= 0) return null
+        val address = allowedUrl(url) ?: return null
         val key = synchronized(lock) {
             Key(profileId, generation, epochs[profileId] ?: 0L, address.toString(), sizePx.coerceAtMost(512))
         }
-        synchronized(lock) { memory.get(key)?.let { return@withContext it } }
-        try {
-            if (callFactory == null) {
-                diskPurge.withLock {
-                    if (synchronized(lock) { purgeDisk.also { purgeDisk = false } }) {
-                        try {
-                            permits.withPermit {
-                                permits.withPermit {
-                                    withContext(DispatcherProvider.storage) { disk.evictAll() }
-                                }
-                            }
-                        } catch (t: Throwable) {
-                            synchronized(lock) { purgeDisk = true }
-                            throw t
-                        }
-                    }
-                }
-            }
-            permits.withPermit {
-                currentCoroutineContext().ensureActive()
-                synchronized(lock) {
-                    if (!current(key)) return@withPermit null
-                    memory.get(key)?.let { return@withPermit it }
-                }
-                val bytes = download(key, address) ?: return@withPermit null
-                var decoded: Bitmap? = null
-                try {
-                    withContext(DispatcherProvider.artwork) {
-                        decoded = decode(bytes, key.size)
-                    }
-                    val image = decoded ?: return@withPermit null
+        synchronized(lock) { memory.get(key)?.let { return it } }
+        return withContext(DispatcherProvider.network) {
+            try {
+                permits.withPermit {
                     currentCoroutineContext().ensureActive()
                     synchronized(lock) {
                         if (!current(key)) return@withPermit null
-                        memory.put(key, image)
-                        image.also { decoded = null }
+                        memory.get(key)?.let { return@withPermit it }
                     }
-                } finally { decoded?.recycle() }
+                    val bytes = download(key, address) ?: return@withPermit null
+                    var decoded: Bitmap? = null
+                    try {
+                        withContext(DispatcherProvider.artwork) {
+                            decoded = decode(bytes, key.size)
+                        }
+                        val image = decoded ?: return@withPermit null
+                        currentCoroutineContext().ensureActive()
+                        synchronized(lock) {
+                            if (!current(key)) return@withPermit null
+                            memory.put(key, image)
+                            image.also { decoded = null }
+                        }
+                    } finally { decoded?.recycle() }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                null
+            } catch (_: RuntimeException) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: IOException) {
-            null
-        } catch (_: RuntimeException) {
-            null
-        } catch (_: OutOfMemoryError) {
-            null
         }
     }
 
@@ -114,62 +103,91 @@ internal class SpotifyArtworkLoader(
         val pending = synchronized(lock) {
             epochs[profileId] = (epochs[profileId] ?: 0L) + 1L
             memory.snapshot().keys.filter { it.profile == profileId }.forEach(memory::remove)
-            purgeDisk = true
+            val previous = purges[profileId]
+            val purge = diskStorageScope.launch(start = CoroutineStart.LAZY) {
+                previous?.join()
+                val removed = diskClients.remove(profileId)
+                removed?.disk?.let { runCatching { it.delete() } }
+                deleteProfileDiskDir(application, profileId)
+            }
+            purges[profileId] = purge
+            purge.start()
             calls.remove(profileId)?.toList().orEmpty()
         }
         pending.forEach(Call::cancel)
     }
 
+    private suspend fun clientForProfile(key: Key): Call.Factory? {
+        synchronized(lock) { purges[key.profile] }?.join()
+        callFactory?.let { return it }
+        return withContext(DispatcherProvider.storage) {
+            if (!synchronized(lock) { current(key) }) return@withContext null
+            diskClients[key.profile]?.let { return@withContext it.client }
+            val cacheDir = File(File(application.cacheDir, "spotify-artwork"), key.profile)
+            val cache = Cache(cacheDir, 8L * 1024 * 1024)
+            if (!synchronized(lock) { current(key) }) {
+                runCatching { cache.delete() }
+                return@withContext null
+            }
+            val created = ProfileDiskClient(cache, SpotifyHttpClient.CLIENT.newBuilder().cache(cache).build())
+            diskClients[key.profile] = created
+            created.client
+        }
+    }
+
     private fun current(key: Key): Boolean = key.epoch == (epochs[key.profile] ?: 0L)
 
-    private suspend fun download(key: Key, url: HttpUrl): ByteArray? = suspendCancellableCoroutine { continuation ->
-        val request = Request.Builder().url(url)
-            .cacheControl(CacheControl.Builder().maxAge(6, TimeUnit.HOURS).build()).build()
-        val call = (callFactory ?: client).newCall(request)
-        synchronized(lock) {
-            if (!current(key)) { continuation.resume(null); return@suspendCancellableCoroutine }
-            calls.getOrPut(key.profile) { mutableSetOf() }.add(call)
-        }
-        fun unregister() = synchronized(lock) {
-            calls[key.profile]?.let { active -> if (active.remove(call) && active.isEmpty()) calls.remove(key.profile) }
-        }
-        continuation.invokeOnCancellation { call.cancel(); unregister() }
-        try {
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    unregister()
-                    if (continuation.isActive) continuation.resume(null)
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    var bytes: ByteArray? = null
-                    try {
-                        response.use {
-                            if (!continuation.isActive || !it.isSuccessful) return@use
-                            val body = it.body ?: return@use
-                            if (body.contentLength() > MAX_BYTES) return@use
-                            if (body.contentType()?.type?.let { type -> type != "image" } == true) return@use
-                            val source = body.source()
-                            val buffer = Buffer()
-                            while (buffer.size <= MAX_BYTES && source.read(buffer, minOf(8192L, MAX_BYTES + 1 - buffer.size)) != -1L) {
-                                if (!continuation.isActive) return@use
-                            }
-                            if (buffer.size <= MAX_BYTES) bytes = buffer.readByteArray()
-                        }
-                    } catch (_: IOException) {
-                        // Failed images use the ordinary placeholder; no retry loop.
-                    } catch (_: RuntimeException) {
-                        bytes = null
-                    } catch (_: OutOfMemoryError) {
-                        bytes = null
-                    } finally {
+    private suspend fun download(key: Key, url: HttpUrl): ByteArray? {
+        val factory = clientForProfile(key) ?: return null
+        return suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url(url)
+                .cacheControl(CacheControl.Builder().maxAge(6, TimeUnit.HOURS).build()).build()
+            val call = factory.newCall(request)
+            synchronized(lock) {
+                if (!current(key)) { continuation.resume(null); return@suspendCancellableCoroutine }
+                calls.getOrPut(key.profile) { mutableSetOf() }.add(call)
+            }
+            fun unregister() = synchronized(lock) {
+                calls[key.profile]?.let { active -> if (active.remove(call) && active.isEmpty()) calls.remove(key.profile) }
+            }
+            continuation.invokeOnCancellation { call.cancel(); unregister() }
+            try {
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
                         unregister()
-                        if (continuation.isActive) continuation.resume(bytes)
+                        if (continuation.isActive) continuation.resume(null)
                     }
-                }
-            })
-        } catch (_: RuntimeException) {
-            unregister()
-            if (continuation.isActive) continuation.resume(null)
+                    override fun onResponse(call: Call, response: Response) {
+                        var bytes: ByteArray? = null
+                        try {
+                            response.use {
+                                if (!continuation.isActive || !it.isSuccessful) return@use
+                                val body = it.body ?: return@use
+                                if (body.contentLength() > MAX_BYTES) return@use
+                                if (body.contentType()?.type?.let { type -> type != "image" } == true) return@use
+                                val source = body.source()
+                                val buffer = Buffer()
+                                while (buffer.size <= MAX_BYTES && source.read(buffer, minOf(8192L, MAX_BYTES + 1 - buffer.size)) != -1L) {
+                                    if (!continuation.isActive) return@use
+                                }
+                                if (buffer.size <= MAX_BYTES) bytes = buffer.readByteArray()
+                            }
+                        } catch (_: IOException) {
+                            // Failed images use the ordinary placeholder; no retry loop.
+                        } catch (_: RuntimeException) {
+                            bytes = null
+                        } catch (_: OutOfMemoryError) {
+                            bytes = null
+                        } finally {
+                            unregister()
+                            if (continuation.isActive) continuation.resume(bytes)
+                        }
+                    }
+                })
+            } catch (_: RuntimeException) {
+                unregister()
+                if (continuation.isActive) continuation.resume(null)
+            }
         }
     }
 
@@ -202,5 +220,17 @@ internal class SpotifyArtworkLoader(
         } finally { bitmap.recycle() }
     }
 
-    private companion object { const val MAX_BYTES = 2L * 1024 * 1024 }
+    internal companion object {
+        private const val MAX_BYTES = 2L * 1024 * 1024
+        private val diskStorageScope = CoroutineScope(SupervisorJob() + DispatcherProvider.storage)
+
+        fun deleteProfileDiskDir(context: Context, profileId: String) {
+            runCatching {
+                val root = File(context.applicationContext.cacheDir, "spotify-artwork")
+                File(root, profileId).deleteRecursively()
+                // Clean any legacy top-level OkHttp files outside profile subdirectories.
+                root.listFiles()?.filter { it.isFile }?.forEach { it.delete() }
+            }
+        }
+    }
 }

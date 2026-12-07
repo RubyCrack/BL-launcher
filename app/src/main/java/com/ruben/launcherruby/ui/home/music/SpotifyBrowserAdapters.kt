@@ -70,7 +70,7 @@ internal class SpotifyPlaylistAdapter(
     override fun onViewRecycled(holder: Holder) { clear(holder); holders-=holder; super.onViewRecycled(holder) }
     private fun clear(holder: Holder) {
         holder.job?.cancel(); holder.job=null
-        holder.ui.spotifyAlbumArt.setImageDrawable(null); holder.ui.root.setOnClickListener(null)
+        holder.ui.spotifyAlbumArt.clearArtwork(); holder.ui.root.setOnClickListener(null)
     }
     fun clear() { holders.forEach(::clear); holders.clear(); items=emptyList() }
     fun update(rows: List<SpotifyPlaylist?>, current: String?, canSelect: Boolean) {
@@ -135,7 +135,7 @@ internal class SpotifyTrackAdapter(
     override fun onViewRecycled(holder: Holder) { clear(holder); holders-=holder; super.onViewRecycled(holder) }
     private fun clear(holder: Holder) {
         holder.job?.cancel(); holder.job=null
-        holder.ui.spotifyTrackArt.setImageDrawable(null); holder.ui.root.setOnClickListener(null)
+        holder.ui.spotifyTrackArt.clearArtwork(); holder.ui.root.setOnClickListener(null)
     }
     fun clear() { holders.forEach(::clear); holders.clear(); items=emptyList() }
     fun update(rows: List<com.ruben.launcherruby.features.spotify.data.SpotifyTrackItem?>, current: String?, canPlay: Boolean) {
@@ -178,7 +178,7 @@ internal class SpotifyQueueAdapter(
     }
     override fun onViewRecycled(holder: Holder) { clear(holder); holders-=holder; super.onViewRecycled(holder) }
     private fun clear(holder: Holder) {
-        holder.job?.cancel(); holder.job=null; holder.ui.spotifyQueueArt.setImageDrawable(null)
+        holder.job?.cancel(); holder.job=null; holder.ui.spotifyQueueArt.clearArtwork()
     }
     fun clear() { holders.forEach(::clear); holders.clear(); items=emptyList() }
     fun update(rows: List<SpotifyQueueItem?>) {
@@ -200,6 +200,11 @@ private fun ImageView.showArtworkPlaceholder(foreground: Int) {
     setImageResource(R.drawable.ic_music_note)
 }
 
+private fun ImageView.clearArtwork() {
+    tag = null
+    setImageDrawable(null)
+}
+
 private fun ImageView.bindArtwork(
     scope: CoroutineScope,
     foreground: Int,
@@ -207,14 +212,21 @@ private fun ImageView.bindArtwork(
     sizePx: Int,
     artwork: suspend (String, Int) -> Bitmap?
 ): Job? {
+    val requestKey = url?.let { it to sizePx }
+    if (requestKey != null && tag == requestKey && drawable != null && imageTintList == null) {
+        return null
+    }
+    tag = requestKey
     showArtworkPlaceholder(foreground)
     return url?.let {
         scope.launch {
             val image = artwork(it, sizePx)
-            if (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                image?.let { bitmap ->
+            if (kotlinx.coroutines.currentCoroutineContext().isActive && tag == requestKey) {
+                if (image != null) {
                     imageTintList = null
-                    setImageBitmap(bitmap)
+                    setImageBitmap(image)
+                } else {
+                    tag = null
                 }
             }
         }

@@ -42,7 +42,13 @@ internal class SpotifyAccountRepository(
         checkCooldown(owner)
         try {
             commit(callback.profileId, owner, callback.generation, gateway.exchange(callback), replacing = true)
-        } catch (failure: SpotifyRequestException) { rememberCooldown(owner, failure); throw failure }
+        } catch (failure: SpotifyRequestException) {
+            owner.writes.withLock {
+                checkGeneration(owner, callback.generation)
+                rememberCooldown(owner, failure)
+            }
+            throw failure
+        }
     }
     suspend fun disconnect(profileId: String) {
         val owner = account(profileId)
@@ -102,8 +108,10 @@ internal class SpotifyAccountRepository(
             currentCoroutineContext().ensureActive()
             return result
         } catch (failure: SpotifyRequestException) {
-            checkGeneration(owner, generation)
-            rememberCooldown(owner, failure)
+            owner.writes.withLock {
+                checkGeneration(owner, generation)
+                rememberCooldown(owner, failure)
+            }
             if (hadCredentials && failure.failure == SpotifyFailure.RECONNECT_REQUIRED) disconnectIfGeneration(profileId, generation)
             throw failure
         }

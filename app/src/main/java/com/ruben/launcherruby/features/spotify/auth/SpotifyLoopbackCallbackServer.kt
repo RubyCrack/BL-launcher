@@ -2,7 +2,6 @@ package com.ruben.launcherruby.features.spotify.auth
 
 import com.ruben.launcherruby.BuildConfig
 import kotlinx.coroutines.*
-import java.io.BufferedInputStream
 import java.io.IOException
 import java.net.BindException
 import java.net.InetAddress
@@ -96,22 +95,39 @@ internal class SpotifyLoopbackCallbackServer(
         } ?: SpotifyCallbackResult.Expired
 
     private fun readHeaders(socket: Socket): List<String> {
-        val input = BufferedInputStream(socket.getInputStream(), 2048)
+        val input = socket.getInputStream()
+        val buffer = ByteArray(2048)
         val bytes = java.io.ByteArrayOutputStream(8192)
         val deadlineNs = System.nanoTime() + clientTimeoutMs.toLong().coerceAtLeast(1L) * 1_000_000L
-        var tail = 0
         while (bytes.size() < 8192) {
             val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
             if (remainingMs <= 0L) break
             socket.soTimeout = remainingMs.toInt().coerceAtLeast(1)
-            val next = input.read()
-            if (next < 0) break
-            bytes.write(next)
-            tail = (tail shl 8) or next
-            if (tail == 0x0d0a0d0a) return bytes.toByteArray().toString(Charsets.US_ASCII)
-                .split("\r\n").filter { it.isNotEmpty() }
+            val maxRead = minOf(buffer.size, 8192 - bytes.size())
+            val read = input.read(buffer, 0, maxRead)
+            if (read < 0) break
+            bytes.write(buffer, 0, read)
+            val current = bytes.toByteArray()
+            val endIndex = indexOfHeaderEnd(current)
+            if (endIndex >= 0) {
+                return current.copyOfRange(0, endIndex).toString(Charsets.US_ASCII)
+                    .split("\r\n").filter { it.isNotEmpty() }
+            }
         }
         return emptyList()
+    }
+
+    private fun indexOfHeaderEnd(bytes: ByteArray): Int {
+        for (i in 0..bytes.size - 4) {
+            if (bytes[i] == '\r'.code.toByte() &&
+                bytes[i + 1] == '\n'.code.toByte() &&
+                bytes[i + 2] == '\r'.code.toByte() &&
+                bytes[i + 3] == '\n'.code.toByte()
+            ) {
+                return i + 4
+            }
+        }
+        return -1
     }
 
     private fun respond(socket: Socket, result: SpotifyCallbackResult, reason: SpotifyCallbackRejection?) {

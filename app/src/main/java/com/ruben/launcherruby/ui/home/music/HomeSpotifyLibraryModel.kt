@@ -54,7 +54,9 @@ internal class HomeSpotifyLibraryModel(
         }
         else if(state.value.tab==SpotifyLibraryTab.QUEUE) loadQueue(true) else load(0, true, true)
     }
-    private fun valid(request: Long, selected: String): Boolean = request == version && selected == profile && accounts.generation(selected) == identity
+    private fun valid(request: Long, selected: String, expectedIdentity: Long): Boolean =
+        request == version && selected == profile && identity == expectedIdentity &&
+            accounts.generation(selected) == expectedIdentity
     private fun closeIfSuperseded(selected: String, self: Job? = null) {
         val otherActive = (operation?.takeIf { it !== self }?.isActive == true) ||
             (detailOperation?.takeIf { it !== self }?.isActive == true)
@@ -68,6 +70,7 @@ internal class HomeSpotifyLibraryModel(
         if (!state.value.visible || operation?.isActive == true) return
         val selected = profile ?: return
         val request = version
+        val expectedIdentity = identity
         val previous = state.value
         if (readPlayback) contextNameOperation?.cancel()
         mutable.value = previous.copy(loading = true, failure = null)
@@ -75,7 +78,7 @@ internal class HomeSpotifyLibraryModel(
             var loadedPage: SpotifyPlaylistPage? = null
             try {
                 if (accounts.localState(selected) == SpotifyConnectionState.Disconnected) {
-                    if (valid(request, selected)) mutable.value = previous.copy(loading = false, canPlay = false,
+                    if (valid(request, selected, expectedIdentity)) mutable.value = previous.copy(loading = false, canPlay = false,
                         failure = SpotifyFailure.RECONNECT_REQUIRED, showAccountAction = true)
                     else closeIfSuperseded(selected, coroutineContext[Job])
                     return@launch
@@ -103,7 +106,7 @@ internal class HomeSpotifyLibraryModel(
                     knownName != null -> "Playlist actual: $knownName"
                     else -> "Playlist actual no disponible"
                 }
-                if (!valid(request, selected)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
+                if (!valid(request, selected, expectedIdentity)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
                 mutable.value = availableState.copy(loading = false, contextLabel = label,
                     currentTrackId = if (readPlayback) playbackValue?.trackId else previous.currentTrackId,
                     currentPlaylistId = if (readPlayback) playbackValue?.playlistId else previous.currentPlaylistId,
@@ -115,7 +118,7 @@ internal class HomeSpotifyLibraryModel(
             } catch (e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
             catch (e: SpotifyRequestException) {
                 val page = loadedPage
-                publishFailure(request, selected, e.failure) { current ->
+                publishFailure(request, selected, expectedIdentity, e.failure) { current ->
                     if (page == null) current
                     else current.copy(
                         total = page.total,
@@ -128,6 +131,7 @@ internal class HomeSpotifyLibraryModel(
     }
 
     private fun loadContextName(selected: String, playlistId: String) {
+        val request = version
         val accountIdentity = identity
         contextNameOperation?.cancel()
         contextNameOperation = scope.launch {
@@ -137,7 +141,7 @@ internal class HomeSpotifyLibraryModel(
                 null
             } ?: return@launch
             val latest = state.value
-            if (profile == selected && accounts.generation(selected) == accountIdentity &&
+            if (request == version && profile == selected && accounts.generation(selected) == accountIdentity &&
                 latest.currentPlaylistId == playlistId
             ) {
                 mutable.value = latest.copy(contextLabel = "Playlist actual: $name")
@@ -169,12 +173,13 @@ internal class HomeSpotifyLibraryModel(
         val selected = profile ?: return
         if (!current.visible || detailOperation?.isActive == true) return
         val request = version
+        val expectedIdentity = identity
         mutable.value = current.copy(loadingTracks = true, detailFailure = null)
         detailOperation = scope.launch {
             try {
                 val page = repository.tracks(selected, playlist.id, offset, force)
                 validatePage(page.offset, offset, page.hasNext, page.items.size)
-                if (!valid(request, selected)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
+                if (!valid(request, selected, expectedIdentity)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
                 val latest = state.value
                 mutable.value = latest.copy(
                     loadingTracks = false,
@@ -185,8 +190,8 @@ internal class HomeSpotifyLibraryModel(
             } catch (e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
             catch (e: SpotifyRequestException) {
                 if (e.failure == SpotifyFailure.RECONNECT_REQUIRED) {
-                    publishFailure(request, selected, e.failure) { it.copy(loadingTracks = false) }
-                } else if (valid(request, selected)) {
+                    publishFailure(request, selected, expectedIdentity, e.failure) { it.copy(loadingTracks = false) }
+                } else if (valid(request, selected, expectedIdentity)) {
                     mutable.value = state.value.copy(loadingTracks = false, detailFailure = e.failure)
                 } else {
                     closeIfSuperseded(selected, coroutineContext[Job])
@@ -197,12 +202,13 @@ internal class HomeSpotifyLibraryModel(
     private fun refreshPlayback() {
         val selected = profile ?: return
         val request = version
+        val expectedIdentity = identity
         mutable.value = state.value.copy(loading = true)
         operation = scope.launch {
             try {
                 val canControl = accounts.canControlPlayback(selected)
                 val playback = repository.playback(selected, true)
-                if (valid(request, selected)) mutable.value = state.value.copy(loading = false,
+                if (valid(request, selected, expectedIdentity)) mutable.value = state.value.copy(loading = false,
                     playAccepted = false, showPreviousData = false,
                     currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId, deviceName = playback.deviceName,
                     canPlay = canControl && playback.controllable, showAccountAction = !canControl,
@@ -211,7 +217,7 @@ internal class HomeSpotifyLibraryModel(
                 else closeIfSuperseded(selected, coroutineContext[Job])
             } catch (e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
             catch (e: SpotifyRequestException) {
-                publishFailure(request, selected, e.failure)
+                publishFailure(request, selected, expectedIdentity, e.failure)
             }
         }
     }
@@ -224,6 +230,7 @@ internal class HomeSpotifyLibraryModel(
         if (!current.visible || current.sending || !current.canPlay || operation?.isActive == true) return
         if (position != null && current.tracks.getOrNull(position)?.playable != true) return
         val request = version
+        val expectedIdentity = identity
         mutable.value = current.copy(sending = true, failure = null, playAccepted = false)
         operation = scope.launch {
             var accepted = false
@@ -231,33 +238,33 @@ internal class HomeSpotifyLibraryModel(
                 if (position == null) repository.play(selected, playlist.id)
                 else repository.playTrack(selected, playlist.id, position)
                 accepted = true
-                if (!valid(request, selected)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
+                if (!valid(request, selected, expectedIdentity)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
                 // Confirm once after ACK; the command is never retried on a read failure.
                 val playback = repository.playback(selected, true)
-                if (valid(request, selected)) mutable.value = state.value.copy(sending = false,
+                if (valid(request, selected, expectedIdentity)) mutable.value = state.value.copy(sending = false,
                     currentPlaylistId = playback.playlistId, currentTrackId = playback.trackId, deviceName = playback.deviceName,
                     canPlay = playback.controllable,
                     failure = if (playback.controllable) null else SpotifyFailure.NO_ACTIVE_DEVICE)
                 else closeIfSuperseded(selected, coroutineContext[Job])
             } catch (e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
             catch (e: SpotifyRequestException) {
-                publishFailure(request, selected, e.failure) { it.copy(playAccepted = accepted) }
+                publishFailure(request, selected, expectedIdentity, e.failure) { it.copy(playAccepted = accepted) }
             }
         }
     }
     private fun loadQueue(force: Boolean) {
         if(!state.value.visible || operation?.isActive==true) return
-        val selected=profile ?: return; val request=version; val previous=state.value
+        val selected=profile ?: return; val request=version; val expectedIdentity=identity; val previous=state.value
         mutable.value=previous.copy(loading=true,failure=null,skipAccepted=false)
         operation=scope.launch {
-            try { readQueue(request,selected,force,previous.copy(skipAccepted=false)) }
+            try { readQueue(request,selected,expectedIdentity,force,previous.copy(skipAccepted=false)) }
             catch(e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
-            catch(e: SpotifyRequestException) { publishFailure(request,selected,e.failure) }
+            catch(e: SpotifyRequestException) { publishFailure(request,selected,expectedIdentity,e.failure) }
         }
     }
-    private suspend fun readQueue(request: Long, selected: String, force: Boolean, previous: SpotifyLibraryUiState) {
+    private suspend fun readQueue(request: Long, selected: String, expectedIdentity: Long, force: Boolean, previous: SpotifyLibraryUiState) {
         if(accounts.localState(selected)==SpotifyConnectionState.Disconnected) {
-            if(valid(request,selected)) mutable.value=previous.copy(loading=false,sending=false,canPlay=false,
+            if(valid(request,selected,expectedIdentity)) mutable.value=previous.copy(loading=false,sending=false,canPlay=false,
                 failure=SpotifyFailure.RECONNECT_REQUIRED,showAccountAction=true,showPreviousData=previous.queue!=null)
             else closeIfSuperseded(selected, currentCoroutineContext()[Job])
             return
@@ -267,7 +274,7 @@ internal class HomeSpotifyLibraryModel(
         }
         val playback = playbackResult.getOrNull()
         val canControl=accounts.canControlPlayback(selected)
-        if(valid(request,selected)) mutable.value=previous.copy(queue=queue,loading=false,sending=false,
+        if(valid(request,selected,expectedIdentity)) mutable.value=previous.copy(queue=queue,loading=false,sending=false,
             deviceName = playback?.deviceName,
             canPlay=canControl && playback?.controllable == true && queue.current!=null && queue.upcoming.isNotEmpty(),
             failure=if(!canControl) SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED
@@ -280,29 +287,30 @@ internal class HomeSpotifyLibraryModel(
         val current=state.value
         if(current.tab!=SpotifyLibraryTab.QUEUE || !current.visible || current.loading || current.sending ||
             !current.canPlay || current.failure!=null || operation?.isActive==true) return
-        val selected=profile ?: return; val request=version
+        val selected=profile ?: return; val request=version; val expectedIdentity=identity
         mutable.value=current.copy(sending=true,failure=null,skipAccepted=false)
         operation=scope.launch {
             var previous=current.copy(skipAccepted=false)
             try {
                 repository.skipNext(selected)
-                if(!valid(request,selected)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
+                if(!valid(request,selected,expectedIdentity)) { closeIfSuperseded(selected, coroutineContext[Job]); return@launch }
                 previous=current.copy(skipAccepted=true,showPreviousData=true)
                 mutable.value=previous.copy(loading=true,sending=false,canPlay=false)
                 // One read after an accepted command; a failed read never replays the command.
-                readQueue(request,selected,true,previous)
+                readQueue(request,selected,expectedIdentity,true,previous)
             } catch(e: CancellationException) { handleCancellation(selected, e, coroutineContext[Job]) }
-            catch(e: SpotifyRequestException) { publishFailure(request,selected,e.failure) }
+            catch(e: SpotifyRequestException) { publishFailure(request,selected,expectedIdentity,e.failure) }
         }
     }
     private suspend fun publishFailure(
         request: Long,
         selected: String,
+        expectedIdentity: Long,
         failure: SpotifyFailure,
         merge: (SpotifyLibraryUiState) -> SpotifyLibraryUiState = { it }
     ) {
-        if (request != version || selected != profile) return
-        val disconnectGeneration = identity + 1
+        if (request != version || selected != profile || identity != expectedIdentity) return
+        val disconnectGeneration = expectedIdentity + 1
         val disconnectedHere = if (failure == SpotifyFailure.RECONNECT_REQUIRED &&
             accounts.generation(selected) == disconnectGeneration
         ) {
@@ -317,14 +325,24 @@ internal class HomeSpotifyLibraryModel(
         } else {
             false
         }
-        if (request != version || selected != profile) return
-        if (!disconnectedHere && !valid(request, selected)) {
+        if (request != version || selected != profile || identity != expectedIdentity) return
+        if (!disconnectedHere && !valid(request, selected, expectedIdentity)) {
             closeIfSuperseded(selected, currentCoroutineContext()[Job])
             return
         }
         if (disconnectedHere) identity = disconnectGeneration
+        val clearDetail = failure == SpotifyFailure.RECONNECT_REQUIRED || disconnectedHere
+        if (clearDetail) {
+            detailOperation?.cancel()
+            detailOperation = null
+            if (currentCoroutineContext()[Job] !== operation) {
+                operation?.cancel()
+                operation = null
+            }
+        }
         val current = merge(state.value)
         mutable.value = current.copy(loading = false, sending = false, canPlay = false, failure = failure,
+            loadingTracks = if (clearDetail) false else current.loadingTracks,
             showAccountAction = failure in setOf(SpotifyFailure.PLAYBACK_PERMISSION_REQUIRED, SpotifyFailure.RECONNECT_REQUIRED),
             showPreviousData = current.rows.isNotEmpty() || current.queue != null)
     }

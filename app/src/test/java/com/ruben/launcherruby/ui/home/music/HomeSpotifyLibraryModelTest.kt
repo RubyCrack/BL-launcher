@@ -460,4 +460,28 @@ class HomeSpotifyLibraryModelTest {
             model.close()
         }
     }
+
+    @Test fun reconnectFailureDuringTrackLoadClearsLoadingTracksAndKeepsAccountActionEnabled() = runTest {
+        val gateway = SpotifyLibraryRepositoryTest.Gateway()
+        val accounts = reconnectingAccounts()
+        val model = HomeSpotifyLibraryModel(this, SpotifyLibraryRepository(accounts, gateway), accounts)
+        try {
+            model.open("PAPA"); settle()
+            model.openPlaylist(model.state.value.rows[0]!!.id); settle()
+
+            gateway.trackGate = CompletableDeferred()
+            gateway.playbackFailure = SpotifyRequestException(SpotifyFailure.RECONNECT_REQUIRED)
+            model.refresh(); settle()
+
+            assertFalse(model.state.value.loading)
+            assertFalse(model.state.value.loadingTracks)
+            assertEquals(SpotifyFailure.RECONNECT_REQUIRED, model.state.value.failure)
+            assertTrue(model.state.value.showAccountAction)
+            gateway.trackGate!!.complete(Unit); settle()
+            assertFalse(model.state.value.loadingTracks)
+            assertTrue(model.state.value.showAccountAction)
+        } finally {
+            model.close()
+        }
+    }
 }

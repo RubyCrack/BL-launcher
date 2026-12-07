@@ -59,12 +59,12 @@ internal class SpotifyTokenGateway(
             val json = JSONObject(body)
             val access = (json.opt("access_token") as? String ?: error("invalid token"))
                 .also { require(it.length in 1..8192 && it.all { c -> c.code in 33..126 }) }
-            val refresh = if (json.has("refresh_token")) json.opt("refresh_token") as? String ?: error("invalid refresh") else previous?.refreshToken.orEmpty()
+            val refresh = if (!json.isNull("refresh_token")) json.opt("refresh_token") as? String ?: error("invalid refresh") else previous?.refreshToken.orEmpty()
             require(refresh.length in 1..8192 && refresh.all { c -> c.code in 33..126 })
             require((json.opt("token_type") as? String).equals("Bearer", true))
             val rawExpiry = json.opt("expires_in") as? Number ?: error("invalid expiry")
             val expiry = rawExpiry.toLong().also { require(it in 1..86400 && rawExpiry.toDouble() == it.toDouble()) }
-            val scopes = if (json.has("scope")) (json.opt("scope") as? String ?: error("invalid scopes")).split(' ').filter(String::isNotBlank).toSet()
+            val scopes = if (!json.isNull("scope")) (json.opt("scope") as? String ?: error("invalid scopes")).split(' ').filter(String::isNotBlank).toSet()
                 else previous?.grantedScopes ?: emptySet()
             require(scopes.containsAll(if (previous == null) SpotifyConfig.SCOPES.split(' ') else SpotifyConfig.READ_SCOPE_SET))
             SpotifyCredentials(access, refresh, scopes, Math.addExact(nowMs, expiry * 1000))

@@ -105,7 +105,10 @@ internal class HomeSpotifyLibraryController(
             SpotifyPopupRect(frame.left,frame.top,frame.right,frame.bottom),popupDirection,activity.resources.displayMetrics.density,tab,detail)
     }
     private fun open(profile: String) {
-        if(popup!=null || DrivingActionSignals.currentState()==DrivingState.MOVING) return
+        if (popup != null || activity.isFinishing || activity.isDestroyed ||
+            activity.window.decorView.windowToken == null ||
+            DrivingActionSignals.currentState() == DrivingState.MOVING
+        ) return
         val bounds=placement(selectedTab) ?: return toast(R.string.spotify_playlist_no_space)
         val ui=PopupSpotifyPlaylistsBinding.inflate(activity.layoutInflater)
         val theme=themeName(); val colors=ThemeManager.getThemeColors(theme)

@@ -5,9 +5,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Callback
@@ -24,6 +29,32 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SpotifyArtworkLoaderTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun newLoadWaitsForProfileDiskPurge() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocker = launch(DispatcherProvider.storage) {
+            entered.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        val transport = Transport(image(16, 16))
+        val loader = SpotifyArtworkLoader(context, transport)
+        try {
+            loader.invalidate("PAPA")
+            val load = async { loader.load("PAPA", 2L, URL, 128) }
+            delay(100)
+            assertTrue(transport.requests.isEmpty())
+            release.countDown()
+            val bitmap = withTimeout(3_000L) { load.await() }
+            assertNotNull(bitmap)
+            bitmap?.recycle()
+            assertEquals(1, transport.requests.size)
+        } finally {
+            release.countDown()
+            blocker.join()
+        }
+    }
 
     @Test fun sampledImageIsCachedByProfileGenerationAndSizeWithoutCredentials() = runBlocking {
         val transport = Transport(image(1024, 768))
