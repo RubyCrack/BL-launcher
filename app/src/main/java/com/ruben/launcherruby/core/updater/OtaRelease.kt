@@ -85,12 +85,14 @@ internal object OtaReleaseParser {
         tag: String,
         notes: String,
         assets: List<Asset>,
-        channel: OtaChannel = OtaChannel.STABLE
+        channel: OtaChannel = OtaChannel.STABLE,
+        explicitVersionCode: Long? = null
     ): OtaRelease {
         require(!draft && (!prerelease || channel == OtaChannel.BETA)) {
             "La release no pertenece al canal seleccionado"
         }
-        val code = versionCodeLine.find(notes)?.groupValues?.get(1)?.toLongOrNull()
+        val code = explicitVersionCode?.takeIf { it > 0L }
+            ?: versionCodeLine.find(notes)?.groupValues?.get(1)?.toLongOrNull()
             ?: error("Falta versionCode en la descripción de la release")
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
         require(apks.size == 1) { "La release debe contener un único APK" }

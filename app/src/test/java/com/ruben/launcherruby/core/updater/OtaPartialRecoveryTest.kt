@@ -9,6 +9,10 @@ import android.content.pm.SigningInfo
 import android.system.Os
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import org.robolectric.RuntimeEnvironment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -44,7 +48,9 @@ class OtaPartialRecoveryTest {
         companion object {
             @JvmStatic @Implementation fun open(path: String, flags: Int, mode: Int) = FileDescriptor()
             var failOnSync = 0
+            var onSync: (() -> Unit)? = null
             @JvmStatic @Implementation fun fsync(fd: FileDescriptor) {
+                onSync?.invoke()
                 if (failOnSync > 0 && --failOnSync == 0) throw java.io.IOException("directory sync failed")
             }
             @JvmStatic @Implementation fun close(fd: FileDescriptor) = Unit
@@ -100,6 +106,37 @@ class OtaPartialRecoveryTest {
         }.build())
     }
 
+    @Test fun accOffAfterReservationPausesBeforeTheWorkerOpensHttp() = runBlocking {
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        OtaUpdater.requestDownload { }
+        rejectNetwork()
+        mockkObject(JancarMcuEventMonitor)
+        every { JancarMcuEventMonitor.state } returns MutableStateFlow(McuState(accActive = false))
+        try {
+            OtaUpdater.download(context, release.sha256) { }
+            assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+            assertFalse(OtaUpdater.isDownloadRequested(release.sha256))
+        } finally {
+            unmockkObject(JancarMcuEventMonitor)
+        }
+    }
+
+    @Test fun obsoleteWorkerCannotConsumeNewReservationForSameRelease() = runBlocking {
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = release)
+        val generations = mutableListOf<Long>()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        OtaUpdater.pauseActiveDownload()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+
+        try {
+            OtaUpdater.download(context, release.sha256, generations[0]) { }
+            fail("Obsolete attempt must not consume the current reservation")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(OtaUpdater.isDownloadRequested(release.sha256))
+            assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        }
+    }
+
     @Test fun recoveryWithActualBytesTakesPriorityOverMetadataAlone() = runBlocking {
         saveMetadata()
         saveMetadata(release.copy(sha256 = "b".repeat(64), notes = "versionCode: 100000"))
@@ -147,6 +184,34 @@ class OtaPartialRecoveryTest {
             DirectorySyncOs.failOnSync = 0
         }
 
+        // A pause during promotion must not prune a previously verified APK.
+        assertTrue(ready.renameTo(File(cache, "${release.sha256}.part")))
+        var generation = 0L
+        var syncs = 0
+        OtaUpdater.requestDownloadWithGeneration { _, value -> generation = value }
+        DirectorySyncOs.onSync = {
+            if (++syncs == 2) OtaUpdater.pauseActiveDownload(release.sha256, generation)
+        }
+        try {
+            OtaUpdater.download(signedContext, release.sha256, generation) { }
+            assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+            assertTrue(previous.isFile)
+        } finally {
+            DirectorySyncOs.onSync = null
+        }
+        assertTrue(ready.renameTo(File(cache, "${release.sha256}.part")))
+        syncs = 0
+        OtaUpdater.requestDownload { }
+        DirectorySyncOs.onSync = {
+            if (++syncs == 2) OtaUpdater.pauseActiveDownload()
+        }
+        try {
+            OtaUpdater.download(signedContext, release.sha256) { }
+            assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+            assertTrue(previous.isFile)
+        } finally {
+            DirectorySyncOs.onSync = null
+        }
         OtaUpdater.requestDownload { }
         OtaUpdater.download(signedContext, release.sha256) { }
         assertEquals(OtaState.Phase.READY, state.value.phase)
@@ -276,7 +341,7 @@ class OtaPartialRecoveryTest {
 
     @Test fun cancellationAndIoFailureSyncThePartialBeforeClosing() = runTest {
         // Bootstrap-class constructor mocks are unstable across Robolectric sandboxes.
-        val writer = JavapBytecode.methodNamed("com.ruben.launcherruby.core.updater.OtaUpdater\$download\$2", "invokeSuspend")
+        val writer = JavapBytecode.method("com.ruben.launcherruby.core.updater.OtaUpdater\$download\$4", "public final java.lang.Object invokeSuspend(java.lang.Object);")
         assertEquals("Both normal and exceptional exits must sync before closing", 2,
             Regex("FileDescriptor\\.sync:").findAll(writer).count())
         for (failure in listOf(CancellationException("ACC_OFF"), java.io.IOException("socket closed"))) {
@@ -490,5 +555,29 @@ class OtaPartialRecoveryTest {
         assertTrue(shadow.isStoppedBySelf)
         assertFalse(OtaUpdater.isDownloadRequested(release.sha256))
         controller.destroy()
+    }
+
+    @Test fun restoreVerifiedApkPreservesExplicitVersionCodeBeyond4000CharNotes() = runTest {
+        val longNotesRelease = OtaReleaseParser.validate(
+            draft = false, prerelease = false, tag = release.versionName,
+            notes = "n".repeat(4500) + "\nversionCode: 99999",
+            assets = listOf(OtaReleaseParser.Asset("update.apk", release.apkUrl, release.size, "sha256:${release.sha256}"))
+        )
+        assertEquals(4000, longNotesRelease.notes.length)
+        assertFalse(longNotesRelease.notes.contains("versionCode"))
+        setClient(originalClient.newBuilder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("fixture").body(bytes.toResponseBody()).build()
+        }.build())
+        state.value = OtaState(OtaState.Phase.AVAILABLE, release = longNotesRelease)
+        OtaUpdater.requestDownload { }
+        OtaUpdater.download(context, longNotesRelease.sha256) { OtaUpdater.pauseActiveDownload() }
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        state.value = OtaState()
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(longNotesRelease.versionCode, state.value.release?.versionCode)
     }
 }

@@ -1,48 +1,42 @@
 package com.ruben.launcherruby.core.updater
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OtaDownloadRestartGateTest {
+    private val attempt = OtaDownloadAttempt("digest", 1L)
+
     @Test fun immediateResumeStartsOnceAfterCancelledRunCloses() {
         val gate = OtaDownloadRestartGate()
-        gate.onStartWhileActive("digest", OtaState.Phase.PAUSED)
-        gate.onStartWhileActive("digest", OtaState.Phase.PAUSED)
+        val retry = attempt.copy(generation = 2L)
+        gate.onStartWhileActive(attempt, OtaState.Phase.PAUSED)
+        gate.onStartWhileActive(retry, OtaState.Phase.PAUSED)
 
-        assertEquals("digest", gate.takeAfterCompletion(OtaState.Phase.PAUSED))
-        assertNull(gate.takeAfterCompletion(OtaState.Phase.PAUSED))
-    }
-
-    @Test fun duplicateInitialStartDoesNotQueueSecondDownload() {
-        val gate = OtaDownloadRestartGate()
-        gate.onStartWhileActive("digest", OtaState.Phase.AVAILABLE)
-
-        assertNull(gate.takeAfterCompletion(OtaState.Phase.READY))
+        assertEquals(retry, gate.take())
+        assertNull(gate.take())
     }
 
     @Test fun retryAfterErrorWaitsForOldJobToClose() {
         val gate = OtaDownloadRestartGate()
-        gate.onStartWhileActive("digest", OtaState.Phase.ERROR)
+        gate.onStartWhileActive(attempt, OtaState.Phase.ERROR)
 
-        assertEquals("digest", gate.takeAfterCompletion(OtaState.Phase.ERROR))
+        assertEquals(attempt, gate.take())
     }
 
-    @Test fun completedVerificationCancelsPendingRestart() {
+    @Test fun availablePhaseRestartWaitIsQueuedAndTakenOnce() {
         val gate = OtaDownloadRestartGate()
-        gate.onStartWhileActive("digest", OtaState.Phase.PAUSED)
-
-        assertNull(gate.takeAfterCompletion(OtaState.Phase.READY))
-        assertNull(gate.takeAfterCompletion(OtaState.Phase.PAUSED))
+        assertTrue(gate.onStartWhileActive(attempt, OtaState.Phase.AVAILABLE))
+        assertEquals(attempt, gate.take())
+        assertNull(gate.take())
     }
 
-    @Test fun availablePhaseRestartWaitIsQueuedAndClearReleasesIt() {
+    @Test fun readyAndDownloadingPhasesDoNotQueueRestart() {
         val gate = OtaDownloadRestartGate()
-        assertEquals(true, gate.onStartWhileActive("digest", OtaState.Phase.AVAILABLE))
-        assertEquals("digest", gate.takeAfterCompletion(OtaState.Phase.AVAILABLE))
-        assertEquals(false, gate.onStartWhileActive("digest", OtaState.Phase.DOWNLOADING))
-        gate.onStartWhileActive("digest", OtaState.Phase.PAUSED)
-        assertEquals("digest", gate.clear())
-        assertNull(gate.clear())
+        assertFalse(gate.onStartWhileActive(attempt, OtaState.Phase.READY))
+        assertFalse(gate.onStartWhileActive(attempt, OtaState.Phase.DOWNLOADING))
+        assertNull(gate.take())
     }
 }

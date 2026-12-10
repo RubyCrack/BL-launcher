@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.widget.CompoundButton
 import androidx.appcompat.app.AppCompatActivity
 import com.ruben.launcherruby.R
@@ -18,6 +19,12 @@ import com.ruben.launcherruby.core.updater.OtaUpdateNotifications
 import com.ruben.launcherruby.core.updater.OtaUpdater
 import com.ruben.launcherruby.databinding.TabGeneralUpdateBinding
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -120,6 +127,43 @@ class OtaStartupOptionTest {
             preferences.edit().remove(Prefs.Key.OTA_CHANNEL).commit()
             guard.close()
             owner.pause().stop().destroy()
+        }
+    }
+
+    @Test fun openingUpdatesDuringStartupCheckRestoresLocalCacheOnceAfterIdle() {
+        val owner = Robolectric.buildActivity(Host::class.java).setup()
+        val activity = owner.get()
+        val guard = DrivingActionGuard(activity)
+        val controller = SettingsGeneralController(activity, {}, {}, {}, "test", guard,
+            SettingsUiStyler(activity, ProfilePrefsManager(activity)))
+        val binding = TabGeneralUpdateBinding.inflate(activity.layoutInflater)
+        activity.setContentView(binding.root)
+        val state = MutableStateFlow(OtaState(OtaState.Phase.CHECKING))
+        val recoveryMessage = "No se pudo recuperar el APK."
+        val main = shadowOf(Looper.getMainLooper())
+        mockkObject(OtaUpdater)
+        try {
+            every { OtaUpdater.state } returns state
+            every { OtaUpdater.channel } returns OtaChannel.STABLE
+            coEvery { OtaUpdater.restoreVerifiedApk(any()) } coAnswers {
+                if (state.value.phase == OtaState.Phase.IDLE) {
+                    state.value = state.value.copy(message = recoveryMessage)
+                }
+            }
+            controller.observeUpdate(binding)
+            main.idle()
+
+            state.value = OtaState(message = "No se pudo consultar GitHub.")
+            main.idle()
+
+            assertEquals(recoveryMessage, binding.txtUpdateStatus.text.toString())
+            coVerify(exactly = 1) { OtaUpdater.restoreVerifiedApk(activity.applicationContext) }
+        } finally {
+            controller.dismissDialogs()
+            guard.close()
+            owner.pause().stop().destroy()
+            main.idle()
+            unmockkObject(OtaUpdater)
         }
     }
 }

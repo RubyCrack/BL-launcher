@@ -61,7 +61,6 @@ class SettingsGeneralController(
     private var errorReadJob: Job? = null
     private var installJob: Job? = null
     private var checkUpdateJob: Job? = null
-    private var channelRestoreJob: Job? = null
     private var installGeneration = 0L
     private var requestGeneration = 0L
     private var errorViewerActive = false
@@ -342,11 +341,7 @@ class SettingsGeneralController(
         binding.btnUpdateAction.setOnClickListener {
             when (OtaUpdater.state.value.phase) {
                 OtaState.Phase.AVAILABLE, OtaState.Phase.PAUSED, OtaState.Phase.ERROR -> {
-                    try {
-                        OtaUpdater.startDownload(activity.applicationContext)
-                    } catch (failure: Exception) {
-                        AlertUtils.show(activity, failure.message ?: "No se pudo iniciar la descarga")
-                    }
+                    OtaUpdater.startDownload(activity.applicationContext)
                 }
                 OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseActiveDownload()
                 OtaState.Phase.READY -> confirmInstall(binding.root)
@@ -357,13 +352,18 @@ class SettingsGeneralController(
 
     fun observeUpdate(binding: TabGeneralUpdateBinding): Job = activity.lifecycleScope.launch {
         val appContext = activity.applicationContext
-        OtaUpdater.restoreVerifiedApk(appContext)
+        var restoreJob: Job? = null
         var previous: OtaState? = null
         var renderedChannel: OtaChannel? = null
         OtaUpdater.state.flowWithLifecycle(activity.lifecycle, Lifecycle.State.STARTED).collect { state ->
-            if (previous?.phase != state.phase || renderedChannel != OtaUpdater.channel) {
+            val channel = OtaUpdater.channel
+            if (previous?.phase != state.phase || renderedChannel != channel) {
                 renderUpdateChannel(binding, state)
-                renderedChannel = OtaUpdater.channel
+                renderedChannel = channel
+                restoreJob?.cancel()
+                restoreJob = if (state.phase == OtaState.Phase.IDLE) {
+                    launch { OtaUpdater.restoreVerifiedApk(appContext) }
+                } else null
             }
             binding.txtUpdateStatus.text = state.message
             binding.btnCheckUpdate.isEnabled = state.phase != OtaState.Phase.CHECKING &&
@@ -404,10 +404,6 @@ class SettingsGeneralController(
         preferences.edit().putString(Prefs.Key.OTA_CHANNEL, channel.storedValue).apply()
         if (channel != previousChannel) OtaUpdateNotifications.clearStatus(activity)
         renderUpdateChannel(binding, OtaUpdater.state.value)
-        channelRestoreJob?.cancel()
-        channelRestoreJob = activity.lifecycleScope.launch {
-            OtaUpdater.restoreVerifiedApk(activity.applicationContext)
-        }
     }
 
     private fun renderUpdateChannel(binding: TabGeneralUpdateBinding, state: OtaState) {
@@ -488,8 +484,6 @@ class SettingsGeneralController(
         errorCountJob = null
         checkUpdateJob?.cancel()
         checkUpdateJob = null
-        channelRestoreJob?.cancel()
-        channelRestoreJob = null
         var firstFailure: RuntimeException? = null
         try {
             cancelErrorRequests()

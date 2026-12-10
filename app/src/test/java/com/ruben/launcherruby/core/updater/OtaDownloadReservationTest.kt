@@ -84,4 +84,46 @@ class OtaDownloadReservationTest {
         OtaUpdater.requestDownload { retried++ }
         assertEquals(1, retried)
     }
+
+    @Test fun failedOldStartDoesNotReleaseNewReservationForSameRelease() {
+        OtaUpdater.requestDownload {
+            OtaUpdater.pauseActiveDownload()
+            OtaUpdater.requestDownload { }
+            throw IllegalStateException("old start failed")
+        }
+        assertTrue(OtaUpdater.isDownloadRequested(release.sha256))
+    }
+
+    @Test fun retriesOfSameReleaseHaveDistinctGenerations() {
+        val generations = mutableListOf<Long>()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        OtaUpdater.pauseActiveDownload()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        assertEquals(2, generations.size)
+        assertNotEquals(generations[0], generations[1])
+    }
+
+    @Test fun supersededAttemptCannotActOnTheNewReservation() {
+        val generations = mutableListOf<Long>()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        OtaUpdater.pauseActiveDownload()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        var actions = 0
+        OtaUpdater.withCurrentDownload(release.sha256, generations[0]) { actions++ }
+        assertEquals(0, actions)
+        OtaUpdater.withCurrentDownload(release.sha256, generations[1]) { actions++ }
+        assertEquals(1, actions)
+    }
+    @Test fun obsoleteAttemptCannotPauseFailOrClearNewReservation() {
+        val generations = mutableListOf<Long>()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        OtaUpdater.pauseActiveDownload()
+        OtaUpdater.requestDownloadWithGeneration { _, generation -> generations += generation }
+        OtaUpdater.pauseActiveDownload(release.sha256, generations[0])
+        OtaUpdater.reportDownloadFailure(release.sha256, generations[0], "old failure")
+        OtaUpdater.clearPendingDownload(release.sha256, generations[0])
+        assertTrue(OtaUpdater.isDownloadRequested(release.sha256))
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+    }
+
 }

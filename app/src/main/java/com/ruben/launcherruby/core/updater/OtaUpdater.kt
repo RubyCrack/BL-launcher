@@ -2,6 +2,9 @@ package com.ruben.launcherruby.core.updater
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.net.LauncherHttpClients
+import com.ruben.launcherruby.core.net.awaitResponse
+import com.ruben.launcherruby.core.net.boundedInputStream
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,22 +24,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.Callback
-import okhttp3.Response
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import okhttp3.Call
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -93,6 +89,7 @@ internal object OtaUpdater {
     private val abandonedFileAgeMs = TimeUnit.DAYS.toMillis(1)
     private var checkInFlight = false
     private var downloadRequested = false
+    private var downloadGeneration = 0L
     @Volatile private var selectedChannel = OtaChannel.STABLE
     @Volatile private var activeCall: Call? = null
     @Volatile private var paused = false
@@ -108,11 +105,15 @@ internal object OtaUpdater {
         return true
     }
 
-    suspend fun restoreVerifiedApk(context: Context) = withContext(DispatcherProvider.storage) {
-        cacheMutex.withLock {
-            if (state.value.phase != OtaState.Phase.IDLE) return@withLock
-            val channel = selectedChannel
-            try {
+    suspend fun restoreVerifiedApk(context: Context) {
+        if (synchronized(channelLock) { state.value.phase != OtaState.Phase.IDLE }) return
+        withContext(DispatcherProvider.storage) {
+            cacheMutex.withLock {
+                val channel = synchronized(channelLock) {
+                    if (state.value.phase != OtaState.Phase.IDLE) return@withLock
+                    selectedChannel
+                }
+                try {
                 val releases = cleanCache(context).filter {
                     channel == OtaChannel.BETA || !it.prerelease
                 }.sortedByDescending { it.versionCode }
@@ -157,6 +158,7 @@ internal object OtaUpdater {
                     }
                 }
             }
+            }
         }
     }
 
@@ -168,8 +170,8 @@ internal object OtaUpdater {
         OtaState(OtaState.Phase.READY, "APK verificado. Listo para instalar.", 100, release)
 
     suspend fun check(context: Context, startupChannel: OtaChannel? = null): OtaState? = withContext(DispatcherProvider.network) {
-        val requestedChannel = startupChannel ?: selectedChannel
-        if (startupChannel == null && state.value.phase == OtaState.Phase.IDLE) {
+        val requestedChannel = startupChannel ?: synchronized(channelLock) { selectedChannel }
+        if (startupChannel == null && synchronized(channelLock) { state.value.phase == OtaState.Phase.IDLE }) {
             restoreVerifiedApk(context)
         }
         val start = synchronized(channelLock) {
@@ -189,6 +191,7 @@ internal object OtaUpdater {
             }
         } ?: return@withContext null
         val (channel, previous) = start
+        var outcome = previous
         try {
             withContext(DispatcherProvider.storage) { cacheMutex.withLock { cleanCache(context) } }
             @Suppress("DEPRECATION")
@@ -199,15 +202,15 @@ internal object OtaUpdater {
                 val json = fetchReleaseJson(STABLE_RELEASE_URL, 128 * 1024)
                 OtaReleaseParser.parseStable(json, installed.versionName.orEmpty()) ?: run {
                     currentCoroutineContext().ensureActive()
-                    mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
-                    return@withContext state.value
+                    outcome = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
+                    return@withContext outcome
                 }
             }
             val installedVersion = installed.longVersionCode
             currentCoroutineContext().ensureActive()
             if (release.versionCode <= installedVersion) {
-                mutableState.value = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
-                return@withContext state.value
+                outcome = OtaState(OtaState.Phase.CURRENT, "Ya tienes la versión más reciente.")
+                return@withContext outcome
             }
             val phase = withContext(DispatcherProvider.storage) {
                 cacheMutex.withLock {
@@ -224,53 +227,62 @@ internal object OtaUpdater {
                 }
             }
             currentCoroutineContext().ensureActive()
-            val result = if (phase == OtaState.Phase.READY) readyState(release) else OtaState(
+            outcome = if (phase == OtaState.Phase.READY) readyState(release) else OtaState(
                 phase = phase,
                 message = "Nueva versión ${release.versionName}${if (release.prerelease) " · Beta" else " · Estable"} disponible.",
                 release = release
             )
-            mutableState.value = result
-            result
+            outcome
         } catch (failure: Exception) {
             if (failure is CancellationException) {
-                mutableState.value = previous
                 throw failure
             }
             val message = failure.message ?: "No se pudo consultar GitHub"
             // Startup failure must leave local recovery available when Settings opens offline.
-            val result = if (startupChannel != null) previous.copy(message = message)
+            outcome = if (startupChannel != null) previous.copy(message = message)
                 else previous.checkFailed(message)
-            mutableState.value = result
-            result
+            outcome
         } finally {
-            synchronized(channelLock) { checkInFlight = false }
+            synchronized(channelLock) {
+                checkInFlight = false
+                mutableState.value = outcome
+            }
         }
     }
 
-    fun startDownload(context: Context) = requestDownload { release ->
-        val intent = Intent(context, OtaDownloadService::class.java)
-            .setAction(OtaDownloadService.ACTION_START)
-            .putExtra(OtaDownloadService.EXTRA_SHA256, release.sha256)
-        ContextCompat.startForegroundService(context, intent)
-    }
+    fun startDownload(context: Context, canReserve: () -> Boolean = { true }) =
+        requestDownloadWithGeneration({ canReserve() && JancarMcuEventMonitor.state.value.powerAwake }) { release, generation ->
+            val intent = Intent(context, OtaDownloadService::class.java)
+                .setAction(OtaDownloadService.ACTION_START)
+                .putExtra(OtaDownloadService.EXTRA_SHA256, release.sha256)
+                .putExtra(OtaDownloadService.EXTRA_GENERATION, generation)
+            ContextCompat.startForegroundService(context, intent)
+        }
 
-    internal fun requestDownload(startService: (OtaRelease) -> Unit) {
+    internal fun requestDownload(startService: (OtaRelease) -> Unit) =
+        requestDownloadWithGeneration { release, _ -> startService(release) }
+
+    internal fun requestDownloadWithGeneration(
+        canReserve: () -> Boolean = { true },
+        startService: (OtaRelease, Long) -> Unit
+    ) {
         val current = synchronized(channelLock) {
             val current = state.value
             if (checkInFlight || downloadRequested ||
                 current.phase !in listOf(OtaState.Phase.AVAILABLE, OtaState.Phase.PAUSED, OtaState.Phase.ERROR) ||
-                current.release == null) return
+                current.release == null || !canReserve()) return
             downloadRequested = true
             paused = false
-            current
+            current to ++downloadGeneration
         }
         try {
-            startService(requireNotNull(current.release))
+            startService(requireNotNull(current.first.release), current.second)
         } catch (failure: Exception) {
             synchronized(channelLock) {
+                if (downloadGeneration != current.second) return
                 downloadRequested = false
-                if (state.value == current) {
-                    mutableState.value = current.copy(
+                if (state.value == current.first) {
+                    mutableState.value = current.first.copy(
                         phase = OtaState.Phase.ERROR,
                         message = failure.message ?: "No se pudo iniciar la descarga"
                     )
@@ -283,6 +295,14 @@ internal object OtaUpdater {
         downloadRequested && state.value.release?.sha256 == sha256
     }
 
+    internal fun withCurrentDownload(sha256: String, generation: Long, action: (OtaState) -> Unit) =
+        synchronized(channelLock) {
+            val current = state.value
+            if (generation == downloadGeneration && current.release?.sha256 == sha256) {
+                action(current)
+            }
+        }
+
     internal fun isPausedBeforeStart(sha256: String): Boolean = synchronized(channelLock) {
         paused && !downloadRequested && state.value.release?.sha256 == sha256
     }
@@ -293,9 +313,23 @@ internal object OtaUpdater {
         }
     }
 
+    internal fun clearPendingDownload(sha256: String, generation: Long) = synchronized(channelLock) {
+        if (generation == downloadGeneration) clearPendingDownload(sha256)
+    }
+
     fun pauseActiveDownload() = synchronized(channelLock) {
+        pauseCurrentDownload(publishActive = false)
+    }
+
+    internal fun pauseActiveDownload(sha256: String, generation: Long) = synchronized(channelLock) {
+        if (generation == downloadGeneration && state.value.release?.sha256 == sha256) {
+            pauseCurrentDownload(publishActive = true)
+        }
+    }
+
+    private fun pauseCurrentDownload(publishActive: Boolean) {
         paused = true
-        if (downloadRequested) {
+        if (downloadRequested || (publishActive && state.value.phase == OtaState.Phase.DOWNLOADING)) {
             downloadRequested = false
             mutableState.value = state.value.copy(
                 phase = OtaState.Phase.PAUSED,
@@ -314,11 +348,29 @@ internal object OtaUpdater {
         }
     }
 
+    internal fun reportDownloadFailure(sha256: String, generation: Long, message: String) = synchronized(channelLock) {
+        if (generation == downloadGeneration) reportDownloadFailure(sha256, message)
+    }
+
+    private fun downloadInterrupted(generation: Long): Boolean = synchronized(channelLock) {
+        downloadInterruptedLocked(generation)
+    }
+
+    private fun downloadInterruptedLocked(generation: Long): Boolean =
+        paused || generation != downloadGeneration || !JancarMcuEventMonitor.state.value.powerAwake
+
     suspend fun download(context: Context, sha256: String, onProgress: (Int) -> Unit) =
+        download(context, sha256, synchronized(channelLock) { downloadGeneration }, onProgress)
+
+    internal suspend fun download(context: Context, sha256: String, generation: Long, onProgress: (Int) -> Unit) =
         withContext(DOWNLOAD_DISPATCHER) {
             val release = synchronized(channelLock) {
                 val release = state.value.release ?: error("Release no disponible")
-                require(downloadRequested && release.sha256 == sha256) { "Release desactualizada" }
+                require(generation == downloadGeneration && downloadRequested && release.sha256 == sha256) { "Release desactualizada" }
+                if (!JancarMcuEventMonitor.state.value.powerAwake) {
+                    pauseCurrentDownload(publishActive = false)
+                    return@withContext
+                }
                 downloadRequested = false
                 val initialProgress = state.value.takeIf { it.release?.sha256 == release.sha256 }?.progress ?: 0
                 mutableState.value = OtaState(OtaState.Phase.DOWNLOADING, "Descargando APK…", initialProgress, release)
@@ -329,19 +381,24 @@ internal object OtaUpdater {
             partial.parentFile?.mkdirs()
             var partialVerified = false
             var overflowed = false
+            var myCall: Call? = null
+            fun newCall(request: Request): Call = synchronized(channelLock) {
+                check(!downloadInterruptedLocked(generation)) { "Descarga pausada" }
+                client.newCall(request).also { myCall = it; activeCall = it }
+            }
             val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
-                if (it != null) activeCall?.cancel()
+                if (it != null) synchronized(channelLock) { myCall?.cancel() }
             }
             try {
-                if (paused) error("Descarga pausada")
+                if (downloadInterrupted(generation)) error("Descarga pausada")
                 val recoveredReady = withContext(DispatcherProvider.storage) {
                     cacheMutex.withLock {
                         if (verifyApk(context, ready, release)) {
-                            completeDownload(context, ready, ready, release)
+                            completeDownload(context, ready, ready, release, generation)
                             true
                         } else if (verifyApk(context, partial, release)) {
                             partialVerified = true
-                            completeDownload(context, partial, ready, release)
+                            completeDownload(context, partial, ready, release, generation)
                             true
                         } else false
                     }
@@ -353,7 +410,7 @@ internal object OtaUpdater {
                 withContext(DispatcherProvider.storage) {
                     cacheMutex.withLock {
                         currentCoroutineContext().ensureActive()
-                        if (paused) error("Descarga pausada")
+                        if (downloadInterrupted(generation)) error("Descarga pausada")
                         // A new process must be able to resume without consulting the release catalog.
                         saveReleaseMetadata(context, release)
                     }
@@ -362,14 +419,13 @@ internal object OtaUpdater {
                     .header("User-Agent", "BL-LAUNCHER-Updater")
                     .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
                     .build()
-                var response = client.newCall(request).also { activeCall = it; if (paused) it.cancel() }.execute()
+                var response = newCall(request).execute()
                 val restartingPartial = offset > 0L && response.code in listOf(200, 416)
                 if (restartingPartial) {
                     response.close()
                     offset = 0L
                     requireDownloadSpace(partial, release.size)
-                    response = client.newCall(request.newBuilder().removeHeader("Range").build())
-                        .also { activeCall = it; if (paused) it.cancel() }.execute()
+                    response = newCall(request.newBuilder().removeHeader("Range").build()).execute()
                 }
                 response.use { result ->
                     if (offset > 0L) {
@@ -387,7 +443,7 @@ internal object OtaUpdater {
                         // Opening the output truncates the saved bytes, so wait for replacement data first.
                         require(body.source().request(1L)) { "Descarga vacía" }
                         currentCoroutineContext().ensureActive()
-                        if (paused) error("Descarga pausada")
+                        if (downloadInterrupted(generation)) error("Descarga pausada")
                     }
                     val stream = body.byteStream()
                     FileOutputStream(partial, offset > 0L).use { output ->
@@ -399,7 +455,7 @@ internal object OtaUpdater {
                         try {
                             while (true) {
                                 currentCoroutineContext().ensureActive()
-                                if (paused) error("Descarga pausada")
+                                if (downloadInterrupted(generation)) error("Descarga pausada")
                                 val count = stream.read(buffer)
                                 if (count < 0) break
                                 written += count
@@ -411,10 +467,15 @@ internal object OtaUpdater {
                                 val percent = (written * 100 / release.size).toInt()
                                 if (percent != lastPercent) {
                                     lastPercent = percent
-                                    mutableState.value = OtaState(
-                                        OtaState.Phase.DOWNLOADING,
-                                        "Descargando APK: $percent %", percent, release
-                                    )
+                                    synchronized(channelLock) {
+                                        if (!paused && generation == downloadGeneration && state.value.phase == OtaState.Phase.DOWNLOADING &&
+                                            state.value.release?.sha256 == release.sha256) {
+                                            mutableState.value = OtaState(
+                                                OtaState.Phase.DOWNLOADING,
+                                                "Descargando APK: $percent %", percent, release
+                                            )
+                                        }
+                                    }
                                     onProgress(percent)
                                 }
                             }
@@ -431,34 +492,48 @@ internal object OtaUpdater {
                     cacheMutex.withLock {
                         require(verifyApk(context, partial, release)) { "APK, tamaño, SHA-256 o firma no válidos" }
                         partialVerified = true
-                        completeDownload(context, partial, ready, release)
+                        completeDownload(context, partial, ready, release, generation)
                     }
                 }
             } catch (failure: Exception) {
-                val interrupted = paused || failure is CancellationException
-                mutableState.value = state.value.copy(
-                    phase = if (interrupted) OtaState.Phase.PAUSED else OtaState.Phase.ERROR,
-                    message = if (interrupted) "Descarga pausada. Puedes reanudarla."
-                    else failure.message ?: "Error de descarga"
-                )
+                val interrupted = synchronized(channelLock) {
+                    val interrupted = downloadInterruptedLocked(generation) || failure is CancellationException
+                    if (generation == downloadGeneration && state.value.phase == OtaState.Phase.DOWNLOADING &&
+                        state.value.release?.sha256 == release.sha256) {
+                        mutableState.value = state.value.copy(
+                            phase = if (interrupted) OtaState.Phase.PAUSED else OtaState.Phase.ERROR,
+                            message = if (interrupted) "Descarga pausada. Puedes reanudarla."
+                            else failure.message ?: "Error de descarga"
+                        )
+                    }
+                    interrupted
+                }
                 if (!interrupted && !partialVerified && (overflowed || partial.length() >= release.size)) deleteQuietly(partial)
                 if (failure is CancellationException) throw failure
             } finally {
                 cancelHandle?.dispose()
-                activeCall = null
+                synchronized(channelLock) { if (activeCall === myCall) activeCall = null }
             }
         }
 
-    private suspend fun completeDownload(context: Context, verified: File, ready: File, release: OtaRelease) {
+    private suspend fun completeDownload(context: Context, verified: File, ready: File, release: OtaRelease, generation: Long) {
         currentCoroutineContext().ensureActive()
-        if (paused) error("Descarga pausada")
+        if (downloadInterrupted(generation)) error("Descarga pausada")
         // Persist recovery information before consuming the only verified payload.
         saveReleaseMetadata(context, release)
         currentCoroutineContext().ensureActive()
-        if (paused) error("Descarga pausada")
+        if (downloadInterrupted(generation)) error("Descarga pausada")
         if (verified != ready) promotePartial(verified, ready)
-        pruneOldDownloads(context, release)
-        mutableState.value = readyState(release)
+        val committed = synchronized(channelLock) {
+            if (generation == downloadGeneration && state.value.phase == OtaState.Phase.DOWNLOADING &&
+                state.value.release?.sha256 == release.sha256) {
+                check(!downloadInterruptedLocked(generation)) { "Descarga pausada" }
+                mutableState.value = readyState(release)
+                true
+            } else false
+        }
+        // Both callers hold cacheMutex: cache readers wait for pruning after this commit.
+        if (committed) pruneOldDownloads(context, release)
     }
 
     suspend fun verifiedApk(context: Context): File? = withContext(DispatcherProvider.storage) {
@@ -533,7 +608,9 @@ internal object OtaUpdater {
                 OtaReleaseParser.validate(false, saved.optBoolean("prerelease"),
                     saved.getString("tag"), saved.getString("notes"),
                     listOf(OtaReleaseParser.Asset("update.apk", saved.getString("url"),
-                        saved.getLong("size"), "sha256:${saved.getString("sha256")}")), OtaChannel.BETA)
+                        saved.getLong("size"), "sha256:${saved.getString("sha256")}")),
+                    OtaChannel.BETA,
+                    explicitVersionCode = saved.optLong("versionCode", 0L).takeIf { it > 0L })
                     .also { require(metadata.name.removeSuffix(".tmp") == "${it.sha256}.json") }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
@@ -590,6 +667,7 @@ internal object OtaUpdater {
         val file = File(updateDirectory(context), "${release.sha256}.json")
         val temp = File(updateDirectory(context), "${release.sha256}.json.tmp")
         val payload = JSONObject()
+            .put("versionCode", release.versionCode)
             .put("tag", release.versionName)
             .put("notes", release.notes)
             .put("url", release.apkUrl)
@@ -655,40 +733,24 @@ internal object OtaUpdater {
         url: String,
         maxResponseBytes: Int,
         callFactory: Call.Factory = client
-    ): String = suspendCancellableCoroutine { continuation ->
+    ): String {
         val request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "BL-LAUNCHER-Updater")
             .build()
-        val call = callFactory.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (continuation.isActive) continuation.resumeWithException(e)
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                try {
-                    val json = response.use {
-                        if (!it.isSuccessful) error("GitHub respondió ${it.code}")
-                        val input = it.body?.byteStream() ?: error("Respuesta vacía")
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(4096)
-                        while (true) {
-                            if (!continuation.isActive) throw CancellationException()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            require(output.size() + count <= maxResponseBytes) { "Respuesta de GitHub demasiado grande" }
-                            output.write(buffer, 0, count)
-                        }
-                        output.toString(Charsets.UTF_8.name())
-                    }
-                    if (continuation.isActive) continuation.resume(json)
-                } catch (failure: Throwable) {
-                    if (continuation.isActive) continuation.resumeWithException(failure)
+        return callFactory.newCall(request).awaitResponse { response ->
+            if (!response.isSuccessful) error("GitHub respondió ${response.code}")
+            val body = response.body ?: error("Respuesta vacía")
+            val bytes = try {
+                body.boundedInputStream(maxResponseBytes.toLong()).readBytes()
+            } catch (overflow: IOException) {
+                if (overflow.message?.startsWith("Respuesta HTTP supera") == true) {
+                    throw IllegalArgumentException("Respuesta de GitHub demasiado grande", overflow)
                 }
+                throw overflow
             }
-        })
+            bytes.toString(Charsets.UTF_8)
+        }
     }
 
     private fun checkPrompt(channel: OtaChannel): String =

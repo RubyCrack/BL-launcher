@@ -19,8 +19,10 @@ object AlertUtils {
         priority: InAppAlertPriority = InAppAlertPriority.INFO
     ) = show(context, message, iconRes, priority) { true }
 
-    internal fun showWhenStationary(context: Context, message: String) =
-        show(context, message, 0, InAppAlertPriority.INFO) { DrivingActionSignals.isStationary() }
+    internal fun showWhenStationary(context: Context, message: String, isCurrent: () -> Boolean) =
+        show(context, message, 0, InAppAlertPriority.INFO) {
+            DrivingActionSignals.isStationary() && isCurrent()
+        }
 
     private fun show(context: Context?, message: String, iconRes: Int,
                      priority: InAppAlertPriority, allowed: () -> Boolean) {

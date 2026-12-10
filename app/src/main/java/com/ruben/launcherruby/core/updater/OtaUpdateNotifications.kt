@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.common.AlertUtils
 
@@ -55,7 +56,9 @@ internal object OtaUpdateNotifications {
         }
     }
 
-    fun showStatus(context: Context, state: OtaState) {
+    fun showStatus(context: Context, state: OtaState) = showStatus(context, state) { true }
+
+    fun showStatus(context: Context, state: OtaState, isCurrent: () -> Boolean) {
         val release = state.release ?: return
         val (title, text) = when (state.phase) {
             OtaState.Phase.AVAILABLE -> context.getString(R.string.ota_available_title) to
@@ -72,12 +75,13 @@ internal object OtaUpdateNotifications {
             createChannel(context)
             val manager = NotificationManagerCompat.from(context)
             if (manager.areNotificationsEnabled()) {
-                manager.notify(STATUS_ID, builder(context).setContentTitle(title).setContentText(text)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build())
+                val notification = builder(context).setContentTitle(title).setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build()
+                if (isCurrent()) manager.notify(STATUS_ID, notification)
             }
         } catch (failure: Exception) {
             Log.w("OtaNotifications", "No se pudo publicar el estado", failure)
         }
-        if (com.ruben.launcherruby.core.safety.DrivingActionSignals.isStationary()) AlertUtils.showWhenStationary(context, text)
+        if (DrivingActionSignals.isStationary()) AlertUtils.showWhenStationary(context, text, isCurrent)
     }
 }

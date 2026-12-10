@@ -112,6 +112,7 @@ class BlackBirdApplication : Application() {
         JancarCarServiceClient.start(this)
         JancarMcuEventMonitor.start(this) { awake ->
             if (!awake) {
+                com.ruben.launcherruby.core.updater.OtaUpdater.pauseActiveDownload()
                 CanBusDiagnosticLogger.flushNow()
                 com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.checkpointOnSleep()
             }
