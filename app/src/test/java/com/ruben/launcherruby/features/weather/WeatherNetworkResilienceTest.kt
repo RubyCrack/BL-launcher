@@ -191,7 +191,7 @@ class WeatherNetworkResilienceTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val rebooted = WeatherManager(
                 f.appContext, f.profilePrefs, dispatcher, dispatcher,
-                WeatherApiClient(f.managerFactoryForTest()), WeatherCityResolver { _, _ -> "Test" },
+                WeatherApiClient(f.managerFactoryForTest()), WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
                 { f.wall }, { f.elapsed }, networkAvailable = { true }
             )
             try {
@@ -298,7 +298,8 @@ class WeatherNetworkResilienceTest {
             }
             val dispatcher = StandardTestDispatcher(test.testScheduler)
             manager = WeatherManager(context, profilePrefs, dispatcher, dispatcher,
-                WeatherApiClient(factory), WeatherCityResolver { _, _ -> "Test" }, { wall }, { elapsed }, retryJitterMs = { 0L })
+                WeatherApiClient(factory), WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
+                { wall }, { elapsed }, retryJitterMs = { 0L })
         }
         fun response(request: Request) = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .code(200).message("fixture").body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()

@@ -2,11 +2,17 @@ package com.ruben.launcherruby.features.weather
 
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Coordenadas inmutables y cálculo de distancia independiente de Location mutable. */
 internal object WeatherLocationPolicy {
+    fun roundToCell(value: Double): Double {
+        val rounded = (value * 100.0).roundToLong() / 100.0
+        return if (rounded == 0.0) 0.0 else rounded
+    }
+
     data class Coordinates(val latitude: Double, val longitude: Double) {
         fun isValid(): Boolean = latitude.isFinite() && longitude.isFinite() &&
             latitude in -90.0..90.0 && longitude in -180.0..180.0

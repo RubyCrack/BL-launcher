@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.weather
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
@@ -14,25 +15,28 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class WeatherGeocodingTest {
     private val gps = WeatherLocationPolicy.Coordinates(40.0, -3.0)
+    private val gpsRevision = MutableStateFlow(0L)
 
     @Test fun workingAndroidBackendAvoidsWebAndUnavailableBackendUsesCurrentGps() = runBlocking {
         var webCalls = 0
-        val working = AndroidWeatherGeocoder({ _, _ -> " Madrid " }, { _, _ -> webCalls++; "Web" }, { gps })
-        assertEquals("Madrid", working.resolve(40.0, -3.0))
+        val working = AndroidWeatherGeocoder({ _, _ -> " Madrid " }, { _, _ -> webCalls++; "Web" }, { gps },
+            gpsRevision = gpsRevision)
+        assertEquals("Madrid", working.resolve(40.0, -3.0)?.name)
         assertEquals(0, webCalls)
         val absent = AndroidWeatherGeocoder({ _, _ -> null }, { lat, lon ->
             assertEquals(gps.latitude, lat, 0.0); assertEquals(gps.longitude, lon, 0.0)
             webCalls++; "Madrid"
-        }, { gps })
-        assertEquals("Madrid", absent.resolve(40.0, -3.0))
+        }, { gps }, gpsRevision = gpsRevision)
+        assertEquals("Madrid", absent.resolve(40.0, -3.0)?.name)
         assertEquals(1, webCalls)
     }
 
     @Test fun platformErrorCanFallbackButPreferencesAndUnrelatedGpsCannot() = runBlocking {
         var webCalls = 0
         suspend fun resolve(current: WeatherLocationPolicy.Coordinates?) = AndroidWeatherGeocoder(
-            { _, _ -> throw IOException("no geocoder service") }, { _, _ -> webCalls++; "City" }, { current }
-        ).resolve(40.0, -3.0)
+            { _, _ -> throw IOException("no geocoder service") }, { _, _ -> webCalls++; "City" }, { current },
+            gpsRevision = gpsRevision
+        ).resolve(40.0, -3.0)?.name
         assertNull(resolve(null))
         assertNull(resolve(WeatherLocationPolicy.Coordinates(41.0, 2.0)))
         assertEquals("City", resolve(gps))
@@ -41,8 +45,9 @@ class WeatherGeocodingTest {
 
     @Test fun platformTimeoutStillReachesTheWebFallback() = runBlocking {
         val started = System.nanoTime()
-        val resolver = AndroidWeatherGeocoder({ _, _ -> Thread.sleep(10_000L); "late" }, { _, _ -> "Web" }, { gps })
-        assertEquals("Web", withTimeout(5_000L) { resolver.resolve(40.0, -3.0) })
+        val resolver = AndroidWeatherGeocoder({ _, _ -> Thread.sleep(10_000L); "late" }, { _, _ -> "Web" }, { gps },
+            gpsRevision = gpsRevision)
+        assertEquals("Web", withTimeout(5_000L) { resolver.resolve(40.0, -3.0)?.name })
         assertTrue((System.nanoTime() - started) / 1_000_000L < 4_500L)
     }
 
@@ -50,7 +55,7 @@ class WeatherGeocodingTest {
         val entered = CountDownLatch(1)
         var webCalls = 0
         val resolver = AndroidWeatherGeocoder({ _, _ -> entered.countDown(); Thread.sleep(10_000L); "late" },
-            { _, _ -> webCalls++; "Web" }, { gps })
+            { _, _ -> webCalls++; "Web" }, { gps }, gpsRevision = gpsRevision)
         val job = async(Dispatchers.Default) { resolver.resolve(40.0, -3.0) }
         assertTrue(entered.await(2, TimeUnit.SECONDS))
         job.cancelAndJoin()

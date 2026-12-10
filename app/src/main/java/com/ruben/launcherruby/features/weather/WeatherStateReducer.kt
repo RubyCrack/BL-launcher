@@ -14,7 +14,8 @@ internal object WeatherStateReducer {
         val apiState: WeatherState? = null,
         val canbusTemperatureCelsius: Int? = null,
         val fahrenheit: Boolean = false,
-        val apiGeneration: Long = 0L
+        val apiGeneration: Long = 0L,
+        val locationMismatch: Boolean = false
     )
 
     sealed class Event {
@@ -28,29 +29,44 @@ internal object WeatherStateReducer {
         data class UnitChanged(val fahrenheit: Boolean) : Event()
 
         /** Clears the previous profile's API/cache baseline while preserving physical CAN temp. */
-        data class ProfileChanged(val fahrenheit: Boolean, val cachedState: WeatherState? = null) : Event()
+        data class ProfileChanged(
+            val fahrenheit: Boolean,
+            val cachedState: WeatherState? = null,
+            val locationMismatch: Boolean = false
+        ) : Event()
 
         data object MarkStale : Event()
 
+        data class LocationMismatchChanged(val mismatch: Boolean) : Event()
+
         /** Initial disk state. It fills an empty API baseline without replacing live data. */
-        data class InitialCacheRestored(val state: WeatherState) : Event()
+        data class InitialCacheRestored(val state: WeatherState, val locationMismatch: Boolean = false) : Event()
 
         /** Offline cache is a retained API baseline, independent of the display unit. */
         data class OfflineCacheRestored(val state: WeatherState) : Event()
     }
 
-    fun reduce(previous: State, event: Event): State = when (event) {
-        is Event.ApiUpdate -> reduceApi(previous, event)
-        is Event.CanbusUpdate -> reduceCanbus(previous, event.temperatureCelsius)
-        is Event.CityResolved -> reduceCity(previous, event)
-        is Event.UnitChanged -> reduceUnit(previous, event.fahrenheit)
-        is Event.ProfileChanged -> reduceProfileChanged(previous, event)
-        Event.MarkStale -> if (previous.visibleState.tempCelsius == null) previous else previous.copy(
-            visibleState = previous.visibleState.copy(stale = true, fromCache = true),
-            apiState = previous.apiState?.copy(stale = true, fromCache = true)
-        )
-        is Event.InitialCacheRestored -> reduceInitialCache(previous, event)
-        is Event.OfflineCacheRestored -> reduceOfflineCache(previous, event.state)
+    fun reduce(previous: State, event: Event): State {
+        val next = when (event) {
+            is Event.ApiUpdate -> reduceApi(previous, event)
+            is Event.CanbusUpdate -> reduceCanbus(previous, event.temperatureCelsius)
+            is Event.CityResolved -> reduceCity(previous, event)
+            is Event.UnitChanged -> reduceUnit(previous, event.fahrenheit)
+            is Event.ProfileChanged -> reduceProfileChanged(previous, event)
+            Event.MarkStale -> if (previous.visibleState.tempCelsius == null) previous else previous.copy(
+                visibleState = previous.visibleState.copy(stale = true, fromCache = true),
+                apiState = previous.apiState?.copy(stale = true, fromCache = true)
+            )
+            is Event.LocationMismatchChanged -> previous.copy(locationMismatch = event.mismatch)
+            is Event.InitialCacheRestored -> reduceInitialCache(previous, event)
+            is Event.OfflineCacheRestored -> reduceOfflineCache(previous, event.state)
+        }
+        val api = next.apiState ?: return next
+        val visible = next.visibleState
+        val stale = api.stale || next.locationMismatch
+        val fromCache = api.fromCache || next.locationMismatch
+        return if (visible.stale == stale && visible.fromCache == fromCache) next
+        else next.copy(visibleState = visible.copy(stale = stale, fromCache = fromCache))
     }
 
     private fun reduceApi(previous: State, event: Event.ApiUpdate): State {
@@ -59,7 +75,8 @@ internal object WeatherStateReducer {
         return previous.copy(
             visibleState = projectVisible(api, previous.canbusTemperatureCelsius, previous.fahrenheit),
             apiState = api,
-            apiGeneration = previous.apiGeneration + 1L
+            apiGeneration = previous.apiGeneration + 1L,
+            locationMismatch = false
         )
     }
 
@@ -124,7 +141,8 @@ internal object WeatherStateReducer {
             visibleState = projectVisible(cached, previous.canbusTemperatureCelsius, event.fahrenheit),
             apiState = cached,
             fahrenheit = event.fahrenheit,
-            apiGeneration = previous.apiGeneration + 1L
+            apiGeneration = previous.apiGeneration + 1L,
+            locationMismatch = event.locationMismatch
         )
     }
 
@@ -140,14 +158,15 @@ internal object WeatherStateReducer {
         val cache = WeatherStateFactory.redisplay(event.state, tempCelsius, previous.fahrenheit)
         return previous.copy(
             visibleState = projectVisible(cache, previous.canbusTemperatureCelsius, previous.fahrenheit),
-            apiState = cache
+            apiState = cache,
+            locationMismatch = event.locationMismatch
         )
     }
 
     private fun reduceOfflineCache(previous: State, state: WeatherState): State {
-        if (previous.visibleState.tempCelsius != null) return previous
+        if (previous.apiState != null) return previous
         if (state.tempCelsius == null) return previous
-        return reduceInitialCache(previous, Event.InitialCacheRestored(state))
+        return reduceInitialCache(previous, Event.InitialCacheRestored(state, previous.locationMismatch))
     }
 
     private fun projectVisible(

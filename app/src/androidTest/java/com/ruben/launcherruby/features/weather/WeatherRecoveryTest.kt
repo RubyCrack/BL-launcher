@@ -48,24 +48,45 @@ class WeatherRecoveryTest {
         } finally { f.close() }
     }
 
-    @Test fun oldLocationResponseCannotBecomeFreshAfterGpsMovedDuringThrottle() = runBlocking {
+    @Test fun oldLocationResponseCannotBecomeFreshWhileGpsReplacementIsPending() = runBlocking {
         val f = Fixture()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val oldEntered = CountDownLatch(1)
+        val releaseOld = CountDownLatch(1)
+        val oldResponseReady = CountDownLatch(1)
+        val replacementEntered = CountDownLatch(1)
+        val releaseReplacement = CountDownLatch(1)
         try {
             f.manager.pedir(40.0, -3.0, true)
             f.awaitIdle(1)
-            f.beforeResponse = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+            f.beforeResponse = {
+                oldEntered.countDown()
+                check(releaseOld.await(5, TimeUnit.SECONDS))
+                oldResponseReady.countDown()
+            }
             f.manager.pedir(40.0, -3.0, true)
-            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            assertTrue(oldEntered.await(3, TimeUnit.SECONDS))
+            f.beforeResponse = {
+                replacementEntered.countDown()
+                check(releaseReplacement.await(5, TimeUnit.SECONDS))
+            }
             f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             withTimeout(5_000L) { f.manager.state.first { it.stale } }
-            release.countDown()
-            f.awaitIdle(2)
-            assertEquals(2, f.urls.size)
+            assertTrue(replacementEntered.await(3, TimeUnit.SECONDS))
+            assertEquals(3, f.urls.size)
+            releaseOld.countDown()
+            assertTrue(oldResponseReady.await(3, TimeUnit.SECONDS))
             assertTrue(f.manager.state.value.stale)
             assertEquals(WeatherLocationPolicy.Coordinates(40.0, -3.0), f.cache.load()?.coordinates)
-        } finally { release.countDown(); f.close() }
+
+            releaseReplacement.countDown()
+            f.awaitIdle(3)
+            assertFalse(f.manager.state.value.stale)
+            assertEquals(WeatherLocationPolicy.Coordinates(41.0, 2.0), f.cache.load()?.coordinates)
+        } finally {
+            releaseOld.countDown()
+            releaseReplacement.countDown()
+            f.close()
+        }
     }
 
     @Test fun legacyCacheWithoutAttemptCoordinatesRetainsThrottleUntilDestinationChanges() = runBlocking {
@@ -356,7 +377,7 @@ class WeatherRecoveryTest {
             Dispatchers.IO,
             Dispatchers.Main,
             WeatherApiClient(client),
-            WeatherCityResolver { _, _ -> "Test" },
+            WeatherCityResolver { _, _ -> WeatherCityResolver.City("Test") },
             now::get,
             elapsedNowMs = now::get,
             networkAvailable = { true },

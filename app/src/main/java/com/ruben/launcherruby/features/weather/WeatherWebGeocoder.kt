@@ -13,14 +13,13 @@ import okhttp3.Request
 import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToLong
 
 /** Client-side BigDataCloud lookup; callers supply only a recent device GPS fix. */
 internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT) {
     suspend fun resolve(latitude: Double, longitude: Double): String? {
         require(WeatherLocationPolicy.Coordinates(latitude, longitude).isValid())
-        val coarseLat = roundToCell(latitude)
-        val coarseLon = roundToCell(longitude)
+        val coarseLat = WeatherLocationPolicy.roundToCell(latitude)
+        val coarseLon = WeatherLocationPolicy.roundToCell(longitude)
         val url = ENDPOINT.toHttpUrl().newBuilder()
             .addQueryParameter("latitude", coarseLat.toString())
             .addQueryParameter("longitude", coarseLon.toString())
@@ -61,10 +60,6 @@ internal class WeatherWebGeocoder(private val calls: Call.Factory = HTTP_CLIENT)
         return nextString().trim().takeIf { it.isNotEmpty() }
     }
 
-    private fun roundToCell(value: Double): Double {
-        val rounded = (value * 100.0).roundToLong() / 100.0
-        return if (rounded == 0.0) 0.0 else rounded
-    }
 
     companion object {
         private const val TAG = "WeatherWebGeocoder"

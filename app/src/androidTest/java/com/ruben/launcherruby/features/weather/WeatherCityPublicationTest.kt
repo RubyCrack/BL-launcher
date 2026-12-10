@@ -47,8 +47,10 @@ class WeatherCityPublicationTest {
 
     @Test fun firstPublicationKeepsCachedCityForSameCoordinateCell() = runBlocking {
         var geocoderCalls = 0
-        val resolver = WeatherCityResolver { _, _ -> geocoderCalls++; "Madrid" }
-        assertEquals("Madrid", resolver.resolve(40.4168, -3.7038))
+        val resolver = WeatherCityResolver { _, _ -> geocoderCalls++; WeatherCityResolver.City("Madrid") }
+        val cached = requireNotNull(resolver.resolve(40.4168, -3.7038))
+        assertEquals("Madrid", cached.name)
+        resolver.restore(40.4168, -3.7038, cached.name)
         val main = QueuedMainDispatcher()
         val fixture = Fixture(main, resolver)
         try {
@@ -68,11 +70,13 @@ class WeatherCityPublicationTest {
     @Test fun differentCoordinateCellDoesNotReusePreviousCityOrDelayTemperature() = runBlocking {
         var calls = 0
         val entered = CompletableDeferred<Unit>()
-        val city = CompletableDeferred<String?>()
+        val city = CompletableDeferred<WeatherCityResolver.City?>()
         val resolver = WeatherCityResolver { _, _ ->
-            if (++calls == 1) "Madrid" else { entered.complete(Unit); city.await() }
+            calls++
+            entered.complete(Unit)
+            city.await()
         }
-        resolver.resolve(40.4168, -3.7038)
+        resolver.restore(40.4168, -3.7038, "Madrid")
         val fixture = Fixture(cityResolverOverride = resolver)
         try {
             fixture.manager.pedir(41.3874, 2.1686, true)
@@ -81,10 +85,10 @@ class WeatherCityPublicationTest {
             assertEquals("20°C", reading.textoCorto)
             assertEquals("--", reading.cityName)
             assertEquals("--", fixture.cache.load()?.cityName)
-            city.complete("Barcelona")
+            city.complete(WeatherCityResolver.City("Barcelona"))
             val enriched = withTimeout(5_000L) { fixture.manager.state.first { it.cityName == "Barcelona" } }
             assertEquals(reading.copy(cityName = "Barcelona"), enriched)
-            assertEquals(2, calls)
+            assertEquals(1, calls)
         } finally { fixture.close() }
     }
 
@@ -104,7 +108,7 @@ class WeatherCityPublicationTest {
             main.runLast() // Publish new units before the queued CAN update.
             assertEquals("77°F", fixture.manager.state.value.textoCorto)
 
-            fixture.city.complete("Madrid")
+            fixture.city.complete(WeatherCityResolver.City("Madrid"))
             main.awaitCount(2)
             main.runLast() // Enrich city before the old CAN publication.
             val latest = fixture.manager.state.value
@@ -171,7 +175,7 @@ class WeatherCityPublicationTest {
             val beforeCity = withTimeout(5_000L) {
                 fixture.manager.state.first { it.fuenteCanbus && it.textoCorto == "77°F" }
             }
-            fixture.city.complete("Madrid")
+            fixture.city.complete(WeatherCityResolver.City("Madrid"))
             val enriched = withTimeout(5_000L) { fixture.manager.state.first { it.cityName == "Madrid" } }
             assertEquals(beforeCity.copy(cityName = "Madrid"), enriched)
             withTimeout(5_000L) {
@@ -194,7 +198,7 @@ class WeatherCityPublicationTest {
             val initial = fixture.manager.state.value
             fixture.manager.liberar()
             withTimeout(5_000L) { fixture.geocoderExited.await() }
-            fixture.city.complete("Late city")
+            fixture.city.complete(WeatherCityResolver.City("Late city"))
             assertEquals(initial, fixture.manager.state.value)
             assertEquals("--", fixture.cache.load()?.cityName)
             assertEquals(initial.updatedAtMs, fixture.cache.lastFetchMs())
@@ -226,7 +230,7 @@ class WeatherCityPublicationTest {
         val cache = WeatherCacheStore(context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE))
         val geocoderEntered = CompletableDeferred<Unit>()
         val geocoderExited = CompletableDeferred<Unit>()
-        val city = CompletableDeferred<String?>()
+        val city = CompletableDeferred<WeatherCityResolver.City?>()
         private val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(200).message("controlled weather")
