@@ -79,6 +79,7 @@
     <string name="settings_obd_fail_unknown">sin respuesta</string>
     <string name="settings_obd_disconnected">Sesión desconectada.</string>
     <string name="performance_obd_no_data">OBD SIN DATOS</string>
+    <string name="performance_obd_reading_fap">OBD · LEYENDO FAP</string>
     <string name="performance_obd_ok">OBD OK</string>
     <string name="performance_adapter_voltage">ADAPTADOR</string>
     <string name="performance_throttle">MARIPOSA</string>
@@ -96,6 +97,7 @@
     <string name="settings_obd_c4_fap_unavailable">Sin lectura del FAP. Comprueba la conexión y la compatibilidad de la centralita.</string>
     <string name="performance_fap_regeneration_time">REGEN FAP · LECT.\n%1$s</string>
     <string name="performance_fap_regeneration_sample">REGEN FAP · ÚLT. LECTURA</string>
+    <string name="settings_obd_c4_fap_last_valid">Última lectura válida · %1$s</string>
     <string name="settings_obd_c4_fap_active">Activa</string>
     <string name="settings_obd_c4_fap_inactive">Inactiva</string>
     <string name="settings_obd_c4_fap_reading">Regeneración: %1$s\nDesde la última regeneración: %2$d km\nMedia de las últimas 10: %3$d km\nHollín: %4$.3f g/L\nPresión diferencial: %5$d mbar\nNivel de cenizas: %6$d %%\nDistancia estimada hasta la sustitución: %7$d km</string>
@@ -659,6 +661,7 @@
     <string name="classic_fap_title_time">Últ. reg. · %1$s</string>
     <string name="classic_fap_no_reading">Sin lectura</string>
     <string name="classic_obd_live">OBD · En directo</string>
+    <string name="classic_obd_reading_fap">OBD · Leyendo FAP…</string>
     <string name="classic_obd_connecting">OBD · Conectando…</string>
     <string name="classic_obd_unavailable">OBD · Sin conexión</string>
     <string name="classic_reading_unavailable">—</string>
@@ -678,4 +681,7 @@
     <string name="classic_quick_turbo_bar">%1$.1f bar</string>
     <string name="classic_quick_load_pct">%1$d%%</string>
     <string name="music_select_app">Seleccionar música</string>
+    <string name="settings_update_save_apk">Guardar copia de la APK</string>
+    <string name="settings_update_save_apk_done">APK guardada. Puedes abrirla desde la carpeta que elegiste.</string>
+    <string name="settings_update_save_apk_failed">No se pudo guardar la APK. Comprueba el destino y vuelve a intentarlo.</string>
 </resources>

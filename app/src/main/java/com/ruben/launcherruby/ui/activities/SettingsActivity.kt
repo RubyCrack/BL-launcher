@@ -3,7 +3,6 @@ package com.ruben.launcherruby.ui.activities
 import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
-import com.ruben.launcherruby.core.prefs.putCoordinate
 import com.ruben.launcherruby.ui.settings.SettingsFunctionsSectionController
 import com.ruben.launcherruby.ui.settings.SettingsGeneralController
 import android.Manifest
@@ -136,6 +135,36 @@ class SettingsActivity : AppCompatActivity() {
     }
     private val settingsWifiController by settingsWifiControllerDelegate
     private val obdPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    private var pendingOtaExport: String? = null
+    private val otaDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+    ) { uri ->
+        val sha256 = pendingOtaExport
+        pendingOtaExport = null
+        if (uri != null && sha256 != null) lifecycleScope.launch {
+            val message = try {
+                com.ruben.launcherruby.core.updater.OtaUpdater.exportVerifiedApk(applicationContext, sha256, uri)
+                getString(R.string.settings_update_save_apk_done)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                getString(R.string.settings_update_save_apk_failed)
+            }
+            AlertUtils.show(this@SettingsActivity, message)
+        }
+    }
+
+    private fun chooseOtaExportDestination(sha256: String, name: String) {
+        if (pendingOtaExport != null) return
+        pendingOtaExport = sha256
+        try {
+            otaDocumentLauncher.launch(name)
+        } catch (_: android.content.ActivityNotFoundException) {
+            pendingOtaExport = null
+            AlertUtils.show(this, getString(R.string.settings_update_save_apk_failed))
+        }
+    }
+
     private val obdDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         settingsObdExportController.onDocumentCreated(uri)
     }
@@ -224,7 +253,8 @@ class SettingsActivity : AppCompatActivity() {
             ::finishAffinity,
             obtenerVersion(),
             drivingActionGuard,
-            settingsUiStyler
+            settingsUiStyler,
+            chooseOtaExportDestination = ::chooseOtaExportDestination
         )
     }
     private val settingsGeneralController by settingsGeneralControllerDelegate
@@ -378,6 +408,7 @@ class SettingsActivity : AppCompatActivity() {
         outState.putString("tab",     ultimoTab)
         outState.putString("nested_tab", currentNestedTab())
         outState.putString("permission_action", permissionCoordinator.pendingAction()?.name)
+        outState.putString("ota_export", pendingOtaExport)
         outState.putString("obd_export", settingsObdExportController.pendingTrace())
         outState.putBoolean("obd_export_picker_pending", settingsObdExportController.pickerPending())
         outState.putBoolean("has_spotify_vm", hadSpotifyViewModel || settingsSpotifyControllerDelegate.isInitialized())
@@ -385,6 +416,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingOtaExport = savedInstanceState?.getString("ota_export")
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Settings")
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)

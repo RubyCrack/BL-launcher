@@ -3,6 +3,7 @@ package com.ruben.launcherruby
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.InAppAlertManager
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import android.app.Application
 import android.content.Context
@@ -85,6 +86,9 @@ class BlackBirdApplication : Application() {
         super.onCreate()
         PerfProbe.startupMilestone(StartupMilestone.PROCESS_STARTED)
         PerfProbe.mark("App.onCreate.start")
+        if (!ProfilePrefsManager(this).resumePendingReset()) {
+            android.util.Log.w("BlackBirdApplication", "No se pudo completar el restablecimiento pendiente")
+        }
         InAppAlertManager.install(this)
         // Lo PRIMERO: fijar la zona horaria del proceso antes de cualquier formateo de fecha o log,
         // que ya usan LocalDateTime.now()/Date() (zona por defecto del proceso).
@@ -130,6 +134,7 @@ class BlackBirdApplication : Application() {
                 deferredClients.pause()
             }
         }
+        com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry.live(this)
         PerfProbe.mark("App.criticalClients.ready")
 
         // Catálogo y fuentes multimedia no cambian el primer frame del launcher. Se inician

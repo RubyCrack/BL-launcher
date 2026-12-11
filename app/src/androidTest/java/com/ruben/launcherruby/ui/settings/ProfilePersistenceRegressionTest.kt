@@ -240,7 +240,7 @@ class ProfilePersistenceRegressionTest {
             controller.reset()
         }
         assertTrue(success.await(2, TimeUnit.SECONDS))
-        assertEquals(3, commits.get())
+        assertEquals(5, commits.get())
         f.assertResetFilesEmpty()
     }
 
@@ -250,7 +250,7 @@ class ProfilePersistenceRegressionTest {
             val commits = AtomicInteger()
             val failures = CountDownLatch(1)
             val success = CountDownLatch(1)
-            f.commit = { _, editor -> editor.commit(); commits.incrementAndGet() != failureAt }
+            f.commit = { _, editor -> editor.commit() && commits.incrementAndGet() != failureAt + 1 }
             lateinit var controller: SettingsResetController
             f.main {
                 controller = SettingsResetController(f.activity, f.profiles,
@@ -259,13 +259,45 @@ class ProfilePersistenceRegressionTest {
             }
             assertTrue(failures.await(2, TimeUnit.SECONDS))
             assertEquals(1L, success.count)
-            assertEquals(failureAt, commits.get())
+            assertEquals(failureAt + 1, commits.get())
             if (failureAt < 3) assertEquals("keep", f.prefs.getString("global", null))
             f.commit = { _, editor -> editor.commit() }
             f.main { controller.reset() }
             assertTrue(success.await(2, TimeUnit.SECONDS))
             f.assertResetFilesEmpty()
         }
+    }
+
+    @Test fun startupDoesNotClearSettingsAfterResetMarkerCreationFails() = Fixture().use { f ->
+        f.seedResetFiles()
+        val commits = AtomicInteger()
+        // A failed commit can still publish its edit to the in-memory preferences.
+        f.commit = { _, editor -> editor.commit() && commits.incrementAndGet() != 1 }
+        assertFalse(f.profiles.clearAllSettings())
+        f.commit = { _, editor -> editor.commit() }
+        assertTrue(f.prefs.edit().putString("new", "saved").commit())
+
+        assertTrue(ProfilePrefsManager(f.context).resumePendingReset())
+        assertEquals(mapOf("global" to "keep", "new" to "saved"), f.prefs.all)
+        val ruben = f.context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
+        assertEquals("keep", ruben.getString("profile", null))
+    }
+
+    @Test fun startupPreservesNewSettingsAfterResetMarkerRemovalFails() = Fixture().use { f ->
+        f.seedResetFiles()
+        val commits = AtomicInteger()
+        f.commit = { _, editor -> commits.incrementAndGet() != 5 && editor.commit() }
+        assertFalse(f.profiles.clearAllSettings())
+        assertEquals(5, commits.get())
+        assertNull(f.prefs.getString("global", null))
+        f.commit = { _, editor -> editor.commit() }
+        val ruben = f.context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
+        assertTrue(f.prefs.edit().putString("global", "new").commit())
+        assertTrue(ruben.edit().putString("profile", "new").commit())
+
+        assertTrue(ProfilePrefsManager(f.context).resumePendingReset())
+        assertEquals(mapOf("global" to "new"), f.prefs.all)
+        assertEquals(mapOf("profile" to "new"), ruben.all)
     }
 
     @Test fun pausedResetDeliversItsResultOnlyAfterResuming() = Fixture().use { f ->
@@ -351,7 +383,7 @@ class ProfilePersistenceRegressionTest {
         f.prefs.edit().putString(Prefs.Key.FOTO_PAPA, photo.path).commit()
         f.commit = { name, editor ->
             editor.commit().also {
-                if (name == Prefs.FILE) {
+                if (name == Prefs.FILE && f.prefs.getString(Prefs.Key.FOTO_PAPA, null) == null) {
                     f.commit = { _, next -> next.commit() }
                     f.prefs.edit().putString(Prefs.Key.FOTO_PAPA, photo.path).commit()
                 }
@@ -402,6 +434,9 @@ class ProfilePersistenceRegressionTest {
                                 val editor = actual.edit()
                                 return object : SharedPreferences.Editor by editor {
                                     override fun clear(): SharedPreferences.Editor { editor.clear(); return this }
+                                    override fun remove(key: String?): SharedPreferences.Editor {
+                                        editor.remove(key); return this
+                                    }
                                     override fun putString(key: String?, value: String?): SharedPreferences.Editor {
                                         editor.putString(key, value); return this
                                     }

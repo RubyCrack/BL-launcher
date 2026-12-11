@@ -52,7 +52,8 @@ class SettingsGeneralController(
     private val versionName: String,
     private val drivingActionGuard: DrivingActionGuard,
     private val settingsUiStyler: SettingsUiStyler,
-    private val radioDispatcher: CoroutineDispatcher = DispatcherProvider.storage
+    private val radioDispatcher: CoroutineDispatcher = DispatcherProvider.storage,
+    private val chooseOtaExportDestination: ((sha256: String, name: String) -> Unit)? = null
 ) {
     private var activeDialog: AlertDialog? = null
     private val legalNoticeController = LegalNoticeController(activity)
@@ -338,6 +339,13 @@ class SettingsGeneralController(
                 OtaUpdater.check(activity.applicationContext)
             }
         }
+        binding.btnSaveUpdateApk.setOnClickListener {
+            val state = OtaUpdater.state.value
+            val release = state.release ?: return@setOnClickListener
+            if (state.phase == OtaState.Phase.READY) {
+                chooseOtaExportDestination?.invoke(release.sha256, "BL-Launcher-${release.versionName}.apk")
+            }
+        }
         binding.btnUpdateAction.setOnClickListener {
             when (OtaUpdater.state.value.phase) {
                 OtaState.Phase.AVAILABLE, OtaState.Phase.PAUSED, OtaState.Phase.ERROR -> {
@@ -394,6 +402,8 @@ class SettingsGeneralController(
             }
             binding.btnUpdateAction.visibility = if (action == null) View.GONE else View.VISIBLE
             binding.btnUpdateAction.text = action
+            binding.btnSaveUpdateApk.visibility =
+                if (state.phase == OtaState.Phase.READY && chooseOtaExportDestination != null) View.VISIBLE else View.GONE
             previous = state
         }
     }

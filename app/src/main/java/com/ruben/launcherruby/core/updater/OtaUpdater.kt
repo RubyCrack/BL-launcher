@@ -553,6 +553,28 @@ internal object OtaUpdater {
         }
     }
 
+    suspend fun exportVerifiedApk(context: Context, sha256: String, destination: Uri) =
+        withContext(DispatcherProvider.storage) {
+            val file = verifiedApk(context)
+            check(file?.name == "$sha256.apk") { "La actualización seleccionada ya no está disponible" }
+            cacheMutex.withLock {
+                check(isCurrentVerifiedApk(file)) { "La actualización seleccionada ya no está disponible" }
+                file.inputStream().buffered().use { input ->
+                    val resolver = context.contentResolver
+                    val output = checkNotNull(resolver.openOutputStream(destination, "wt"))
+                    output.buffered().use {
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            it.write(buffer, 0, count)
+                        }
+                    }
+                }
+            }
+        }
+
     fun isCurrentVerifiedApk(file: File): Boolean = synchronized(channelLock) {
         val current = state.value
         val release = current.release ?: return false
