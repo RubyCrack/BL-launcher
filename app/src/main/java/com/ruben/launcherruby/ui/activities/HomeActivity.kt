@@ -58,6 +58,7 @@ import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
@@ -532,7 +533,9 @@ class HomeActivity : AppCompatActivity() {
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.status.collectLatest { onRecordingStatusChanged(it) } }
                 dashboardCoordinator.perfDashboard?.let { performance ->
-                    launch { com.ruben.launcherruby.hardware.obd.C4FapProbe.latestReading.collectLatest { performance.onC4FapReading(it) } }
+                    launch {
+                        ObdDashboardTelemetry.live(applicationContext).fap.readings.collect(performance::onC4FapReading)
+                    }
                 }
             }
         }
@@ -541,7 +544,9 @@ class HomeActivity : AppCompatActivity() {
             homeScope.launch(DispatcherProvider.mainImmediate) {
                 performance.obdActiveState.collectLatest { active ->
                     if (active) {
-                        ObdDashboardTelemetry.live(applicationContext).states.collect { performance.onObdReading(it.reading) }
+                        ObdDashboardTelemetry.live(applicationContext).states.collect {
+                            performance.onObdReading(it.reading, it.stage == ObdLiveStage.READING_FAP)
+                        }
                     } else {
                         performance.onObdReading(null)
                     }

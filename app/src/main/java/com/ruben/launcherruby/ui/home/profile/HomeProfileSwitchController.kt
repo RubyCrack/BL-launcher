@@ -33,10 +33,12 @@ internal class HomeProfileSwitchController(
     private var switchInProgress = false
     private var avatarJob: Job? = null
     private var currentButtonRef: WeakReference<ImageView>? = null
+    private var fallbackScaleType = ImageView.ScaleType.CENTER_INSIDE
     private var defaultImageTintList: ColorStateList? = null
     private val drivingActionGuard = DrivingActionGuard(activity)
 
-    fun bind(button: ImageView, tapTarget: View = button) {
+    fun bind(button: ImageView, tapTarget: View = button, fillFallbackBounds: Boolean = false) {
+        fallbackScaleType = if (fillFallbackBounds) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_INSIDE
         renderAvatar(button)
         tapTarget.setOnClickListener {
             toggleProfile()
@@ -95,7 +97,7 @@ internal class HomeProfileSwitchController(
         ensureDefaultTintSaved(button)
         val pad = (button.resources.displayMetrics.density * 14).toInt()
         button.setPadding(pad, pad, pad, pad)
-        button.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        button.scaleType = fallbackScaleType
         button.imageTintList = defaultImageTintList
         button.setImageResource(R.drawable.ic_sidebar_user)
     }

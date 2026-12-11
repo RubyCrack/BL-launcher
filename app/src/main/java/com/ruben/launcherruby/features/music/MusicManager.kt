@@ -979,6 +979,7 @@ class MusicManager(
             val livePower = JancarMcuEventMonitor.state.value
             return preflight.generation == lifecycleGeneration.get() &&
                 preflight.sessionRevision == connection.seekRevision &&
+                preflight.ctrl === connection.activeController &&
                 preflight.contextRevision == playbackContextRevision &&
                 profilePrefs.activeProfile == preflight.profile &&
                 JancarMediaSourceClient.source.value == preflight.source &&
@@ -987,14 +988,17 @@ class MusicManager(
 
         // Publication is sampled; query the live track before sending to the captured controller.
         val live = connection.read { preflight.ctrl.metadata to preflight.ctrl.playbackState } ?: return false
-        val seekTarget = onMainThread {
+        val command = onMainThread {
             if (!isCurrent()) return@onMainThread null
             publicarEstado(preflight.generation, connection.snapshot.copy(metadata = live.first, playback = live.second))
-            if (expectedState.playbackIdentity() != _state.value.playbackIdentity()) return@onMainThread null
-            _state.value.duracion to (perfilActual()?.ignorarDuracion == true)
+            if (!isCurrent() || expectedState.playbackIdentity() != _state.value.playbackIdentity()) {
+                return@onMainThread null
+            }
+            // Capture the validated session's controls in the same Main turn as the check.
+            transportController.prepareSeek(positionMs, _state.value.duracion, perfilActual()?.ignorarDuracion == true)
         } ?: return false
         val job = currentCoroutineContext().job
-        return transportController.seekTo(positionMs, seekTarget.first, seekTarget.second) { send ->
+        return transportController.dispatchSeek(command) { send ->
             connection.read { job.isActive && isCurrent() && send() } == true
         }
     }

@@ -110,9 +110,12 @@ class MusicManagerNextTrackContractTest {
         every { primaryController.playbackState } returns playback
         val backend = mockk<MusicTransportController.Backend>(relaxed = true)
         every { backend.supportsSeek } returns true
-        every { backend.seekCommand(15_000L) } returns {
-            check(Looper.myLooper() != Looper.getMainLooper())
-            true
+        every { backend.seekCommand(15_000L) } answers {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            return@answers {
+                check(Looper.myLooper() != Looper.getMainLooper())
+                true
+            }
         }
         setField(manager, "transportController", MusicTransportController(backend, 600L) { 0L })
         val expected = manager.state.value

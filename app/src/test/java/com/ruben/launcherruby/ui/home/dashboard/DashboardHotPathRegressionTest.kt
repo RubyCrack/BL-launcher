@@ -9,7 +9,10 @@ import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
-import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.hardware.obd.C4FapResult
+import com.ruben.launcherruby.hardware.obd.ObdConnectionKind
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
@@ -67,6 +70,9 @@ class DashboardHotPathRegressionTest {
         try {
             controller.onObdReading(com.ruben.launcherruby.hardware.obd.ObdDashboardReading(adapterVoltage = 12.7f))
             assertEquals("OBD SIN DATOS", binding.txtObdStatusCruise.text.toString())
+            controller.onObdReading(null, readingFap = true)
+            assertEquals(host.get().getString(com.ruben.launcherruby.R.string.performance_obd_reading_fap),
+                binding.txtObdStatusCruise.text.toString())
             controller.onObdReading(com.ruben.launcherruby.hardware.obd.ObdDashboardReading(rpm = 0))
             assertEquals("OBD OK", binding.txtObdStatusCruise.text.toString())
         } finally {
@@ -103,23 +109,30 @@ class DashboardHotPathRegressionTest {
     }
 
     @Test
-    fun fapSampleIsUnavailableAfterNewAttemptOrPowerCycle() {
+    fun fapSampleSurvivesFailedAttemptAndExpiresOnPowerCycle() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
+        val fap = ObdDashboardTelemetry.live(app).fap
+        val address = "00:11:22:33:44:55"
+        prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).apply()
+        ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, address)
         @Suppress("UNCHECKED_CAST")
         val power = field(JancarMcuEventMonitor, "_state") as MutableStateFlow<McuState>
         val original = power.value
-        val awake = original.copy(powerAwake = true)
+        val awake = original.copy(powerAwake = true, reverseActive = false)
         val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12000)
         try {
             power.value = awake
-            C4FapProbe.publish(reading, awake.powerRevision)
-            assertEquals(reading, C4FapProbe.currentReading()?.copy(readAtMillis = 0L))
-            C4FapProbe.clearReading()
-            assertNull(C4FapProbe.currentReading())
-            C4FapProbe.publish(reading, awake.powerRevision)
+            assertTrue(fap.publish("BLE|$address", awake.powerRevision, C4FapResult.Success(reading)))
+            assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
+            assertTrue(fap.publish("BLE|$address", awake.powerRevision, C4FapResult.Unavailable))
+            assertEquals(C4FapResult.Unavailable, fap.current()?.result)
+            assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
             power.value = awake.copy(powerRevision = awake.powerRevision + 1)
-            assertNull(C4FapProbe.currentReading())
+            assertNull(fap.current())
         } finally {
-            C4FapProbe.clearReading()
+            ObdDashboardTelemetry.forget(prefs)
+            prefs.edit().remove(Prefs.Key.OBD_ENABLED).apply()
             power.value = original
         }
     }

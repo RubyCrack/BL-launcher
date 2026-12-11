@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
-import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
@@ -314,8 +314,10 @@ class HomeClassicDashboardController(
     }
 
     internal fun onObdState(state: ObdLiveState) {
-        if (obdState == state) return
-        obdState = state
+        // PID timestamps and raw diagnostics are displayed in Connections, not on this dashboard.
+        val displayState = ObdLiveState(state.stage, state.reading)
+        if (obdState == displayState) return
+        obdState = displayState
         if (minimal) {
             renderObdStatus()
             renderQuickStatus()
@@ -345,6 +347,7 @@ class HomeClassicDashboardController(
     private fun renderObdStatus() {
         val label = when {
             obdState.stage == ObdLiveStage.LIVE && obdState.reading?.hasEcuData == true -> R.string.classic_obd_live
+            obdState.stage == ObdLiveStage.READING_FAP -> R.string.classic_obd_reading_fap
             obdState.stage == ObdLiveStage.CONNECTING ||
                 obdState.stage == ObdLiveStage.INITIALIZING ||
                 obdState.stage == ObdLiveStage.CHECKING_ECU -> R.string.classic_obd_connecting
@@ -485,9 +488,10 @@ class HomeClassicDashboardController(
 
     private fun startFapUpdates() {
         if (!(minimal && resumed && showObd)) return
-        renderFap(C4FapProbe.currentReading())
+        val fap = ObdDashboardTelemetry.live(root.context).fap
+        renderFap(fap.current()?.lastReading)
         if (fapJob == null) fapJob = lifecycleScope.launch {
-            C4FapProbe.latestReading.collect { reading -> if (minimal && resumed && showObd) renderFap(reading) }
+            fap.readings.collect { reading -> if (minimal && resumed && showObd) renderFap(reading) }
         }
     }
 

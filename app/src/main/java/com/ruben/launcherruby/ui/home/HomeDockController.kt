@@ -93,7 +93,10 @@ internal class HomeDockController(activity: HomeActivity) {
         }
         activity.views.btnSettings.setBounceClickListener { activity.startActivity(Intent(activity, SettingsActivity::class.java)) }
         activity.views.btnProfile?.let { profileBtn ->
-            activity.profileSwitchController.bind(profileBtn, activity.views.btnProfileTouchTarget ?: profileBtn)
+            val touchTarget = activity.views.btnProfileTouchTarget
+            activity.profileSwitchController.bind(
+                profileBtn, touchTarget ?: profileBtn, fillFallbackBounds = touchTarget === profileBtn
+            )
         }
         activity.mediaCoordinator.bindControls()
         configurarCanBusLogToggle()

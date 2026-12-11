@@ -5,7 +5,7 @@ import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import androidx.appcompat.app.AlertDialog
-import com.ruben.launcherruby.hardware.obd.C4FapProbe
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
@@ -59,6 +59,7 @@ class HomePerformanceDashboardController(
     private var tripResetDialog: AlertDialog? = null
     private var vehicleTelemetry: TelemetryUiState? = null
     private var obdReading: ObdDashboardReading? = null
+    private var readingFap = false
     private var lastTelemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN
     private var lightMinimalSurface = false
     private var lastThermal: Triple<String, Boolean, Boolean>? = null
@@ -123,9 +124,10 @@ class HomePerformanceDashboardController(
         renderCurrentTelemetry(state)
     }
 
-    internal fun onObdReading(reading: ObdDashboardReading?) {
-        if (obdReading == reading) return
+    internal fun onObdReading(reading: ObdDashboardReading?, readingFap: Boolean = false) {
+        if (obdReading == reading && this.readingFap == readingFap) return
         obdReading = reading
+        this.readingFap = readingFap
         renderTelemetryStatus()
         renderCurrentTelemetry(vehicleTelemetry ?: TelemetryUiState())
     }
@@ -212,7 +214,7 @@ class HomePerformanceDashboardController(
         bindGauges()
         renderTripUnitLabels()
         renderTrip()
-        renderFapReading(C4FapProbe.currentReading())
+        renderFapReading(ObdDashboardTelemetry.live(root.context).fap.current()?.lastReading)
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {
@@ -429,12 +431,17 @@ class HomePerformanceDashboardController(
             }
             label to textColor
         }
-        if (texto == cacheTelemetry) return
-        binding.txtTelemetryStatusPerf.text = texto
-        binding.txtTelemetryStatusPerf.setTextColor(color)
-        val obdLabel = if (obdReading?.hasEcuData == true) R.string.performance_obd_ok else R.string.performance_obd_no_data
+        if (texto != cacheTelemetry) {
+            binding.txtTelemetryStatusPerf.text = texto
+            binding.txtTelemetryStatusPerf.setTextColor(color)
+            cacheTelemetry = texto
+        }
+        val obdLabel = when {
+            readingFap -> R.string.performance_obd_reading_fap
+            obdReading?.hasEcuData == true -> R.string.performance_obd_ok
+            else -> R.string.performance_obd_no_data
+        }
         binding.txtObdStatusCruise.setTextIfChanged(root.context.getString(obdLabel))
-        cacheTelemetry = texto
     }
 
     internal companion object {
