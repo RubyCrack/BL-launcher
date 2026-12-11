@@ -22,10 +22,24 @@ internal class MapSurfaceController(
     private val onGesture: () -> Unit,
     private val onCarIconLoaded: (BitmapDescriptor) -> Unit,
     private val onMapLoaded: () -> Unit,
-    onStartupPhase: (StartupMapPhase, String?) -> Unit
+    onStartupPhase: (StartupMapPhase, String?) -> Unit,
+    private val assetLoader: MapAssetLoader = MapAssetLoader()
 ) : OnMapReadyCallback {
     companion object {
         private const val TAG = "MapSurfaceController"
+
+        internal fun carIconForStyle(styleResId: Int?): Int = when (styleResId) {
+            R.raw.map_style_light -> R.drawable.ic_c4_white_solid
+            R.raw.map_style_racing -> R.drawable.ic_c4_white_panoramic
+            R.raw.map_style_arctic_drive -> R.drawable.ic_c4_arctic_drive
+            R.raw.map_style_sky_glass -> R.drawable.ic_c4_sky_glass
+            R.raw.map_style_midnight_drive -> R.drawable.ic_c4_midnight_drive
+            R.raw.map_style_cyber_purple -> R.drawable.ic_c4_cyber_purple
+            R.raw.map_style_emerald_night -> R.drawable.ic_c4_emerald_night
+            R.raw.map_style_rose_dusk -> R.drawable.ic_c4_rose_dusk
+            R.raw.map_style_sport_red -> R.drawable.ic_c4_sport_red
+            else -> R.drawable.ic_c4
+        }
 
         internal fun resolveDynamicTheme(uiTheme: String): Int = when (uiTheme) {
             "Sky Glass" -> R.raw.map_style_sky_glass
@@ -59,12 +73,13 @@ internal class MapSurfaceController(
 
     private val context = context.applicationContext
     private val prefsManager = ProfilePrefsManager(this.context)
-    private val assetLoader = MapAssetLoader()
     private val startupPhaseEmitter = MapStartupPhaseEmitter(onStartupPhase)
 
     private var mapView: MapView? = mapView
     private var attachedMap: GoogleMap? = null
     private var appliedStyleResId: Int? = null
+    private var styleApplicationFailed = false
+    private var publishedCarIconResId: Int? = null
     private var createFailed = false
     private var released = false
     private var started = false
@@ -174,10 +189,10 @@ internal class MapSurfaceController(
             }
 
             attachedMap = map
-            applyMapStyle()
             mapPublished = true
             onMapAttached(map)
-            loadCarIcon(map)
+            applyMapStyle()
+            if (appliedStyleResId == null) loadCarIcon(map, null)
             // Publish SDK configuration before registering the render callback: some SDK
             // implementations can deliver the callback as soon as it is registered.
             MapDiagnostics.markMapReady()
@@ -194,6 +209,8 @@ internal class MapSurfaceController(
             if (ownsAttachment) {
                 attachedMap = null
                 appliedStyleResId = null
+                styleApplicationFailed = false
+                publishedCarIconResId = null
             }
             BestEffortCleanupRunner.run(
                 { clearMapListeners(map) },
@@ -209,6 +226,8 @@ internal class MapSurfaceController(
         val map = attachedMap ?: return
         attachedMap = null
         appliedStyleResId = null
+        styleApplicationFailed = false
+        publishedCarIconResId = null
         BestEffortCleanupRunner.run(
             { clearMapListeners(map) },
             { onMapDetached(map) }
@@ -251,7 +270,7 @@ internal class MapSurfaceController(
     private fun applyMapStyle() {
         val map = attachedMap ?: return
         val resId = resolveStyleResId()
-        if (appliedStyleResId == resId) return
+        if (appliedStyleResId == resId && !styleApplicationFailed) return
         assetLoader.loadStyle(resId, context) { options ->
             if (!released && attachedMap === map && resolveStyleResId() == resId) {
                 applyStyleOptions(map, options, resId)
@@ -259,9 +278,14 @@ internal class MapSurfaceController(
         }
     }
 
-    private fun loadCarIcon(map: GoogleMap) {
-        assetLoader.loadCarIcon(context) { _, descriptor ->
-            if (!released && attachedMap === map) onCarIconLoaded(descriptor)
+    private fun loadCarIcon(map: GoogleMap, styleResId: Int?) {
+        val iconResId = carIconForStyle(styleResId)
+        assetLoader.loadCarIcon(context, iconResId) { _, descriptor ->
+            if (!released && attachedMap === map && carIconForStyle(appliedStyleResId) == iconResId &&
+                publishedCarIconResId != iconResId) {
+                onCarIconLoaded(descriptor)
+                publishedCarIconResId = iconResId
+            }
         }
     }
 
@@ -272,9 +296,13 @@ internal class MapSurfaceController(
     )
 
     private fun applyStyleOptions(map: GoogleMap, options: MapStyleOptions, resId: Int) {
-        appliedStyleResId = null
+        styleApplicationFailed = true
         try {
-            if (map.setMapStyle(options)) appliedStyleResId = resId
+            if (map.setMapStyle(options)) {
+                appliedStyleResId = resId
+                styleApplicationFailed = false
+                loadCarIcon(map, resId)
+            }
         } catch (error: Exception) {
             MapDiagnostics.markError(
                 "Map apply style: ${error.message ?: error.javaClass.simpleName}"

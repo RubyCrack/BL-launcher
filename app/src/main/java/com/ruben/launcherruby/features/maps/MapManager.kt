@@ -251,16 +251,7 @@ class MapManager(
     fun expireLocation() = cameraController.expireLocation()
 
     private fun fallbackPosition(): LatLng {
-        val lat = prefsManager.getCoordinate(
-            Prefs.Key.LAT_DEFAULT,
-            Prefs.Key.LAT_DEFAULT_STR,
-            Prefs.Default.LAT_DEFAULT
-        )
-        val lng = prefsManager.getCoordinate(
-            Prefs.Key.LON_DEFAULT,
-            Prefs.Key.LON_DEFAULT_STR,
-            Prefs.Default.LON_DEFAULT
-        )
+        val (lat, lng) = prefsManager.getCoordinates()
         return LatLng(lat, lng)
     }
 

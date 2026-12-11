@@ -3,6 +3,10 @@ package com.ruben.launcherruby.features.maps
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import kotlin.math.roundToInt
 import android.os.Handler
 import android.os.Process
 import android.os.Looper
@@ -19,7 +23,6 @@ internal class MapAssetLoader(
 ) {
     companion object {
         private const val TAG = "MapAssetLoader"
-        private const val COCHE_ANCHO_PX = 48
         private const val COCHE_ALTO_PX = 80
     }
 
@@ -28,9 +31,9 @@ internal class MapAssetLoader(
 
     // Caché en memoria protegida por el hilo principal
     private var cachedOptions: MapStyleOptions? = null
-    private var cachedBitmap: Bitmap? = null
-    private var cachedIcon: BitmapDescriptor? = null
-    private val pendingCarIconLoads = mutableListOf<(Bitmap, BitmapDescriptor) -> Unit>()
+    private data class CarIcon(val bitmap: Bitmap, val descriptor: BitmapDescriptor)
+    private val carIcons = mutableMapOf<Int, CarIcon>()
+    private val pendingCarIconLoads = mutableMapOf<Int, MutableList<(Bitmap, BitmapDescriptor) -> Unit>>()
 
     private val ioExecutor = Executors.newSingleThreadExecutor { task ->
         Thread({
@@ -73,19 +76,21 @@ internal class MapAssetLoader(
     }
 
     @androidx.annotation.MainThread
-    fun loadCarIcon(context: Context, onLoaded: (Bitmap, BitmapDescriptor) -> Unit) {
+    fun loadCarIcon(
+        context: Context,
+        @androidx.annotation.DrawableRes resId: Int = R.drawable.ic_c4,
+        onLoaded: (Bitmap, BitmapDescriptor) -> Unit
+    ) {
         if (released.get()) return
 
-        // 1. Verificamos caché
-        val currentBitmap = cachedBitmap
-        val currentIcon = cachedIcon
-        if (currentBitmap != null && currentIcon != null) {
-            onLoaded(currentBitmap, currentIcon)
+        carIcons[resId]?.let {
+            onLoaded(it.bitmap, it.descriptor)
             return
         }
 
-        pendingCarIconLoads += onLoaded
-        if (pendingCarIconLoads.size > 1) return
+        val pending = pendingCarIconLoads.getOrPut(resId) { mutableListOf() }
+        pending += onLoaded
+        if (pending.size > 1) return
 
         val gen = gate.generation
         ioExecutor.execute {
@@ -93,30 +98,47 @@ internal class MapAssetLoader(
 
             var ownedBitmap: Bitmap? = null
             val (scaled, desc) = try {
-                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                val original = BitmapFactory.decodeResource(context.resources, R.drawable.ic_c4, opts)
+                val opts = BitmapFactory.Options().apply { inScaled = false }
+                val original = BitmapFactory.decodeResource(context.resources, resId, opts)
                 ownedBitmap = original
-                val bmp = Bitmap.createScaledBitmap(original, COCHE_ANCHO_PX, COCHE_ALTO_PX, true)
-                ownedBitmap = bmp
-                if (original !== bmp) original.recycle()
+                val width = (original.width * COCHE_ALTO_PX.toFloat() / original.height).roundToInt()
+                val car = Bitmap.createScaledBitmap(original, width, COCHE_ALTO_PX, true)
+                ownedBitmap = car
+                car.density = Bitmap.DENSITY_NONE
+                if (original !== car) original.recycle()
+                val outline = car.extractAlpha()
+                val bmp = Bitmap.createBitmap(width + 4, COCHE_ALTO_PX + 4, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(bmp)
+                    val paint = Paint().apply {
+                        color = if (resId == R.drawable.ic_c4_white_solid) Color.DKGRAY else Color.WHITE
+                    }
+                    canvas.drawBitmap(outline, 1f, 2f, paint)
+                    canvas.drawBitmap(outline, 3f, 2f, paint)
+                    canvas.drawBitmap(outline, 2f, 1f, paint)
+                    canvas.drawBitmap(outline, 2f, 3f, paint)
+                    canvas.drawBitmap(car, 2f, 2f, null)
+                } finally {
+                    outline.recycle()
+                    car.recycle()
+                    ownedBitmap = bmp
+                }
                 bmp to descriptorFactory(bmp)
             } catch (e: Exception) {
                 ownedBitmap?.recycle()
                 MapDiagnostics.markError("Map car icon: ${e.message ?: e.javaClass.simpleName}")
-                Log.e(TAG, "No se pudo cargar ic_c4.png: $e")
+                Log.e(TAG, "No se pudo cargar el icono del coche ($resId)", e)
                 null to null
             }
 
             uiHandler.post {
-                val callbacks = pendingCarIconLoads.toList()
-                pendingCarIconLoads.clear()
+                val callbacks = pendingCarIconLoads.remove(resId).orEmpty()
                 if (released.get() || !gate.accepts(gen) || desc == null || scaled == null) {
                     scaled?.recycle()
                     return@post
                 }
                 
-                cachedBitmap = scaled
-                cachedIcon = desc
+                carIcons[resId] = CarIcon(scaled, desc)
                 for (callback in callbacks) {
                     if (released.get()) break
                     callback(scaled, desc)
@@ -135,9 +157,8 @@ internal class MapAssetLoader(
         ioExecutor.shutdown()
         // Pending deliveries must run their stale guard to recycle decoded, unpublished bitmaps.
 
-        cachedBitmap?.recycle()
-        cachedBitmap = null
-        cachedIcon = null
+        carIcons.values.forEach { it.bitmap.recycle() }
+        carIcons.clear()
         cachedOptions = null
     }
 }

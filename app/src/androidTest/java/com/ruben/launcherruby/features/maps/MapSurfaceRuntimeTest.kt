@@ -129,7 +129,7 @@ class MapSurfaceRuntimeTest {
         f.main {
             f.failAttachment = true
             f.surface.onMapReady(failed.map)
-            assertEquals(1, failed.styles.size)
+            assertTrue(failed.styles.isEmpty())
             f.failAttachment = false
             f.surface.onMapReady(replacement.map)
         }
@@ -327,40 +327,34 @@ class MapSurfaceRuntimeTest {
         var cachedIconBitmap: Bitmap? = null
         val iconDecodes = AtomicInteger()
 
-        init { main {
-            context.getSharedPreferences(Prefs.FILE, 0).edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA").apply()
-            prefs = ProfilePrefsManager(context)
-            theme("Dark")
-            prefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
-            MapDiagnostics.beginMapAttempt()
-            surface = MapSurfaceController(context, object : MapView(context) {
-                override fun onCreate(state: Bundle?) { createdState = state }
-                override fun getMapAsync(callback: OnMapReadyCallback) { readyCallback = callback }
-                override fun onSaveInstanceState(state: Bundle) {
-                    events += "view.save"
-                    state.putString("map", "saved by MapView")
-                }
-                override fun onLowMemory() { events += "view.lowMemory" }
-                override fun onDestroy() { events += "view.destroy" }
-            },
-                onMapAttached = { events += "attach"; onAttach(); if (failAttachment) error("Simulated attachment failure") },
-                onMapDetached = { events += "detach"; onDetach() },
-                onGesture = { events += "gesture" }, onCarIconLoaded = { events += "icon" },
-                onMapLoaded = { events += "loaded"; onLoaded() },
-                onStartupPhase = { phase, _ -> events += "phase.$phase" })
-            loader = field(surface, "assetLoader") as MapAssetLoader
-            if (cacheIcon) {
-                // Style tests do not need native decoding or SDK renderer initialization.
-                val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                cachedIconBitmap = bitmap
-                setField(loader, "cachedBitmap", bitmap)
-                setField(loader, "cachedIcon", BitmapDescriptor(ObjectWrapper.wrap(bitmap)))
-            } else {
-                loader.release()
+        init {
+            main {
+                context.getSharedPreferences(Prefs.FILE, 0).edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA").apply()
+                prefs = ProfilePrefsManager(context)
+                theme("Dark")
+                prefs.putString(Prefs.Key.DASHBOARD_TIPO, "classic")
+                MapDiagnostics.beginMapAttempt()
                 loader = MapAssetLoader { iconDecodes.incrementAndGet(); BitmapDescriptor(ObjectWrapper.wrap(it)) }
-                setField(surface, "assetLoader", loader)
+                surface = MapSurfaceController(context, object : MapView(context) {
+                    override fun onCreate(state: Bundle?) { createdState = state }
+                    override fun getMapAsync(callback: OnMapReadyCallback) { readyCallback = callback }
+                    override fun onSaveInstanceState(state: Bundle) {
+                        events += "view.save"
+                        state.putString("map", "saved by MapView")
+                    }
+                    override fun onLowMemory() { events += "view.lowMemory" }
+                    override fun onDestroy() { events += "view.destroy" }
+                },
+                    onMapAttached = { events += "attach"; onAttach(); if (failAttachment) error("Simulated attachment failure") },
+                    onMapDetached = { events += "detach"; onDetach() },
+                    onGesture = { events += "gesture" }, onCarIconLoaded = { events += "icon" },
+                    onMapLoaded = { events += "loaded"; onLoaded() },
+                    onStartupPhase = { phase, _ -> events += "phase.$phase" },
+                    assetLoader = loader)
+                if (cacheIcon) loader.loadCarIcon(context) { bitmap, _ -> cachedIconBitmap = bitmap }
             }
-        } }
+            if (cacheIcon) drain()
+        }
 
         fun theme(name: String) = prefs.putString(Prefs.Key.UI_THEME, name)
         fun style(resource: Int) = fingerprint(MapStyleOptions.loadRawResourceStyle(context, resource))
@@ -445,7 +439,5 @@ class MapSurfaceRuntimeTest {
         }
         fun field(target: Any, name: String): Any? = target.javaClass.getDeclaredField(name)
             .apply { isAccessible = true }.get(target)
-        fun setField(target: Any, name: String, value: Any) = target.javaClass.getDeclaredField(name)
-            .apply { isAccessible = true }.set(target, value)
     }
 }

@@ -36,4 +36,26 @@ class MapStylePolicyTest {
             }
         }
     }
+
+    @Test
+    fun carFollowsTheResolvedMapStyle() {
+        val modelsByTheme = mapOf(
+            "Dark" to R.drawable.ic_c4,
+            "Light" to R.drawable.ic_c4_white_solid,
+            "Arctic Drive" to R.drawable.ic_c4_arctic_drive,
+            "Sky Glass" to R.drawable.ic_c4_sky_glass,
+            "Midnight Drive" to R.drawable.ic_c4_midnight_drive,
+            "Cyber Purple" to R.drawable.ic_c4_cyber_purple,
+            "Emerald Night" to R.drawable.ic_c4_emerald_night,
+            "Rose Dusk" to R.drawable.ic_c4_rose_dusk,
+            "Sport Red" to R.drawable.ic_c4_sport_red
+        )
+        for ((theme, model) in modelsByTheme) {
+            val style = MapSurfaceController.resolveStyleResId("theme", false, theme)
+            assertEquals(theme, model, MapSurfaceController.carIconForStyle(style))
+        }
+        val daylight = MapSurfaceController.resolveStyleResId("auto", false, "Midnight Drive")
+        assertEquals(R.drawable.ic_c4_white_solid, MapSurfaceController.carIconForStyle(daylight))
+        assertEquals(R.drawable.ic_c4_white_panoramic, MapSurfaceController.carIconForStyle(R.raw.map_style_racing))
+    }
 }
