@@ -57,14 +57,13 @@ internal class MusicTransportController(
         backend.setRepeatMode(next)
     }
 
-    suspend fun seekTo(
-        positionMs: Long,
-        durationMs: Long,
-        ignoreDuration: Boolean,
-        dispatch: suspend (() -> Boolean) -> Boolean = { it() }
-    ): Boolean {
-        if (backend.supportsSeek != true || durationMs <= 0L || ignoreDuration) return false
-        if (!dispatch(backend.seekCommand(positionMs.coerceIn(0L, durationMs)))) return false
+    fun prepareSeek(positionMs: Long, durationMs: Long, ignoreDuration: Boolean): (() -> Boolean)? {
+        if (backend.supportsSeek != true || durationMs <= 0L || ignoreDuration) return null
+        return backend.seekCommand(positionMs.coerceIn(0L, durationMs))
+    }
+
+    suspend fun dispatchSeek(command: () -> Boolean, dispatch: suspend (() -> Boolean) -> Boolean): Boolean {
+        if (!dispatch(command)) return false
         backend.requestRefresh()
         return true
     }

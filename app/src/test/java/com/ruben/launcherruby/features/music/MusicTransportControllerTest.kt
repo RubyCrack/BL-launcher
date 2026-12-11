@@ -4,6 +4,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,11 +62,13 @@ class MusicTransportControllerTest {
     }
 
     @Test
-    fun seekTo_clampsPositionAndRequestsRefresh() = runTest {
+    fun dispatchSeek_clampsPositionAndRequestsRefresh() = runTest {
         val backend = FakeBackend(supportsSeek = true)
         val controller = controller(backend)
 
-        val accepted = controller.seekTo(positionMs = 75_000L, durationMs = 60_000L, ignoreDuration = false)
+        val command = checkNotNull(controller.prepareSeek(75_000L, 60_000L, ignoreDuration = false))
+        assertTrue(backend.seekPositions.isEmpty())
+        val accepted = controller.dispatchSeek(command) { it() }
 
         assertTrue(accepted)
         assertEquals(listOf(60_000L), backend.seekPositions)
@@ -73,17 +76,19 @@ class MusicTransportControllerTest {
     }
 
     @Test
-    fun seekTo_rejectsUnsupportedOrIgnoredDuration() = runTest {
+    fun prepareSeek_rejectsUnsupportedOrIgnoredDuration() {
         val unsupported = controller(FakeBackend(supportsSeek = false))
         val ignored = controller(FakeBackend(supportsSeek = true))
 
-        assertFalse(unsupported.seekTo(5_000L, 60_000L, ignoreDuration = false))
-        assertFalse(ignored.seekTo(5_000L, 60_000L, ignoreDuration = true))
+        assertNull(unsupported.prepareSeek(5_000L, 60_000L, ignoreDuration = false))
+        assertNull(ignored.prepareSeek(5_000L, 60_000L, ignoreDuration = true))
     }
 
     @Test fun rejectedSendCannotStartSeekFeedbackOrRequestRefresh() = runTest {
         val backend = FakeBackend(supportsSeek = true).apply { seekAccepted = false }
-        assertFalse(controller(backend).seekTo(5_000L, 60_000L, false))
+        val controller = controller(backend)
+        val command = checkNotNull(controller.prepareSeek(5_000L, 60_000L, ignoreDuration = false))
+        assertFalse(controller.dispatchSeek(command) { it() })
         assertEquals(listOf(5_000L), backend.seekPositions)
         assertEquals(0, backend.refreshCalls)
     }
