@@ -64,6 +64,8 @@ internal object ObdDiagnosticRecording {
         synchronized(lock) {
             if (sessionId != null) return@synchronized false
             val app = context.applicationContext
+            val live = ObdDashboardTelemetry.live(app)
+            val initialFap = live.fap.current()
             val startedToken = admission.start { token ->
                 output?.let { runCatching { it.close() } }
                 output = null
@@ -85,6 +87,7 @@ internal object ObdDiagnosticRecording {
                     writerOwnerToken = token
                     openedOutput.writer.appendLine("SESSION_START schema=1 utc=${Instant.now()}")
                     openedOutput.writer.appendLine(session.reportLine())
+                    initialFap?.let { openedOutput.writer.appendLine(fapSnapshotLine(it)) }
                     openedOutput.checkpoint()
                 }.isSuccess
                 val failedOwnSession = !opened && closeFailedWriter(token)
@@ -92,7 +95,16 @@ internal object ObdDiagnosticRecording {
                     synchronized(lock) {
                         if (opened && sessionId == session.id && admission.isAccepting) {
                             demand = scope.launch {
-                                val states = ObdDashboardTelemetry.live(app).states
+                                val states = live.states
+                                launch {
+                                    var lastLogged = initialFap
+                                    live.fap.snapshots.collect { snapshot ->
+                                        if (snapshot != null && snapshot != lastLogged) {
+                                            log(session.id, fapSnapshotLine(snapshot))
+                                            lastLogged = snapshot
+                                        }
+                                    }
+                                }
                                 if (DiagnosticSource.CAN in session.sources) {
                                     launch(DispatcherProvider.io) {
                                         ObdFuelComparisonCapture(app, session.id).record { states.value.pids["010D"] }
@@ -121,6 +133,17 @@ internal object ObdDiagnosticRecording {
         }
 
     private var onFailure: (() -> Unit)? = null
+
+    internal fun fapSnapshotLine(snapshot: C4FapSnapshot): String = buildString {
+        append("OBD_FAP_SNAPSHOT result=${snapshot.result.javaClass.simpleName} attemptUtc=${Instant.ofEpochMilli(snapshot.atMillis)}")
+        snapshot.lastReading?.let { reading ->
+            append(" readingUtc=${Instant.ofEpochMilli(reading.readAtMillis)}")
+            append(" regenerationActive=${reading.regenerationActive} distanceSinceRegenerationKm=${reading.distanceSinceRegenerationKm}")
+            append(" averageRegenerationIntervalKm=${reading.averageRegenerationIntervalKm} sootGramsPerLitre=${reading.sootGramsPerLitre}")
+            append(" differentialPressureMbar=${reading.differentialPressureMbar} ashPercent=${reading.ashPercent}")
+            append(" estimatedReplacementDistanceKm=${reading.estimatedReplacementDistanceKm}")
+        }
+    }
 
     fun log(id: String?, line: String) = synchronized(lock) {
         if (id == null || id != sessionId || !admission.isAccepting) return@synchronized

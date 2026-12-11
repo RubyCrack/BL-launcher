@@ -2,26 +2,23 @@ package com.ruben.launcherruby.hardware.obd
 
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal enum class ObdLiveStage { UNAVAILABLE, CONNECTING, INITIALIZING, CHECKING_ECU, LIVE }
+internal enum class ObdLiveStage { UNAVAILABLE, CONNECTING, INITIALIZING, CHECKING_ECU, READING_FAP, LIVE }
 internal data class ObdPidReading(
     val value: Number?,
     val unit: String,
@@ -48,13 +45,63 @@ internal data class ObdLiveState(
     companion object { val unavailable = ObdLiveState(ObdLiveStage.UNAVAILABLE) }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+internal data class C4FapSnapshot(
+    val result: C4FapResult,
+    val atMillis: Long,
+    val lastReading: C4FapReading?
+)
+
+internal class C4FapState(
+    selection: StateFlow<String?>,
+    private val power: StateFlow<McuState>,
+    private val selectedAdapter: () -> String?
+) {
+    private data class Entry(val adapter: String, val powerRevision: Long, val snapshot: C4FapSnapshot)
+
+    private val entry = MutableStateFlow<Entry?>(null)
+    val snapshots = combine(entry, selection, power) { recorded, selected, current ->
+        recorded.snapshotFor(selected, current)
+    }.distinctUntilChanged()
+    val readings = snapshots.map { it?.lastReading }.distinctUntilChanged()
+
+    fun current(): C4FapSnapshot? = entry.value.snapshotFor(selectedAdapter(), power.value)
+
+    fun canReadAutomatically(adapter: String, revision: Long): Boolean =
+        admits(adapter, revision) && current() == null
+
+    fun publish(adapter: String, powerRevision: Long, result: C4FapResult): Boolean {
+        if (!admits(adapter, powerRevision)) return false
+        val now = System.currentTimeMillis()
+        val reading = (result as? C4FapResult.Success)?.reading?.copy(readAtMillis = now)
+        entry.update { previous ->
+            val previousReading = previous?.takeIf { it.adapter == adapter && it.powerRevision == powerRevision }
+                ?.snapshot?.lastReading
+            Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: previousReading))
+        }
+        return true
+    }
+
+    fun clear() { entry.value = null }
+
+    private fun admits(adapter: String, revision: Long): Boolean {
+        val current = power.value
+        return current.powerAwake && !current.reverseActive && current.powerRevision == revision &&
+            selectedAdapter() == adapter
+    }
+
+    private fun Entry?.snapshotFor(adapter: String?, current: McuState): C4FapSnapshot? =
+        this?.takeIf { current.powerAwake && it.powerRevision == current.powerRevision && it.adapter == adapter }?.snapshot
+}
+
 internal class ObdDashboardSession(
     scope: CoroutineScope,
     adapter: Flow<String?>,
     power: StateFlow<McuState>,
-    read: (String) -> Flow<ObdLiveState?>
+    currentSelection: (() -> String?)? = null,
+    read: (String, C4FapState) -> Flow<ObdLiveState?>
 ) {
+    private val selection = adapter.stateIn(scope, SharingStarted.Eagerly, null)
+    val fap = C4FapState(selection, power, currentSelection ?: { selection.value })
     private val state = MutableStateFlow(ObdLiveState.unavailable)
     val states = state.asStateFlow()
     private val pauseCount = MutableStateFlow(0)
@@ -62,23 +109,15 @@ internal class ObdDashboardSession(
 
     init {
         scope.launch {
-            val demand = state.subscriptionCount
-                .map { it > 0 }
-                .distinctUntilChanged()
-                .transformLatest { requested ->
-                    // Android pauses one activity before resuming the next.
-                    if (!requested) delay(HANDOFF_MS)
-                    emit(requested)
-                }
-            combine(demand, adapter, pauseCount) { requested, selected, pauses ->
-                selected.takeIf { requested && pauses == 0 }
+            combine(selection, pauseCount) { selected, pauses ->
+                selected.takeIf { pauses == 0 }
             }.distinctUntilChanged()
                 .onEach { state.value = ObdLiveState.unavailable }
                 .collectLatest { selected ->
                     if (selected == null) return@collectLatest
                     useLock.withLock {
                         if (pauseCount.value > 0) return@withLock
-                        val source = read(selected).onStart { state.subscriptionCount.first { it > 0 } }
+                        val source = read(selected, fap)
                         ObdDashboardTelemetry.observe(source, {
                             if (pauseCount.value == 0) state.value = it ?: ObdLiveState.unavailable
                         }, power)
@@ -95,9 +134,5 @@ internal class ObdDashboardSession(
         } finally {
             pauseCount.update { it - 1 }
         }
-    }
-
-    private companion object {
-        const val HANDOFF_MS = 1_000L
     }
 }

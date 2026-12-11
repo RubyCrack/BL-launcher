@@ -372,9 +372,11 @@ object CanBusDiagnosticLogger {
         result: DiagnosticExportResult
     ): String = if (locallyFinalized) result.message else "Cierre local incompleto; ${result.message}"
 
-    fun log(event: String) {
+    fun log(event: String) = log(event, expectedToken = null)
+
+    private fun log(event: String, expectedToken: Long?) {
         val admittedAtMs = SystemClock.elapsedRealtime()
-        sessionAdmission.log(event) { token, admittedEvent, droppedEvents ->
+        sessionAdmission.log(event, expectedToken) { token, admittedEvent, droppedEvents ->
             if (droppedEvents > 0L) {
                 writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
             }
@@ -382,12 +384,12 @@ object CanBusDiagnosticLogger {
         }
     }
 
-    fun logObd(event: String) {
+    fun logObd(event: String, expectedToken: Long = activeSessionToken) {
         if (!isAcceptingEvents || activeRecordingContext?.mode == DiagnosticSessionContext.Mode.COMBINED) return
         val context = appContext ?: return
         val enabled = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
             .getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
-        if (enabled) log("OBD $event")
+        if (enabled) log("OBD $event", expectedToken)
     }
 
     internal fun recordGraphicsContext(sessionId: String, snapshot: DiagnosticGraphicsSnapshot) {

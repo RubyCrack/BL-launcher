@@ -21,7 +21,7 @@ class ObdDashboardSessionTest {
     @Test fun phasesAndReadingsResetTogetherOnPowerLoss() = runTest {
         val power = MutableStateFlow(McuState(powerAwake = true))
         val upstream = MutableStateFlow<ObdLiveState?>(ObdLiveState(ObdLiveStage.CONNECTING))
-        val session = ObdDashboardSession(backgroundScope, MutableStateFlow("ELM"), power) { upstream }
+        val session = ObdDashboardSession(backgroundScope, MutableStateFlow("ELM"), power) { _, _ -> upstream }
         val screen = backgroundScope.launch { session.states.collect {} }
         runCurrent()
         assertEquals(ObdLiveStage.CONNECTING, session.states.value.stage)
@@ -37,12 +37,12 @@ class ObdDashboardSessionTest {
         screen.cancel()
     }
 
-    @Test fun screensShareOneConnectionAcrossHandoffsUntilTheLastScreenLeaves() = runTest {
+    @Test fun screensShareOneConnectionEvenWhenNoScreenObservesIt() = runTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerAwake = true))
         var opened = 0
         var closed = 0
-        val session = ObdDashboardSession(backgroundScope, adapter, power) {
+        val session = ObdDashboardSession(backgroundScope, adapter, power) { _, _ ->
             flow {
                 try {
                     emit(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = ++opened)))
@@ -55,7 +55,7 @@ class ObdDashboardSessionTest {
         val performance = backgroundScope.launch { session.states.collect {} }
         runCurrent()
         performance.cancel()
-        advanceTimeBy(500)
+        advanceTimeBy(5_000)
         val settings = backgroundScope.launch { session.states.collect {} }
         runCurrent()
         assertEquals(1, session.states.value.reading?.rpm)
@@ -69,6 +69,10 @@ class ObdDashboardSessionTest {
         assertEquals(0, closed)
         backToPerformance.cancel()
         advanceTimeBy(1_001)
+        assertEquals(0, closed)
+        assertEquals(1, session.states.value.reading?.rpm)
+        adapter.value = null
+        runCurrent()
         assertEquals(1, closed)
         assertNull(session.states.value.reading)
     }
@@ -77,7 +81,7 @@ class ObdDashboardSessionTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerAwake = true))
         var open = false
-        val session = ObdDashboardSession(backgroundScope, adapter, power) {
+        val session = ObdDashboardSession(backgroundScope, adapter, power) { _, _ ->
             flow {
                 open = true
                 try {
@@ -114,11 +118,49 @@ class ObdDashboardSessionTest {
         assertNull(session.states.value.reading)
     }
 
+    @Test fun fapRetriesAfterReverseAndRemembersTheAcceptedAttemptAcrossPollingPauses() = runTest {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1, reverseActive = true))
+        val session = ObdDashboardSession(backgroundScope, adapter, power) { _, _ ->
+            flow { awaitCancellation() }
+        }
+        runCurrent()
+        val fap = session.fap
+        assertEquals(false, fap.canReadAutomatically("ELM", 1))
+        assertEquals(false, fap.publish("ELM", 1, C4FapResult.Unavailable))
+
+        power.value = power.value.copy(reverseActive = false)
+        assertEquals(true, fap.canReadAutomatically("ELM", 1))
+        val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12_000)
+        session.pausePolling {
+            assertEquals(true, fap.publish("ELM", 1, C4FapResult.Success(reading)))
+        }
+        runCurrent()
+        assertEquals(false, fap.canReadAutomatically("ELM", 1))
+        assertEquals(true, fap.publish("ELM", 1, C4FapResult.TimedOut))
+        val snapshot = requireNotNull(fap.current())
+        assertEquals(C4FapResult.TimedOut, snapshot.result)
+        assertEquals(reading, snapshot.lastReading?.copy(readAtMillis = 0))
+        val log = ObdDiagnosticRecording.fapSnapshotLine(snapshot)
+        assertEquals(true, log.contains("result=TimedOut"))
+        assertEquals(true, log.contains("readingUtc="))
+        assertEquals(true, log.contains("distanceSinceRegenerationKm=226"))
+
+        power.value = power.value.copy(powerRevision = 2)
+        assertNull(fap.current())
+        assertEquals(false, fap.publish("ELM", 1, C4FapResult.Success(reading)))
+        assertEquals(true, fap.canReadAutomatically("ELM", 2))
+        adapter.value = "OTHER"
+        runCurrent()
+        assertEquals(false, fap.publish("ELM", 2, C4FapResult.Success(reading)))
+        assertEquals(true, fap.canReadAutomatically("OTHER", 2))
+    }
+
     @Test fun overlappingPausePollingKeepsPollingStoppedUntilLastCallerFinishes() = runTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerAwake = true))
         var open = false
-        val session = ObdDashboardSession(backgroundScope, adapter, power) {
+        val session = ObdDashboardSession(backgroundScope, adapter, power) { _, _ ->
             flow {
                 open = true
                 try {

@@ -109,8 +109,11 @@ internal class DiagnosticSessionAdmission(
      * Admits a log event when the generation has room. The third callback argument is the number
      * of events dropped since the previous accepted event for this generation.
      */
-    fun log(event: String, command: (Long, String, Long) -> Unit): Boolean = synchronized(lock) {
-        if (!accepting) return@synchronized false
+    fun log(event: String, command: (Long, String, Long) -> Unit): Boolean =
+        log(event, expectedToken = null, command)
+
+    fun log(event: String, expectedToken: Long?, command: (Long, String, Long) -> Unit): Boolean = synchronized(lock) {
+        if (!accepting || (expectedToken != null && generation != expectedToken)) return@synchronized false
 
         val token = generation
         val generationState = generationStates.getOrPut(token) { GenerationState() }

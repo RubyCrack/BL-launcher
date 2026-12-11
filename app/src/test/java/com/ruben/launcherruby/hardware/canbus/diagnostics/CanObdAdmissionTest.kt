@@ -35,7 +35,10 @@ class CanObdAdmissionTest {
             prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).commit()
             CanBusDiagnosticLogger.logObd("no-can-session")
             val second = admission.start {}!!
+            CanBusDiagnosticLogger.logObd("late-fap-reply", first)
             assertEquals(0L, admission.stats(second)!!.admitted)
+            CanBusDiagnosticLogger.logObd("current-fap-reply", second)
+            assertEquals(1L, admission.stats(second)!!.admitted)
         } finally {
             admission.stop {}
             prefs.edit().remove(Prefs.Key.OBD_ENABLED).commit()

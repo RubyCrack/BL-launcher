@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -178,15 +179,16 @@ class ObdProbeTest {
         }))
 
         var result: ObdProbeResult? = null
-        ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) {
+        ObdProbe.run(port, ObdTrace(), queryC4Fap = true) {
             assertTrue(port.closed)
             result = it
         }
 
         assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), (result?.c4FapResult as? C4FapResult.Success)?.reading)
+        assertFalse(port.sent.contains("ATRV\r"))
         assertEquals(listOf("ATDPN", "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1",
             "ATFCSH6A8", "ATFCSD300000", "ATFCSM1", "21FE", "21CB"),
-            port.sent.drop(7).map(String::trim))
+            port.sent.drop(6).map(String::trim))
     }
 
     @Test fun c4FapStopsAtUnknownSoftwareAndRejectsTruncatedRecords() = runTest {
@@ -195,7 +197,7 @@ class ObdProbeTest {
         val wrongProtocol = c4FapPort(fap = "NO DATA>", protocol = "A8>")
         for (port in listOf(unknown, incomplete, wrongProtocol)) {
             var result: ObdProbeResult? = null
-            ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { result = it }
+            ObdProbe.run(port, ObdTrace(), queryC4Fap = true) { result = it }
             assertTrue(port.closed)
             assertEquals(true, result?.ecuConnected)
             assertNull(result?.failureReason)
@@ -210,7 +212,7 @@ class ObdProbeTest {
     @Test fun c4FapTimeoutPreservesTheStandardResult() = runTest {
         val port = c4FapPort(fap = null)
         var result: ObdProbeResult? = null
-        ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { result = it }
+        ObdProbe.run(port, ObdTrace(), queryC4Fap = true) { result = it }
         assertTrue(port.closed)
         assertEquals(true, result?.ecuConnected)
         assertNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
@@ -219,7 +221,7 @@ class ObdProbeTest {
     @Test fun cancellationDuringFapClosesWithoutPublishingAnyResult() = runTest {
         val port = c4FapPort(fap = null)
         val job = launch {
-            ObdProbe.run(port, ObdTrace(), queryEcu = true, queryC4Fap = true) { fail("Stale result") }
+            ObdProbe.run(port, ObdTrace(), queryC4Fap = true) { fail("Stale result") }
         }
         runCurrent()
         assertEquals("21CB\r", port.sent.last())
@@ -228,16 +230,160 @@ class ObdProbeTest {
         assertTrue(port.closed)
     }
 
-    private fun c4FapPort(fap: String?, softwareReference: Int = 0x672516, protocol: String = "A6>"): Port {
+    @Test fun liveFapRediscoversTheEcuAndResumesStandardPidsOnTheSameTransport() = runTest {
+        val delegate = c4FapPort(fap = elmRecord(0xCB, IntArray(37)),
+            restore = List(5) { "OK>" } + listOf("SEARCHING...\r41 00 00 10 00 00>", "41 0C 0E 10>"))
+        val port = object : ObdTransport by delegate {
+            override suspend fun read(): ByteArray {
+                if (delegate.sent.last() == "0100\r" && delegate.sent.contains("ATD\r")) delay(1_500)
+                return delegate.read()
+            }
+        }
+        val result = ObdProbe.withSession(port) {
+            ObdProbe.exchange(port, null, "0100")
+            val result = ObdProbe.readC4FapDuringPolling(port, ObdTrace())
+            assertEquals(900, ObdHexDecoder.decodeRpm(ObdProbe.exchange(port, null, "010C")))
+            result
+        }
+
+        assertTrue(result is C4FapResult.Success)
+        assertEquals(listOf("ATD", "ATE0", "ATL0", "ATH0", "ATSP0", "0100", "010C"),
+            delegate.sent.takeLast(7).map(String::trim))
+    }
+
+    @Test fun shortReverseClosesAnInterruptedFapAndLeavesItEligible() = runTest {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val fap = C4FapState(adapter, power) { adapter.value }
+        val port = c4FapPort(fap = null)
+        var failure: Throwable? = null
+        val job = launch {
+            failure = runCatching {
+                ObdProbe.withSession(port) {
+                    ObdProbe.exchange(port, null, "0100")
+                    ObdDashboardTelemetry.readAutomaticFap(port, "ELM", fap, power) {}
+                    ObdProbe.exchange(port, null, "010C")
+                }
+            }.exceptionOrNull()
+        }
+        runCurrent()
+        assertEquals("21CB\r", port.sent.last())
+
+        power.value = power.value.copy(reverseActive = true)
+        runCurrent()
+        assertTrue(job.isCompleted)
+        assertTrue(failure is IOException)
+        assertTrue(port.closed)
+        assertFalse(port.sent.contains("010C\r"))
+        assertNull(fap.current())
+
+        power.value = power.value.copy(reverseActive = false)
+        assertTrue(fap.canReadAutomatically("ELM", 1))
+    }
+
+    @Test fun accSleepClosesPendingBluetoothReadAndWakeOpensAFreshSession() = runTest {
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val first = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 00>", "41 0C 0E 10>")
+        val second = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 00>", "41 0C 0F A0>")
+        var opened = 0
+        val session = ObdDashboardSession(backgroundScope, MutableStateFlow("ELM"), power) { _, _ ->
+            flow {
+                val port = listOf(first, second)[opened++]
+                ObdProbe.withSession(port) {
+                    ObdProbe.exchange(port, null, "0100")
+                    val rpm = ObdHexDecoder.decodeRpm(ObdProbe.exchange(port, null, "010C"))
+                    emit(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = rpm)))
+                    ObdProbe.exchange(port, null, "010C")
+                }
+            }
+        }
+        runCurrent()
+        assertEquals(900, session.states.value.reading?.rpm)
+        assertFalse(first.closed)
+        assertEquals(2, first.sent.count { it == "010C\r" })
+
+        power.value = power.value.copy(powerAwake = false)
+        runCurrent()
+        assertTrue(first.closed)
+        assertEquals(ObdLiveState.unavailable, session.states.value)
+        advanceTimeBy(10_000)
+        assertEquals(1, opened)
+
+        power.value = power.value.copy(powerAwake = true, powerRevision = 2)
+        runCurrent()
+        assertEquals(2, opened)
+        assertEquals(1_000, session.states.value.reading?.rpm)
+    }
+
+    @Test fun liveFapHasOneDeadlineAndClosesBeforeMorePids() = runTest {
+        val delegate = c4FapPort(fap = elmRecord(0xCB, IntArray(37)), restore = List(5) { "OK>" })
+        val port = object : ObdTransport by delegate {
+            override suspend fun read(): ByteArray {
+                if (delegate.sent.size >= 7) delay(1_000)
+                return delegate.read()
+            }
+        }
+
+        val result = runCatching {
+            ObdProbe.withSession(port) {
+                ObdProbe.exchange(port, null, "0100")
+                ObdProbe.readC4FapDuringPolling(port, ObdTrace())
+                ObdProbe.exchange(port, null, "010C")
+            }
+        }
+
+        assertTrue(result.exceptionOrNull() is TimeoutCancellationException)
+        assertTrue(delegate.closed)
+        assertFalse(delegate.sent.contains("010C\r"))
+    }
+
+    @Test fun advertisedVoltageWithRepeatedInvalidRepliesUsesAdapterUntilEcuRecovers() = runTest {
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 01>", "41 20 00 00 00 01>", "41 40 40 00 00 00>",
+            "41 0C 0E 10>", "NO DATA>",
+            "41 0C 0E 10>", "41 42 FF FF>", "12.5V>",
+            "41 0C 0E 10>", "41 42 36 B0>")
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val poll = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            advanceTimeBy(501)
+            assertTrue(readings.any { it?.adapterVoltage == 12.5f })
+            assertEquals(14f, readings.last()?.moduleVoltage)
+            assertNull(readings.last()?.adapterVoltage)
+            assertEquals(1, port.sent.count { it == "ATRV\r" })
+        } finally {
+            poll.cancelAndJoin()
+        }
+    }
+
+    @Test fun adapterVoltageRemainsAvailableWhenEcuVoltageIsTheOnlyAdvertisedPid() = runTest {
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 00 00 01>", "41 20 00 00 00 01>", "41 40 40 00 00 00>",
+            "NO DATA>", "NO DATA>", "12.5V>")
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val poll = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            advanceTimeBy(251)
+            assertEquals(12.5f, readings.last()?.adapterVoltage)
+            assertEquals(false, readings.last()?.hasEcuData)
+        } finally {
+            poll.cancelAndJoin()
+        }
+    }
+
+    private fun c4FapPort(fap: String?, softwareReference: Int = 0x672516, protocol: String = "A6>",
+                          restore: List<String> = emptyList()): Port {
         val identity = elmRecord(0xFE, IntArray(24).apply {
             this[4] = 0x03
             this[21] = softwareReference shr 16
             this[22] = softwareReference shr 8 and 0xFF
             this[23] = softwareReference and 0xFF
         })
-        return Port(*listOfNotNull("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "12.5V>",
+        return Port(*(listOfNotNull("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
             "41 00 00 00 00 00>", protocol, "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>",
-            identity, fap).toTypedArray())
+            identity, fap) + restore).toTypedArray())
     }
 
     private fun elmRecord(lid: Int, data: IntArray): String {

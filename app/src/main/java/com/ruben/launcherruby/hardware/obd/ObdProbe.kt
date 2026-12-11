@@ -94,13 +94,18 @@ internal object ObdProbe {
     ) {
         val result = withSession(port, trace, { onLinked() }, lockTimeoutMs = 3_000L) { identity ->
             onIdentity(identity)
-            if (queryEcu) {
+            if (queryC4Fap) {
+                val readiness = exchange(port, trace, "0100", 8_000L)
+                val ecuConnected = ObdHexDecoder.supportedPidMask(readiness) != null
+                ObdProbeResult(
+                    identity,
+                    ecuConnected,
+                    failureReason = if (ecuConnected) null else ObdHexDecoder.detectEcuFailureReason(readiness),
+                    c4FapResult = if (ecuConnected) readC4Fap(port, trace) else null
+                )
+            } else if (queryEcu) {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_PROBE_START")
-                val obd = readEcu(port, trace, identity)
-                if (queryC4Fap && obd.ecuConnected && obd.failureReason == null) {
-                    val fap = readC4Fap(port, trace)
-                    obd.copy(c4FapResult = fap)
-                } else obd
+                readEcu(port, trace, identity)
             } else {
                 trace.event("ELM_IDENTIFIED $identity; ELM_INITIALIZED; ECU_NOT_TESTED")
                 ObdProbeResult(identity, ecuConnected = false)
@@ -210,12 +215,42 @@ internal object ObdProbe {
         return ObdProbeResult(identity, ecuConnected, metrics, failureReason)
     }
 
+    internal suspend fun readC4FapDuringPolling(
+        port: ObdTransport,
+        trace: ObdTrace?,
+        onReading: (C4FapResult) -> Unit = {}
+    ): C4FapResult = withTimeout(6_000L) {
+        var changedAdapterSettings = false
+        val result = C4FapProbe.read { command ->
+            if (command != "ATDPN") changedAdapterSettings = true
+            exchange(port, trace, command, 2_000)
+        }
+        onReading(result)
+        // The session owner closes an unsynchronized stream before retrying.
+        if (changedAdapterSettings) {
+            for (command in listOf("ATD") + setupCommands) {
+                if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
+                    throw IOException("ELM rejected $command after FAP read")
+                }
+            }
+            val readiness = exchange(port, trace, "0100", 8_000L)
+            if (ObdHexDecoder.supportedPidMask(readiness) == null) {
+                throw IOException("ECU unavailable after restoring adapter settings")
+            }
+        }
+        result
+    }
+
     private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapResult {
         val reading = try {
-            C4FapProbe.read { command -> exchange(port, trace, command, 2_000) }
+            withTimeout(6_000L) {
+                C4FapProbe.read { command -> exchange(port, trace, command, 2_000) }
+            }
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            C4FapResult.Unavailable
+            C4FapResult.TimedOut
+        } catch (_: ObdWriteTimeoutException) {
+            C4FapResult.TimedOut
         } catch (failure: IOException) {
             trace.event("C4_FAP_IO_ERROR ${failure.javaClass.simpleName}")
             C4FapResult.Unavailable

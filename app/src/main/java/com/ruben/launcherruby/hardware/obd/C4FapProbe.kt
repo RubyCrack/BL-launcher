@@ -1,11 +1,5 @@
 package com.ruben.launcherruby.hardware.obd
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import com.ruben.launcherruby.utils.JancarMcuEventMonitor
-import com.ruben.launcherruby.utils.McuState
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-
 internal data class C4FapReading(
     val regenerationActive: Boolean,
     val distanceSinceRegenerationKm: Int,
@@ -21,6 +15,7 @@ internal sealed interface C4FapResult {
     data class Success(val reading: C4FapReading) : C4FapResult
     data object Unvalidated : C4FapResult
     data object Unavailable : C4FapResult
+    data object TimedOut : C4FapResult
 }
 
 internal object C4FapProbe {
@@ -35,25 +30,6 @@ internal object C4FapProbe {
     private val setup = listOf(
         "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1", "ATFCSH6A8", "ATFCSD300000", "ATFCSM1"
     )
-    private data class Sample(val reading: C4FapReading, val powerRevision: Long) {
-        fun forPower(power: McuState): C4FapReading? =
-            reading.takeIf { power.powerAwake && power.powerRevision == powerRevision }
-    }
-
-    private val sample = MutableStateFlow<Sample?>(null)
-    val latestReading = combine(sample, JancarMcuEventMonitor.state) { sample, power -> sample?.forPower(power) }
-        .distinctUntilChanged()
-
-    fun currentReading(): C4FapReading? = sample.value?.forPower(JancarMcuEventMonitor.state.value)
-
-    fun publish(reading: C4FapReading, powerRevision: Long) {
-        sample.value = Sample(reading.copy(readAtMillis = System.currentTimeMillis()), powerRevision)
-    }
-
-    fun clearReading() {
-        sample.value = null
-    }
-
     suspend fun read(exchange: suspend (String) -> String): C4FapResult {
         val protocol = exchange("ATDPN").trim()
         if (protocol != "6" && !protocol.equals("A6", ignoreCase = true)) return C4FapResult.Unavailable
