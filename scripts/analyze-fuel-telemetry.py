@@ -9,7 +9,10 @@ import pathlib
 import re
 
 
-EVENT = re.compile(r"(?:\+(\d+)ms(?: queueDelayMs=\d+)? )?(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY) (.*)")
+EVENT = re.compile(
+    r"(?:\+(\d+)ms(?: queueDelayMs=\d+)? )?"
+    r"(PSA_TRIP_SAMPLE|PSA_TRIP|CALLBACK_DASHBOARD|GPS_SAMPLE|GPS_RATE_SUMMARY|LOGGER_BACKPRESSURE|LOGGER_QUEUE) (.*)"
+)
 WALL_TIME = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
 FIELD = re.compile(r"(?:^|(?<=\s))(\w+)=(\S+)")
 LEGACY_DASHBOARD_FIELDS = {
@@ -26,6 +29,8 @@ def read_events(path):
     fuel_samples = []
     gps = []
     gps_rate_summaries = 0
+    backpressure = collections.Counter()
+    queue_totals = collections.Counter()
     wall_day_offset_ms = 0
     previous_wall_ms = None
     fuel_contract = {}
@@ -43,8 +48,18 @@ def read_events(path):
         event = EVENT.search(line)
         if event is None:
             continue
-        fields = {**fuel_contract, **dict(FIELD.findall(event.group(3))), "_session": session}
         event_type = event.group(2)
+        event_fields = dict(FIELD.findall(event.group(3)))
+        if event_type in ("LOGGER_BACKPRESSURE", "LOGGER_QUEUE"):
+            dropped = event_fields.get("dropped", "")
+            if re.fullmatch(r"[0-9]+", dropped):
+                count = int(dropped)
+                if event_type == "LOGGER_BACKPRESSURE":
+                    backpressure[session] += count
+                else:
+                    queue_totals[session] = max(queue_totals[session], count)
+            continue
+        fields = {**fuel_contract, **event_fields, "_session": session}
         # Prefer the monotonic sample clock. Old logs have a session-relative
         # +Nms prefix; the earliest log has only a wall clock timestamp.
         if "sampleElapsedMs" in fields:
@@ -92,7 +107,9 @@ def read_events(path):
                     gps.append((elapsed_ms, speed, fields))
             except ValueError:
                 pass
-    return trips, sorted(fuel_samples, key=lambda item: item[0]), sorted(gps, key=lambda item: item[0]), gps_rate_summaries
+    # LOGGER_QUEUE repeats the cumulative session total. Take the larger count per session.
+    can_dropped = backpressure | queue_totals
+    return trips, sorted(fuel_samples, key=lambda item: item[0]), sorted(gps, key=lambda item: item[0]), gps_rate_summaries, can_dropped
 
 
 def nearest_sample(samples, times, elapsed_ms, max_delta_ms, eligible=lambda _: True):
@@ -136,7 +153,7 @@ def estimated_consumption(pairs):
             for key, (distance, liters) in totals.items()]
 
 
-def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
+def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss_by_session=None):
     def reported_count(rows, field):
         return sum(int(fields.get(field, "0")) for _, fields in rows)
 
@@ -173,24 +190,30 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
                     verified_fixes.append((fix_ms, sample[1], sample[2]))
             except ValueError:
                 quality_counts["fix_clock_missing"] += 1
+    def index_gps_by_session(fixes):
+        grouped = collections.defaultdict(list)
+        for sample in sorted(fixes, key=lambda row: row[0]):
+            grouped[sample[2].get("_session", 0)].append(sample)
+        return {key: (rows, [row[0] for row in rows]) for key, rows in grouped.items()}
+
     gps = usable_gps
-    times = [sample[0] for sample in gps]
-    verified_fixes.sort(key=lambda sample: sample[0])
-    fixes_by_session = collections.defaultdict(list)
-    for sample in verified_fixes:
-        fixes_by_session[sample[2].get("_session", 0)].append(sample)
-    fix_times_by_session = {session: [sample[0] for sample in samples]
-                            for session, samples in fixes_by_session.items()}
-    observations = fuel_samples if fuel_samples else [row for row in trips if "instFuelSample" in row[1]]
+    gps_by_session = index_gps_by_session(gps)
+    verified_by_session = index_gps_by_session(verified_fixes)
+    sessions_with_samples = {fields.get("_session", 0) for _, fields in fuel_samples}
+    trip_fallback = [row for row in trips if "instFuelSample" in row[1]
+                     and row[1].get("_session", 0) not in sessions_with_samples]
+    observations = sorted(fuel_samples + trip_fallback, key=lambda row: row[0])
     paired = []
     verified_pairs = []
     estimate_pairs = []
     for elapsed_ms, fields in observations:
-        sample = nearest_sample(gps, times, elapsed_ms, max_delta_ms)
+        session = fields.get("_session", 0)
+        samples, times = gps_by_session.get(session, ((), ()))
+        sample = nearest_sample(samples, times, elapsed_ms, max_delta_ms)
         if sample is not None:
             paired.append((elapsed_ms, fields, sample))
-        session = fields.get("_session", 0)
-        verified = nearest_sample(fixes_by_session[session], fix_times_by_session.get(session, []), elapsed_ms, max_delta_ms)
+        fixes, fix_times = verified_by_session.get(session, ((), ()))
+        verified = nearest_sample(fixes, fix_times, elapsed_ms, max_delta_ms)
         estimate_pairs.append((elapsed_ms, fields, verified))
         if verified is not None:
             verified_pairs.append((elapsed_ms, fields, verified))
@@ -217,7 +240,8 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
     if source_counts["CALLBACK_DASHBOARD"]:
         print(f"Logged CALLBACK_DASHBOARD events: {source_counts['CALLBACK_DASHBOARD']}")
     print(f"Reported suppressed CAN callbacks: {suppressed if reports_suppressed else 'not logged'}")
-    print(f"Fuel observations used for pairing: {'PSA_TRIP_SAMPLE' if fuel_samples else 'trip state fallback'}")
+    print(f"Fuel observations used for pairing: {len(fuel_samples)} PSA_TRIP_SAMPLE, "
+          f"{len(trip_fallback)} trip state fallback")
     print(
         f"GPS_SAMPLE with speed: {gps_total}; retained for exploratory pairing: {len(gps)}; "
         f"quality/timing-verified GPS: {len(verified_fixes)}"
@@ -263,8 +287,16 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0):
         print(f"  decoded gear=P: {sum(row[1].get('gear') == 'P' for row in moving)}")
     print("Counts refer to emitted CAN events; the same GPS event may pair with several CAN events.")
     print("Pairs do not prove fuel units, temporal coverage, or causality.")
-    estimates = estimated_consumption(estimate_pairs)
-    if not estimates:
+    loss_by_session = loss_by_session or {}
+    if loss_by_session:
+        sessions = ", ".join(str(session) for session in sorted(loss_by_session))
+        print(f"CAN logger backpressure: dropped={sum(loss_by_session.values())} lines")
+        print(f"Estimated average fuel: unavailable (CAN logger loss has no sample timestamps; sessions={sessions})")
+    estimates = estimated_consumption(sorted(
+        (pair for pair in estimate_pairs if pair[1].get("_session", 0) not in loss_by_session),
+        key=lambda pair: pair[1].get("_session", 0),
+    ))
+    if not estimates and not loss_by_session:
         print("Estimated average fuel: unavailable (insufficient covered moving intervals)")
     for (session, source), distance, liters, average in estimates:
         print(f"Estimated average fuel: {average:.2f} L/100km; covered={distance:.6f} km; "
@@ -348,12 +380,25 @@ def read_obd(path):
     return channels, display, latencies, comparisons
 
 
-def compare_obd(can_samples, channels, max_delta_ms):
+def logger_loss_reason(can_dropped, channels):
+    sources = []
+    if can_dropped:
+        sources.append("CAN")
+    if channels.get("backpressure_dropped"):
+        sources.append("OBD")
+    if sources:
+        return f"{' and '.join(sources)} logger loss has no sample timestamps"
+    return None
+
+
+def compare_obd(can_samples, channels, max_delta_ms, can_dropped=0):
     """Align CAN and OBD on the same speed and integrate only paired moving intervals."""
     fuel, speed = channels.get("015E", []), channels.get("010D", [])
     fuel_times = [time for time, _ in fuel]
     speed_times = [time for time, _ in speed]
     interruptions = [time for time, _ in channels.get("discontinuity", [])]
+    # Backpressure counts have no sample timestamps, so no interval can be certified.
+    can_integrate = not logger_loss_reason(can_dropped, channels)
 
     def uninterrupted_between(first, last):
         lower, upper = sorted((first, last))
@@ -387,7 +432,7 @@ def compare_obd(can_samples, channels, max_delta_ms):
         speed_kmh = speed_row[1]
         obd_rate = fuel_row[1]
         pairs.append((now, can, 100 * obd_rate / speed_kmh, max(abs(now - fuel_row[0]), abs(now - speed_row[0]))))
-        if previous is not None:
+        if can_integrate and previous is not None:
             old, old_speed, old_can, old_obd, old_fuel_at, old_speed_at = previous
             if (0 < now - old <= 5000 and uninterrupted_between(old, now)
                     and continuous(fuel, fuel_times, old_fuel_at, fuel_row[0], old, now, lambda v: v is not None)
@@ -401,8 +446,11 @@ def compare_obd(can_samples, channels, max_delta_ms):
     return pairs, distance, can_liters, obd_liters, coverage
 
 
-def compare_launcher_interval(can_samples, channels, display, max_delta_ms):
+def compare_launcher_interval(can_samples, channels, display, max_delta_ms, can_dropped=0):
     """Use accumulator deltas so stored consumption before the capture is excluded."""
+    if reason := logger_loss_reason(can_dropped, channels):
+        print(f"Capture window averages: unavailable ({reason})")
+        return
     if len(display) < 2:
         print("Capture window averages: unavailable (fewer than 2 display samples)")
         return
@@ -449,26 +497,28 @@ def fuel_rate_from_maf(channels, air_fuel_ratio, fuel_density):
     return direct, None
 
 
-def summarize_obd(can_samples, path, max_delta_ms, air_fuel_ratio=None, fuel_density=None):
+def summarize_obd(can_samples, path, max_delta_ms, air_fuel_ratio=None, fuel_density=None, *, can_dropped=0):
     channels, display, latencies, comparisons = read_obd(path)
     fuel_series, basis = fuel_rate_from_maf(channels, air_fuel_ratio, fuel_density)
     effective_channels = {**channels, "015E": fuel_series}
     if basis is not None:
         print(f"OBD fuel source: {basis}")
-    dropped = sum(count for _, count in channels.get("backpressure_dropped", []))
-    if dropped:
-        print(f"OBD logger backpressure: dropped={dropped} lines")
+    obd_dropped = sum(count for _, count in channels.get("backpressure_dropped", []))
+    if obd_dropped:
+        print(f"OBD logger backpressure: dropped={obd_dropped} lines")
     for pid, values in sorted(latencies.items()):
         ordered = sorted(values)
         print(f"OBD {pid}: {len(values)} exchanges, p50 latency={ordered[(len(values) - 1) // 2]:.0f} ms, max={ordered[-1]:.0f} ms")
-    pairs, distance, can_liters, obd_liters, coverage = compare_obd(can_samples, effective_channels, max_delta_ms)
+    pairs, distance, can_liters, obd_liters, coverage = compare_obd(can_samples, effective_channels, max_delta_ms, can_dropped)
     if pairs:
         mean_difference = sum(abs(can - obd) for _, can, obd, _ in pairs) / len(pairs)
         print(f"CAN vs OBD instant: {len(pairs)} pairs, mean absolute difference={mean_difference:.2f} L/100km")
         print(f"  Maximum pairing offset={max(offset for _, _, _, offset in pairs)} ms")
     else:
         print("CAN vs OBD instant: unavailable (requires fresh OBD speed and fuel rate, and CAN in L/100km)")
-    if distance:
+    if reason := logger_loss_reason(can_dropped, channels):
+        print(f"CAN vs OBD averages: unavailable ({reason})")
+    elif distance:
         print(f"Matched moving averages: CAN={100 * can_liters / distance:.2f}, OBD={100 * obd_liters / distance:.2f} L/100km; "
               f"covered={distance:.3f} km from t={coverage[0][0]} to t={coverage[-1][1]} ms, excluding gaps and idle")
     else:
@@ -478,7 +528,7 @@ def summarize_obd(can_samples, path, max_delta_ms, air_fuel_ratio=None, fuel_den
         print(f"Launcher average: {latest.get('average', '--')} L/100km; "
               f"historical={latest.get('historical', '--')}, accumulated distance={latest.get('distanceKm', '--')} km")
         print("The launcher average may include distance accumulated before this recording.")
-        compare_launcher_interval(can_samples, effective_channels, display, max_delta_ms)
+        compare_launcher_interval(can_samples, effective_channels, display, max_delta_ms, can_dropped)
     else:
         print("Launcher average: no display sample in this recording")
     if comparisons:
@@ -513,10 +563,11 @@ def main():
         identity = recording_identity(args.log)
         if identity is None or identity != recording_identity(args.obd_log):
             parser.error("CAN and OBD logs must contain the same recording ID and monotonic start")
-    trips, fuel_samples, gps, gps_rate_summaries = read_events(args.log)
-    summarize(trips, fuel_samples, gps, args.max_delta_ms, gps_rate_summaries)
+    trips, fuel_samples, gps, gps_rate_summaries, loss_by_session = read_events(args.log)
+    summarize(trips, fuel_samples, gps, args.max_delta_ms, gps_rate_summaries, loss_by_session)
     if args.obd_log is not None:
-        summarize_obd(fuel_samples, args.obd_log, args.max_delta_ms, *calibration)
+        summarize_obd(fuel_samples, args.obd_log, args.max_delta_ms, *calibration,
+                      can_dropped=sum(loss_by_session.values()))
 
 
 if __name__ == "__main__":

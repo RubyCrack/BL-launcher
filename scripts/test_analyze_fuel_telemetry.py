@@ -1,5 +1,7 @@
 import importlib.util
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -18,13 +20,13 @@ class EventTimestampTest(unittest.TestCase):
             return fuel_telemetry.read_events(path)
 
     def test_legacy_and_queue_delay_headers_keep_monotonic_time(self):
-        old, _, _, _ = self.events("12:00:00.000 +123ms CALLBACK_DASHBOARD speed=0")
-        new, _, _, _ = self.events("12:00:00.000 +123ms queueDelayMs=456 CALLBACK_DASHBOARD speed=0")
+        old, *_ = self.events("12:00:00.000 +123ms CALLBACK_DASHBOARD speed=0")
+        new, *_ = self.events("12:00:00.000 +123ms queueDelayMs=456 CALLBACK_DASHBOARD speed=0")
         self.assertEqual(123, old[0][0])
         self.assertEqual(123, new[0][0])
 
     def test_wall_clock_and_sample_clock_remain_supported(self):
-        trips, samples, _, _ = self.events(
+        trips, samples, *_ = self.events(
             "01:02:03.004 CALLBACK_DASHBOARD speed=0",
             "12:00:00.000 +123ms queueDelayMs=456 PSA_TRIP_SAMPLE sampleElapsedMs=777",
         )
@@ -32,7 +34,7 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual(777, samples[0][0])
 
     def test_compact_samples_inherit_contract_without_inventing_gear_or_average(self):
-        trips, samples, _, _ = self.events(
+        trips, samples, *_ = self.events(
             "12:00:00.000 +1ms queueDelayMs=0 FUEL_CONTRACT fuelUnit=L/100km fuelValidation=unvalidated",
             "12:00:00.001 +2ms queueDelayMs=0 PSA_TRIP trip1Km=9999 rangeKm=620 ambientC=17.0",
             "12:00:00.002 +3ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=1003 instFuelSample=4.8",
@@ -47,11 +49,25 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual("-0.1", samples[1][1]["instFuelSample"])
 
     def test_legacy_samples_keep_per_line_contract(self):
-        _, samples, _, _ = self.events(
+        _, samples, *_ = self.events(
             "12:00:00.000 +1ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=1001 avgFuelSample=0.0 instFuelSample=4.8 fuelUnit=L/100km",
         )
         self.assertEqual("0.0", samples[0][1]["avgFuelSample"])
         self.assertEqual("L/100km", samples[0][1]["fuelUnit"])
+
+    def test_queue_footer_confirms_drops_without_double_counting_backpressure(self):
+        *_, dropped = self.events(
+            "12:00:00.001 +1ms SESSION_START",
+            "12:00:01.000 +1000ms LOGGER_BACKPRESSURE dropped=1",
+            "12:00:02.000 +2000ms LOGGER_QUEUE admitted=42 dropped=4 highWater=256 limit=256",
+            "12:01:00.001 +1ms SESSION_START",
+            "12:01:01.000 +1000ms LOGGER_BACKPRESSURE dropped=2",
+            "12:01:01.050 +1050ms LOGGER_BACKPRESSURE dropped=3",
+            "12:01:02.000 +2000ms LOGGER_QUEUE admitted=45 dropped=5 highWater=256 limit=256",
+            "12:02:00.001 +1ms SESSION_START",
+            "12:02:02.000 +2000ms LOGGER_QUEUE admitted=-1 dropped=-1 highWater=-1 limit=256",
+        )
+        self.assertEqual({1: 4, 2: 5}, dropped)
 
 
 class EstimatedConsumptionTest(unittest.TestCase):
@@ -111,6 +127,48 @@ class EstimatedConsumptionTest(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 fuel_telemetry.summarize([], rows, gps, 100)
             self.assertIn("estimated/partial, excludes idle" if available else "Estimated average fuel: unavailable", output.getvalue())
+
+    def test_can_loss_does_not_hide_a_separate_clean_sessions_estimate(self):
+        import contextlib
+        import io
+        for clean_tag, clean_field in [("PSA_TRIP_SAMPLE", "instFuelSample"), ("PSA_TRIP", "instFuel")]:
+            with self.subTest(clean_tag=clean_tag):
+                lines = []
+                for session, value in [(1, 5), (2, 8)]:
+                    tag, field = ("PSA_TRIP_SAMPLE", "instFuelSample") if session == 1 else (clean_tag, clean_field)
+                    lines += [
+                        f"12:0{session}:00.000 +0ms SESSION_START",
+                        f"12:0{session}:00.001 +1ms FUEL_CONTRACT fuelUnit=L/100km",
+                    ]
+                    for at in (1000, 2000):
+                        lines += [
+                            f"12:0{session}:00.002 +2ms GPS_SAMPLE speedKmh=60 fixElapsedMs={at} fixAgeMs=1 accuracyM=5 provider=gps",
+                            f"12:0{session}:00.003 +3ms {tag} sampleElapsedMs={at} {field}={value}",
+                        ]
+                    if session == 1:
+                        lines.append("12:01:00.004 +4ms LOGGER_BACKPRESSURE dropped=1")
+                trips, samples, gps, summaries, loss = EventTimestampTest().events(*lines)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    fuel_telemetry.summarize(trips, samples, gps, 100, summaries, loss)
+                self.assertIn("Estimated average fuel: 8.00 L/100km", output.getvalue())
+                self.assertNotIn("Estimated average fuel: 5.00 L/100km", output.getvalue())
+
+    def test_exploratory_pairing_does_not_borrow_gps_from_another_session(self):
+        import contextlib
+        import io
+        trips, samples, gps, summaries, loss = EventTimestampTest().events(
+            "12:00:00.000 +0ms SESSION_START",
+            "12:00:00.001 +1000ms GPS_SAMPLE speedKmh=60 fixElapsedMs=1000 fixAgeMs=1 accuracyM=5 provider=gps",
+            "12:00:00.002 +1000ms PSA_TRIP_SAMPLE sampleElapsedMs=1000 instFuelSample=5",
+            "12:01:00.000 +0ms SESSION_START",
+            "12:01:00.001 +1000ms PSA_TRIP sampleElapsedMs=1000 instFuel=8",
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            fuel_telemetry.summarize(trips, samples, gps, 100, summaries, loss)
+        self.assertIn("Pairs within 100 ms: 1", output.getvalue())
+        self.assertIn("Pairs with GPS >=30 km/h: 1", output.getvalue())
 
     def test_session_marker_resets_contract_and_prevents_cross_session_pairing(self):
         import contextlib
@@ -211,6 +269,66 @@ class ObdComparisonTest(unittest.TestCase):
             with path.open("a", encoding="utf-8") as log:
                 log.write("diagnosticSessionId=def startedAtElapsedMs=2\n")
             self.assertIsNone(fuel_telemetry.recording_identity(path))
+
+    def test_untimed_logger_loss_invalidates_moving_coverage_but_preserves_observed_pairs(self):
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in (1000, 3000)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory, "obd.txt")
+            path.write_text(
+                "OBD_PID pid=010D sampleElapsedMs=1000 status=ok value=60 unit=km/h\n"
+                "OBD_PID pid=015E sampleElapsedMs=1000 status=ok value=3 unit=L/h\n"
+                "LOGGER_BACKPRESSURE dropped=1\n"
+                "OBD_PID pid=010D sampleElapsedMs=3000 status=ok value=60 unit=km/h\n"
+                "OBD_PID pid=015E sampleElapsedMs=3000 status=ok value=3 unit=L/h\n",
+                encoding="utf-8",
+            )
+            channels, _, _, _ = fuel_telemetry.read_obd(path)
+        pairs, distance, can_liters, obd_liters, coverage = fuel_telemetry.compare_obd(can, channels, 1000)
+        self.assertEqual([1000, 3000], [pair[0] for pair in pairs])
+        self.assertEqual((0, 0, 0, []), (distance, can_liters, obd_liters, coverage))
+
+    def test_cli_reports_can_loss_and_suppresses_integrated_comparisons(self):
+        with tempfile.TemporaryDirectory() as directory:
+            can_path = pathlib.Path(directory, "can.txt")
+            obd_path = pathlib.Path(directory, "obd.txt")
+            identity = "diagnosticSessionId=abc startedAtElapsedMs=1\n"
+            can_path.write_text(identity +
+                "12:00:00.001 +1ms queueDelayMs=0 FUEL_CONTRACT fuelUnit=L/100km\n"
+                "12:00:01.000 +1000ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=1000 instFuelSample=8\n"
+                "12:00:01.000 +1000ms queueDelayMs=0 GPS_SAMPLE speedKmh=60 fixElapsedMs=1000 fixAgeMs=1 accuracyM=5 provider=gps\n"
+                "12:00:02.000 +2000ms queueDelayMs=0 LOGGER_BACKPRESSURE dropped=1\n"
+                "12:00:03.000 +3000ms queueDelayMs=0 PSA_TRIP_SAMPLE sampleElapsedMs=3000 instFuelSample=8\n"
+                "12:00:03.000 +3000ms queueDelayMs=0 GPS_SAMPLE speedKmh=60 fixElapsedMs=3000 fixAgeMs=1 accuracyM=5 provider=gps\n"
+                "12:00:04.000 +4000ms queueDelayMs=0 LOGGER_BACKPRESSURE dropped=2\n",
+                encoding="utf-8",
+            )
+            obd_path.write_text(identity +
+                "OBD_PID pid=010D sampleElapsedMs=1000 status=ok value=60 unit=km/h\n"
+                "OBD_PID pid=015E sampleElapsedMs=1000 status=ok value=3 unit=L/h\n"
+                "FUEL_AVERAGE_DISPLAY sampleElapsedMs=1000 epoch=1 distanceKm=10 fuelLiters=0.5\n"
+                "OBD_PID pid=010D sampleElapsedMs=3000 status=ok value=60 unit=km/h\n"
+                "OBD_PID pid=015E sampleElapsedMs=3000 status=ok value=3 unit=L/h\n"
+                "FUEL_AVERAGE_DISPLAY sampleElapsedMs=3000 epoch=1 distanceKm=11 fuelLiters=0.6 average=5.45\n"
+                "FUEL_COMPARISON_AVERAGE sampleElapsedMs=3000 average=8 distanceKm=1\n",
+                encoding="utf-8",
+            )
+            command = [sys.executable, str(MODULE), str(can_path), "--obd-log", str(obd_path)]
+            output = subprocess.run(command, capture_output=True, check=True, text=True).stdout
+            with obd_path.open("a", encoding="utf-8") as log:
+                log.write("LOGGER_BACKPRESSURE dropped=4\n")
+            both_lost = subprocess.run(command, capture_output=True, check=True, text=True).stdout
+        self.assertIn("CAN logger backpressure: dropped=3 lines", output)
+        self.assertNotIn("OBD logger backpressure", output)
+        self.assertIn("CAN vs OBD instant: 2 pairs", output)
+        self.assertIn("Estimated average fuel: unavailable (CAN logger loss", output)
+        self.assertIn("CAN vs OBD averages: unavailable (CAN logger loss", output)
+        self.assertIn("Capture window averages: unavailable (CAN logger loss", output)
+        self.assertIn("Launcher average: 5.45 L/100km", output)
+        self.assertIn("Session-only CAN estimate: 8 L/100km", output)
+        self.assertIn("CAN logger backpressure: dropped=3 lines", both_lost)
+        self.assertIn("OBD logger backpressure: dropped=4 lines", both_lost)
+        self.assertIn("CAN vs OBD instant: 2 pairs", both_lost)
+        self.assertIn("CAN vs OBD averages: unavailable (CAN and OBD logger loss", both_lost)
 
     def test_compare_launcher_interval_reports_window_and_unavailable_reason(self):
         import contextlib
