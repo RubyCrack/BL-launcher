@@ -22,6 +22,26 @@ import kotlinx.coroutines.launch
 @Config(sdk = [28], application = Application::class)
 class ProfilePrefsSafetyTest {
     @Test
+    fun startupFinishesAnInterruptedResetAndDoesNotRepeatIt() {
+        val app = RuntimeEnvironment.getApplication()
+        val global = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val ruben = app.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
+        val photo = File(app.filesDir, "foto_papa_perfil_${UUID.randomUUID()}.jpg").apply { writeText("old") }
+        // The first profile store was cleared before the process stopped.
+        assertTrue(global.edit().putString("internal_reset_phase", "clearing").putString("global", "old").commit())
+        assertTrue(ruben.edit().putString("profile", "old").commit())
+
+        assertTrue(ProfilePrefsManager(app).resumePendingReset())
+        assertTrue(global.all.isEmpty())
+        assertTrue(ruben.all.isEmpty())
+        assertFalse(photo.exists())
+
+        assertTrue(global.edit().putString("global", "new").commit())
+        assertTrue(ProfilePrefsManager(app).resumePendingReset())
+        assertEquals("new", global.getString("global", null))
+    }
+
+    @Test
     fun resetWaitsForGuardedWriteAndRejectsOldGeneration() {
         val app = RuntimeEnvironment.getApplication()
         val manager = ProfilePrefsManager(app)
@@ -83,6 +103,20 @@ class ProfilePrefsSafetyTest {
     }
 
     @Test
+    fun coordinatePairCombinesProfileAndGlobalLegacyValuesPerAxis() {
+        val app = RuntimeEnvironment.getApplication()
+        val global = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val ruben = app.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
+        global.edit().putString(Prefs.Key.LAT_DEFAULT_STR, "40.123456")
+            .putFloat(Prefs.Key.LON_DEFAULT, -3.25f).apply()
+        ruben.edit().putFloat(Prefs.Key.LAT_DEFAULT, 41.5f).apply()
+
+        val manager = ProfilePrefsManager(app)
+        assertEquals(40.123456 to -3.25, manager.getCoordinates())
+        assertEquals(41.5 to -3.25, manager.getCoordinates(ProfilePrefsManager.PROFILE_RUBEN))
+    }
+
+    @Test
     fun safeReadersRecoverFromMistypedKeysAndBlankGlobalStrings() {
         val app = RuntimeEnvironment.getApplication()
         val prefix = "prefs-safety-${UUID.randomUUID()}-"
@@ -117,7 +151,7 @@ class ProfilePrefsSafetyTest {
 
             // Reject non-finite writes and persist finite coordinate pairs atomically.
             manager.putCoordinates(41.3874, 2.1686)
-            manager.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, Double.NaN)
+            manager.putCoordinates(Double.NaN, 0.0)
             assertEquals(41.3874 to 2.1686, manager.getCoordinates())
 
             // Mistyped key replacement via replaceStringsSync must not throw ClassCastException.

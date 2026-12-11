@@ -533,12 +533,10 @@ class WeatherGpsAdmissionTest {
             profile.putBoolean(Prefs.Key.GPS_ACTIVADO, true)
         }
         fun setConfiguredCoordinates(lat: Double, lon: Double) {
-            profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
-            profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
+            profile.putCoordinates(lat, lon)
         }
         private val profile = ProfilePrefsManager(context).apply {
-            putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.0)
-            putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, -3.0)
+            putCoordinates(40.0, -3.0)
         }
         init {
             every { factory.newCall(any()) } answers {

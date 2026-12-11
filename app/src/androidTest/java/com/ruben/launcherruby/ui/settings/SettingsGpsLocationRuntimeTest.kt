@@ -39,18 +39,15 @@ class SettingsGpsLocationRuntimeTest {
         withFixture({ fix() }) { f, scenario ->
             var requests = emptySet<Job>()
             scenario.onActivity {
-                f.profiles.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 1.0)
-                f.profiles.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+                f.profiles.putCoordinates(1.0, 2.0)
                 requests = f.click()
             }
             joinRequests(requests)
             awaitCoordinates(scenario, f, "40.5", "-3.2")
             scenario.onActivity {
-                assertEquals(1.0, f.profiles.getCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 0f), 0.0)
-                assertEquals(2.0, f.profiles.getCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 0f), 0.0)
+                assertEquals(1.0 to 2.0, f.profiles.getCoordinates())
                 f.binding.btnGuardarCoordenadas.performClick()
-                assertEquals(40.5, f.profiles.getCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 0f), 0.0)
-                assertEquals(-3.2, f.profiles.getCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 0f), 0.0)
+                assertEquals(40.5 to -3.2, f.profiles.getCoordinates())
             }
         }
     }
@@ -198,8 +195,7 @@ class SettingsGpsLocationRuntimeTest {
                 scenario.onActivity {
                     assertEquals("1.0", f.binding.etLatDefault.text.toString())
                     assertEquals("2.0", f.binding.etLonDefault.text.toString())
-                    assertEquals(1.0, f.profiles.getCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 0f), 0.0)
-                    assertEquals(2.0, f.profiles.getCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 0f), 0.0)
+                    assertEquals(1.0 to 2.0, f.profiles.getCoordinates())
                 }
             } finally { release.countDown() }
         }

@@ -247,20 +247,9 @@ class SettingsGpsController(
     }
 
     private fun setupCoordinatesEditor(binding: TabDisplayGpsBinding) {
-        val latStr = profilePrefs.getCoordinate(
-            Prefs.Key.LAT_DEFAULT,
-            Prefs.Key.LAT_DEFAULT_STR,
-            Prefs.Default.LAT_DEFAULT
-        ).toString()
-
-        val lonStr = profilePrefs.getCoordinate(
-            Prefs.Key.LON_DEFAULT,
-            Prefs.Key.LON_DEFAULT_STR,
-            Prefs.Default.LON_DEFAULT
-        ).toString()
-
-        binding.etLatDefault.setText(latStr)
-        binding.etLonDefault.setText(lonStr)
+        val (lat, lon) = profilePrefs.getCoordinates()
+        binding.etLatDefault.setText(lat.toString())
+        binding.etLonDefault.setText(lon.toString())
     }
 
     private suspend fun obtenerUbiActual(etLat: EditText, etLon: EditText) {

@@ -102,7 +102,7 @@ class WeatherRecoveryTest {
             withTimeout(5_000L) { f.manager.state.first { it.tempCelsius != null } }
             delay(100L)
             assertEquals(1, f.urls.size)
-            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
+            f.profile.putCoordinates(41.0, -3.0)
             f.manager.pedirConPrefs()
             f.awaitIdle(2)
             assertEquals(WeatherLocationPolicy.Coordinates(41.0, -3.0), f.cache.load()?.coordinates)
@@ -121,8 +121,7 @@ class WeatherRecoveryTest {
             f.manager.pedirConPrefs()
             assertTrue(entered.await(3, TimeUnit.SECONDS))
             f.beforeResponse = {}
-            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
-            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+            f.profile.putCoordinates(41.0, 2.0)
             f.manager.pedirConPrefs()
             f.awaitIdle(2)
             release.countDown()
@@ -154,7 +153,7 @@ class WeatherRecoveryTest {
             f.manager.pedirConPrefs()
             assertTrue(entered.await(3, TimeUnit.SECONDS))
             f.beforeResponse = {}
-            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 42.0)
+            f.profile.putCoordinates(42.0, -3.0)
             coroutineScope {
                 repeat(32) { launch(Dispatchers.IO) { f.manager.pedirConPrefs() } }
             }
@@ -168,13 +167,11 @@ class WeatherRecoveryTest {
     @Test fun configuredLocationChangeRefreshesImmediatelyAndSameTargetKeepsThrottle() = runBlocking {
         val f = Fixture()
         try {
-            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.0)
-            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, -3.0)
+            f.profile.putCoordinates(40.0, -3.0)
             f.manager.pedirConPrefs()
             f.awaitIdle(1)
             f.profile.setActiveProfile(ProfilePrefsManager.PROFILE_RUBEN)
-            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
-            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+            f.profile.putCoordinates(41.0, 2.0)
             f.manager.pedirConPrefs()
             f.awaitIdle(2)
             assertTrue(f.urls.last().contains("latitude=41.000000&longitude=2.000000"))
@@ -189,8 +186,7 @@ class WeatherRecoveryTest {
         try {
             f.manager.pedir(40.0, -3.0, true)
             f.awaitIdle(1)
-            f.profile.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 41.0)
-            f.profile.putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, 2.0)
+            f.profile.putCoordinates(41.0, 2.0)
             f.status.set(503)
             f.manager.pedirConPrefs()
             f.awaitIdle(2)
@@ -360,8 +356,7 @@ class WeatherRecoveryTest {
         val urls = ConcurrentLinkedQueue<String>()
         val profile = ProfilePrefsManager(context).apply {
             putString(Prefs.Key.UNIDAD_TEMP, "C")
-            putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.0)
-            putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, -3.0)
+            putCoordinates(40.0, -3.0)
         }
         @Volatile var beforeResponse: () -> Unit = {}
         private val client = OkHttpClient.Builder().addInterceptor { chain ->

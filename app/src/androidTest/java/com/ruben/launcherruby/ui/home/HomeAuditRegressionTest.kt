@@ -106,8 +106,8 @@ class HomeAuditRegressionTest {
             assertEquals(37, writer.getInt(Prefs.Key.MUSIC_CANVAS_INTENSITY, -1))
             reader.putLong(Prefs.Key.AUTO_LAUNCH_BOOT_ID, 123L)
             assertEquals(123L, writer.getLong(Prefs.Key.AUTO_LAUNCH_BOOT_ID, -1L))
-            reader.putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 40.123456)
-            assertEquals(40.123456, writer.getCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, 0f), 0.000001)
+            reader.putCoordinates(40.123456, -3.654321)
+            assertEquals(40.123456 to -3.654321, writer.getCoordinates())
             reader.remove(Prefs.Key.WALLPAPER_PATH)
             assertNull(writer.getNullableString(Prefs.Key.WALLPAPER_PATH))
         } finally { stores.distinct().forEach { it.edit().clear().commit() } }

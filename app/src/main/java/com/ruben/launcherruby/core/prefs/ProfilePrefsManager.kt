@@ -1,8 +1,6 @@
 package com.ruben.launcherruby.core.prefs
 
-import com.ruben.launcherruby.core.prefs.getSafeCoordinate
 import com.ruben.launcherruby.core.prefs.getSafeString
-import com.ruben.launcherruby.core.prefs.putCoordinate
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.WorkerThread
@@ -71,23 +69,14 @@ class ProfilePrefsManager(context: Context) {
 
     fun getBoolean(key: String, default: Boolean): Boolean = readPrefs(key).getSafeBoolean(key, default)
 
-    fun getCoordinate(floatKey: String, stringKey: String, default: Float): Double =
-        getCoordinate(floatKey, stringKey, default, profileId = null)
-
-    private fun getCoordinate(floatKey: String, stringKey: String, default: Float, profileId: String?): Double {
-        val target = if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
-            profilePreferences(profileId ?: activeProfile)
-        } else {
-            globalPrefs
-        }
-        val source = if (target.contains(stringKey) || target.contains(floatKey)) target else globalPrefs
-        return source.getSafeCoordinate(floatKey, stringKey, default)
-    }
-
     internal fun getCoordinates(profileId: String? = null): Pair<Double, Double> {
-        val resolved = profileId ?: activeProfile
-        return getCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, Prefs.Default.LAT_DEFAULT, resolved) to
-            getCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, Prefs.Default.LON_DEFAULT, resolved)
+        val target = profilePreferences(profileId ?: activeProfile)
+        fun readAxis(floatKey: String, stringKey: String, default: Float): Double {
+            val source = if (target.contains(stringKey) || target.contains(floatKey)) target else globalPrefs
+            return source.getSafeCoordinate(floatKey, stringKey, default)
+        }
+        return readAxis(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, Prefs.Default.LAT_DEFAULT) to
+            readAxis(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, Prefs.Default.LON_DEFAULT)
     }
 
     fun getInt(key: String, default: Int): Int = readPrefs(key).getSafeInt(key, default)
@@ -123,25 +112,9 @@ class ProfilePrefsManager(context: Context) {
         prefsForKey(key).edit { putLong(key, value) }
     }
 
-    fun putCoordinate(floatKey: String, stringKey: String, value: Double) {
-        if (isProfileKey(floatKey) || isProfileKey(stringKey)) {
-            activeProfilePrefs.edit { putCoordinate(floatKey, stringKey, value) }
-        } else {
-            globalPrefs.edit { putCoordinate(floatKey, stringKey, value) }
-        }
-    }
-
     fun putCoordinates(lat: Double, lon: Double) {
         if (!lat.isFinite() || !lon.isFinite()) return
-        val latProfiled = isProfileKey(Prefs.Key.LAT_DEFAULT) || isProfileKey(Prefs.Key.LAT_DEFAULT_STR)
-        val lonProfiled = isProfileKey(Prefs.Key.LON_DEFAULT) || isProfileKey(Prefs.Key.LON_DEFAULT_STR)
-        if (latProfiled == lonProfiled) {
-            val target = if (latProfiled) activeProfilePrefs else globalPrefs
-            target.edit {
-                putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
-                putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
-            }
-        } else {
+        activeProfilePrefs.edit {
             putCoordinate(Prefs.Key.LAT_DEFAULT, Prefs.Key.LAT_DEFAULT_STR, lat)
             putCoordinate(Prefs.Key.LON_DEFAULT, Prefs.Key.LON_DEFAULT_STR, lon)
         }
@@ -156,33 +129,41 @@ class ProfilePrefsManager(context: Context) {
     }
 
     @WorkerThread
-    fun clearAllSettings(): Boolean {
-        val cleared = runBlocking { lock.withLock {
-            // Invalidate in-flight work even when a later store cannot be cleared.
-            resetGenerationCounter.incrementAndGet()
-            OwnedImages.synchronized {
-                OwnedImages.invalidateImports()
-                val stores = PROFILES.map {
-                    appContext.getSharedPreferences(profilePrefsFile(it), Context.MODE_PRIVATE)
-                } + globalPrefs
-                // shortcut: no rollback commits on partial clear, ProfilePersistenceRegressionTest asserts exact commit count and retries clearAllSettings().
-                for (store in stores) {
-                    if (!store.edit().clear().commit()) return@synchronized false
-                }
-                true
+    fun clearAllSettings(): Boolean = resetSettings(resumeOnly = false)
+
+    internal fun resumePendingReset(): Boolean = resetSettings(resumeOnly = true)
+
+    private fun resetSettings(resumeOnly: Boolean): Boolean {
+        if (resumeOnly && !globalPrefs.contains(RESET_PHASE)) return true
+        return runBlocking { lock.withLock {
+            if (!resumeOnly && globalPrefs.replaceStringsSync(mapOf(RESET_PHASE to RESET_CLEARING)) == null) {
+                return@withLock false
             }
+            if (globalPrefs.getSafeNullableString(RESET_PHASE) == RESET_CLEARING) {
+                // Invalidate in-flight work even when a later store cannot be cleared.
+                resetGenerationCounter.incrementAndGet()
+                val cleared = OwnedImages.synchronized {
+                    OwnedImages.invalidateImports()
+                    for (profile in PROFILES) {
+                        if (!profilePreferences(profile).edit().clear().commit()) return@synchronized false
+                    }
+                    // Once the last store is cleared, startup may only clean up files.
+                    globalPrefs.edit().clear().putString(RESET_PHASE, RESET_CLEANUP).commit()
+                }
+                if (!cleared) return@withLock false
+            }
+            if (globalPrefs.getSafeNullableString(RESET_PHASE) != RESET_CLEANUP) return@withLock true
+            OwnedImages.synchronized {
+                val toDelete = OwnedImages.collectUnreferencedLocked(
+                    appContext,
+                    appContext.filesDir.listFiles().orEmpty().toList(),
+                    includeTemps = true
+                )
+                OwnedImages.deleteFiles(toDelete)
+            }
+            com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
+            globalPrefs.edit().remove(RESET_PHASE).commit()
         } }
-        if (!cleared) return false
-        OwnedImages.synchronized {
-            val toDelete = OwnedImages.collectUnreferencedLocked(
-                appContext,
-                appContext.filesDir.listFiles().orEmpty().toList(),
-                includeTemps = true
-            )
-            OwnedImages.deleteFiles(toDelete)
-        }
-        com.ruben.launcherruby.core.diagnostics.LauncherDiagnostics.invalidateStaticCache()
-        return true
     }
 
     private fun profilePreferences(profileId: String): SharedPreferences =
@@ -206,6 +187,9 @@ class ProfilePrefsManager(context: Context) {
     }
 
     companion object {
+        private const val RESET_PHASE = "internal_reset_phase"
+        private const val RESET_CLEARING = "clearing"
+        private const val RESET_CLEANUP = "cleanup"
         private val lock = Mutex()
         private val resetGenerationCounter = java.util.concurrent.atomic.AtomicLong(0L)
         internal fun resetGeneration(): Long = resetGenerationCounter.get()

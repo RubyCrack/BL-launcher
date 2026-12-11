@@ -48,7 +48,7 @@ fun SharedPreferences.getSafeFloat(key: String, default: Float): Float =
         }
     }
 
-fun SharedPreferences.getSafeCoordinate(
+internal fun SharedPreferences.getSafeCoordinate(
     floatKey: String,
     stringKey: String,
     default: Float
@@ -61,7 +61,7 @@ fun SharedPreferences.getSafeCoordinate(
     return getSafeFloat(floatKey, default).toDouble()
 }
 
-fun SharedPreferences.Editor.putCoordinate(
+internal fun SharedPreferences.Editor.putCoordinate(
     floatKey: String,
     stringKey: String,
     value: Double
