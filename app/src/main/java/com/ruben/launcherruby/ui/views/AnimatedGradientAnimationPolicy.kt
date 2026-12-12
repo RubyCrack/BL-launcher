@@ -6,13 +6,15 @@ import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.ui.common.MusicFrameCadence
 
 internal object AnimatedGradientAnimationPolicy {
+    const val MIN_FRAME_INTERVAL_MS = 34L
+
     fun frameIntervalMs(
         canvasMode: Boolean,
         canvasIntervalMs: Long,
         thermalLevel: ThermalLevel = LauncherEventBus.health.value.thermalLevel,
         musicPanelPresentation: Boolean = false
     ): Long {
-        val base = if (canvasMode) canvasIntervalMs.coerceAtLeast(34L) else 100L
+        val base = if (canvasMode) canvasIntervalMs.coerceAtLeast(MIN_FRAME_INTERVAL_MS) else 100L
         val interval = ThermalRenderBudget.intervalMs(thermalLevel, base) ?: base
         if (!musicPanelPresentation || interval == MusicFrameCadence.FOREGROUND_INTERVAL_MS) return interval
         return MusicFrameCadence.SLOW_BACKGROUND_INTERVAL_MS

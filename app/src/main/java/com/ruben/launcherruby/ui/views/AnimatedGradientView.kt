@@ -6,7 +6,6 @@ import android.util.AttributeSet
 import android.view.View
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.ui.common.MusicFrameCadence
-import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 
 /** Animated gradient with an independent canvas cadence or a cadence shared by the music panel.
  * Static presentations redraw when their palette or size changes.
@@ -78,8 +77,6 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var canvasAmpRange = 0.28f
     private var canvasIntensity = "medium"
 
-    private val frameScheduler = ViewFrameScheduler(this, 100L) { animadorActivo }
-
     private val animRunnable: Runnable = Runnable {
         if (!animadorActivo) return@Runnable
         if (!android.animation.ValueAnimator.areAnimatorsEnabled() ||
@@ -105,13 +102,16 @@ class AnimatedGradientView @JvmOverloads constructor(
                 0f
             }
             matrizSucia = true
-            frameScheduler.request()
         }
+        if (matrizSucia) invalidate()
 
         if (animadorActivo && !staticPresentation) {
             val interval = animationIntervalMs()
             val delay = if (musicPanelPresentation) MusicFrameCadence.delayMs(interval, ahora) else interval
-            postDelayed(animRunnable, delay)
+            // A late tick skips a shared slot instead of drawing two frames back-to-back.
+            postDelayed(animRunnable, if (delay < AnimatedGradientAnimationPolicy.MIN_FRAME_INTERVAL_MS) {
+                delay + interval
+            } else delay)
         }
     }
 
@@ -155,11 +155,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (musicPanelPresentation == enabled) return
         musicPanelPresentation = enabled
         updateMiddleStop()
-        updateFrameInterval()
-        if (animadorActivo) {
-            buildShader()
-            requestPresentationDraw()
-        }
+        if (animadorActivo) buildShader()
     }
 
     /** A static palette cannot be restarted by generic lifecycle or motion callbacks. */
@@ -196,7 +192,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         gradientColors[1] = colorFondo
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)
         buildShader()
-        requestPresentationDraw()
+        invalidateStaticPresentation()
     }
 
     fun setCanvasMode(enabled: Boolean) {
@@ -206,11 +202,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         canvasPulse = 0f
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
         actualizarOscilacion()
-        if (animadorActivo) {
-            buildShader()
-            requestPresentationDraw()
-        }
-        updateFrameInterval()
+        if (animadorActivo) buildShader()
     }
 
     fun setCanvasIntensity(mode: String) {
@@ -251,11 +243,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         updateMiddleStop()
         gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
         actualizarOscilacion()
-        if (animadorActivo) {
-            buildShader()
-            requestPresentationDraw()
-        }
-        updateFrameInterval()
+        if (animadorActivo) buildShader()
     }
 
     // Intención del controlador (Activity): si quiere que se anime (p. ej. música sonando).
@@ -360,23 +348,17 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (animadorActivo == activo) return
         animadorActivo = activo
         removeCallbacks(animRunnable)
-        if (!activo) frameScheduler.cancel()
         if (redraw) buildShader()
         if (activo) {
             ultimoTickMs = 0L   // primer tick sin salto: la fase continúa desde donde se pausó
             post(animRunnable)
         }
-        if (redraw) requestPresentationDraw()
+        if (redraw) invalidateStaticPresentation()
         onAnimationChanged?.invoke()
     }
 
-    private fun requestPresentationDraw() {
-        if (!isAttachedToWindow || !isShown || windowVisibility != VISIBLE) return
-        if (animadorActivo) frameScheduler.request() else invalidate()
-    }
-
-    private fun updateFrameInterval() {
-        frameScheduler.updateInterval(animationIntervalMs())
+    private fun invalidateStaticPresentation() {
+        if (!animadorActivo && isAttachedToWindow && isShown && windowVisibility == VISIBLE) invalidate()
     }
 
     private fun animationIntervalMs(): Long = AnimatedGradientAnimationPolicy.frameIntervalMs(
