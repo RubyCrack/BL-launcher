@@ -46,7 +46,9 @@ class HomeMiniEqualizerContractTest {
         )
         assertTrue(
             "Continuous frames should use the cancellable budgeted scheduler",
-            viewSource.contains("postDelayed(frameRunnable, frameIntervalMs ?: return)")
+            viewSource.contains("val interval = frameIntervalMs ?: return") &&
+                viewSource.contains("postDelayed(frameRunnable, delay)") &&
+                viewSource.contains("removeCallbacks(frameRunnable)")
         )
     }
 }

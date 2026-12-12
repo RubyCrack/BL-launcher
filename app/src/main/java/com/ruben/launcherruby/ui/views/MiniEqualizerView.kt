@@ -12,11 +12,12 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.graphics.ColorUtils
 import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.ui.common.MusicFrameCadence
 import kotlin.math.sin
 
 /**
  * Mini-Ecualizador animado para la fuente de audio en cabecera de música.
- * Muestra 3 barras con extremos redondeados que oscilan a 30 FPS cuando se
+ * Muestra 3 barras con extremos redondeados que oscilan hasta 30 FPS cuando se
  * está reproduciendo música y se posan en reposo estático al pausar, sin callbacks periódicos.
  */
 class MiniEqualizerView @JvmOverloads constructor(
@@ -94,8 +95,11 @@ class MiniEqualizerView @JvmOverloads constructor(
 
     private fun scheduleFrame() {
         if (frameScheduled || !canAnimate()) return
+        val interval = frameIntervalMs ?: return
         frameScheduled = true
-        postDelayed(frameRunnable, frameIntervalMs ?: return)
+        val delay = if (interval == MusicFrameCadence.FOREGROUND_INTERVAL_MS) MusicFrameCadence.delayMs(interval)
+            else interval
+        postDelayed(frameRunnable, delay)
     }
 
     init {

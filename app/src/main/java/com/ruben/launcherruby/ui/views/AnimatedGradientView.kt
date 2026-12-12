@@ -5,10 +5,11 @@ import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
 import com.ruben.launcherruby.core.theme.ThemeManager
+import com.ruben.launcherruby.ui.common.MusicFrameCadence
 import com.ruben.launcherruby.ui.common.ViewFrameScheduler
 
-/** Animated gradient with a 100 ms normal cadence and 90/66/50 ms canvas cadences.
- * Static presentations have no periodic work but can redraw when their palette or size changes.
+/** Animated gradient with an independent canvas cadence or a cadence shared by the music panel.
+ * Static presentations redraw when their palette or size changes.
  */
 class AnimatedGradientView @JvmOverloads constructor(
     context: Context,
@@ -63,6 +64,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     private val staticGradientColors = IntArray(2)
     private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
     private var animadorActivo  = false
+    internal val isAnimating: Boolean get() = animadorActivo
+    internal var onAnimationChanged: (() -> Unit)? = null
     private var canvasMode = false
     private var musicPanelPresentation = false
     private var staticPresentation = false
@@ -106,8 +109,9 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         if (animadorActivo && !staticPresentation) {
-            val throttle = AnimatedGradientAnimationPolicy.frameIntervalMs(canvasMode, canvasThrottleMs)
-            postDelayed(animRunnable, throttle)
+            val interval = animationIntervalMs()
+            val delay = if (musicPanelPresentation) MusicFrameCadence.delayMs(interval, ahora) else interval
+            postDelayed(animRunnable, delay)
         }
     }
 
@@ -151,6 +155,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (musicPanelPresentation == enabled) return
         musicPanelPresentation = enabled
         updateMiddleStop()
+        updateFrameInterval()
         if (animadorActivo) {
             buildShader()
             requestPresentationDraw()
@@ -362,6 +367,7 @@ class AnimatedGradientView @JvmOverloads constructor(
             post(animRunnable)
         }
         if (redraw) requestPresentationDraw()
+        onAnimationChanged?.invoke()
     }
 
     private fun requestPresentationDraw() {
@@ -370,8 +376,14 @@ class AnimatedGradientView @JvmOverloads constructor(
     }
 
     private fun updateFrameInterval() {
-        frameScheduler.updateInterval(AnimatedGradientAnimationPolicy.frameIntervalMs(canvasMode, canvasThrottleMs))
+        frameScheduler.updateInterval(animationIntervalMs())
     }
+
+    private fun animationIntervalMs(): Long = AnimatedGradientAnimationPolicy.frameIntervalMs(
+        canvasMode = canvasMode,
+        canvasIntervalMs = canvasThrottleMs,
+        musicPanelPresentation = musicPanelPresentation
+    )
 
     private fun buildShader() {
         if (radio <= 0f) return

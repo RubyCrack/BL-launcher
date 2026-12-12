@@ -3,15 +3,19 @@ package com.ruben.launcherruby.ui.views
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
+import com.ruben.launcherruby.ui.common.MusicFrameCadence
 
 internal object AnimatedGradientAnimationPolicy {
     fun frameIntervalMs(
         canvasMode: Boolean,
         canvasIntervalMs: Long,
-        thermalLevel: ThermalLevel = LauncherEventBus.health.value.thermalLevel
+        thermalLevel: ThermalLevel = LauncherEventBus.health.value.thermalLevel,
+        musicPanelPresentation: Boolean = false
     ): Long {
         val base = if (canvasMode) canvasIntervalMs.coerceAtLeast(34L) else 100L
-        return ThermalRenderBudget.intervalMs(thermalLevel, base) ?: base
+        val interval = ThermalRenderBudget.intervalMs(thermalLevel, base) ?: base
+        if (!musicPanelPresentation || interval == MusicFrameCadence.FOREGROUND_INTERVAL_MS) return interval
+        return MusicFrameCadence.SLOW_BACKGROUND_INTERVAL_MS
     }
 
     fun shouldAnimate(

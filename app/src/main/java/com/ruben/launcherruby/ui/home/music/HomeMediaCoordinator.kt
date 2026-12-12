@@ -294,7 +294,8 @@ internal class HomeMediaCoordinator {
             artworkProvider  = { views.imgAlbum },
             stateProvider    = { musicManager.state.value },
             isActivityDestroyed = { isHostGone() },
-            motionAllowed = ::vinylMotionAllowed
+            motionAllowed = ::vinylMotionAllowed,
+            onSpinningChanged = ::updateMiniEqualizerMotion
         ).also { vinylControllerRef = it }
 
     val albumArtController: HomeAlbumArtController
@@ -374,10 +375,17 @@ internal class HomeMediaCoordinator {
         return !mcu.reverseActive && mcu.powerAwake
     }
 
+    fun bindMusicMotion() {
+        if (views.btnSelectorMusica is MiniEqualizerView) {
+            views.musicAnimatedBackground?.onAnimationChanged = ::updateMiniEqualizerMotion
+        }
+    }
+
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
+        val equalizer = views.btnSelectorMusica as? MiniEqualizerView ?: return
         val mcu = JancarMcuEventMonitor.state.value
-        val interval = com.ruben.launcherruby.ui.home.music.MiniEqualizerMotionPolicy.intervalMs(
+        val interval = MiniEqualizerMotionPolicy.intervalMs(
             hostResumed = (hostResumed || (visibleFreeformMusic && host.dashboardCoordinator.isCardFreeformActive &&
                 host.dashboardCoordinator.hasFreeformTapExclusion)) &&
                 mcu.powerAwake,
@@ -385,10 +393,11 @@ internal class HomeMediaCoordinator {
             ambientMotionEnabled = prefsCache.motion.ambient,
             thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,
             suppressedBySpeed = output?.motionSuppressedBySpeed?.invoke() == true,
-            reverseActive = mcu.reverseActive
+            reverseActive = mcu.reverseActive,
+            sharesMusicFrames = vinylControllerRef?.isSpinning == true ||
+                views.musicAnimatedBackground?.isAnimating == true
         )
-        (views.btnSelectorMusica as? com.ruben.launcherruby.ui.views.MiniEqualizerView)
-            ?.setAnimationBudget(interval)
+        equalizer.setAnimationBudget(interval)
     }
 
     fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
@@ -527,6 +536,7 @@ internal class HomeMediaCoordinator {
         hostResumed = false
         visibleFreeformMusic = false
         val boundViews = viewRefs
+        boundViews?.musicAnimatedBackground?.onAnimationChanged = null
         val manager = callbackManager
         callbackManager = null
         if (manager?.onAutoResumeReady === autoResumeCallback) manager?.onAutoResumeReady = null

@@ -468,13 +468,32 @@ class HomeVinylControllerTest {
         assertEquals(350L, controller.artworkTransitionDurationMs)
     }
 
-    private fun controller(fake: FakeVinylPort) = HomeVinylController(
+    @Test fun spinningStateNotifiesOncePerTransitionIncludingNaturalCompletion() {
+        val fake = FakeVinylPort()
+        val transitions = mutableListOf<Boolean>()
+        lateinit var vinyl: HomeVinylController
+        vinyl = controller(fake) { transitions += vinyl.isSpinning }
+
+        vinyl.onResume()
+        val retired = fake.latestSpinWork
+        vinyl.onPause()
+        vinyl.onResume()
+        retired.complete()
+        fake.state = fake.state.copy(reproduciendo = false)
+        fake.runLatestFrame()
+        vinyl.onDestroy()
+
+        assertEquals(listOf(true, false, true, false), transitions)
+    }
+
+    private fun controller(fake: FakeVinylPort, onSpinningChanged: (() -> Unit)? = null) = HomeVinylController(
         port = fake,
         vinylEnabled = { fake.vinylEnabled },
         stateProvider = { fake.state },
         isHostAvailable = { fake.hostAvailable },
         motionAllowed = { fake.motionAllowed },
-        nowMs = { fake.nowMs }
+        nowMs = { fake.nowMs },
+        onSpinningChanged = onSpinningChanged
     ).also { it.onNewAlbumArt(hasBitmap = true, isNewTrack = false) }
 
     private fun playingState(duration: Long = 20_000L) = MusicManager.MusicState(

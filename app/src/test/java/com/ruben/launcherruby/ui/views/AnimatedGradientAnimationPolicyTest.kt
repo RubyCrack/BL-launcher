@@ -96,4 +96,11 @@ class AnimatedGradientAnimationPolicyTest {
             )
         )
     }
+
+    @Test
+    fun musicPanelPresentationSnapsSoftAndMediumToSharedSlowCadenceWhileKeepingHighAt50Ms() {
+        assertEquals(100L, AnimatedGradientAnimationPolicy.frameIntervalMs(true, 90L, ThermalLevel.NORMAL, true))
+        assertEquals(100L, AnimatedGradientAnimationPolicy.frameIntervalMs(true, 66L, ThermalLevel.NORMAL, true))
+        assertEquals(50L, AnimatedGradientAnimationPolicy.frameIntervalMs(true, 50L, ThermalLevel.NORMAL, true))
+    }
 }

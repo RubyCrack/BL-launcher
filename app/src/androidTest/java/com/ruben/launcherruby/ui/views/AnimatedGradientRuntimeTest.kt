@@ -79,6 +79,35 @@ class AnimatedGradientRuntimeTest {
         }
     }
 
+    @Test fun animationTickWaitsForTheFrameBudgetAlreadyUsedByAPaletteChange() = onMain {
+        val probe = Probe(LongSupplier { 0L })
+        view.reanudarAnimador()
+        probe.scheduler.cancel()
+        view.setColores(0xff120010.toInt(), 0xff000020.toInt())
+        assertEquals(2, probe.frames.size)
+        assertTrue(probe.pending.isEmpty())
+
+        view.javaClass.getDeclaredField("ultimoTickMs").apply { isAccessible = true }
+            .setLong(view, SystemClock.uptimeMillis() - 150L)
+        (field(view, "animRunnable") as Runnable).run()
+
+        assertEquals(2, probe.frames.size)
+        assertEquals(1, probe.pending.size)
+        view.pausarAnimador()
+    }
+
+    @Test fun animationStateFollowsVisibilityAndStaticPresentation() = onMain {
+        val transitions = mutableListOf<Boolean>()
+        view.onAnimationChanged = { transitions += view.isAnimating }
+        view.reanudarAnimador()
+        parent.visibility = View.GONE
+        parent.visibility = View.VISIBLE
+        view.setStaticPresentation(true)
+        view.reanudarAnimador()
+        parent.removeView(view)
+        assertEquals(listOf(true, false, true, false), transitions)
+    }
+
     @Test fun pauseVisibilityAndDetachCancelEvenLateCallbacksWithoutLosingPaletteLock() {
         for (mode in 0..3) {
             lateinit var probe: Probe
@@ -122,7 +151,7 @@ class AnimatedGradientRuntimeTest {
         }
     }
 
-    private inner class Probe {
+    private inner class Probe(private val clock: LongSupplier = LongSupplier { SystemClock.uptimeMillis() }) {
         val frames = mutableListOf<Long>()
         val pending = mutableSetOf<Runnable>()
         val scheduler: ViewFrameScheduler
@@ -131,7 +160,7 @@ class AnimatedGradientRuntimeTest {
             (slot.get(view) as ViewFrameScheduler).cancel()
             val posted = mutableMapOf<Runnable, Runnable>()
             scheduler = ViewFrameScheduler(100L, { field(view, "animadorActivo") == true },
-                LongSupplier { SystemClock.uptimeMillis() }, Runnable { frames += SystemClock.uptimeMillis(); view.invalidate() },
+                clock, Runnable { frames += clock.asLong; view.invalidate() },
                 ObjLongConsumer { task, delay ->
                     val runner = Runnable {
                         posted.remove(task)

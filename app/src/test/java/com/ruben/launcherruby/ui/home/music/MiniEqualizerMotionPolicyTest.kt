@@ -8,8 +8,8 @@ import org.junit.Test
 class MiniEqualizerMotionPolicyTest {
     private fun interval(resumed: Boolean = true, startup: Boolean = true,
                          ambient: Boolean = true, level: ThermalLevel = ThermalLevel.NORMAL,
-                         speed: Boolean = false, reverse: Boolean = false) =
-        MiniEqualizerMotionPolicy.intervalMs(resumed, startup, ambient, level, speed, reverse)
+                         speed: Boolean = false, reverse: Boolean = false, paired: Boolean = false) =
+        MiniEqualizerMotionPolicy.intervalMs(resumed, startup, ambient, level, speed, reverse, paired)
 
     @Test fun offAndLowAmbientFreezeIndicator() { assertNull(interval(ambient = false)) }
     @Test fun hotFreezesAndWarmThrottles() {
@@ -20,6 +20,12 @@ class MiniEqualizerMotionPolicyTest {
     @Test fun pausedAndStartupShellStayStill() {
         assertNull(interval(resumed = false))
         assertNull(interval(startup = false))
+    }
+
+    @Test fun pairedEffectsShareAFrameBudgetWithoutOverridingHotOrPause() {
+        assertEquals(50L, interval(paired = true))
+        assertNull(interval(level = ThermalLevel.HOT, paired = true))
+        assertNull(interval(resumed = false, paired = true))
     }
     @Test fun drivingAndReverseSuppressMotion() {
         assertNull(interval(speed = true))

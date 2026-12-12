@@ -8,6 +8,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.ui.common.MusicFrameCadence
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,7 +38,8 @@ class HomeVinylController(
     private val stateProvider: () -> MusicManager.MusicState?,
     private val isHostAvailable: () -> Boolean,
     private val motionAllowed: () -> Boolean = { true },
-    private val nowMs: () -> Long = SystemClock::elapsedRealtime
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    private val onSpinningChanged: (() -> Unit)? = null
 ) {
     constructor(
         lifecycleScope: LifecycleCoroutineScope,
@@ -46,10 +48,12 @@ class HomeVinylController(
         artworkProvider: () -> ImageView?,
         stateProvider: () -> MusicManager.MusicState?,
         isActivityDestroyed: () -> Boolean,
-        motionAllowed: () -> Boolean = { true }
+        motionAllowed: () -> Boolean = { true },
+        onSpinningChanged: (() -> Unit)? = null
     ) : this(
         AndroidHomeVinylPort(lifecycleScope, cardProvider, artworkProvider), { prefsCache.vinylEffect }, stateProvider,
-        { !isActivityDestroyed() }, { prefsCache.motion.ambient && motionAllowed() }
+        { !isActivityDestroyed() }, { prefsCache.motion.ambient && motionAllowed() },
+        onSpinningChanged = onSpinningChanged
     )
 
     private var hasArtwork = false
@@ -65,6 +69,9 @@ class HomeVinylController(
     private var pulseStartMs: Long? = null
     private var pulseInitialSpeed = NORMAL_SPEED
     private var vinylLastFrameMs = 0L
+
+    internal val isSpinning: Boolean
+        get() = activeSpinGeneration != null
 
     internal val artworkTransitionDurationMs: Long
         get() = if (canPulse()) 600L else 350L
@@ -179,6 +186,7 @@ class HomeVinylController(
         activeSpinGeneration = generation
         activeCard = card
         vinylLastFrameMs = nowMs()
+        onSpinningChanged?.invoke()
         val work = port.startSpin({ spinFrame(generation, card) }, { finishSpin(generation, card) })
         // Main.immediate can finish before startSpin returns.
         if (activeSpinGeneration == generation) spinWork = work else work.cancel()
@@ -200,7 +208,7 @@ class HomeVinylController(
         val delta = (now - vinylLastFrameMs).coerceIn(0L, FRAME_DELTA_MAX_MS)
         vinylLastFrameMs = now
         card.rotation = (card.rotation + DEGREES_PER_MS * speedAt(now) * delta) % 360f
-        return ThermalRenderBudget.intervalMs(thermalLevel)?.coerceAtLeast(MIN_FRAME_INTERVAL_MS)
+        return ThermalRenderBudget.intervalMs(thermalLevel, MusicFrameCadence.FOREGROUND_INTERVAL_MS)
     }
 
     private fun finishSpin(generation: Long, card: HomeVinylCard) {
@@ -208,9 +216,11 @@ class HomeVinylController(
         activeSpinGeneration = null
         spinWork = null
         if (activeCard === card) activeCard = null
+        onSpinningChanged?.invoke()
     }
 
     private fun stopMotion(resetRotation: Boolean = false) {
+        val wasSpinning = activeSpinGeneration != null
         val card = activeCard ?: port.card()
         activeSpinGeneration = null
         val work = spinWork
@@ -219,6 +229,7 @@ class HomeVinylController(
         activeCard = null
         clearPulse()
         if (resetRotation) card?.rotation = 0f
+        if (wasSpinning) onSpinningChanged?.invoke()
     }
 
     private fun clearPulse() {
@@ -250,8 +261,7 @@ class HomeVinylController(
         const val PEAK_SPEED = 2f
         const val PULSE_RISE_MS = 300L
         const val PULSE_RETURN_MS = 700L
-        const val MIN_FRAME_INTERVAL_MS = 50L
-        const val FRAME_DELTA_MAX_MS = 2 * MIN_FRAME_INTERVAL_MS
+        const val FRAME_DELTA_MAX_MS = 2 * MusicFrameCadence.FOREGROUND_INTERVAL_MS
     }
 }
 
@@ -276,7 +286,7 @@ internal class AndroidHomeVinylPort(
     override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork =
         JobHomeVinylWork(scope.launch(DispatcherProvider.mainImmediate) {
             try {
-                while (isActive) delay(onFrame() ?: break)
+                while (isActive) delay(MusicFrameCadence.delayMs(onFrame() ?: break))
             } finally { onFinished() }
         })
 

@@ -326,6 +326,7 @@ class HomeActivity : AppCompatActivity() {
             thermalLevel = { telemetryCoordinator.thermalBudget.level }, motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed },
             restoreGlobalBackground = { dashboardCoordinator.themeMotionController.restoreGlobalBackground(it) }))
         dashboardCoordinator.initViews()
+        mediaCoordinator.bindMusicMotion()
         diagnosticHomeToken = DiagnosticGraphicsContext.home.register(dashboardCoordinator.dashboardActual ?: "classic")
         PerfProbe.attachFrames(this, "Home")
         window.setBackgroundDrawable(null)
