@@ -135,26 +135,15 @@ class MusicSessionConnectionControllerContractTest {
             runCurrent()
             assertTrue(selected.await(0, TimeUnit.MILLISECONDS))
 
-            val retriesField = connection.javaClass.getDeclaredField("callbackRetries")
-                .apply { isAccessible = true }
-            assertEquals(1, retriesField.getInt(connection))
-
+            assertEquals(1, compatAttempts)
             repeat(5) { connection.refreshSelection() }
-            assertEquals(1, retriesField.getInt(connection))
+            assertEquals(1, compatAttempts)
 
             val selectionRefresh = connection.javaClass.getDeclaredField("selectionRefresh")
                 .apply { isAccessible = true }
                 .get(connection) as Runnable
-            val warming = Job()
-            try {
-                connection.javaClass.getDeclaredField("candidateRead").apply { isAccessible = true }
-                    .set(connection, warming)
-                repeat(3) { selectionRefresh.run() }
-            } finally {
-                warming.cancel()
-            }
-            assertEquals(3, retriesField.getInt(connection))
-            assertTrue(compatAttempts >= 9)
+            repeat(5) { selectionRefresh.run() }
+            assertEquals(4, compatAttempts)
         } finally {
             connection.stop()
             session.release()

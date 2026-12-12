@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.lang.ref.WeakReference
 
 /**
  * Render del wallpaper personalizado del perfil activo.
@@ -53,7 +54,13 @@ object LauncherBackgrounds {
     private data class SourceFile(val path: String, val prepared: Boolean, val modified: Long, val size: Long)
     private data class WallpaperCache(val sources: Sources, val files: List<SourceFile>, val bitmap: Bitmap?)
     private data class LoadedWallpaper(val files: List<SourceFile>, val bitmap: Bitmap?, val owned: Boolean)
-    private data class Request(val sources: Sources, val cacheGeneration: Long, val job: Job)
+    private class Request(
+        val sources: Sources,
+        val cacheGeneration: Long,
+        val job: Job,
+        val alive: () -> Boolean,
+        val onFallbackRendered: () -> Unit
+    )
 
     // Main owns the cache; displayed bitmaps remain valid in other Activities until the GC releases them.
     @Volatile private var cachedWallpaper: WallpaperCache? = null
@@ -94,6 +101,13 @@ object LauncherBackgrounds {
     }
 
     @MainThread
+    internal fun cancelWallpaper(img: ImageView) {
+        val request = img.getTag(R.id.wallpaper_request) as? Request ?: return
+        img.setTag(R.id.wallpaper_request, null)
+        request.job.cancel()
+    }
+
+    @MainThread
     fun renderWallpaper(
         scope: CoroutineScope,
         target: ImageView?,
@@ -106,37 +120,41 @@ object LauncherBackgrounds {
         val previous = img.getTag(R.id.wallpaper_request) as? Request
         if (previous != null && previous.sources == configured &&
             previous.cacheGeneration == cacheGeneration && previous.job.isActive) return
-        previous?.job?.cancel()
+        cancelWallpaper(img)
         if (configured == null) {
-            img.setTag(R.id.wallpaper_request, null)
             renderDefault(img, profilePrefs)
             return
         }
         if (!renderCachedWallpaper(img, profilePrefs)) renderDefault(img, profilePrefs)
         val cached = cachedWallpaper?.takeIf { it.sources == configured }
         val requestedCacheGeneration = cacheGeneration
-        lateinit var request: Request
+        // The view owns the callbacks. A slow decode must not retain the retired dashboard.
+        val targetRef = WeakReference(img)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var loaded: LoadedWallpaper? = null
             var published = false
             try {
                 withContext(DispatcherProvider.artwork) { loaded = loadWallpaper(configured, cached) }
-                if (img.getTag(R.id.wallpaper_request) !== request || !alive() ||
-                    requestedCacheGeneration != cacheGeneration || sources(profilePrefs) != configured) return@launch
+                val current = targetRef.get() ?: return@launch
+                val request = current.getTag(R.id.wallpaper_request) as? Request ?: return@launch
+                if (request.job !== coroutineContext[Job] || !request.alive() ||
+                    request.cacheGeneration != cacheGeneration || sources(profilePrefs) != configured) return@launch
                 val result = checkNotNull(loaded)
                 cachedWallpaper = WallpaperCache(configured, result.files, result.bitmap)
                 published = true
                 if (result.bitmap == null) {
-                    renderDefault(img, profilePrefs)
-                    onFallbackRendered()
-                } else aplicarWallpaper(img, result.bitmap)
+                    renderDefault(current, profilePrefs)
+                    request.onFallbackRendered()
+                } else aplicarWallpaper(current, result.bitmap)
             } finally {
                 if (!published && loaded?.owned == true) loaded?.bitmap?.recycle()
-                if (img.getTag(R.id.wallpaper_request) === request) img.setTag(R.id.wallpaper_request, null)
+                targetRef.get()?.let { current ->
+                    val request = current.getTag(R.id.wallpaper_request) as? Request
+                    if (request?.job === coroutineContext[Job]) current.setTag(R.id.wallpaper_request, null)
+                }
             }
         }
-        request = Request(configured, requestedCacheGeneration, job)
-        img.setTag(R.id.wallpaper_request, request)
+        img.setTag(R.id.wallpaper_request, Request(configured, requestedCacheGeneration, job, alive, onFallbackRendered))
         job.start()
     }
 

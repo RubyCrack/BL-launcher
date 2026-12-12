@@ -25,9 +25,9 @@ import kotlinx.coroutines.withContext
 class HomeClassicConnectivityController(
     context: Context,
     private val lifecycleScope: CoroutineScope,
-    private val bluetoothViews: RowViews,
-    private val wifiViews: RowViews,
-    private val gpsViews: RowViews,
+    bluetoothViews: RowViews,
+    wifiViews: RowViews,
+    gpsViews: RowViews,
     private val sampleConnections: (() -> Pair<ClassicConnectionRow, ClassicConnectionRow>)? = null
 ) {
     data class RowViews(
@@ -37,6 +37,9 @@ class HomeClassicConnectivityController(
     )
 
     private val appContext = context.applicationContext
+    private var bluetoothViews: RowViews? = bluetoothViews
+    private var wifiViews: RowViews? = wifiViews
+    private var gpsViews: RowViews? = gpsViews
     private val samplingGate = ClassicConnectivitySamplingGate(::launchFullRefresh)
     private var lastRenderedState: ClassicConnectivityState? = null
     private var periodicJob: Job? = null
@@ -44,7 +47,7 @@ class HomeClassicConnectivityController(
     private var gnssSignal = GnssSignalSnapshot()
 
     fun start() {
-        if (!samplingGate.start()) return
+        if (gpsViews == null || !samplingGate.start()) return
         renderGpsRow()
         periodicJob = lifecycleScope.launch {
             while (isActive) {
@@ -85,6 +88,13 @@ class HomeClassicConnectivityController(
         periodicJob?.cancel()
         periodicJob = null
         // A synchronous Binder read must finish before another sample can start.
+    }
+
+    fun release() {
+        bluetoothViews = null
+        wifiViews = null
+        gpsViews = null
+        stop()
     }
 
     private fun sampleBluetoothRow(): ClassicConnectionRow = ClassicConnectivityRowPolicy.bluetooth(
@@ -158,7 +168,8 @@ class HomeClassicConnectivityController(
         lastRenderedState = state
     }
 
-    private fun renderRow(views: RowViews, row: ClassicConnectionRow, iconRes: Int) {
+    private fun renderRow(views: RowViews?, row: ClassicConnectionRow, iconRes: Int) {
+        if (views == null) return
         views.title.text = row.title
         views.detail.text = row.detail
         views.icon.setImageResource(iconRes)

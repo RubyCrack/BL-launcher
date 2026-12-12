@@ -27,6 +27,8 @@ import com.ruben.launcherruby.features.maps.MapFallbackPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal enum class HomeMapStatusMessage {
@@ -99,6 +101,7 @@ class HomeMapPresentationController(
     private var pendingSavedState: Bundle? = null
     private var environment: MapDiagnostics.Environment? = null
     private var environmentJob: Job? = null
+    private val environmentRead = Mutex()
     private var mapPreDraw: OneShotPreDrawListener? = null
     private var backgroundPreDraw: OneShotPreDrawListener? = null
     private var inflateCardMap: (() -> Boolean)? = null
@@ -297,22 +300,33 @@ class HomeMapPresentationController(
         onPhase?.invoke(phase, failureClass)
     }
 
+    private fun canRefreshFallback(powerRevision: Long): Boolean {
+        val mcu = JancarMcuEventMonitor.state.value
+        return isBound && !detached && !mapWorkCancelled &&
+            mcu.powerAwake && mcu.powerRevision == powerRevision && !mcu.reverseActive
+    }
+
     fun refreshFallback() {
         val host = activity ?: return
-        if (!isBound || detached || mapWorkCancelled || JancarMcuEventMonitor.state.value.reverseActive) return
+        val powerRevision = JancarMcuEventMonitor.state.value.powerRevision
+        if (!canRefreshFallback(powerRevision)) return
         render(MapDiagnostics.snapshot(environment))
         if (environmentJob?.isActive == true) return
         val appContext = host.applicationContext
         environmentJob = host.homeScope.launch(DispatcherProvider.mainImmediate) {
             val sampled = try {
-                withContext(DispatcherProvider.telemetry) { readEnvironment(appContext) }
+                // Cancellation cannot interrupt a Binder call already running during a pause.
+                environmentRead.withLock {
+                    if (!canRefreshFallback(powerRevision)) return@launch
+                    withContext(DispatcherProvider.telemetry) { readEnvironment(appContext) }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 android.util.Log.w("HomeMap", "No se pudo muestrear el entorno del mapa", error)
                 return@launch
             }
-            if (detached || mapWorkCancelled || activity !== host || !isBound) return@launch
+            if (!canRefreshFallback(powerRevision)) return@launch
             environment = sampled
             render(MapDiagnostics.snapshot(environment))
         }

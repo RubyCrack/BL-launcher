@@ -82,7 +82,7 @@ internal class MusicSessionConnectionController(
     private val playback = mutableMapOf<MediaSession.Token, PlaybackState?>()
     private val warmedTokens = hashSetOf<MediaSession.Token>()
     private val selectionRefresh = Runnable {
-        if (isStarted) activeController?.let { select(it, countCallbackRetry = true) }
+        if (isStarted) activeController?.let { retrySelectedCallbacks(it) }
     }
     private val explicitSelectionRefresh = Runnable {
         if (isStarted) refreshCandidates()
@@ -254,16 +254,19 @@ internal class MusicSessionConnectionController(
 
     private class InitialPlayback(val state: PlaybackState?)
 
-    private fun select(next: MediaController?, countCallbackRetry: Boolean = false) {
+    private fun retrySelectedCallbacks(controller: MediaController) {
+        if (callbackRetries >= MAX_CALLBACK_RETRIES) return
+        val nativeMissing = mediaCallback == null
+        val compatMissing = compatCallback == null
+        callbackRetries++
+        registerSelectedCallbacks(controller)
+        if ((nativeMissing && mediaCallback != null) || (compatMissing && compatCallback != null)) {
+            seedSnapshot(controller)
+        }
+    }
+
+    private fun select(next: MediaController?) {
         if (activeController?.sessionToken == next?.sessionToken) {
-            activeController?.let { controller ->
-                val nativeMissing = mediaCallback == null
-                val compatMissing = compatCallback == null
-                registerSelectedCallbacks(controller, countRetry = countCallbackRetry)
-                if ((nativeMissing && mediaCallback != null) || (compatMissing && compatCallback != null)) {
-                    seedSnapshot(controller)
-                }
-            }
             synchronizeCandidateCallbacks()
             return
         }
@@ -286,7 +289,7 @@ internal class MusicSessionConnectionController(
         compatController = null
         next?.let { controller ->
             callbackLeaseGate.claim(controller.sessionToken)
-            registerSelectedCallbacks(controller, countRetry = true)
+            registerSelectedCallbacks(controller)
             seedSnapshot(controller)
         }
         onControllerChanged(next)
@@ -364,7 +367,7 @@ internal class MusicSessionConnectionController(
         null
     }
 
-    private fun registerSelectedCallbacks(controller: MediaController, countRetry: Boolean) {
+    private fun registerSelectedCallbacks(controller: MediaController) {
         val lease = callbackLeaseGate.leaseFor(controller.sessionToken) ?: return
         if (mediaCallback == null) {
             val callback = mediaCallback(controller, lease)
@@ -388,8 +391,7 @@ internal class MusicSessionConnectionController(
         if (mediaCallback != null && compatCallback != null) {
             callbackRetries = 0
             mainHandler.removeCallbacks(selectionRefresh)
-        } else if (countRetry && callbackRetries < MAX_CALLBACK_RETRIES) {
-            callbackRetries++
+        } else if (callbackRetries < MAX_CALLBACK_RETRIES) {
             mainHandler.removeCallbacks(selectionRefresh)
             mainHandler.postDelayed(selectionRefresh, CALLBACK_REGISTRATION_RETRY_MS)
         }

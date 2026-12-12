@@ -67,16 +67,17 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
                 view.layoutParams=view.layoutParams.apply { height=target; if(square) width=target }; changed=true
             }
         }
+        val compactTransport=contentHeight<dp(124)
         ring.setStrokeWidthDp(if(ringActive) 8.5f else 10f)
-        resize(controls,if(ringActive) 72 else if(panoramic && !radio) 68 else if(roomy && !radio) 72 else 64,false)
-        resize(play,if(ringActive) 50 else if(panoramic) 68 else if(roomy) 72 else 64)
-        resize(previous,if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
-        resize(following,if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
-        modes.forEach { resize(it,if(ringActive && panoramic) 52 else if(panoramic || roomy) 56 else 52) }
+        resize(controls,if(compactTransport) 48 else if(ringActive) 72 else if(panoramic && !radio) 68 else if(roomy && !radio) 72 else 64,false)
+        resize(play,if(compactTransport) 48 else if(ringActive) 50 else if(panoramic) 68 else if(roomy) 72 else 64)
+        resize(previous,if(compactTransport) 48 else if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
+        resize(following,if(compactTransport) 48 else if(radio) 64 else if(ringActive) 48 else if(panoramic || roomy) 56 else 52)
+        modes.forEach { resize(it,if(compactTransport) 48 else if(ringActive && panoramic) 52 else if(panoramic || roomy) 56 else 52) }
         val controlParams=controls.layoutParams as LayoutParams
         val defaultTopSpace=(contentHeight-controlParams.height-dp(8)).coerceAtLeast(1)
         val compact=defaultTopSpace<dp(90)
-        val targetBottomMargin=dp(if((ringActive && panoramic) || compact) 4 else 8)
+        val targetBottomMargin=dp(if(compactTransport) 0 else if((ringActive && panoramic) || compact) 4 else 8)
         val topSpace=(contentHeight-controlParams.height-targetBottomMargin).coerceAtLeast(1)
         // The wave needs 16dp below the album plus its two 6dp margins.
         val waveVisible=wave.visibility==VISIBLE
@@ -100,19 +101,19 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             controls.layoutParams=controlParams
             changed=true
         }
-        val timeSize=(if(panoramic) 16f else if(compact) 12f else if(roomy) 15f else 13.5f)*resources.displayMetrics.scaledDensity
+        val timeSize=(if(compactTransport) 11f else if(panoramic) 16f else if(compact) 12f else if(roomy) 15f else 13.5f)*resources.displayMetrics.scaledDensity
         if(time.textSize!=timeSize || total.textSize!=timeSize) {
             time.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); total.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); changed=true
         }
-        val barHeight=dp(if(panoramic) 18 else 14)
+        val barHeight=dp(if(compactTransport) 6 else if(panoramic) 18 else 14)
         for(bar in listOf(lineProgress, blockProgress)) {
             val lp=bar.layoutParams as android.widget.FrameLayout.LayoutParams
-            val targetTop=if(panoramic) 0 else dp(6)
+            val targetTop=if(compactTransport || panoramic) 0 else dp(6)
             if(lp.height!=barHeight || lp.topMargin!=targetTop) {
                 lp.height=barHeight; lp.topMargin=targetTop; bar.layoutParams=lp; changed=true
             }
         }
-        val laneHeight=if(seek.visibility==VISIBLE) dp(if(panoramic) 44 else if(compact) 44 else 48)
+        val laneHeight=if(seek.visibility==VISIBLE) dp(if(compactTransport) 24 else if(panoramic || compact) 44 else 48)
             else if(ringTimesFlanking) dp(36)
             else if(time.visibility==VISIBLE) time.lineHeight else 0
         val baseTitleSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
@@ -185,8 +186,8 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
                 marginEnd = 0
             )
         }
-        val gap=if(ringTimesFlanking) 0 else if(panoramic && seek.visibility==VISIBLE) dp(8) else if(compact) (topSpace-title.lineHeight-laneHeight).coerceIn(0,dp(4)) else dp(4)
-        val bottomGap=if(ringTimesFlanking) 0 else if(compact && !panoramic) 0 else dp(2)
+        val gap=if(ringTimesFlanking || compactTransport) 0 else if(panoramic && seek.visibility==VISIBLE) dp(8) else if(compact) (topSpace-title.lineHeight-laneHeight).coerceIn(0,dp(4)) else dp(4)
+        val bottomGap=if(ringTimesFlanking || compactTransport) 0 else if(compact && !panoramic) 0 else dp(2)
         if(laneParams.endToEnd!=placement.endToEnd || laneParams.endToStart!=placement.endToStart ||
             laneParams.verticalBias!=placement.bias || laneParams.startToStart!=placement.startToStart ||
             laneParams.startToEnd!=placement.startToEnd || laneParams.topToTop!=placement.topToTop ||

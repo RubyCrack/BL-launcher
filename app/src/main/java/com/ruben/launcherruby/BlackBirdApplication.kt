@@ -24,6 +24,7 @@ import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.core.startup.DeferredClientStartupController
 import com.ruben.launcherruby.core.startup.DeferredClientStep
 import com.ruben.launcherruby.core.startup.awaitDeferredClients
@@ -134,14 +135,14 @@ class BlackBirdApplication : Application() {
                 deferredClients.pause()
             }
         }
-        com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry.live(this)
+        val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        if (ObdDashboardTelemetry.hasConfiguredAdapter(prefs)) ObdDashboardTelemetry.live(this)
         PerfProbe.mark("App.criticalClients.ready")
 
         // Catálogo y fuentes multimedia no cambian el primer frame del launcher. Se inician
         // cuando Home ya ha enviado su primer dibujo para no competir con la pantalla inicial.
         PerfProbe.mark("App.deferredClients.pending")
 
-        val prefs = getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG)) {
             com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.startSession(
                 this,
