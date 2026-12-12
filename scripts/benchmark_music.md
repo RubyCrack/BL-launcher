@@ -46,7 +46,7 @@ Usar `--adb /ruta/al/adb` si no está en PATH. `--warmup`, `--duration` y `--rep
 
 Comparaciones válidas:
 
-- `off` frente a `vinyl`: fondo y ecualizador apagados, misma presentación Classic.
+- `equalizer` frente a `vinyl`: fondo apagado y movimiento ambiental activo en ambos. Solo se añade el efecto vinilo.
 - `off` frente a `equalizer`: solo cambia la política ambiental.
 - `equalizer` frente a `gradient`: el gradiente comparte la política ambiental con el ecualizador, por lo que ambos escenarios mantienen este último activado.
 - `gradient` frente a `canvas`: solo se habilitan Canvas y su permiso de movimiento.

@@ -63,6 +63,7 @@ class MusicBenchmarkTest(unittest.TestCase):
         self.assertEqual("0", root.find("*[@name='animated_bg_mode']").get("value"))
         self.assertEqual("false", root.find("*[@name='motion_custom_ambient']").get("value"))
         self.assertTrue(bench.SCENARIOS["gradient"]["motion_custom_ambient"])
+        self.assertEqual(bench.SCENARIOS["equalizer"] | {"vinyl_effect": True}, bench.SCENARIOS["vinyl"])
         alternate = ET.fromstring(bench.scenario_prefs(original, "off", "another.player"))
         self.assertEqual("another.player", alternate.find("*[@name='musica_paquete_preferido']").text)
         with self.assertRaises(ET.ParseError):

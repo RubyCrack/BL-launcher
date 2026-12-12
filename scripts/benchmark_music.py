@@ -28,9 +28,10 @@ BASE = {
     "reduce_motion_while_driving": False,
 }
 SCENARIOS = {
-    "paused": {}, "off": {}, "vinyl": {"vinyl_effect": True},
+    "paused": {}, "off": {},
+    "vinyl": {"vinyl_effect": True, "motion_custom_ambient": True},
     "equalizer": {"motion_custom_ambient": True},
-    # Ambient enables the equalizer too: compare gradient against equalizer, not off.
+    # Ambient enables the equalizer too: use equalizer as the baseline for vinyl and gradient.
     "gradient": {"animated_bg_mode": 2, "motion_custom_ambient": True},
     "palette": {"animated_bg_mode": 2, "music_background_style": "palette"},
     "artwork": {"animated_bg_mode": 2, "music_background_style": "artwork"},
@@ -301,7 +302,7 @@ def main():
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", default="emulator-5554")
     parser.add_argument("--music-package", default="com.spotify.music")
-    parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=["off", "vinyl"])
+    parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=["equalizer", "vinyl"])
     parser.add_argument("--warmup", type=int, default=30)
     parser.add_argument("--duration", type=int, default=60)
     parser.add_argument("--repeats", type=int, default=3)
