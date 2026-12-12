@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.TextView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -27,6 +28,7 @@ import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -107,19 +109,19 @@ class HomeClassicMinimalTest {
                 assertContained(speed, binding.txtMinimalSpeed)
                 assertContained(speed, binding.txtMinimalUnit)
                 assertContained(volume, binding.classicVolumeCard.classicVolumeSeek)
-                assertContained(connectivity, binding.txtClassicBattery)
-                assertContained(connectivity, binding.txtClassicFapPressure)
+                assertContained(connectivity, binding.root.findViewById<TextView>(R.id.txtClassicBattery))
+                assertContained(connectivity, binding.root.findViewById<TextView>(R.id.txtClassicFapPressure))
                 assertContained(route, binding.safeRouteViewClassic)
-                assertContained(route, binding.txtClassicCoolant)
-                assertContained(route, binding.txtClassicLoad)
-                assertEquals(View.VISIBLE, binding.classicQuickStatus.visibility)
-                assertTrue(binding.classicFapReading.width > binding.classicVehicleReadings.width)
+                assertContained(route, binding.root.findViewById<TextView>(R.id.txtClassicCoolant))
+                assertContained(route, binding.root.findViewById<TextView>(R.id.txtClassicLoad))
+                assertEquals(View.VISIBLE, binding.root.findViewById<View>(R.id.classicQuickStatus).visibility)
+                assertTrue(binding.root.findViewById<View>(R.id.classicFapReading).width > binding.classicVehicleReadings.width)
                 controller.setMinimal(false)
                 HomeGraphicsQualityStyler.apply(binding.root, "classic", "standard", Color.RED,
                     allowEntryFeedback = false, primaryColor = Color.BLACK)
                 layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
                 assertEquals(View.GONE, binding.classicWeatherCard.classicWeatherHvac.visibility)
-                assertEquals(View.GONE, binding.classicQuickStatus.visibility)
+                assertEquals(View.GONE, binding.root.findViewById<View>(R.id.classicQuickStatus).visibility)
                 assertEquals(normalMusic, listOf(binding.classicMusicCard.left, binding.classicMusicCard.top,
                     binding.classicMusicCard.right, binding.classicMusicCard.bottom))
             }
@@ -137,28 +139,28 @@ class HomeClassicMinimalTest {
         try {
             controller.renderTelemetry(TelemetryUiState(batteryVoltage = 12.5f), 0)
             controller.setMinimal(true)
-            assertTrue(binding.txtClassicBattery.text.contains("12"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("12"))
             controller.invalidateTelemetryCache()
-            assertTrue(binding.txtClassicBattery.text.contains("—"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("—"))
             controller.renderFap(C4FapReading(false, 123, 0, 1.5, 24, 0, 0, 1_700_000_000_000))
-            assertEquals("123 km", binding.txtClassicFapDistance.text.toString())
-            assertTrue(binding.txtClassicFapTitle.text.contains("·"))
-            assertTrue(binding.txtClassicFapSoot.text.contains("g/L"))
-            assertTrue(binding.txtClassicFapPressure.text.contains("24 mbar"))
+            assertEquals("123 km", binding.root.findViewById<TextView>(R.id.txtClassicFapDistance).text.toString())
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapTitle).text.contains("·"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapSoot).text.contains("g/L"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapPressure).text.contains("24 mbar"))
             controller.renderFap(null)
-            assertEquals(context.getString(R.string.classic_fap_no_reading), binding.txtClassicFapDistance.text.toString())
-            assertEquals(context.getString(R.string.classic_fap_title), binding.txtClassicFapTitle.text.toString())
-            assertTrue(binding.txtClassicFapSoot.text.contains("—"))
-            assertTrue(binding.txtClassicFapPressure.text.contains("—"))
+            assertEquals(context.getString(R.string.classic_fap_no_reading), binding.root.findViewById<TextView>(R.id.txtClassicFapDistance).text.toString())
+            assertEquals(context.getString(R.string.classic_fap_title), binding.root.findViewById<TextView>(R.id.txtClassicFapTitle).text.toString())
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapSoot).text.contains("—"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapPressure).text.contains("—"))
             controller.onObdState(ObdLiveState(ObdLiveStage.CONNECTING))
-            assertEquals(context.getString(R.string.classic_obd_connecting), binding.txtClassicObdStatus.text.toString())
+            assertEquals(context.getString(R.string.classic_obd_connecting), binding.root.findViewById<TextView>(R.id.txtClassicObdStatus).text.toString())
             controller.onObdState(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(
                 coolantC = 88, mapKpa = 140, barometricKpa = 100, loadPercent = 42f
             )))
-            assertEquals(context.getString(R.string.classic_obd_live), binding.txtClassicObdStatus.text.toString())
-            assertEquals("88 °C", binding.txtClassicCoolant.text.toString())
-            assertTrue(binding.txtClassicTurbo.text.contains("bar"))
-            assertEquals("42%", binding.txtClassicLoad.text.toString())
+            assertEquals(context.getString(R.string.classic_obd_live), binding.root.findViewById<TextView>(R.id.txtClassicObdStatus).text.toString())
+            assertEquals("88 °C", binding.root.findViewById<TextView>(R.id.txtClassicCoolant).text.toString())
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicTurbo).text.contains("bar"))
+            assertEquals("42%", binding.root.findViewById<TextView>(R.id.txtClassicLoad).text.toString())
             for (background in listOf(Color.BLACK, Color.WHITE)) {
                 HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.RED,
                     allowEntryFeedback = false, primaryColor = background)
@@ -166,7 +168,7 @@ class HomeClassicMinimalTest {
                 assertTrue(speedCardBg != Color.TRANSPARENT)
                 val visibleBg = ColorUtils.compositeColors(speedCardBg, background)
                 assertTrue(ColorUtils.calculateContrast(binding.txtMinimalSpeed.currentTextColor, visibleBg) >= 4.5)
-                assertTrue(ColorUtils.calculateContrast(binding.txtClassicCoolant.currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.root.findViewById<TextView>(R.id.txtClassicCoolant).currentTextColor, visibleBg) >= 4.5)
                 assertTrue(ColorUtils.calculateContrast(binding.txtClockMap.currentTextColor, background) >= 4.5)
             }
         } finally {
@@ -190,18 +192,18 @@ class HomeClassicMinimalTest {
                 0
             )
             assertEquals("LO", binding.classicWeatherCard.txtClassicHvac.text.toString())
-            assertEquals("89 °C", binding.txtClassicCoolant.text.toString())
+            assertEquals("89 °C", binding.root.findViewById<TextView>(R.id.txtClassicCoolant).text.toString())
             controller.pause()
             assertEquals(context.getString(R.string.classic_reading_unavailable), binding.classicWeatherCard.txtClassicHvac.text.toString())
-            assertEquals(context.getString(R.string.classic_obd_unavailable), binding.txtClassicObdStatus.text.toString())
-            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.txtClassicCoolant.text.toString())
+            assertEquals(context.getString(R.string.classic_obd_unavailable), binding.root.findViewById<TextView>(R.id.txtClassicObdStatus).text.toString())
+            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.root.findViewById<TextView>(R.id.txtClassicCoolant).text.toString())
             controller.renderTelemetry(
                 TelemetryUiState(batteryVoltage = 12.6f, coolantTemp = 89, driverHvacSetpoint = HvacSetpoint(celsius = 21f)),
                 0
             )
-            assertTrue(binding.txtClassicBattery.text.contains("12"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("12"))
             assertEquals("21 °C", binding.classicWeatherCard.txtClassicHvac.text.toString())
-            assertEquals("89 °C", binding.txtClassicCoolant.text.toString())
+            assertEquals("89 °C", binding.root.findViewById<TextView>(R.id.txtClassicCoolant).text.toString())
         } finally {
             controller.destroy()
             scope.cancel()
@@ -217,8 +219,8 @@ class HomeClassicMinimalTest {
             for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720)) {
                 controller.setMinimal(enabled = true, showObd = false)
                 layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
-                assertEquals(View.GONE, binding.classicFapReading.visibility)
-                assertEquals(View.GONE, binding.classicQuickStatus.visibility)
+                assertNull(binding.root.findViewById<View>(R.id.classicFapReading))
+                assertNull(binding.root.findViewById<View>(R.id.classicQuickStatus))
                 assertEquals(View.GONE, binding.classicVolumeCard.classicVolumeSeek.visibility)
                 assertEquals(View.VISIBLE, binding.classicVolumeCard.classicVolumeVerticalSeek.visibility)
                 val route = binding.classicSafeRouteCard
@@ -269,6 +271,14 @@ class HomeClassicMinimalTest {
                 binding.classicWeatherCard.root.cardBackgroundColor.defaultColor, Color.WHITE)
             val pillBg = ColorUtils.compositeColors(0x14000000, weatherBg)
             assertTrue(ColorUtils.calculateContrast(binding.classicWeatherCard.txtWeatherSource.currentTextColor, pillBg) >= 4.5)
+
+            controller.setMinimal(enabled = true, showObd = true)
+            HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.BLUE,
+                allowEntryFeedback = false, primaryColor = Color.WHITE)
+            val coolant = binding.root.findViewById<TextView>(R.id.txtClassicCoolant)
+            val routeBg = ColorUtils.compositeColors(binding.classicSafeRouteCard.cardBackgroundColor.defaultColor, Color.WHITE)
+            assertTrue(ColorUtils.calculateContrast(coolant.currentTextColor, routeBg) >= 4.5)
+            controller.setMinimal(enabled = true, showObd = false)
 
             val slider = VerticalVolumeSliderView(context)
             slider.layout(0, 0, 60, 200)

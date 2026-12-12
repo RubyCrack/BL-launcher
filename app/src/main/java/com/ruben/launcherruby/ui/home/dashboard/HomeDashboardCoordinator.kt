@@ -627,6 +627,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
     /** Presentation-only bindings intentionally wait until the dashboard is visible. */
 
     internal fun finishDeferredViewBindings() {
+        classicDashboard?.bindPhoneWidget()
         output?.bindDeferredMedia?.invoke()
         applyThemeAccents()
     }

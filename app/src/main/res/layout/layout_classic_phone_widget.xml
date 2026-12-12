@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/phoneWidget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone"
+    tools:visibility="gone">
+    <com.ruben.launcherruby.ui.views.AnimatedGradientView
+        android:id="@+id/phoneAnimatedBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.72" />
+    <ImageView
+        android:id="@+id/imgPhoneIcon"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="22dp"
+        android:contentDescription="Llamada"
+        android:padding="14dp"
+        android:src="@drawable/ic_telefono"
+        app:tint="@color/classic_text_primary" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:layout_marginStart="112dp"
+        android:layout_marginEnd="18dp"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/txtPhoneStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Llamada"
+            android:textColor="@color/classic_accent"
+            android:textSize="14sp" />
+        <TextView
+            android:id="@+id/txtPhonePrimary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/classic_text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            tools:text="Contacto" />
+        <TextView
+            android:id="@+id/txtPhoneSecondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/classic_text_secondary"
+            android:textSize="14sp"
+            tools:text="+34 600 000 000" />
+    </LinearLayout>
+</FrameLayout>

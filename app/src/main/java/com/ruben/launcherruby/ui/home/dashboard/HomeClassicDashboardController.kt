@@ -24,6 +24,8 @@ import kotlin.math.roundToInt
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.databinding.LayoutClassicPhoneWidgetBinding
+import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
@@ -246,13 +248,6 @@ class HomeClassicDashboardController(
         views.txtThermalWarningGlobal = binding.txtThermalWarningGlobal
         views.txtKmh = binding.txtKmh
 
-        views.phoneWidget = binding.phoneWidget
-        views.phoneAnimatedBackground = binding.phoneAnimatedBackground
-        views.imgPhoneIcon = binding.imgPhoneIcon
-        views.txtPhoneStatus = binding.txtPhoneStatus
-        views.txtPhonePrimary = binding.txtPhonePrimary
-        views.txtPhoneSecondary = binding.txtPhoneSecondary
-
         views.safeRouteViewClassic = binding.safeRouteViewClassic
         binding.safeRouteViewClassic.setRangeVisible(false)
 
@@ -291,10 +286,13 @@ class HomeClassicDashboardController(
         this.showObd = showObd
         minimalLayout.apply(enabled, showObd, speedVisible)
         if (enabled) {
-            renderBattery()
+            if (showObd) {
+                renderBattery()
+                renderObdStatus()
+                renderQuickStatus()
+                renderFap(fapReading)
+            }
             renderHvac()
-            renderObdStatus()
-            renderQuickStatus()
             if (resumed && showObd) startFapUpdates() else stopFapUpdates()
         } else {
             lightMinimalSurface = false
@@ -329,10 +327,11 @@ class HomeClassicDashboardController(
     }
 
     private fun renderBattery() {
+        val panel = minimalLayout.fap ?: return
         val context = binding.root.context
         val value = batteryVoltage.takeIf { it in 6f..32f }
             ?.let { context.getString(R.string.classic_battery_value, it) }
-        binding.txtClassicBattery.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
+        panel.txtClassicBattery.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
     }
 
     private fun renderHvac() {
@@ -345,6 +344,7 @@ class HomeClassicDashboardController(
     }
 
     private fun renderObdStatus() {
+        val panel = minimalLayout.fap ?: return
         val label = when {
             obdState.stage == ObdLiveStage.LIVE && obdState.reading?.hasEcuData == true -> R.string.classic_obd_live
             obdState.stage == ObdLiveStage.READING_FAP -> R.string.classic_obd_reading_fap
@@ -353,45 +353,48 @@ class HomeClassicDashboardController(
                 obdState.stage == ObdLiveStage.CHECKING_ECU -> R.string.classic_obd_connecting
             else -> R.string.classic_obd_unavailable
         }
-        binding.txtClassicObdStatus.setTextIfChanged(binding.root.context.getString(label))
+        panel.txtClassicObdStatus.setTextIfChanged(binding.root.context.getString(label))
     }
 
     private fun renderQuickStatus() {
+        val panel = minimalLayout.quickStatus ?: return
         val context = binding.root.context
         val unavailable = context.getString(R.string.classic_reading_unavailable)
         val coolant = (obdState.reading?.coolantC ?: coolantTemp.takeIf { it != CarTelemetryManager.UNKNOWN_INT })
             ?.takeIf { it in -40..160 }
         val turbo = obdState.reading?.boostBar?.takeIf(Float::isFinite)
         val load = obdState.reading?.loadPercent?.takeIf(Float::isFinite)?.roundToInt()?.coerceIn(0, 100)
-        binding.txtClassicCoolant.setTextIfChanged(
+        panel.txtClassicCoolant.setTextIfChanged(
             coolant?.let { context.getString(R.string.classic_quick_temp_c, it) } ?: unavailable
         )
-        binding.txtClassicTurbo.setTextIfChanged(
+        panel.txtClassicTurbo.setTextIfChanged(
             turbo?.let { context.getString(R.string.classic_quick_turbo_bar, it) } ?: unavailable
         )
-        binding.txtClassicLoad.setTextIfChanged(
+        panel.txtClassicLoad.setTextIfChanged(
             load?.let { context.getString(R.string.classic_quick_load_pct, it) } ?: unavailable
         )
     }
 
     internal fun renderFap(reading: C4FapReading?) {
         fapReading = reading
+        if (!minimal || !showObd) return
+        val panel = minimalLayout.fap ?: return
         val context = binding.root.context
         val unavailable = context.getString(R.string.classic_reading_unavailable)
-        binding.txtClassicFapTitle.setTextIfChanged(if (reading != null && reading.readAtMillis > 0) {
+        panel.txtClassicFapTitle.setTextIfChanged(if (reading != null && reading.readAtMillis > 0) {
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(reading.readAtMillis))
             context.getString(R.string.classic_fap_title_time, time)
         } else context.getString(R.string.classic_fap_title))
-        binding.txtClassicFapDistance.setTextIfChanged(if (reading == null) {
+        panel.txtClassicFapDistance.setTextIfChanged(if (reading == null) {
             context.getString(R.string.classic_fap_no_reading)
         } else {
             val distance = if (inKm) reading.distanceSinceRegenerationKm
                 else HomeTelemetryFormatter.kmToMiles(reading.distanceSinceRegenerationKm.toFloat()).roundToInt()
             context.getString(R.string.classic_fap_distance, distance, if (inKm) "km" else "mi")
         })
-        binding.txtClassicFapSoot.setTextIfChanged(
+        panel.txtClassicFapSoot.setTextIfChanged(
             reading?.let { context.getString(R.string.classic_fap_soot_value, it.sootGramsPerLitre) } ?: unavailable)
-        binding.txtClassicFapPressure.setTextIfChanged(
+        panel.txtClassicFapPressure.setTextIfChanged(
             reading?.let { context.getString(R.string.classic_fap_pressure_value, it.differentialPressureMbar) } ?: unavailable)
     }
 
@@ -457,6 +460,18 @@ class HomeClassicDashboardController(
         connectivityController.onGnssSignal(snapshot)
     }
 
+    fun bindPhoneWidget() {
+        if (views.phoneWidget != null) return
+        val phone = LayoutClassicPhoneWidgetBinding.bind(binding.classicPhoneStub.inflate())
+        views.phoneWidget = phone.root
+        views.phoneAnimatedBackground = phone.phoneAnimatedBackground
+        views.imgPhoneIcon = phone.imgPhoneIcon
+        lastThemeColors?.third?.let { phone.txtPhoneStatus.setTextColor(it) }
+        views.txtPhoneStatus = phone.txtPhoneStatus
+        views.txtPhonePrimary = phone.txtPhonePrimary
+        views.txtPhoneSecondary = phone.txtPhoneSecondary
+    }
+
     fun applyThemeColors(primary: Int, secondary: Int, accent: Int) {
         val colors = Triple(primary, secondary, accent)
         if (colors == lastThemeColors) return
@@ -482,7 +497,7 @@ class HomeClassicDashboardController(
         binding.classicVolumeCard.btnVolumeDown.imageTintList = tint
         binding.classicVolumeCard.btnVolumeUp.imageTintList = tint
         weather.txtWeatherCity.setTextColor(accent)
-        binding.txtPhoneStatus.setTextColor(accent)
+        views.txtPhoneStatus?.setTextColor(accent)
         lastThemeColors = colors
     }
 
@@ -529,15 +544,17 @@ class HomeClassicDashboardController(
     override fun destroy() {
         started = false
         resumed = false
-        syncObdActive()
-        stopFapUpdates()
-        onGpsStatus(HomeGpsStatus.INACTIVE)
-        binding.classicSpeedometer.setMotionActive(false)
-        weather.root.setOnClickListener(null)
-        binding.rowBluetooth.setOnClickListener(null)
-        binding.rowWifi.setOnClickListener(null)
-        binding.rowGps.setOnClickListener(null)
-        connectivityController.stop()
-        volumeController.release()
+        BestEffortCleanupRunner.run(
+            ::syncObdActive,
+            ::stopFapUpdates,
+            { onGpsStatus(HomeGpsStatus.INACTIVE) },
+            { binding.classicSpeedometer.setMotionActive(false) },
+            { weather.root.setOnClickListener(null) },
+            { binding.rowBluetooth.setOnClickListener(null) },
+            { binding.rowWifi.setOnClickListener(null) },
+            { binding.rowGps.setOnClickListener(null) },
+            connectivityController::release,
+            volumeController::release
+        )?.let { throw it }
     }
 }

@@ -7,6 +7,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import com.google.android.material.card.MaterialCardView
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.ui.views.AngularTachoView
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import com.ruben.launcherruby.ui.views.HorizontalFillProgressView
@@ -177,6 +178,7 @@ class HomeViews {
     }
 
     internal fun clearDashboardViews() {
+        backgroundGradient?.let(LauncherBackgrounds::cancelWallpaper)
         listOfNotNull(
             cardRpm, cardWeather,
             stubMapView, iconGps, iconBluetooth, navInfoCard, navProgressBar,

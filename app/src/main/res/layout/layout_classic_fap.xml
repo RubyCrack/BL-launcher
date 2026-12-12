@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/classicFapReading"
+    android:layout_width="0dp"
+    android:layout_height="0dp"
+    android:layout_marginStart="12dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp"
+    android:orientation="vertical"
+    android:visibility="gone">
+    <TextView
+        android:id="@+id/txtClassicObdStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="@string/classic_obd_unavailable"
+        android:textColor="@color/classic_text_secondary"
+        android:textSize="13sp" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <LinearLayout style="@style/ClassicDiagnosticCell">
+            <TextView
+                android:id="@+id/txtClassicFapTitle"
+                style="@style/ClassicDiagnosticLabel"
+                android:text="@string/classic_fap_title" />
+            <TextView
+                android:id="@+id/txtClassicFapDistance"
+                style="@style/ClassicDiagnosticValue"
+                android:text="@string/classic_fap_no_reading" />
+        </LinearLayout>
+        <LinearLayout style="@style/ClassicDiagnosticCell">
+            <TextView
+                android:id="@+id/txtClassicBatteryLabel"
+                style="@style/ClassicDiagnosticLabel"
+                android:text="@string/classic_battery_jancar" />
+            <TextView
+                android:id="@+id/txtClassicBattery"
+                style="@style/ClassicDiagnosticValue"
+                android:text="@string/classic_reading_unavailable" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <LinearLayout style="@style/ClassicDiagnosticCell">
+            <TextView
+                android:id="@+id/txtClassicFapSootLabel"
+                style="@style/ClassicDiagnosticLabel"
+                android:text="@string/classic_fap_soot" />
+            <TextView
+                android:id="@+id/txtClassicFapSoot"
+                style="@style/ClassicDiagnosticValue"
+                android:text="@string/classic_reading_unavailable" />
+        </LinearLayout>
+        <LinearLayout style="@style/ClassicDiagnosticCell">
+            <TextView
+                android:id="@+id/txtClassicFapPressureLabel"
+                style="@style/ClassicDiagnosticLabel"
+                android:text="@string/classic_fap_pressure" />
+            <TextView
+                android:id="@+id/txtClassicFapPressure"
+                style="@style/ClassicDiagnosticValue"
+                android:text="@string/classic_reading_unavailable" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

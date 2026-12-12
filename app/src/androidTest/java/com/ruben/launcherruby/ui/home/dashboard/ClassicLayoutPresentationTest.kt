@@ -76,7 +76,8 @@ class ClassicLayoutPresentationTest {
                     for ((w, h) in listOf(1024 to 600, 1280 to 720)) {
                         for (theme in listOf("Dark", "Light", "Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive")) {
                             for (quality in listOf("standard", "enhanced")) {
-                                f.render(w, h, theme, quality, large = true)
+                                val density = f.context.resources.displayMetrics.density
+                                f.render((w * density).toInt(), (h * density).toInt(), theme, quality, large = true)
                                 val b = f.binding
                                 val cards = listOf(b.classicConnectivityCard, b.classicWeatherCard.root, b.classicSafeRouteCard)
                                     .map { bounds(b.root, it) }
@@ -85,14 +86,14 @@ class ClassicLayoutPresentationTest {
                                 val clock = bounds(b.root, b.txtClockMap)
                                 val main = bounds(b.root, b.classicMainSurface)
                                 assertTrue(abs(clock.centerX() - main.centerX()) <= 2)
-                                assertTrue(b.txtClockMap.textSize / f.context.resources.displayMetrics.scaledDensity >= 33f)
+                                assertTrue(b.txtClockMap.textSize >= android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 33f, f.context.resources.displayMetrics))
                                 for (row in listOf(b.rowBluetooth, b.rowWifi, b.rowGps)) {
                                     assertTrue("Connectivity touch height: ${row.height}", row.height >= 48 * f.context.resources.displayMetrics.density)
                                 }
                                 for (view in listOf(b.classicWeatherCard.imgWeatherIcon, b.classicWeatherCard.txtWeatherTemperature, b.classicWeatherCard.txtWeatherCity, b.classicWeatherCard.txtWeatherSource, b.classicWeatherCard.txtWeatherDescription)) {
                                     assertTrue("Weather child outside card: ${view.id}", cards[1].contains(bounds(b.root, view)))
                                 }
-                                assertTrue(b.classicWeatherCard.txtWeatherTemperature.textSize / f.context.resources.displayMetrics.scaledDensity >= 34f)
+                                assertTrue(b.classicWeatherCard.txtWeatherTemperature.textSize >= android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 34f, f.context.resources.displayMetrics))
                                 val hero = b.classicWeatherCard.imgWeatherIcon.parent as View
                                 assertTrue(abs(bounds(b.root, hero).centerX() - cards[1].centerX()) <= 2)
                                 assertEquals((58 * f.context.resources.displayMetrics.density).toInt(), b.classicWeatherCard.imgWeatherIcon.width)
@@ -111,6 +112,23 @@ class ClassicLayoutPresentationTest {
                 } finally { f.cleanup() }
             }
         }
+    }
+
+    @Test fun compactConnectivityKeepsEveryRowReachableAt48Dp() = instrumentation.runOnMainSync {
+        val f = Fixture(1.3f)
+        try {
+            val density = f.context.resources.displayMetrics.density
+            f.render((800 * density).toInt(), (360 * density).toInt(), "Dark", "standard")
+            val b = f.binding
+            assertTrue(b.connectivityContainer.canScrollVertically(1))
+            for (row in listOf(b.rowBluetooth, b.rowWifi, b.rowGps)) {
+                assertTrue(row.height >= 48 * density)
+                row.requestRectangleOnScreen(Rect(0, 0, row.width, row.height), true)
+                val visible = Rect()
+                assertTrue(row.getLocalVisibleRect(visible))
+                assertEquals(row.height, visible.height())
+            }
+        } finally { f.cleanup() }
     }
 
     @Test fun weatherRefreshLivesOnlyInWeatherCardAndSourceChangesRemainVisible() {
@@ -143,23 +161,29 @@ class ClassicLayoutPresentationTest {
                             b.txtTimeTotal, b.btnPlayPause, b.controlsLayout, b.btnPrev, b.btnNext,
                             b.btnSelectorMusica), false)
                     }
-                    for ((w, h) in listOf(1024 to 600, 1280 to 720)) {
+                    val density = f.context.resources.displayMetrics.density
+                    val viewports = listOf(1024 to 600, 1280 to 720, 800 to 360).map { (w, h) ->
+                        (w * density).toInt() to (h * density).toInt()
+                    }
+                    for ((w, h) in viewports) {
                         for (style in listOf("line", "block", "ring", "radio")) {
                             val radio = style == "radio"
                             music.updateControls(radio, false, true, if (radio) "line" else style,
                                 if (radio) 0 else 180000, true, false)
                             b.radioWaveView.visibility = if (radio) View.VISIBLE else View.GONE
                             f.render(w, h, "Dark", "standard")
-                            val metadataBottom = maxOf(bounds(b.root, b.cardAlbum).bottom,
-                                bounds(b.root, b.txtArtistAndAlbum).bottom)
-                            assertTrue("$style/$font controls overlap metadata",
-                                bounds(b.root, b.controlsLayout).top >= metadataBottom)
+                            val controls = bounds(b.root, b.controlsLayout)
+                            for (metadata in listOf(b.cardAlbum, b.txtSongName, b.txtArtistAndAlbum, b.classicNextTrackSlot)) {
+                                if (metadata.visibility != View.VISIBLE) continue
+                                assertFalse("$w×$h/$style/$font controls $controls overlap ${bounds(b.root, metadata)}",
+                                    Rect.intersects(controls, bounds(b.root, metadata)))
+                            }
                             if (style == "line" || style == "block") {
                                 val progress = if (style == "line") b.musicProgress else b.musicProgressBlock
                                 val progressBounds = bounds(b.root, progress)
                                 for (metadata in listOf(b.cardAlbum, b.txtSongName, b.txtArtistAndAlbum, b.classicNextTrackSlot)) {
                                     if (metadata.visibility != View.VISIBLE) continue
-                                    assertFalse("$w×$h/$style/$font progress overlaps ${metadata.id}",
+                                    assertFalse("$w×$h/$style/$font progress $progressBounds overlaps ${metadata.resources.getResourceEntryName(metadata.id)} ${bounds(b.root, metadata)}",
                                         Rect.intersects(progressBounds, bounds(b.root, metadata)))
                                 }
                             }

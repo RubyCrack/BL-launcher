@@ -6,6 +6,8 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
+import com.ruben.launcherruby.databinding.LayoutClassicFapBinding
+import com.ruben.launcherruby.databinding.LayoutClassicQuickStatusBinding
 
 /** Owns only the layout changes made when entering Minimal; view state stays with its controllers. */
 internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
@@ -48,6 +50,10 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
     private val clockHeight = binding.txtClockMap.layoutParams.height
     private val clockTextSizePx = binding.txtClockMap.textSize
     private var verticalVolume = false
+    var fap: LayoutClassicFapBinding? = null
+        private set
+    var quickStatus: LayoutClassicQuickStatusBinding? = null
+        private set
 
     fun apply(enabled: Boolean, showObd: Boolean = true, speedVisible: Boolean = true) {
         for ((view, normalParams) in original) {
@@ -58,11 +64,18 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
             }
             view.layoutParams = params
         }
+        val showObdPanels = enabled && showObd
+        if (showObdPanels && fap == null) {
+            fap = LayoutClassicFapBinding.bind(binding.classicFapStub.inflate())
+            quickStatus = LayoutClassicQuickStatusBinding.bind(binding.classicQuickStatusStub.inflate())
+            binding.root.setTag(R.id.tag_home_surface_style, null)
+        }
+        val obdVisibility = if (showObdPanels) View.VISIBLE else View.GONE
+        fap?.root?.visibility = obdVisibility
+        quickStatus?.root?.visibility = obdVisibility
+        binding.classicQuickStatusDivider.visibility = obdVisibility
         if (!enabled) {
             setVerticalVolume(false)
-            binding.classicFapReading.visibility = View.GONE
-            binding.classicQuickStatus.visibility = View.GONE
-            binding.classicQuickStatusDivider.visibility = View.GONE
             connectivityContent.setPaddingRelative(connectivityContent.paddingStart, connectivityPaddingTop, connectivityContent.paddingEnd, connectivityPaddingBottom)
             volumeContent.setPaddingRelative(volumePaddingStart, volumePaddingTop, volumePaddingEnd, volumePaddingBottom)
             applyWeatherLayout(false)
@@ -78,9 +91,6 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
         }
         volumeContent.setPaddingRelative(dp(6), if (showObd) volumePaddingTop else dp(8),
             dp(6), if (showObd) volumePaddingBottom else dp(8))
-        binding.classicFapReading.visibility = if (showObd) View.VISIBLE else View.GONE
-        binding.classicQuickStatus.visibility = if (showObd) View.VISIBLE else View.GONE
-        binding.classicQuickStatusDivider.visibility = if (showObd) View.VISIBLE else View.GONE
         setVerticalVolume(!showObd)
         connectivityContent.setPaddingRelative(connectivityContent.paddingStart, dp(4), connectivityContent.paddingEnd, dp(4))
         applyWeatherLayout(true)

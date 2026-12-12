@@ -88,7 +88,7 @@
             android:id="@+id/classicMusicCard"
             android:layout_width="0dp"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:layout_marginEnd="6dp"
             android:layout_marginBottom="6dp"
             app:cardBackgroundColor="@color/classic_card"
@@ -123,7 +123,8 @@
                 android:layout_height="match_parent"
                 android:clipChildren="true"
                 android:paddingHorizontal="14dp"
-                android:paddingVertical="6dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="4dp">
                 <com.ruben.launcherruby.ui.home.music.AlbumArtCardView
                     android:id="@+id/cardAlbum"
                     android:layout_width="112dp"
@@ -342,60 +343,12 @@
                     app:layout_constraintBottom_toTopOf="@id/controlsLayout"
                     app:layout_constraintVertical_bias="0.5" />
             </com.ruben.launcherruby.ui.home.music.ClassicMusicPanelLayout>
-            <FrameLayout
-                android:id="@+id/phoneWidget"
+            <ViewStub
+                android:id="@+id/classicPhoneStub"
+                android:inflatedId="@+id/phoneWidget"
+                android:layout="@layout/layout_classic_phone_widget"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone"
-                tools:visibility="gone">
-                <com.ruben.launcherruby.ui.views.AnimatedGradientView
-                    android:id="@+id/phoneAnimatedBackground"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:alpha="0.72" />
-                <ImageView
-                    android:id="@+id/imgPhoneIcon"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
-                    android:layout_gravity="start|center_vertical"
-                    android:layout_marginStart="22dp"
-                    android:contentDescription="Llamada"
-                    android:padding="14dp"
-                    android:src="@drawable/ic_telefono"
-                    app:tint="@color/classic_text_primary" />
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical"
-                    android:layout_marginStart="112dp"
-                    android:layout_marginEnd="18dp"
-                    android:orientation="vertical">
-                    <TextView
-                        android:id="@+id/txtPhoneStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Llamada"
-                        android:textColor="@color/classic_accent"
-                        android:textSize="14sp" />
-                    <TextView
-                        android:id="@+id/txtPhonePrimary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textColor="@color/classic_text_primary"
-                        android:textSize="20sp"
-                        android:textStyle="bold"
-                        tools:text="Contacto" />
-                    <TextView
-                        android:id="@+id/txtPhoneSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/classic_text_secondary"
-                        android:textSize="14sp"
-                        tools:text="+34 600 000 000" />
-                </LinearLayout>
-            </FrameLayout>
+                android:layout_height="match_parent" />
         </com.google.android.material.card.MaterialCardView>
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/classicSpeedCard"
@@ -646,243 +599,179 @@
                             android:autoSizeStepGranularity="1sp" />
                     </LinearLayout>
                 </LinearLayout>
-                <LinearLayout
-                    android:id="@+id/classicFapReading"
+                <ViewStub
+                    android:id="@+id/classicFapStub"
+                    android:inflatedId="@+id/classicFapReading"
+                    android:layout="@layout/layout_classic_fap"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
                     android:layout_marginStart="12dp"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="4dp"
-                    android:orientation="vertical"
-                    android:visibility="gone"
                     app:layout_constraintStart_toStartOf="@id/classicFapSplit"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
-                    app:layout_constraintBottom_toBottomOf="parent">
-                    <TextView
-                        android:id="@+id/txtClassicObdStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/classic_obd_unavailable"
-                        android:textColor="@color/classic_text_secondary"
-                        android:textSize="13sp" />
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-                        <LinearLayout style="@style/ClassicDiagnosticCell">
-                            <TextView
-                                android:id="@+id/txtClassicFapTitle"
-                                style="@style/ClassicDiagnosticLabel"
-                                android:text="@string/classic_fap_title" />
-                            <TextView
-                                android:id="@+id/txtClassicFapDistance"
-                                style="@style/ClassicDiagnosticValue"
-                                android:text="@string/classic_fap_no_reading" />
-                        </LinearLayout>
-                        <LinearLayout style="@style/ClassicDiagnosticCell">
-                            <TextView
-                                android:id="@+id/txtClassicBatteryLabel"
-                                style="@style/ClassicDiagnosticLabel"
-                                android:text="@string/classic_battery_jancar" />
-                            <TextView
-                                android:id="@+id/txtClassicBattery"
-                                style="@style/ClassicDiagnosticValue"
-                                android:text="@string/classic_reading_unavailable" />
-                        </LinearLayout>
-                    </LinearLayout>
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-                        <LinearLayout style="@style/ClassicDiagnosticCell">
-                            <TextView
-                                android:id="@+id/txtClassicFapSootLabel"
-                                style="@style/ClassicDiagnosticLabel"
-                                android:text="@string/classic_fap_soot" />
-                            <TextView
-                                android:id="@+id/txtClassicFapSoot"
-                                style="@style/ClassicDiagnosticValue"
-                                android:text="@string/classic_reading_unavailable" />
-                        </LinearLayout>
-                        <LinearLayout style="@style/ClassicDiagnosticCell">
-                            <TextView
-                                android:id="@+id/txtClassicFapPressureLabel"
-                                style="@style/ClassicDiagnosticLabel"
-                                android:text="@string/classic_fap_pressure" />
-                            <TextView
-                                android:id="@+id/txtClassicFapPressure"
-                                style="@style/ClassicDiagnosticValue"
-                                android:text="@string/classic_reading_unavailable" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
+                    app:layout_constraintBottom_toBottomOf="parent" />
                 <!-- ── Fila Inferior: Conectividad Compacta (3 Filas) ── -->
-                <LinearLayout
+                <ScrollView
                     android:id="@+id/connectivityContainer"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
                     android:layout_marginTop="0dp"
-                    android:orientation="vertical"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     android:layout_marginEnd="10dp"
                     app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintEnd_toStartOf="@id/classicVehicleSplit">
+                    app:layout_constraintEnd_toStartOf="@id/classicVehicleSplit"
+                    android:fillViewport="true">
                     <LinearLayout
-                        android:id="@+id/rowBluetooth"
                         android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-                        <ImageView
-                            android:id="@+id/iconBluetooth"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
-                            android:background="@drawable/bg_classic_dock_button"
-                            android:contentDescription="Bluetooth"
-                            android:padding="8dp"
-                            android:src="@drawable/ic_bluetooth"
-                            app:tint="@color/classic_text_secondary" />
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
                         <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
+                            android:id="@+id/rowBluetooth"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
-                            android:orientation="vertical">
-                            <TextView
-                                android:id="@+id/txtBluetoothTitle"
-                                android:layout_width="match_parent"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <ImageView
+                                android:id="@+id/iconBluetooth"
+                                android:layout_width="34dp"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_classic_dock_button"
+                                android:contentDescription="Bluetooth"
+                                android:padding="8dp"
+                                android:src="@drawable/ic_bluetooth"
+                                app:tint="@color/classic_text_secondary" />
+                            <LinearLayout
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:includeFontPadding="false"
-                                android:text="Bluetooth"
-                                android:textColor="@color/classic_text_primary"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
-                            <TextView
-                                android:id="@+id/txtBluetoothDetail"
-                                android:layout_width="match_parent"
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                <TextView
+                                    android:id="@+id/txtBluetoothTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:includeFontPadding="false"
+                                    android:text="Bluetooth"
+                                    android:textColor="@color/classic_text_primary"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+                                <TextView
+                                    android:id="@+id/txtBluetoothDetail"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
+                                    android:text="Disponible"
+                                    android:textColor="@color/classic_text_secondary"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/rowWifi"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <ImageView
+                                android:id="@+id/iconWifi"
+                                android:layout_width="34dp"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_classic_dock_button"
+                                android:contentDescription="Wi-Fi"
+                                android:padding="8dp"
+                                android:src="@drawable/ic_wifi_3_bar"
+                                app:tint="@color/classic_accent" />
+                            <LinearLayout
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:includeFontPadding="false"
-                                android:maxLines="1"
-                                android:text="Disponible"
-                                android:textColor="@color/classic_text_secondary"
-                                android:textSize="11sp" />
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                <TextView
+                                    android:id="@+id/txtWifiTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:includeFontPadding="false"
+                                    android:text="Wi-Fi"
+                                    android:textColor="@color/classic_text_primary"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+                                <TextView
+                                    android:id="@+id/txtWifiDetail"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
+                                    android:text="BL-Launcher · Buena"
+                                    android:textColor="@color/classic_text_secondary"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                        <LinearLayout
+                            android:id="@+id/rowGps"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <ImageView
+                                android:id="@+id/iconGps"
+                                android:layout_width="34dp"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_classic_dock_button"
+                                android:contentDescription="GPS"
+                                android:padding="8dp"
+                                android:src="@drawable/ic_location"
+                                app:tint="@color/classic_accent" />
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+                                <TextView
+                                    android:id="@+id/txtGpsTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:includeFontPadding="false"
+                                    android:text="GPS"
+                                    android:textColor="@color/classic_text_primary"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+                                <TextView
+                                    android:id="@+id/txtGpsDetail"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
+                                    android:text="Excelente · 10 sat · 4 m"
+                                    android:textColor="@color/classic_text_secondary"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
-                    <LinearLayout
-                        android:id="@+id/rowWifi"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-                        <ImageView
-                            android:id="@+id/iconWifi"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
-                            android:background="@drawable/bg_classic_dock_button"
-                            android:contentDescription="Wi-Fi"
-                            android:padding="8dp"
-                            android:src="@drawable/ic_wifi_3_bar"
-                            app:tint="@color/classic_accent" />
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-                            <TextView
-                                android:id="@+id/txtWifiTitle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:includeFontPadding="false"
-                                android:text="Wi-Fi"
-                                android:textColor="@color/classic_text_primary"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
-                            <TextView
-                                android:id="@+id/txtWifiDetail"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:includeFontPadding="false"
-                                android:maxLines="1"
-                                android:text="BL-Launcher · Buena"
-                                android:textColor="@color/classic_text_secondary"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-                    </LinearLayout>
-                    <LinearLayout
-                        android:id="@+id/rowGps"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-                        <ImageView
-                            android:id="@+id/iconGps"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
-                            android:background="@drawable/bg_classic_dock_button"
-                            android:contentDescription="GPS"
-                            android:padding="8dp"
-                            android:src="@drawable/ic_location"
-                            app:tint="@color/classic_accent" />
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-                            <TextView
-                                android:id="@+id/txtGpsTitle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:includeFontPadding="false"
-                                android:text="GPS"
-                                android:textColor="@color/classic_text_primary"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
-                            <TextView
-                                android:id="@+id/txtGpsDetail"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:includeFontPadding="false"
-                                android:maxLines="1"
-                                android:text="Excelente · 10 sat · 4 m"
-                                android:textColor="@color/classic_text_secondary"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
+                </ScrollView>
             </androidx.constraintlayout.widget.ConstraintLayout>
         </com.google.android.material.card.MaterialCardView>
         <include
@@ -935,48 +824,13 @@
                     android:layout_marginVertical="12dp"
                     android:background="#26FFFFFF"
                     android:visibility="gone" />
-                <LinearLayout
-                    android:id="@+id/classicQuickStatus"
+                <ViewStub
+                    android:id="@+id/classicQuickStatusStub"
+                    android:inflatedId="@+id/classicQuickStatus"
+                    android:layout="@layout/layout_classic_quick_status"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.15"
-                    android:baselineAligned="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="6dp"
-                    android:visibility="gone">
-                    <LinearLayout style="@style/ClassicDiagnosticCell">
-                        <TextView
-                            android:id="@+id/txtClassicCoolantLabel"
-                            style="@style/ClassicDiagnosticLabel"
-                            android:text="@string/classic_quick_coolant" />
-                        <TextView
-                            android:id="@+id/txtClassicCoolant"
-                            style="@style/ClassicDiagnosticValue"
-                            android:text="@string/classic_reading_unavailable" />
-                    </LinearLayout>
-                    <LinearLayout style="@style/ClassicDiagnosticCell">
-                        <TextView
-                            android:id="@+id/txtClassicTurboLabel"
-                            style="@style/ClassicDiagnosticLabel"
-                            android:text="@string/classic_quick_turbo" />
-                        <TextView
-                            android:id="@+id/txtClassicTurbo"
-                            style="@style/ClassicDiagnosticValue"
-                            android:text="@string/classic_reading_unavailable" />
-                    </LinearLayout>
-                    <LinearLayout style="@style/ClassicDiagnosticCell">
-                        <TextView
-                            android:id="@+id/txtClassicLoadLabel"
-                            style="@style/ClassicDiagnosticLabel"
-                            android:text="@string/classic_quick_load" />
-                        <TextView
-                            android:id="@+id/txtClassicLoad"
-                            style="@style/ClassicDiagnosticValue"
-                            android:text="@string/classic_reading_unavailable" />
-                    </LinearLayout>
-                </LinearLayout>
+                    android:layout_weight="1.15" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </androidx.constraintlayout.widget.ConstraintLayout>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/classicQuickStatus"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1.15"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="6dp"
+    android:visibility="gone">
+    <LinearLayout style="@style/ClassicDiagnosticCell">
+        <TextView
+            android:id="@+id/txtClassicCoolantLabel"
+            style="@style/ClassicDiagnosticLabel"
+            android:text="@string/classic_quick_coolant" />
+        <TextView
+            android:id="@+id/txtClassicCoolant"
+            style="@style/ClassicDiagnosticValue"
+            android:text="@string/classic_reading_unavailable" />
+    </LinearLayout>
+    <LinearLayout style="@style/ClassicDiagnosticCell">
+        <TextView
+            android:id="@+id/txtClassicTurboLabel"
+            style="@style/ClassicDiagnosticLabel"
+            android:text="@string/classic_quick_turbo" />
+        <TextView
+            android:id="@+id/txtClassicTurbo"
+            style="@style/ClassicDiagnosticValue"
+            android:text="@string/classic_reading_unavailable" />
+    </LinearLayout>
+    <LinearLayout style="@style/ClassicDiagnosticCell">
+        <TextView
+            android:id="@+id/txtClassicLoadLabel"
+            style="@style/ClassicDiagnosticLabel"
+            android:text="@string/classic_quick_load" />
+        <TextView
+            android:id="@+id/txtClassicLoad"
+            style="@style/ClassicDiagnosticValue"
+            android:text="@string/classic_reading_unavailable" />
+    </LinearLayout>
+</LinearLayout>
