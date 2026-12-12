@@ -58,7 +58,16 @@ class HomeDashboardCoordinatorRuntimeTest {
                     else -> error(type)
                 }
                 when (presentation) {
-                    is HomeClassicDashboardController -> presentation.bindShell()
+                    is HomeClassicDashboardController -> {
+                        presentation.bindShell()
+                        assertNull(views.phoneWidget)
+                        assertNull(binding.root.findViewById<View>(R.id.phoneWidget))
+                        presentation.bindPhoneWidget()
+                        val phone = requireNotNull(views.phoneWidget)
+                        assertEquals(View.GONE, phone.visibility)
+                        presentation.bindPhoneWidget()
+                        assertSame(phone, views.phoneWidget)
+                    }
                     is HomeCardDashboardController -> presentation.bindShell()
                     is HomePerformanceDashboardController -> presentation.bindShell()
                 }

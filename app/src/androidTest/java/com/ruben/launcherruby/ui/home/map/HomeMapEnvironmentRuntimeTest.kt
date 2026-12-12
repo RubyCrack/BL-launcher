@@ -15,6 +15,8 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
@@ -71,6 +74,67 @@ class HomeMapEnvironmentRuntimeTest {
         }
     }
 
+    @Test fun resumingDuringBlockedReadWaitsAndPublishesOnlyTheFreshSample() = Fixture().use { f ->
+        f.main { f.owner.refreshFallback() }
+        f.assertReadingInIo()
+        val first = f.job()
+        f.main {
+            repeat(3) {
+                f.owner.pauseTransientWork()
+                f.owner.refreshFallback()
+            }
+        }
+        val last = f.job()
+        assertTrue(first.isCancelled)
+        assertFalse("Overlapping Binder reads", f.secondRead.await(300, TimeUnit.MILLISECONDS))
+        f.release.countDown()
+        f.await(last)
+        f.main {
+            assertEquals(2, f.reads.get())
+            assertFalse(f.state().isEnvironmentPending)
+            assertFalse(f.state().isApiKeyMissing)
+        }
+    }
+
+    @Test fun reverseSuppressesLateResultsAndNewReads() = rejectsBlockedRead {
+        it.copy(reverseActive = true)
+    }
+
+    @Test fun powerOffSuppressesLateResultsAndNewReads() = rejectsBlockedRead {
+        JancarMcuEventMonitor.applyPowerSignal(it, false)
+    }
+
+    @Test fun quickPowerCycleRetiresThePreviousReadEvenWhenAwakeAgain() = rejectsBlockedRead {
+        val asleep = JancarMcuEventMonitor.applyPowerSignal(it, false)
+        JancarMcuEventMonitor.applyPowerSignal(asleep, true)
+    }
+
+    private fun rejectsBlockedRead(transition: (McuState) -> McuState) = Fixture().use { f ->
+        @Suppress("UNCHECKED_CAST")
+        val mcu = JancarMcuEventMonitor.javaClass.getDeclaredField("_state").apply { isAccessible = true }
+            .get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        val original = mcu.value
+        try {
+            f.main { f.owner.refreshFallback() }
+            f.assertReadingInIo()
+            val first = f.job()
+            val next = transition(original)
+            f.main { mcu.value = next }
+            f.release.countDown()
+            f.await(first)
+            f.main {
+                assertTrue(f.state().isEnvironmentPending)
+                f.owner.refreshFallback()
+            }
+            if (next.powerAwake && !next.reverseActive) {
+                f.await(f.job())
+                f.main { assertFalse(f.state().isEnvironmentPending) }
+            } else assertSame(first, f.job())
+        } finally {
+            f.main { mcu.value = original }
+        }
+    }
+
     @Test fun fatalEvidenceIsImmediateAndCannotBeOverwrittenByAnOlderRead() = Fixture().use { f ->
         f.main { f.owner.refreshFallback() }
         f.assertReadingInIo()
@@ -115,6 +179,7 @@ class HomeMapEnvironmentRuntimeTest {
         val reads = AtomicInteger()
         private val readOnMain = AtomicBoolean()
         private val entered = CountDownLatch(1)
+        val secondRead = CountDownLatch(1)
         val release = CountDownLatch(1)
         private val scenario: ActivityScenario<HomeActivity>
         lateinit var owner: HomeMapPresentationController
@@ -136,7 +201,8 @@ class HomeMapEnvironmentRuntimeTest {
             main { home ->
                 MapDiagnostics.beginMapAttempt()
                 owner = HomeMapPresentationController { input ->
-                    reads.incrementAndGet()
+                    val attempt = reads.incrementAndGet()
+                    if (attempt > 1) secondRead.countDown()
                     val onMain = Looper.myLooper() == Looper.getMainLooper()
                     if (onMain) readOnMain.set(true)
                     entered.countDown()
@@ -145,7 +211,7 @@ class HomeMapEnvironmentRuntimeTest {
                         check(release.await(5, TimeUnit.SECONDS))
                     }
                     if (failRead) error("Simulated environment inspection failure")
-                    MapDiagnostics.Environment(false, true, "OK", true)
+                    MapDiagnostics.Environment(attempt > 1, true, "OK", true)
                 }
                 banner = TextView(home).apply { id = R.id.mapNetworkBanner }
                 val root = FrameLayout(home).apply {

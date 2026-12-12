@@ -10,6 +10,8 @@ import android.os.StrictMode
 import android.widget.ImageView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.music.HomePaletteExtractor
 import com.ruben.launcherruby.ui.home.music.HomeArtworkPaletteController
@@ -22,12 +24,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(AndroidJUnit4::class)
@@ -35,7 +40,7 @@ class WallpaperRenderingTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     private class QueuedMain : CoroutineDispatcher() {
-        val tasks = ConcurrentLinkedQueue<Runnable>()
+        val tasks = LinkedBlockingQueue<Runnable>()
         override fun dispatch(context: CoroutineContext, block: Runnable) { tasks.add(block) }
         fun drain() { while (true) (tasks.poll() ?: return).run() }
     }
@@ -127,6 +132,52 @@ class WallpaperRenderingTest {
                 assertEquals(1, f.scope.coroutineContext[Job]!!.children.count())
             }
             assertEquals(Color.RED, f.awaitBitmap().getPixel(0, 0))
+        }
+    }
+
+    @Test fun replacingDashboardDiscardsBothLateWallpaperAndLateFallback() {
+        for (valid in listOf(true, false)) Fixture().use { f ->
+            val path = if (valid) f.image("original.png", Color.RED) else File(f.directory, "missing.png").path
+            f.prefs.putString(Prefs.Key.WALLPAPER_PATH, path)
+            val retired = f.view
+            val views = HomeViews().apply { backgroundGradient = retired }
+            var oldFallbacks = 0
+            lateinit var pending: Job
+            val artworkOccupied = CountDownLatch(1)
+            val releaseArtwork = CountDownLatch(1)
+            f.scope.launch(DispatcherProvider.artwork) {
+                artworkOccupied.countDown()
+                releaseArtwork.await()
+            }
+            try {
+                assertTrue(artworkOccupied.await(5, TimeUnit.SECONDS))
+                instrumentation.runOnMainSync {
+                    val previousChildren = f.scope.coroutineContext[Job]!!.children.toSet()
+                    LauncherBackgrounds.renderWallpaper(f.scope, retired, f.prefs, { oldFallbacks++ }) { true }
+                    pending = f.scope.coroutineContext[Job]!!.children.single { it !in previousChildren }
+                    f.main.tasks.remove().run()
+                }
+            } finally {
+                releaseArtwork.countDown()
+            }
+            val publication = checkNotNull(f.main.tasks.poll(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                views.clearDashboardViews()
+                assertTrue(pending.isCancelled)
+                assertNull(retired.getTag(R.id.wallpaper_request))
+                publication.run()
+                f.view = ImageView(f.target)
+                views.backgroundGradient = f.view
+                f.render()
+            }
+            f.awaitIdle()
+            instrumentation.runOnMainSync {
+                assertNull(retired.drawable)
+                assertEquals(0, oldFallbacks)
+                if (valid) assertEquals(Color.RED, (f.view.drawable as BitmapDrawable).bitmap.getPixel(0, 0))
+                else assertTrue(f.view.drawable is GradientDrawable)
+                assertNull(f.view.getTag(R.id.wallpaper_request))
+            }
         }
     }
 

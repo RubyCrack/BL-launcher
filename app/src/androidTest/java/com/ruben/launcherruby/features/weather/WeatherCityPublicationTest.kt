@@ -41,6 +41,7 @@ class WeatherCityPublicationTest {
             io.runFirst()
             main.drain()
             io.drain()
+            main.drain()
             assertEquals("25°C", fixture.manager.state.value.textoCorto)
         } finally { fixture.close(); main.drain(); io.drain() }
     }

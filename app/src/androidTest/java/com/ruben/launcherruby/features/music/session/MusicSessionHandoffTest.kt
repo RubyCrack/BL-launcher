@@ -83,9 +83,10 @@ class MusicSessionHandoffTest {
 
     @Test fun failedNativeRegistrationRetriesWithoutRepublishingSelection() {
         var attempts = 0
+        val selected = mutableListOf<MediaSession.Token?>()
         lateinit var failedCallback: MediaController.Callback
         var selectedToken: MediaSession.Token? = null
-        withSessions(beforeRegisterNative = { controller, callback ->
+        withSessions(includeAlternate = false, onSelection = { selected += it }, beforeRegisterNative = { controller, callback ->
             if (controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) == "Radio station" || controller.sessionToken == selectedToken) {
                 selectedToken = controller.sessionToken
                 attempts++
@@ -98,7 +99,7 @@ class MusicSessionHandoffTest {
             }
         }) { radio, _, connection, publications ->
             onMain {
-                assertEquals(1, publications.size)
+                assertEquals(listOf(radio.sessionToken), selected)
                 radio.setMetadata(metadata("Changed during registration gap"))
             }
             await {
@@ -106,21 +107,27 @@ class MusicSessionHandoffTest {
                     "Changed during registration gap"
             }
             onMain {
-                assertEquals(1, publications.size)
+                assertEquals(listOf(radio.sessionToken), selected)
                 failedCallback.onMetadataChanged(metadata("Stale failed callback"))
+                assertEquals("Changed during registration gap", connection.snapshot.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))
                 assertEquals(1, publications.size)
-                assertEquals(radio.sessionToken, connection.activeController?.sessionToken)
                 radio.setMetadata(metadata("Recovered song"))
             }
-            await { publications.size == 2 }
-            onMain { assertEquals(2, attempts) }
+            await {
+                publications.size == 2 &&
+                    connection.snapshot.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) == "Recovered song"
+            }
+            onMain {
+                assertEquals(listOf(radio.sessionToken), selected)
+                assertEquals(2, attempts)
+            }
         }
     }
 
     @Test fun compatRetryKeepsTheWorkingNativeSubscription() {
         var compatAttempts = 0
         var nativeAttempts = 0
-        withSessions(beforeRegisterNative = { controller, _ ->
+        withSessions(includeAlternate = false, beforeRegisterNative = { controller, _ ->
             if (controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) == "Radio station") nativeAttempts++
         }, beforeRegisterCompat = { _, _ ->
             compatAttempts++
@@ -138,7 +145,7 @@ class MusicSessionHandoffTest {
 
     @Test fun persistentFailureHasBoundedRetriesAndStopCancelsPendingRetry() {
         var attempts = 0
-        withSessions(beforeRegisterCompat = { _, _ ->
+        withSessions(includeAlternate = false, beforeRegisterCompat = { _, _ ->
             attempts++
             throw IllegalStateException("persistent failure")
         }) { _, _, connection, publications ->
@@ -157,7 +164,7 @@ class MusicSessionHandoffTest {
 
     @Test fun stopCancelsTheFirstScheduledRecovery() {
         var attempts = 0
-        withSessions(beforeRegisterCompat = { _, _ ->
+        withSessions(includeAlternate = false, beforeRegisterCompat = { _, _ ->
             attempts++
             throw IllegalStateException("registration failed")
         }) { _, _, connection, _ ->
@@ -180,6 +187,8 @@ class MusicSessionHandoffTest {
 
     private fun withSessions(
         bothPlaying: Boolean = false,
+        includeAlternate: Boolean = true,
+        onSelection: (MediaSession.Token?) -> Unit = {},
         beforeRegisterNative: (MediaController, MediaController.Callback) -> Unit = { _, _ -> },
         beforeRegisterCompat: (MediaControllerCompat, MediaControllerCompat.Callback) -> Unit = { _, _ -> },
         test: (MediaSession, MediaSession, MusicSessionConnectionController, MutableList<MediaSession.Token?>) -> Unit
@@ -207,7 +216,10 @@ class MusicSessionHandoffTest {
                         ?: candidates.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
                         ?: candidates.firstOrNull()
                 },
-                onControllerChanged = { publications += it?.sessionToken },
+                onControllerChanged = {
+                    publications += it?.sessionToken
+                    onSelection(it?.sessionToken)
+                },
                 onMetadataChanged = { publications += it?.sessionToken },
                 onPlaybackChanged = {}, onQueueChanged = {}, onShuffleChanged = {}, onRepeatChanged = {},
                 registerNative = { controller, callback ->
@@ -221,11 +233,16 @@ class MusicSessionHandoffTest {
             )
             // Supply one fixed list without relying on permission grants or unrelated OEM sessions.
             connection.javaClass.getDeclaredField("isStarted").apply { isAccessible = true }.setBoolean(connection, true)
+            val candidates = buildList {
+                add(MediaController(context, radio.sessionToken))
+                if (includeAlternate) add(MediaController(context, spotify.sessionToken))
+            }
             connection.javaClass.getDeclaredMethod("connect", List::class.java).apply { isAccessible = true }
-                .invoke(connection, listOf(MediaController(context, radio.sessionToken), MediaController(context, spotify.sessionToken)))
+                .invoke(connection, candidates)
         }
         try {
-            await { connection.activeController?.sessionToken == radio.sessionToken }
+            val candidateRead = connection.javaClass.getDeclaredField("candidateRead").apply { isAccessible = true }
+            await { connection.activeController?.sessionToken == radio.sessionToken && candidateRead.get(connection) == null }
             test(radio, spotify, connection, publications)
         }
         finally { onMain { connection.stop(); radio.release(); spotify.release() } }

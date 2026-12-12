@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import com.ruben.launcherruby.R
@@ -221,7 +222,7 @@ class CombinedDiagnosticRecordingTest {
             assertFalse(CombinedDiagnosticRecording.ownsSession)
         }
         onView(withText("CAN")).inRoot(isDialog()).perform(click())
-        onView(withText("Rendimiento")).inRoot(isDialog()).perform(click())
+        onView(withText("Rendimiento")).inRoot(isDialog()).perform(scrollTo(), click())
         onView(withText(R.string.recording_continue)).inRoot(isDialog()).perform(click())
         assertFalse(CombinedDiagnosticRecording.ownsSession)
         onView(withText(R.string.recording_start)).inRoot(isDialog()).perform(click())

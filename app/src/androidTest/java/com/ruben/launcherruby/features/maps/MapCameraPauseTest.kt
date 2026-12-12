@@ -43,7 +43,7 @@ class MapCameraPauseTest {
         })
         map = GoogleMap(delegate<IGoogleMapDelegate> { method, args ->
             when (method) {
-                "moveCamera" -> positions.add(ObjectWrapper.unwrap<CameraPosition>(args!![0] as IObjectWrapper)).let { null }
+                "moveCamera", "animateCameraWithDurationAndCallback" -> positions.add(ObjectWrapper.unwrap<CameraPosition>(args!![0] as IObjectWrapper)).let { null }
                 // Marker interpolation has its own port tests; this isolates every camera path.
                 "addMarker" -> { markerCreations++; null }
                 else -> null

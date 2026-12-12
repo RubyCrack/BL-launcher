@@ -11,6 +11,7 @@ import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -26,6 +27,7 @@ import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.map.HomeGpsStatus
 import com.ruben.launcherruby.ui.views.ClassicSpeedometerView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Test
@@ -238,6 +240,74 @@ class ClassicGpsValidityTest {
         } finally {
             release.countDown()
             instrumentation.runOnMainSync { controller.stop(); owner.lifecycleScope.cancel() }
+        }
+    }
+
+    @Test fun destroyStillReleasesConnectivityAndVolumeWhenGpsRenderingFails() {
+        lateinit var worker: Thread
+        instrumentation.runOnMainSync {
+            val owner = Owner()
+            val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
+            val controller = HomeClassicDashboardController(context, owner.lifecycleScope, binding, HomeViews()) {}
+            val volume = field(controller, "volumeController") as HomeMediaVolumeController
+            val connectivity = requireNotNull(field(controller, "connectivityController"))
+            val failure = IllegalStateException("GPS row failed")
+            try {
+                controller.bindShell()
+                controller.start()
+                worker = field(volume, "workerThread") as Thread
+                assertEquals(true, field(volume, "receiverRegistered"))
+                controller.onGpsStatus(HomeGpsStatus.DISABLED)
+                binding.txtGpsDetail.doAfterTextChanged { throw failure }
+                assertSame(failure, runCatching { controller.destroy() }.exceptionOrNull())
+                assertEquals(false, field(volume, "receiverRegistered"))
+                assertEquals(true, field(volume, "released"))
+                assertNull(field(volume, "workerThread"))
+                assertNull(field(connectivity, "periodicJob"))
+                assertNull(field(connectivity, "gpsViews"))
+                assertFalse(binding.rowWifi.hasOnClickListeners())
+            } finally {
+                volume.release()
+                owner.lifecycleScope.cancel()
+            }
+        }
+        worker.join(3_000)
+        assertFalse("Volume thread survived destruction", worker.isAlive)
+    }
+
+    @Test fun releaseDuringIoDropsRowsAndPreventsRestartOrLatePublication() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        lateinit var owner: Owner
+        lateinit var controller: HomeClassicConnectivityController
+        lateinit var bluetooth: HomeClassicConnectivityController.RowViews
+        instrumentation.runOnMainSync {
+            owner = Owner()
+            fun row() = HomeClassicConnectivityController.RowViews(ImageView(context), TextView(context), TextView(context))
+            bluetooth = row()
+            controller = HomeClassicConnectivityController(context, owner.lifecycleScope, bluetooth, row(), row()) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                val sample = ClassicConnectionRow("Bluetooth", "obsolete", ClassicSignalLevel.GOOD)
+                sample to sample
+            }
+            controller.start()
+        }
+        try {
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                controller.release()
+                controller.start()
+                for (name in listOf("bluetoothViews", "wifiViews", "gpsViews", "periodicJob")) {
+                    assertNull(name, field(controller, name))
+                }
+            }
+            release.countDown()
+            await { owner.lifecycleScope.coroutineContext[Job]!!.children.none() }
+            instrumentation.runOnMainSync { assertEquals("", bluetooth.detail.text.toString()) }
+        } finally {
+            release.countDown()
+            instrumentation.runOnMainSync { owner.lifecycleScope.cancel() }
         }
     }
 

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -70,23 +71,30 @@ class DiagnosticRecordingTransitionsTest {
         context.filesDir.deleteRecursively()
     }
 
-    @Test fun permissionPendingOperationSurvivesHostRecreationAndStartsPerformanceAfterCanCloses() {
+    @Test fun performanceHandoffSurvivesHostRecreationWhenLegacyPermissionIsRequired() {
+        val legacyStorage = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
         denyWritePermission = true
         var result: RecordingTransitionCoordinator.Result? = null
         instrumentation.runOnMainSync {
             activity.lifecycleScope.launch {
                 result = DiagnosticRecordingTransitions.request(context, RecordingTransitionCoordinator.Target.PERFORMANCE)
             }
-            assertTrue(CanBusDiagnosticLogger.isAcceptingEvents)
-            assertFalse(PerfProbe.isActive)
-            assertFalse(CombinedDiagnosticRecording.start(context))
+            if (legacyStorage) {
+                assertTrue(CanBusDiagnosticLogger.isAcceptingEvents)
+                assertFalse(PerfProbe.isActive)
+                assertFalse(CombinedDiagnosticRecording.start(context))
+            }
         }
         await { result != null }
-        assertEquals(RecordingTransitionCoordinator.Result.REQUEST_PERMISSION, result)
-        recreateHost()
-        assertEquals(RecordingTransitionCoordinator.Phase.AWAITING_PERMISSION, DiagnosticRecordingTransitions.state.value.phase)
-        denyWritePermission = false
-        instrumentation.runOnMainSync { DiagnosticRecordingTransitions.permissionResult(true) }
+        if (legacyStorage) {
+            assertEquals(RecordingTransitionCoordinator.Result.REQUEST_PERMISSION, result)
+            recreateHost()
+            assertEquals(RecordingTransitionCoordinator.Phase.AWAITING_PERMISSION, DiagnosticRecordingTransitions.state.value.phase)
+            denyWritePermission = false
+            instrumentation.runOnMainSync { DiagnosticRecordingTransitions.permissionResult(true) }
+        } else {
+            assertEquals(RecordingTransitionCoordinator.Result.STARTED, result)
+        }
         await { !DiagnosticRecordingTransitions.isBusy && PerfProbe.isActive }
         assertFalse(CanBusDiagnosticLogger.isAcceptingEvents)
         assertFalse(CanBusDiagnosticLogger.state.value.active)
@@ -119,7 +127,7 @@ class DiagnosticRecordingTransitionsTest {
     }
 
     @Test fun cancelledOldValidationCannotCancelTheReplacementOperation() {
-        assumeTrue(android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P)
+        assumeTrue(Build.VERSION.SDK_INT <= Build.VERSION_CODES.P)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val blockedContext = object : ContextWrapper(context) {

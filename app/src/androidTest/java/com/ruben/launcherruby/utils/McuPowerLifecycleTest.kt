@@ -2,6 +2,7 @@ package com.ruben.launcherruby.utils
 
 import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.BlackBirdApplication
@@ -61,8 +62,17 @@ class McuPowerLifecycleTest {
         val wasRequested = requested.getBoolean(application)
         val owners = listOf(requireNotNull(field(JancarMediaSourceClient, "connectionController").get(JancarMediaSourceClient)),
             JancarRadioClient, JancarBluetoothClient, JancarSystemClient)
-        assumeFalse("Do not replace a real OEM connection", owners.any { field(it, "bound").getBoolean(it) })
+        assumeFalse("Requires absent OEM services", listOf("com.jancar.services", "com.jancar.btservice").any {
+            try {
+                context.packageManager.getApplicationInfo(it, 0)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+        })
+        assumeFalse("Do not replace a live connection", owners.any { field(it, "bound").getBoolean(it) })
         val saved = owners.map { owner -> Triple(owner, field(owner, "reconnect"), field(owner, "reconnect").get(owner)) }
+        val savedContexts = owners.map { owner -> field(owner, "appContext").let { Triple(owner, it, it.get(owner)) } }
         val pending = owners.map { ArrayDeque<Runnable>() }
         try {
             saved.forEachIndexed { index, (owner, reconnect, _) ->
@@ -71,16 +81,23 @@ class McuPowerLifecycleTest {
                     schedule = { task, _ -> pending[index].add(task) }, cancel = {},
                     reconnect = { controller.schedule() }
                 )
-                controller.schedule()
-                repeat(5) { pending[index].removeFirst().run() }
-                assertTrue(pending[index].isEmpty())
                 reconnect.set(owner, controller)
             }
+            // Earlier runtime tests can leave these clients initialized in the same process.
+            savedContexts.forEach { (owner, appContext, _) -> appContext.set(owner, null) }
             requested.setBoolean(application, false)
             receive("autochips.intent.action.QB_POWEROFF")
             receive("autochips.intent.action.QB_POWERON")
             assertTrue(pending.all { it.isEmpty() })
+            saved.forEachIndexed { index, (owner, reconnect, _) ->
+                (reconnect.get(owner) as ServiceReconnectController).schedule()
+                repeat(5) { pending[index].removeFirst().run() }
+                assertTrue(pending[index].isEmpty())
+            }
+            application.retryDeferredClientsAfterOutage()
+            assertTrue(pending.all { it.isEmpty() })
             receive("com.jancar.services.action.acc", 0)
+            savedContexts.forEach { (owner, appContext, _) -> appContext.set(owner, application) }
             requested.setBoolean(application, true)
             application.retryDeferredClientsAfterOutage()
             assertTrue(pending.all { it.isEmpty() })
@@ -89,6 +106,7 @@ class McuPowerLifecycleTest {
             receive("autochips.intent.action.QB_POWERON")
             assertTrue(pending.all { it.size == 1 })
         } finally {
+            savedContexts.forEach { (owner, appContext, original) -> appContext.set(owner, original) }
             saved.forEach { (owner, reconnect, original) -> reconnect.set(owner, original) }
             requested.setBoolean(application, wasRequested)
         }
@@ -108,16 +126,22 @@ class McuPowerLifecycleTest {
         }
     }
 
-    private fun withMonitor(block: MonitorFixture.() -> Unit) = instrumentation.runOnMainSync {
-        val fixture = MonitorFixture()
-        val previous = fixture.state.value
-        val callback = fixture.callback.get(JancarMcuEventMonitor)
-        try {
-            fixture.state.value = McuState()
-            fixture.block()
-        } finally {
-            fixture.state.value = previous
-            fixture.callback.set(JancarMcuEventMonitor, callback)
+    private fun withMonitor(block: MonitorFixture.() -> Unit) {
+        var result: Result<Unit>? = null
+        instrumentation.runOnMainSync {
+            result = runCatching {
+                val fixture = MonitorFixture()
+                val previous = fixture.state.value
+                val callback = fixture.callback.get(JancarMcuEventMonitor)
+                try {
+                    fixture.state.value = McuState()
+                    fixture.block()
+                } finally {
+                    fixture.state.value = previous
+                    fixture.callback.set(JancarMcuEventMonitor, callback)
+                }
+            }
         }
+        checkNotNull(result).getOrThrow()
     }
 }

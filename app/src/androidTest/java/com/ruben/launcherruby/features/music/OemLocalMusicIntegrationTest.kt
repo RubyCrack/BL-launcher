@@ -171,6 +171,7 @@ class OemLocalMusicIntegrationTest {
         private val snapshots = field(JancarMediaSourceClient, "_snapshot") as MutableStateFlow<JancarMediaSourceClient.MediaSourceSnapshot>
         private val originalSnapshot = snapshots.value
         private val originalRegistration = field(JancarMediaSourceClient, "registeredCallback")
+        private val originallyBound = field(controller, "bound")
         val binder = FakeMediaBinder()
         private val context = IsolatedContext(instrumentation.targetContext)
         val manager: MusicManager
@@ -184,8 +185,9 @@ class OemLocalMusicIntegrationTest {
             manager.iniciar()
         }
         fun install(owner: FakeMediaBinder) = onMain {
-            method(controller, "installBinder", IBinder::class.java).invoke(controller, owner)
-            method(JancarMediaSourceClient, "registerInfoCallback", IBinder::class.java).invoke(JancarMediaSourceClient, owner)
+            set(controller, "bound", true)
+            assertEquals(true, method(controller, "installBinder", IBinder::class.java).invoke(controller, owner))
+            assertEquals(true, method(JancarMediaSourceClient, "registerInfoCallback", IBinder::class.java).invoke(JancarMediaSourceClient, owner))
         }
         fun source(value: Int) = onMain {
             method(JancarMediaSourceClient, "publishSource", Int::class.javaPrimitiveType!!, String::class.java, java.lang.Long::class.java)
@@ -203,6 +205,7 @@ class OemLocalMusicIntegrationTest {
             manager.liberar()
             (field(controller, "binder") as? FakeMediaBinder)?.die()
             (field(controller, "reconnect") as ServiceReconnectController).connected()
+            set(controller, "bound", originallyBound)
             set(JancarMediaSourceClient, "registeredCallback", originalRegistration)
             (field(JancarMediaSourceClient, "_source") as MutableStateFlow<Int>).value = originalSource
             (field(JancarMediaSourceClient, "_metadata") as MutableStateFlow<JancarMediaSourceClient.MediaMetadataSnapshot>).value = originalMetadata

@@ -90,6 +90,8 @@ class MusicObservationLifecycleTest {
             assertEquals(baseline, application.resolverReads.get())
             instrumentation.runOnMainSync {
                 assertEquals("Track 99", model.musicPresentation(model.musicManager.state.value).tituloMostrable)
+                assertEquals(baseline, application.resolverReads.get())
+                model.musicPresentation(MusicManager.MusicState())
             }
             assertTrue(application.resolverReads.get() > baseline)
         } finally { instrumentation.runOnMainSync { store.clear() } }
