@@ -72,6 +72,7 @@ class AppsActivity : AppCompatActivity() {
 
         binding.btnCerrarApps.setOnClickListener { finish() }
 
+        syncPresentation()
         cargarApps()
     }
 
@@ -80,14 +81,7 @@ class AppsActivity : AppCompatActivity() {
         ScreenBrightnessPolicy.apply(window, profilePrefs)
         lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
         window.ocultarBarrasSistema()
-        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        val styleActual = profilePrefs.dashboardStyle(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
-        val signature = ThemeSignature(profilePrefs.activeProfile, temaActual, styleActual)
-        val isLight = ThemeManager.isLightTheme(temaActual)
-        if (signature != appliedSignature) {
-            applyPresentation(temaActual, styleActual, isLight)
-            appliedSignature = signature
-        }
+        val (isLight, styleActual) = syncPresentation()
         binding.backgroundGradient.visibility = View.GONE
         if (!isLight && styleActual != "minimal" && MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
@@ -124,7 +118,7 @@ class AppsActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
             AppIconCache.trim()
         }
     }
@@ -247,6 +241,18 @@ class AppsActivity : AppCompatActivity() {
         val closeStroke: Int,
         val tileStyle: AppsAdapter.TileStyle
     )
+
+    private fun syncPresentation(): Pair<Boolean, String> {
+        val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val styleActual = profilePrefs.dashboardStyle(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
+        val signature = ThemeSignature(profilePrefs.activeProfile, temaActual, styleActual)
+        val isLight = ThemeManager.isLightTheme(temaActual)
+        if (signature != appliedSignature) {
+            applyPresentation(temaActual, styleActual, isLight)
+            appliedSignature = signature
+        }
+        return isLight to styleActual
+    }
 
     private fun applyPresentation(themeName: String, style: String, isLight: Boolean) {
         val colors = ThemeManager.getThemeColors(themeName)

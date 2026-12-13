@@ -65,14 +65,18 @@ internal class AppSelectionAdapter(
         holder.loadJob = null
         holder.boundPackageName = pkg
         holder.name.text = label
-        holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
-        if (pkg.isBlank()) return
+        if (pkg.isBlank()) {
+            holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
+            return
+        }
 
         val cached = AppIconCache[pkg]
         if (cached != null) {
             holder.icon.setImageDrawable(cached)
             return
         }
+
+        holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
 
         val appContext = holder.itemView.context.applicationContext
         holder.loadJob = adapterScope.launch(DispatcherProvider.telemetry) {

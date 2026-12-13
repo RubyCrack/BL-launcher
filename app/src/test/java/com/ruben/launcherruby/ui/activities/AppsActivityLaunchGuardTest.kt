@@ -110,6 +110,9 @@ class AppsActivityLaunchGuardTest {
             AppIconCache.loadCached("com.example.icon") { ColorDrawable(Color.GREEN) }
             assertNotNull(AppIconCache["com.example.icon"])
 
+            activity.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            assertNotNull(AppIconCache["com.example.icon"])
+
             activity.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             assertNull(AppIconCache["com.example.icon"])
 

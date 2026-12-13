@@ -833,9 +833,9 @@ class HomeActivity : AppCompatActivity() {
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             if (HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
                 mapManager?.bajaMemoria()
+                AppIconCache.trim()
+                SpotifyServices.trimArtworkMemoryIfInitialized()
             }
-            AppIconCache.trim()
-            SpotifyServices.trimArtworkMemoryIfInitialized()
             mediaCoordinator.trimArtworkMemoryIfInitialized(
                 HomeMemoryPressurePolicy.shouldReleaseLowMemory(level)
             )

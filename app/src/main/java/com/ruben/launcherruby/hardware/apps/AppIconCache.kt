@@ -2,6 +2,7 @@ package com.ruben.launcherruby.hardware.apps
 
 import android.content.Context
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.util.LruCache
@@ -40,13 +41,15 @@ object AppIconCache {
         }
     }
     private val lock = Any()
-    private class PendingLoad(decode: () -> Drawable?) {
+    private class DecodeResult(val drawable: Drawable?, val aliasPackage: String? = null)
+    private class PendingLoad(decode: () -> DecodeResult) {
         val task = FutureTask(decode)
         var invalidated = false
         var cacheable = true
         var callers = 0
     }
     private val pendingLoads = mutableMapOf<String, PendingLoad>()
+    private val packageAliases = HashSet<String>()
 
     /** Instancia canónica cacheada (sin copiar). Uso interno: comprobaciones y carga. */
     private fun peek(packageName: String): Drawable? = synchronized(lock) { cache[packageName] }
@@ -67,7 +70,13 @@ object AppIconCache {
      */
     operator fun get(packageName: String): Drawable? = peek(packageName)?.let(::copia)
 
-    operator fun get(component: ComponentName): Drawable? = peek(component.flattenToString())?.let(::copia)
+    operator fun get(component: ComponentName): Drawable? {
+        val key = component.flattenToString()
+        val drawable = synchronized(lock) {
+            cache[key] ?: if (key in packageAliases) cache[component.packageName] else null
+        }
+        return drawable?.let(::copia)
+    }
 
     /**
      * Devuelve el icono de [packageName] (copia independiente), cargándolo y cacheándolo si hace
@@ -82,24 +91,53 @@ object AppIconCache {
     /** Launcher activities and aliases may override their application's icon. */
     fun load(context: Context, component: ComponentName): Drawable? {
         val appContext = context.applicationContext
-        return loadCached(component.flattenToString()) {
+        val key = component.flattenToString()
+        val usePackageAlias = synchronized(lock) {
+            key in packageAliases && key !in pendingLoads && cache[key] == null
+        }
+        if (usePackageAlias) {
+            return load(appContext, component.packageName)
+        }
+        return loadCachedOutcome(key) {
             val pm = appContext.packageManager
-            runCatching {
+            val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
+            var canAliasToPackage = false
+            val activityIcon = try {
                 val activity = pm.getActivityInfo(component, 0)
-                val targetDensity = maxOf(appContext.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
                 if (activity.icon != 0) {
-                    pm.getResourcesForApplication(activity.applicationInfo)
-                        .getDrawableForDensity(activity.icon, targetDensity, null) ?: pm.getActivityIcon(component)
+                    @Suppress("DEPRECATION")
+                    val densityIcon = runCatching {
+                        pm.getResourcesForApplication(activity.applicationInfo)
+                            .getDrawableForDensity(activity.icon, targetDensity, null)
+                    }.getOrNull()
+                    densityIcon ?: runCatching { pm.getActivityIcon(component) }.getOrNull()
+                } else {
+                    canAliasToPackage = true
+                    null
+                }
+            } catch (_: PackageManager.NameNotFoundException) {
+                canAliasToPackage = true
+                null
+            } catch (_: Exception) {
+                null
+            }
+            if (activityIcon != null) {
+                DecodeResult(activityIcon)
+            } else {
+                val pkgDrawable = if (canAliasToPackage) {
+                    load(appContext, component.packageName)
                 } else {
                     decodeIcon(appContext, component.packageName)
                 }
-            }.getOrElse { decodeIcon(appContext, component.packageName) }
+                DecodeResult(pkgDrawable, aliasPackage = component.packageName.takeIf { canAliasToPackage })
+            }
         }
     }
 
     /** Vaciar bajo presión de memoria (Activity.onTrimMemory). */
     fun trim() = synchronized(lock) {
         pendingLoads.values.forEach { it.cacheable = false }
+        packageAliases.clear()
         cache.evictAll()
     }
 
@@ -108,36 +146,57 @@ object AppIconCache {
         pendingLoads.keys.filter(::belongsToPackage).forEach { key ->
             pendingLoads.remove(key)?.invalidated = true
         }
+        packageAliases.removeAll(::belongsToPackage)
         cache.snapshot().keys.filter(::belongsToPackage)
             .forEach(cache::remove)
     }
 
-    internal fun loadCached(key: String, decode: () -> Drawable?): Drawable? {
+    internal fun loadCached(key: String, decode: () -> Drawable?): Drawable? =
+        loadCachedOutcome(key) { DecodeResult(decode()) }
+
+    private fun loadCachedOutcome(key: String, decode: () -> DecodeResult): Drawable? {
+        var cachedHit: Drawable? = null
         val pending = synchronized(lock) {
-            cache[key]?.let { return copia(it) }
-            pendingLoads.getOrPut(key) { PendingLoad(decode) }.also { it.callers++ }
+            val cached = cache[key]
+            if (cached != null) {
+                cachedHit = cached
+                null
+            } else {
+                pendingLoads.getOrPut(key) { PendingLoad(decode) }.also { it.callers++ }
+            }
         }
+        cachedHit?.let { return copia(it) }
+        val activePending = requireNotNull(pending)
         try {
             // FutureTask runs once on a caller's IO thread; other callers share its result.
-            pending.task.run()
-            val drawable = try {
-                pending.task.get()
+            activePending.task.run()
+            val result = try {
+                activePending.task.get()
             } catch (error: ExecutionException) {
                 throw (error.cause ?: error)
             } catch (error: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw error
-            } ?: return null
-            return synchronized(lock) {
-                if (pending.invalidated) null else {
-                    if (pending.cacheable) cache.put(key, drawable)
-                    copia(drawable)
+            }
+            val drawable = result?.drawable ?: return null
+            val resolved = synchronized(lock) {
+                if (activePending.invalidated) null else {
+                    if (activePending.cacheable) {
+                        val aliasPkg = result.aliasPackage
+                        if (aliasPkg != null) {
+                            packageAliases.add(key)
+                        } else {
+                            cache.put(key, drawable)
+                        }
+                    }
+                    drawable
                 }
             }
+            return resolved?.let(::copia)
         } finally {
             synchronized(lock) {
-                pending.callers--
-                if (pendingLoads[key] === pending && pending.callers == 0) pendingLoads.remove(key)
+                activePending.callers--
+                if (pendingLoads[key] === activePending && activePending.callers == 0) pendingLoads.remove(key)
             }
         }
     }
