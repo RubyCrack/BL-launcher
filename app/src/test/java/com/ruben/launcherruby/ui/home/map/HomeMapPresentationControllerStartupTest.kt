@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.map
 
 import android.app.Application
+import android.location.Location
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
@@ -167,6 +169,57 @@ class HomeMapPresentationControllerStartupTest {
             shield.alpha = 0.5f
             controller.pauseTransientWork()
             assertEquals(View.GONE, shield.visibility)
+        } finally {
+            controller.detach()
+            testScope.cancel()
+        }
+    }
+
+    @Test
+    fun updateRealPosition_buffersFixReceivedDuringMapSubmissionBeforeAnimationTick() {
+        val context = RuntimeEnvironment.getApplication()
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { applicationContext } returns context
+            every { homeScope } returns testScope
+        }
+        val controller = HomeMapPresentationController()
+        var bufferedDuringSubmit: Location? = null
+        val fix = Location("gps").apply {
+            latitude = 40.4168
+            longitude = -3.7038
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        }
+        try {
+            controller.attach(
+                activity = home,
+                root = FrameLayout(context),
+                dashboardType = "card",
+                cardMapEnabled = true,
+                inflateCardMap = { false },
+                onPanelBound = {},
+                onMapSubmitted = {
+                    controller.updateRealPosition(fix)
+                    bufferedDuringSubmit = HomeMapPresentationController::class.java
+                        .getDeclaredField("pendingPosition")
+                        .apply { isAccessible = true }
+                        .get(controller) as Location?
+                },
+                onPhase = { _, _ -> },
+                onInitialized = {},
+                motionAllowed = { false },
+                thermalLevel = { ThermalLevel.NORMAL },
+                radarRecords = { emptyList() },
+                applyMotion = {}
+            )
+            val postRunnable = HomeMapPresentationController::class.java
+                .getDeclaredField("postMapStartupRunnable")
+                .apply { isAccessible = true }
+                .get(controller) as Runnable
+            postRunnable.run()
+
+            assertNotNull(bufferedDuringSubmit)
+            assertEquals(fix.latitude, bufferedDuringSubmit!!.latitude, 1e-6)
         } finally {
             controller.detach()
             testScope.cancel()

@@ -191,8 +191,9 @@ internal class MapSurfaceController(
             attachedMap = map
             mapPublished = true
             onMapAttached(map)
+            val initialStyleResId = resolveStyleResId()
             applyMapStyle()
-            if (appliedStyleResId == null) loadCarIcon(map, null)
+            if (appliedStyleResId == null && !styleApplicationFailed) loadCarIcon(map, initialStyleResId)
             // Publish SDK configuration before registering the render callback: some SDK
             // implementations can deliver the callback as soon as it is registered.
             MapDiagnostics.markMapReady()
@@ -281,7 +282,9 @@ internal class MapSurfaceController(
     private fun loadCarIcon(map: GoogleMap, styleResId: Int?) {
         val iconResId = carIconForStyle(styleResId)
         assetLoader.loadCarIcon(context, iconResId) { _, descriptor ->
-            if (!released && attachedMap === map && carIconForStyle(appliedStyleResId) == iconResId &&
+            val expectedStyleResId = appliedStyleResId ?: if (styleApplicationFailed) null else resolveStyleResId()
+            if (!released && attachedMap === map &&
+                carIconForStyle(expectedStyleResId) == iconResId &&
                 publishedCarIconResId != iconResId) {
                 onCarIconLoaded(descriptor)
                 publishedCarIconResId = iconResId
@@ -302,8 +305,11 @@ internal class MapSurfaceController(
                 appliedStyleResId = resId
                 styleApplicationFailed = false
                 loadCarIcon(map, resId)
+            } else {
+                loadCarIcon(map, appliedStyleResId)
             }
         } catch (error: Exception) {
+            loadCarIcon(map, appliedStyleResId)
             MapDiagnostics.markError(
                 "Map apply style: ${error.message ?: error.javaClass.simpleName}"
             )

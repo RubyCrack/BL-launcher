@@ -104,6 +104,7 @@ class HomeMapPresentationController(
     private var initializationPending = false
     private var sdkPreparation: Job? = null
     private var mapStartupJob: Job? = null
+    private var mapInitializationQueued = false
     private var pendingPosition: Location? = null
     private var mapInflated = false
     private var pendingSavedState: Bundle? = null
@@ -127,6 +128,7 @@ class HomeMapPresentationController(
 
     private val mapInitializationRunnable = Runnable {
         val host = activity ?: return@Runnable
+        mapInitializationQueued = false
         if (detached || mapWorkCancelled) return@Runnable
         mapStartupJob = host.homeScope.launch(DispatcherProvider.main) {
             sdkPreparation?.join()
@@ -139,6 +141,8 @@ class HomeMapPresentationController(
     private val postMapStartupRunnable = Runnable {
         val host = activity ?: return@Runnable
         if (detached || mapWorkCancelled) return@Runnable
+        // Arm GPS buffering before onMapSubmitted triggers the initial location request.
+        if (requiresMap) mapInitializationQueued = true
         onMapSubmitted?.invoke()
         if (requiresMap) {
             // Let the essentials stage request GPS before MapView takes over Main.
@@ -221,6 +225,7 @@ class HomeMapPresentationController(
                 (!JancarMcuEventMonitor.state.value.powerAwake || JancarMcuEventMonitor.state.value.reverseActive))
         ) return false
         initializationPending = false
+        mapInitializationQueued = false
         if (requiresMap) {
             MapDiagnostics.beginMapAttempt()
             onMapAttemptStarting()
@@ -268,7 +273,7 @@ class HomeMapPresentationController(
         val active = manager
         if (active != null) {
             active.actualizarPosicion(location)
-        } else if (requiresMap && (initializationPending || mapStartupJob?.isActive == true)) {
+        } else if (requiresMap && (initializationPending || mapInitializationQueued || mapStartupJob?.isActive == true)) {
             // Reverse can defer creation beyond the end of the startup coroutine.
             pendingPosition = Location(location)
         }
@@ -446,6 +451,7 @@ class HomeMapPresentationController(
         environmentJob?.cancel()
         environmentJob = null
         initializationPending = false
+        mapInitializationQueued = false
         pendingSavedState = null
         val mapListener = mapPreDraw.also { mapPreDraw = null }
         val backgroundListener = backgroundPreDraw.also { backgroundPreDraw = null }
