@@ -109,7 +109,7 @@ class AnimatedGradientView @JvmOverloads constructor(
             val interval = animationIntervalMs()
             val delay = if (musicPanelPresentation) MusicFrameCadence.delayMs(interval, ahora) else interval
             // A late tick skips a shared slot instead of drawing two frames back-to-back.
-            postDelayed(animRunnable, if (delay < AnimatedGradientAnimationPolicy.MIN_FRAME_INTERVAL_MS) {
+            postOnAnimationDelayed(animRunnable, if (delay < AnimatedGradientAnimationPolicy.MIN_FRAME_INTERVAL_MS) {
                 delay + interval
             } else delay)
         }
@@ -298,6 +298,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     // Render
     // ─────────────────────────────────────────────────────────────────────
 
+    override fun hasOverlappingRendering(): Boolean = false
+
     override fun onDraw(canvas: Canvas) {
         if (anchura == 0f || altura == 0f) return
         val shader = paint.shader
@@ -351,7 +353,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (redraw) buildShader()
         if (activo) {
             ultimoTickMs = 0L   // primer tick sin salto: la fase continúa desde donde se pausó
-            post(animRunnable)
+            postOnAnimation(animRunnable)
         }
         if (redraw) invalidateStaticPresentation()
         onAnimationChanged?.invoke()
