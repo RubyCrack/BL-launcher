@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -20,7 +21,6 @@ import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
 import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
-import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -120,30 +120,32 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     }
 
     private fun getMusicApps(activePackage: String?): List<Pair<String, String>> {
-        val packages = mutableSetOf<String>()
-        activity.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0)
-            .forEach { packages.add(it.activityInfo.packageName) }
-        activity.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0)
-            .forEach { packages.add(it.activityInfo.packageName) }
-        activePackage?.let { packages.add(it) }
+        val pm = activity.packageManager
+        val selfPackage = activity.packageName
+        val labelsByPackage = LinkedHashMap<String, String>()
 
-        MUSIC_APP_FALLBACKS.forEach { pkg ->
+        fun addPackage(pkg: String?, appInfo: ApplicationInfo? = null) {
+            if (pkg.isNullOrBlank() || pkg == selfPackage || pkg in labelsByPackage) return
             runCatching {
-                activity.packageManager.getPackageInfo(pkg, 0)
-                packages.add(pkg)
-            }
+                val info = if (appInfo != null && appInfo.packageName == pkg) {
+                    appInfo
+                } else {
+                    pm.getApplicationInfo(pkg, 0)
+                }
+                pm.getApplicationLabel(info).toString()
+            }.getOrNull()?.let { labelsByPackage[pkg] = it }
         }
 
-        return packages.asSequence()
-            .filter { it != activity.packageName }
-            .mapNotNull { pkg ->
-                runCatching {
-                    val info = activity.packageManager.getApplicationInfo(pkg, 0)
-                    activity.packageManager.getApplicationLabel(info).toString() to pkg
-                }.getOrNull()
-            }
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC), 0)
+            .forEach { addPackage(it.activityInfo?.packageName, it.activityInfo?.applicationInfo) }
+        pm.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0)
+            .forEach { addPackage(it.activityInfo?.packageName, it.activityInfo?.applicationInfo) }
+        addPackage(activePackage)
+        MUSIC_APP_FALLBACKS.forEach { addPackage(it) }
+
+        return labelsByPackage.entries
+            .map { (pkg, label) -> label to pkg }
             .sortedBy { it.first.lowercase(Locale.getDefault()) }
-            .toList()
     }
 
     private companion object {

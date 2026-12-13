@@ -31,7 +31,7 @@ class HomeMusicAppSelectorRuntimeTest {
         ActivityScenario.launch(MapSettingsTestActivity::class.java).use { scenario ->
             lateinit var controller: HomeMusicAppSelectorController
             lateinit var manager: MusicManager
-            lateinit var request: Job
+            var request: Job? = null
             try {
                 scenario.onActivity { activity ->
                     val prefs = ProfilePrefsManager(activity)
@@ -39,8 +39,9 @@ class HomeMusicAppSelectorRuntimeTest {
                     controller = HomeMusicAppSelectorController(activity, activity.lifecycleScope, manager, prefs)
                     controller.showSelector(View(activity))
                     request = selectionJob(controller)
+                    assertTrue(request != null || dialog(controller) != null)
                 }
-                runBlocking { withTimeout(5_000L) { request.join() } }
+                request?.let { runBlocking { withTimeout(5_000L) { it.join() } } }
                 lateinit var original: androidx.appcompat.app.AlertDialog
                 scenario.onActivity { original = requireNotNull(dialog(controller)) }
                 scenario.moveToState(Lifecycle.State.CREATED)
@@ -52,15 +53,16 @@ class HomeMusicAppSelectorRuntimeTest {
                 scenario.onActivity { activity ->
                     controller.showSelector(View(activity))
                     request = selectionJob(controller)
+                    assertTrue(request != null || dialog(controller) != null)
                 }
-                runBlocking { withTimeout(5_000L) { request.join() } }
+                request?.let { runBlocking { withTimeout(5_000L) { it.join() } } }
                 scenario.onActivity { assertTrue(requireNotNull(dialog(controller)).isShowing) }
             } finally { scenario.onActivity { controller.dismiss(); manager.liberar() } }
         }
     }
 
-    private fun selectionJob(controller: HomeMusicAppSelectorController): Job =
-        controller.javaClass.getDeclaredField("selectionJob").apply { isAccessible = true }.get(controller) as Job
+    private fun selectionJob(controller: HomeMusicAppSelectorController): Job? =
+        controller.javaClass.getDeclaredField("selectionJob").apply { isAccessible = true }.get(controller) as? Job
 
     private fun dialog(controller: HomeMusicAppSelectorController): androidx.appcompat.app.AlertDialog? =
         controller.javaClass.getDeclaredField("selectorDialog").apply { isAccessible = true }.get(controller) as androidx.appcompat.app.AlertDialog?
