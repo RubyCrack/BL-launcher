@@ -48,18 +48,22 @@ El sistema sustituye las interfaces genéricas de fábrica por un entorno unific
 ---
 
 ### 2. Salpicaderos Especializados de Conducción
-BlackBird incorpora tres interfaces de instrumentos alternables en caliente según el tipo de trayecto:
+BlackBird incorpora tres interfaces principales de conducción alternables en caliente, además del nuevo modo **Clásico Minimalista**:
 
-| Salpicadero por Tarjetas (*Card Dashboard*) | Salpicadero Clásico (*Classic Dashboard*) |
+| Salpicadero por Tarjetas (*Card Dashboard*) | Navegación Externa (*Freeform* en Tarjetas) |
 | :---: | :---: |
-| ![Modo Tarjetas](docs/images/dashboard_tarjetas.png) | ![Modo Clásico](docs/images/dashboard_clasico.png) |
-| *Cartografía vectorial en vivo, auto-zoom estabilizado (EMA), carátula dinámica y widget de seguridad en ruta* | *Instrumentación analógica deportiva con aguja amortiguada por delta de tiempo, lectura digital directa, brújula y dock rápido* |
+| ![Modo Tarjetas](docs/images/dashboard_tarjetas.png) | ![Modo Freeform](docs/images/dashboard_tarjetas_freeform.png) |
+| *Cartografía vectorial oscura adaptada al tema, icono Citroën C4 II, carátula dinámica y radar en ruta* | *Navegación externa en ventana flotante Freeform acoplada al salpicadero conservando música, clima y dock* |
 
-<p align="center">
-  <b>Salpicadero de Rendimiento (<i>Performance Dashboard</i>)</b><br>
-  <img src="docs/images/dashboard_rendimiento.png" alt="Modo Rendimiento" width="92%" /><br>
-  <i>Telemetría de motor en tiempo real (Presión de turbo, temperatura de refrigerante, carga motor, admisión, voltaje, aceite, mariposa y MAP) junto a ordenador de a bordo con compensación de reposo</i>
-</p>
+| Clásico Normal | Clásico Estilizado | Clásico Minimalista (sin OBD) |
+| :---: | :---: | :---: |
+| ![Clásico Normal](docs/images/dashboard_clasico_normal.png) | ![Clásico Estilizado](docs/images/dashboard_clasico_estilizado.png) | ![Clásico Minimalista](docs/images/dashboard_clasico.png) |
+| *Acabado equilibrado clásico con barra de volumen y tarjetas inferiores* | *Tinte ambiental sutil y bordes acentuados adaptados al tema activo* | *Superficies homogéneas y limpias sin bloque OBD activo* |
+
+| Rendimiento (*Estilizado*) | Rendimiento (*Minimalista*) |
+| :---: | :---: |
+| ![Modo Rendimiento](docs/images/dashboard_rendimiento.png) | ![Modo Rendimiento Minimalista](docs/images/dashboard_rendimiento_minimalista.png) |
+| *Telemetría de motor en tiempo real vía OBD2 directo (ELM327 BLE/Clásico) y sonda FAP Citroën C4 II junto al ordenador de a bordo* | *Vista minimalista con diales monocromáticos unificados al acento del tema activo* |
 
 ---
 
@@ -131,7 +135,7 @@ El diseño de la interfaz adopta los principios de claridad y baja distracción 
 * **Tipografía Moderna Inter:** Migración integral a la familia tipográfica **Inter** (Regular, Medium, Bold) en todos los salpicaderos, widgets y menús, garantizando lectura nítida a gran distancia y con ángulos de visión exigentes.
 * **Superficies Neutras y Radios de 16dp:** Tarjetas con esquinas redondeadas uniformes a 16dp (`bg_settings_card.xml`, `bg_toggle_container.xml`, `bg_zoom_btn.xml`), eliminando anidamientos visuales innecesarios.
 * **Elevación de Contraste Diurno:** Texto secundario elevado a `#CCFFFFFF` (80% blanco) y optimización de contraste en seekbars, interruptores y botones de acción en modo claro.
-* **Esquemas Cromáticos y Temas:** Nueve identidades cromáticas completas, incluyendo los nuevos **Sport Red** y **Cyber Purple** con mapas vectoriales JSON dedicados.
+* **Esquemas Cromáticos y Estilos:** Nueve identidades cromáticas completas (incluyendo **Sport Red**, **Cyber Purple**, **Sky Glass**, **Rose Dusk**, **Emerald Night**, **Arctic Drive** y **Midnight Drive**) y tres estilos visuales (**Clásico**, **Estilizado** y **Glassmorphism**), con soporte de tema **Claro** real y mapas vectoriales JSON dedicados.
 * **Seguridad HMI en Datos de Conducción:** El velocímetro digital (`txtVelocidad`, `txtKmh`) queda protegido contra el tinte rojo en el tema Sport Red, manteniéndose en blanco puro para reservar el color rojo exclusivamente a alertas críticas.
 * **Acabado Gráfico Realzado («Glassmorphism Lite»):** Acabado visual satinado de alta gama con acento dinámico de carátula seguro (WCAG AA) y preservación de tonos térmicos del clima.
 
@@ -143,7 +147,13 @@ El diseño de la interfaz adopta los principios de claridad y baja distracción 
 | Sincronización LED de Botonera | Mapeo de Acciones Rápidas |
 | :---: | :---: |
 | ![Iluminación LED](docs/images/settings_iluminacion.png) | ![Mapeo de Aplicaciones](docs/images/settings_funciones.png) |
-| *Control por tramas de iluminación física del salpicadero* | *Asignación de accesos directos para navegación, llamadas y multimedia* |
+| *Control por tramas de iluminación física del salpicadero* | *Asignación de accesos directos para navegación (Waze/Maps), llamadas y multimedia* |
+
+<p align="center">
+  <b>Estilos Visuales en Tiempo Real (<i>Ajustes ➔ Gráficos ➔ Efectos</i>)</b><br>
+  <img src="docs/images/settings_efectos.png" alt="Efectos y Estilos Visuales" width="85%" /><br>
+  <i>Vista previa en vivo para alternar entre los estilos Normal, Estilizado y Minimalista en los tres salpicaderos</i>
+</p>
 
 <p align="center">
   <b>Cajón de Aplicaciones con Identidad Canónica (64 bits)</b><br>
@@ -157,7 +167,7 @@ El diseño de la interfaz adopta los principios de claridad y baja distracción 
 
 | Capa / Componente | Nivel de Soporte | Especificaciones Técnicas |
 | :--- | :---: | :--- |
-| **Sistema Operativo** | **Nativo** | Android 9.0 (API 28) hasta Android 12.0. |
+| **Sistema Operativo** | **Nativo** | Android 9.0 (API 28) hasta Android 14 (API 34, `targetSdk 35`). |
 | **Plataforma SoC** | **Nativo** | MediaTek AC8257 / Autochips / Jancar. |
 | **Arquitectura CPU** | **Nativo** | ARM64 (aarch64) y ARMv7 (armeabi-v7a). |
 | **Radio FM/AM Física** | **Soportado** | Sintonizador analógico integrado vía interfaz IPC Binder. |
@@ -165,7 +175,8 @@ El diseño de la interfaz adopta los principios de claridad y baja distracción 
 | **Bus CAN Nativo** | **Soportado** | Decodificador CAN compatible con emisión estructurada. |
 | **Servicios de Cartografía** | **Soportado** | Google Maps SDK con soporte de estilos vectoriales personalizados diurnos/nocturnos. |
 | **Posicionamiento GNSS** | **Nativo** | Fusión sensorial satelital con auto-recuperación de proveedores y filtro EMA. |
-| **Telemetría OBD-II directa** | **Opcional** | Conexión directa con adaptadores ELM327 (Bluetooth Classic / BLE) para parámetros de motor en vivo. |
+| **Telemetría OBD-II directa** | **Opcional** | Conexión directa con adaptadores ELM327 (Bluetooth Classic / BLE) sin depender de Torque, incluyendo sonda FAP para Citroën C4 II. |
+| **Navegación Flotante (Freeform)** | **Opcional** | Ventana flotante integrada para Waze / Google Maps en modo Card conservando el dock y los paneles laterales. |
 
 ---
 
@@ -180,7 +191,7 @@ BlackBird Launcher aplica políticas estrictas de privacidad por diseño en ento
 
 ## Entorno de Desarrollo y Verificación
 
-El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante **3.239 pruebas unitarias** en JVM más **695 pruebas instrumentadas** en Android 9 (API 28).
+El proyecto sigue una metodología de desarrollo dirigida por contratos (*Contract-Driven Development*), verificando la estabilidad de cada componente mediante **3.504 pruebas unitarias** en JVM más pruebas instrumentadas en Android 9 (API 28).
 
 ### Configuración local de claves (`local.properties`)
 
