@@ -135,6 +135,9 @@ class HomeDashboardCoordinatorRuntimeTest {
                     thermalLevel = { com.ruben.launcherruby.core.thermal.ThermalLevel.NORMAL },
                     radarRecords = { emptyList() }, applyMotion = {})
                 mapOwner.scheduleAfterFirstFrame(null)
+                val firstListener = field(mapOwner, "mapPreDraw")
+                mapOwner.scheduleAfterFirstFrame(null)
+                assertSame(firstListener, field(mapOwner, "mapPreDraw"))
                 assertNotNull(field(mapOwner, "mapPreDraw"))
                 assertNotNull(field(mapOwner, "backgroundPreDraw"))
                 val map = field(mapOwner, "mapInitializationRunnable") as Runnable
@@ -146,6 +149,7 @@ class HomeDashboardCoordinatorRuntimeTest {
                 map.run()
                 post.run()
                 listOf("mapPreDraw", "backgroundPreDraw", "pendingSavedState", "manager", "root", "activity",
+                    "pendingPosition", "mapStartupJob", "sdkPreparation",
                     "inflateCardMap", "onPanelBound", "onMapSubmitted", "onPhase", "onInitialized",
                     "motionAllowed", "thermalLevel", "radarRecords", "applyMotion").forEach {
                     assertNull(it, field(mapOwner, it))

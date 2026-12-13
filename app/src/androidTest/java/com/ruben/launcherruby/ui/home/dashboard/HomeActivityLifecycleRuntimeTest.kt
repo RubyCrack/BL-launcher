@@ -258,6 +258,7 @@ class HomeActivityLifecycleRuntimeTest {
         assertNull(field(home.mediaCoordinator, "viewRefs"))
         val map = home.mapPresentationController
         listOf("root", "manager", "mapPreDraw", "backgroundPreDraw", "pendingSavedState",
+            "pendingPosition", "mapStartupJob", "sdkPreparation",
             "inflateCardMap", "onPanelBound", "onMapSubmitted", "onPhase", "onInitialized",
             "motionAllowed", "thermalLevel", "radarRecords", "applyMotion").forEach {
             assertNull("Map kept $it", field(map, it))

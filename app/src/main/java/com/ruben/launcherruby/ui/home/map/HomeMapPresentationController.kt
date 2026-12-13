@@ -1,15 +1,19 @@
 package com.ruben.launcherruby.ui.home.map
 
 import android.content.Context
+import android.location.Location
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withResumed
 import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.MapsInitializer
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
@@ -18,6 +22,7 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.MapManager
+import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -97,6 +102,9 @@ class HomeMapPresentationController(
     private var mapWorkCancelled = false
     private var firstFrameReached = false
     private var initializationPending = false
+    private var sdkPreparation: Job? = null
+    private var mapStartupJob: Job? = null
+    private var pendingPosition: Location? = null
     private var mapInflated = false
     private var pendingSavedState: Bundle? = null
     private var environment: MapDiagnostics.Environment? = null
@@ -115,11 +123,29 @@ class HomeMapPresentationController(
     private var applyMotion: (() -> Unit)? = null
     var manager: MapManager? = null
         private set
-    private val mapInitializationRunnable = Runnable { initializeIfSafe() }
+    internal val requiresMap get() = HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)
+
+    private val mapInitializationRunnable = Runnable {
+        val host = activity ?: return@Runnable
+        if (detached || mapWorkCancelled) return@Runnable
+        mapStartupJob = host.homeScope.launch(DispatcherProvider.main) {
+            sdkPreparation?.join()
+            host.lifecycle.withResumed {
+                initializationPending = true
+                initializeIfSafe()
+            }
+        }
+    }
     private val postMapStartupRunnable = Runnable {
-        if (activity != null && !detached && !mapWorkCancelled) {
-            onMapSubmitted?.invoke()
-            mapInitializationRunnable.run()
+        val host = activity ?: return@Runnable
+        if (detached || mapWorkCancelled) return@Runnable
+        onMapSubmitted?.invoke()
+        if (requiresMap) {
+            // Let the essentials stage request GPS before MapView takes over Main.
+            host.window.decorView.postOnAnimation(mapInitializationRunnable)
+        } else {
+            initializationPending = true
+            initializeIfSafe()
         }
     }
 
@@ -156,8 +182,20 @@ class HomeMapPresentationController(
 
     fun scheduleAfterFirstFrame(savedState: Bundle?) {
         val host = activity ?: return
-        if (detached || mapWorkCancelled) return
-        initializationPending = true
+        if (detached || mapWorkCancelled || firstFrameReached || mapPreDraw != null) return
+        val mcu = JancarMcuEventMonitor.state.value
+        if (requiresMap && mcu.powerAwake && !mcu.reverseActive) {
+            val appContext = host.applicationContext
+            sdkPreparation = host.homeScope.launch(DispatcherProvider.io) {
+                try {
+                    MapsInitializer.initialize(appContext)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: RuntimeException) {
+                    android.util.Log.w("HomeMap", "Se reintentará al crear MapView", error)
+                }
+            }
+        }
         pendingSavedState = savedState
         publishPhase(StartupMapPhase.DEFERRED)
         PerfProbe.mark("Home.map.deferred")
@@ -166,7 +204,7 @@ class HomeMapPresentationController(
             if (activity == null || detached || mapWorkCancelled) return@doOnPreDraw
             firstFrameReached = true
             PerfProbe.mark("Home.shell.preDraw")
-            activity?.window?.decorView?.post(postMapStartupRunnable)
+            host.window.decorView.post(postMapStartupRunnable)
         }
         backgroundPreDraw = host.window.decorView.doOnPreDraw {
             backgroundPreDraw = null
@@ -179,11 +217,11 @@ class HomeMapPresentationController(
         if (detached || mapWorkCancelled || !firstFrameReached || !initializationPending || manager != null ||
             !host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
             host.isFinishing || host.isDestroyed ||
-            (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled) &&
+            (requiresMap &&
                 (!JancarMcuEventMonitor.state.value.powerAwake || JancarMcuEventMonitor.state.value.reverseActive))
         ) return false
         initializationPending = false
-        if (HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)) {
+        if (requiresMap) {
             MapDiagnostics.beginMapAttempt()
             onMapAttemptStarting()
             publishPhase(StartupMapPhase.INFLATE_START)
@@ -212,6 +250,7 @@ class HomeMapPresentationController(
                 refreshFallback()
             } finally {
                 pendingSavedState = null
+                pendingPosition = null
             }
         } else {
             if (dashboardType == "card") onPanelBound?.invoke()
@@ -223,6 +262,21 @@ class HomeMapPresentationController(
         PerfProbe.mark("Home.map.init.end")
         onInitialized?.invoke()
         return true
+    }
+
+    fun updateRealPosition(location: Location) {
+        val active = manager
+        if (active != null) {
+            active.actualizarPosicion(location)
+        } else if (requiresMap && (initializationPending || mapStartupJob?.isActive == true)) {
+            // Reverse can defer creation beyond the end of the startup coroutine.
+            pendingPosition = Location(location)
+        }
+    }
+
+    fun expirePosition() {
+        pendingPosition = null
+        manager?.expireLocation()
     }
 
     private fun initializeMap(savedState: Bundle?): Boolean {
@@ -282,6 +336,12 @@ class HomeMapPresentationController(
         startMapInitialization(MapDiagnostics.snapshot(environment))
         createdManager.setCamaraCalmada(thermalLevel?.invoke() != ThermalLevel.NORMAL)
         createdManager.inicializar(savedState)
+        pendingPosition?.let { fix ->
+            val sampledAtMs = fix.elapsedRealtimeNanos / 1_000_000L
+            if (GpsFixAdmissionGate().accepts(sampledAtMs, SystemClock.elapsedRealtime())) {
+                createdManager.actualizarPosicion(fix)
+            }
+        }
         createdManager.updateRadarRecords(radarRecords?.invoke().orEmpty())
         createdManager.setPreferenciaEstilo(
             host.profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
@@ -378,6 +438,11 @@ class HomeMapPresentationController(
 
     fun cancelPendingMapWork() {
         mapWorkCancelled = true
+        sdkPreparation?.cancel()
+        sdkPreparation = null
+        mapStartupJob?.cancel()
+        mapStartupJob = null
+        pendingPosition = null
         environmentJob?.cancel()
         environmentJob = null
         initializationPending = false

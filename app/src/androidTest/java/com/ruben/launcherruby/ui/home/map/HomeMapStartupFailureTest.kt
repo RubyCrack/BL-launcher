@@ -3,7 +3,9 @@ package com.ruben.launcherruby.ui.home.map
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.location.Location
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -14,11 +16,14 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.OnMapReadyCallback
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMapPhase
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
+import com.ruben.launcherruby.core.diagnostics.recording.MapWorkEvent
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.ui.activities.HomeActivity
+import kotlinx.coroutines.Job
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +36,33 @@ class HomeMapStartupFailureTest {
     @Test fun failedResumeReleasesPartialMapAndPublishesFallback() = exercise("resume")
     @Test fun successfulStartupKeepsOwnershipUntilDetach() = exercise(null)
 
-    private fun exercise(failureAt: String?) {
+    @Test fun onlyLatestFreshPositionReachesTheNewSurface() = exercise(null, expectedInputs = 1L) { owner ->
+        val fix = Location("gps").apply { elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() }
+        owner.updateRealPosition(Location("gps"))
+        owner.updateRealPosition(fix)
+        fix.elapsedRealtimeNanos = 0L
+    }
+
+    @Test fun expiryWhileLoadingDiscardsTheEarlyPosition() = exercise(null, expectedInputs = 0L) { owner ->
+        owner.updateRealPosition(Location("gps").apply { elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() })
+        owner.expirePosition()
+    }
+
+    @Test fun stalePositionCannotSeedTheNewSurface() = exercise(null, expectedInputs = 0L) { owner ->
+        owner.updateRealPosition(Location("gps"))
+    }
+
+    @Test fun freshPositionWhileWaitingForReverseToEndReachesTheMap() = exercise(null, expectedInputs = 1L) { owner ->
+        setField(owner, "mapStartupJob", Job().apply { complete() })
+        setField(owner, "initializationPending", true)
+        owner.updateRealPosition(Location("gps").apply { elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() })
+    }
+
+    private fun exercise(
+        failureAt: String?,
+        expectedInputs: Long = 0L,
+        beforeCreate: ((HomeMapPresentationController) -> Unit)? = null
+    ) {
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val profile = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
         val globalBefore = global.all
@@ -86,10 +117,17 @@ class HomeMapStartupFailureTest {
                     onInitialized = { completed++ }, motionAllowed = { false },
                     thermalLevel = { ThermalLevel.NORMAL }, radarRecords = { emptyList() }, applyMotion = {})
                 setField(owner, "firstFrameReached", true)
-                setField(owner, "initializationPending", true)
                 setField(owner, "pendingSavedState", Bundle())
                 try {
+                    if (beforeCreate != null) {
+                        setField(owner, "mapStartupJob", Job())
+                        beforeCreate(owner)
+                    }
+                    setField(owner, "initializationPending", true)
                     assertTrue(owner.initializeIfSafe())
+                    assertNull(field(owner, "pendingPosition"))
+                    val work = MapWorkDiagnostics.snapshot(SystemClock.elapsedRealtime())
+                    assertEquals(expectedInputs, work.counts[MapWorkEvent.LOCATION_INPUT.ordinal])
                     assertEquals(1, started)
                     assertEquals(if (failureAt == "start") 0 else 1, resumed)
                     assertEquals(1, completed)

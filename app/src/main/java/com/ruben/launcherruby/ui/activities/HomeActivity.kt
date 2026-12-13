@@ -61,7 +61,6 @@ import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
-import com.ruben.launcherruby.ui.home.map.HomeMapSurfacePolicy
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
@@ -245,13 +244,13 @@ class HomeActivity : AppCompatActivity() {
             createThermalBudget = ::createTelemetryThermalBudget,
             onTelemetryStateChanged = dashboardCoordinator::renderTelemetryState,
             onRealLocation = {
-                if (mapManager != null || views.btnModoNoche != null) {
+                if (mapPresentationController.requiresMap || views.btnModoNoche != null) {
                     dashboardCoordinator.nightModeController.onLocation(it)
                 }
-                mapManager?.actualizarPosicion(it)
+                mapPresentationController.updateRealPosition(it)
             },
             onPredictedLocation = { mapManager?.actualizarPosicion(it, isReal = false) },
-            onMapPositionExpired = { mapManager?.expireLocation() },
+            onMapPositionExpired = { mapPresentationController.expirePosition() },
             onGpsSpeedChanged = dashboardCoordinator::onGpsSpeedChanged,
             onGpsLocationChanged = dashboardCoordinator::onGpsLocationChanged,
             onGnssSignalChanged = dashboardCoordinator::onGnssSignalChanged,
@@ -344,9 +343,7 @@ class HomeActivity : AppCompatActivity() {
             radarRecords = telemetryCoordinator::onMapAttached,
             applyMotion = { dashboardCoordinator.themeMotionController.applyMapMotionPreference() })
         mapPresentationController.scheduleAfterFirstFrame(savedInstanceState?.takeIf {
-            canRestoreDashboardState(it) && HomeMapSurfacePolicy.requiresMap(
-                dashboardCoordinator.dashboardActual, dashboardCoordinator.cardMapEnabledActual
-            )
+            canRestoreDashboardState(it) && mapPresentationController.requiresMap
         })
         PerfProbe.startupMilestone(StartupMilestone.DASHBOARD_READY)
         PerfProbe.mark("Home.shell.ready")
