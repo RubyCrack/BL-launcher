@@ -64,6 +64,24 @@ class MusicPlaybackSnapshotResolverTest {
     }
 
     @Test
+    fun missingShuffleOrRepeatState_disablesModeSupportDespiteActionBits() {
+        val actions = PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE or
+            PlaybackStateCompat.ACTION_SET_REPEAT_MODE or
+            PlaybackStateCompat.ACTION_SEEK_TO
+        val snapshot = resolver.resolve(
+            input(
+                transportActions = actions,
+                shuffleMode = null,
+                repeatMode = null
+            )
+        )
+
+        assertFalse(snapshot.supportsShuffle)
+        assertFalse(snapshot.supportsRepeat)
+        assertTrue(snapshot.supportsSeek)
+    }
+
+    @Test
     fun idleSession_isNotPlayingAndKeepsPositionData() {
         val snapshot = resolver.resolve(
             input(position = 4_000L, playbackSpeed = 1f, positionUpdatedAtMs = 3_000L)

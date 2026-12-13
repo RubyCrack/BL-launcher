@@ -84,8 +84,10 @@ internal class MusicPlaybackSnapshotResolver(bluetoothMetadataTtlMs: Long) {
             positionUpdatedAtMs = input.positionUpdatedAtMs,
             shuffleOn = shuffleOn,
             repeatMode = input.repeatMode ?: PlaybackStateCompat.REPEAT_MODE_NONE,
-            supportsShuffle = input.transportActions and PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
-            supportsRepeat = input.transportActions and PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L,
+            supportsShuffle = input.shuffleMode != null &&
+                input.transportActions and PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE != 0L,
+            supportsRepeat = input.repeatMode != null &&
+                input.transportActions and PlaybackStateCompat.ACTION_SET_REPEAT_MODE != 0L,
             supportsSeek = input.transportActions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
         )
     }

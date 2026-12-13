@@ -9,12 +9,16 @@ import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.os.Handler
 import android.os.Looper
+import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import com.ruben.launcherruby.features.music.AndroidMusicTransportBackend
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -25,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -195,6 +200,113 @@ class MusicSessionConnectionControllerContractTest {
             connection.stop()
             unmockkObject(CanBusDiagnosticLogger)
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun compatDisabledSkipsCompatControllerAndRetryWithoutDroppingNativeCallbacks() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = RuntimeEnvironment.getApplication()
+        val session = MediaSession(context, "compat-disabled-contract")
+        val controller = MediaController(context, session.sessionToken)
+        var compatAttempts = 0
+        val selected = CountDownLatch(1)
+        lateinit var registeredCallback: MediaController.Callback
+        val mainHandler = Handler(Looper.getMainLooper())
+        val connection = MusicSessionConnectionController(
+            context = context,
+            notificationListenerComponent = ComponentName(context, "Listener"),
+            mainHandler = mainHandler,
+            selectController = { it.firstOrNull() },
+            onControllerChanged = { if (it != null) selected.countDown() },
+            onMetadataChanged = {},
+            onPlaybackChanged = {},
+            onQueueChanged = {},
+            onShuffleChanged = {},
+            onRepeatChanged = {},
+            registerNative = { _, callback -> registeredCallback = callback },
+            registerCompat = { _, _ -> compatAttempts++ },
+            enableCompatSession = false
+        )
+        try {
+            connection.javaClass.getDeclaredMethod("connect", List::class.java)
+                .apply { isAccessible = true }
+                .invoke(connection, listOf(controller))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (selected.count > 0 && System.nanoTime() < deadline) {
+                runCurrent()
+                if (selected.count > 0) selected.await(5, TimeUnit.MILLISECONDS)
+            }
+            runCurrent()
+            assertTrue(selected.await(0, TimeUnit.MILLISECONDS))
+
+            assertNull(connection.compatController)
+            assertEquals(0, compatAttempts)
+            assertFalse(mainHandler.hasCallbacks(
+                connection.javaClass.getDeclaredField("selectionRefresh")
+                    .apply { isAccessible = true }
+                    .get(connection) as Runnable
+            ))
+
+            val item = MediaSession.QueueItem(
+                MediaDescription.Builder().setMediaId("id-2").setTitle("Track 2").build(),
+                2L
+            )
+            registeredCallback.onQueueChanged(mutableListOf(item))
+            assertEquals("Track 2", connection.snapshot.queue.single().title)
+
+            connection.stop()
+            assertNull(connection.compatController)
+            assertNull(connection.activeController)
+        } finally {
+            connection.stop()
+            session.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun seekCommandPrefersNativeControllerOverCompat() {
+        val context = RuntimeEnvironment.getApplication()
+        val mainHandler = Handler(Looper.getMainLooper())
+        val nativeSession = MediaSession(context, "seek-native")
+        val nativeController = MediaController(context, nativeSession.sessionToken)
+        val compatController = mockk<MediaControllerCompat>(relaxed = true)
+        val backend = AndroidMusicTransportBackend(
+            context = context,
+            mainHandler = mainHandler,
+            activeController = { nativeController },
+            compatController = { compatController },
+            sessionSnapshot = { MusicSessionSnapshot(compatActions = PlaybackStateCompat.ACTION_SEEK_TO) },
+            onRefreshRequested = {},
+            currentLifecycleGeneration = { 1L },
+            currentMediaSource = { 0 },
+            currentSessionToken = { null },
+            currentProfileId = { null }
+        )
+
+        try {
+            assertTrue(backend.seekCommand(12_345L)())
+            verify(exactly = 0) { compatController.transportControls }
+
+            val compatControls = mockk<MediaControllerCompat.TransportControls>(relaxed = true)
+            every { compatController.transportControls } returns compatControls
+            val fallbackBackend = AndroidMusicTransportBackend(
+                context = context,
+                mainHandler = mainHandler,
+                activeController = { null },
+                compatController = { compatController },
+                sessionSnapshot = { MusicSessionSnapshot(compatActions = PlaybackStateCompat.ACTION_SEEK_TO) },
+                onRefreshRequested = {},
+                currentLifecycleGeneration = { 1L },
+                currentMediaSource = { 0 },
+                currentSessionToken = { null },
+                currentProfileId = { null }
+            )
+            assertTrue(fallbackBackend.seekCommand(54_321L)())
+            verify(exactly = 1) { compatControls.seekTo(54_321L) }
+        } finally {
+            nativeSession.release()
         }
     }
 }

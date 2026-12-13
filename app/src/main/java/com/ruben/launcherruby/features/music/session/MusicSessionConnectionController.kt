@@ -7,6 +7,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.support.v4.media.session.MediaControllerCompat
@@ -45,7 +46,11 @@ internal class MusicSessionConnectionController(
     private val registerNative: (MediaController, MediaController.Callback) -> Unit =
         { controller, callback -> controller.registerCallback(callback, mainHandler) },
     private val registerCompat: (MediaControllerCompat, MediaControllerCompat.Callback) -> Unit =
-        { controller, callback -> controller.registerCallback(callback, mainHandler) }
+        { controller, callback -> controller.registerCallback(callback, mainHandler) },
+    // Android 11+ (API 30+) freezes cached apps; MediaControllerCompat's extraBinder sends sync
+    // IMediaSession IPC (unregister/register/getters) directly to the target app process and triggers
+    // FREEZER BINDER TRANSACTION kills. Android 9 (AC8257, API 28) has no freezer and keeps compat.
+    private val enableCompatSession: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
 ) {
     private val context: Context = context.applicationContext
     private var mediaSessionManager: MediaSessionManager? = null
@@ -257,7 +262,7 @@ internal class MusicSessionConnectionController(
     private fun retrySelectedCallbacks(controller: MediaController) {
         if (callbackRetries >= MAX_CALLBACK_RETRIES) return
         val nativeMissing = mediaCallback == null
-        val compatMissing = compatCallback == null
+        val compatMissing = enableCompatSession && compatCallback == null
         callbackRetries++
         registerSelectedCallbacks(controller)
         if ((nativeMissing && mediaCallback != null) || (compatMissing && compatCallback != null)) {
@@ -373,22 +378,22 @@ internal class MusicSessionConnectionController(
             val callback = mediaCallback(controller, lease)
             if (registerNativeCallback(controller, callback)) mediaCallback = callback
         }
-        if (compatController == null) {
-            compatController = runCatching {
+        if (enableCompatSession) {
+            val compat = compatController ?: runCatching {
                 MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(controller.sessionToken))
-            }.getOrNull()
-        }
-        val compat = compatController
-        if (compat != null && compatCallback == null) {
-            val callback = compatCallback(controller, lease)
-            try {
-                registerCompat(compat, callback)
-                compatCallback = callback
-            } catch (_: RuntimeException) {
-                BestEffortCleanupRunner.run({ compat.unregisterCallback(callback) })
+            }.getOrNull()?.also { compatController = it }
+            if (compat != null && compatCallback == null) {
+                val callback = compatCallback(controller, lease)
+                try {
+                    registerCompat(compat, callback)
+                    compatCallback = callback
+                } catch (_: RuntimeException) {
+                    BestEffortCleanupRunner.run({ compat.unregisterCallback(callback) })
+                }
             }
         }
-        if (mediaCallback != null && compatCallback != null) {
+        val compatReady = !enableCompatSession || compatCallback != null
+        if (mediaCallback != null && compatReady) {
             callbackRetries = 0
             mainHandler.removeCallbacks(selectionRefresh)
         } else if (callbackRetries < MAX_CALLBACK_RETRIES) {

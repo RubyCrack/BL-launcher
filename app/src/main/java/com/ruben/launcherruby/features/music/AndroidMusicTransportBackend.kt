@@ -71,12 +71,15 @@ internal class AndroidMusicTransportBackend(
     }
 
     override fun seekCommand(positionMs: Long): () -> Boolean {
-        val compat = compatController()
         val native = activeController()
+        val compat = compatController()
         return {
             runCatching {
-                if (compat != null) compat.transportControls.seekTo(positionMs)
-                else (native ?: return@runCatching false).transportControls.seekTo(positionMs)
+                when {
+                    native != null -> native.transportControls.seekTo(positionMs)
+                    compat != null -> compat.transportControls.seekTo(positionMs)
+                    else -> return@runCatching false
+                }
                 true
             }.getOrDefault(false)
         }
