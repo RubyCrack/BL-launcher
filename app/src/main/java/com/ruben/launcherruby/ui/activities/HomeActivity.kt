@@ -476,7 +476,13 @@ class HomeActivity : AppCompatActivity() {
                 activity = this,
                 profilePrefs = profilePrefs,
                 scope = homeScope,
-                onProfileSwitched = ::recreateForProfileOrDashboardChange
+                onProfileSwitched = {
+                    startupTasks.resume.markProfileRefreshPending()
+                    // A storage commit may finish after onPause. Let the next resume consume it.
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        restoreForegroundPresentation()
+                    }
+                }
             )
 
         }.also { profileSwitchControllerRef = it }
@@ -691,6 +697,10 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        restoreForegroundPresentation()
+    }
+
+    private fun restoreForegroundPresentation() {
         if (dashboardCoordinator.isAttached && dashboardCoordinator.isCardFreeformActive) {
             dashboardCoordinator.freeformController.markNeedsRestore()
         }

@@ -55,6 +55,73 @@ class HomeActivityLifecycleRuntimeTest {
     @Test fun cardDoesNotPassMapStateToClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, true)
     @Test fun cardDoesNotReceiveClassicState() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, true)
 
+    @Test fun dockSwitchKeepsHomeAndCompatibleMapAcrossProfiles() {
+        val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val papa = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
+        val ruben = context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
+        val snapshots = listOf(global, papa, ruben).associateWith { it.all }
+        try {
+            assertTrue(global.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA")
+                .putBoolean(Prefs.Key.LEGAL_NOTICE_ACKNOWLEDGED_V1, true)
+                .putBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, true)
+                .putBoolean("startup_permissions_prompted_v1", true)
+                .putBoolean("startup_follow_up_allowed_v1", false).commit())
+            for (profile in listOf(papa, ruben)) {
+                assertTrue(profile.edit().putString(Prefs.Key.DASHBOARD_TIPO, "card")
+                    .putBoolean(Prefs.Key.CARD_MAP_ENABLED, true)
+                    .putBoolean(Prefs.Key.AUTO_LAUNCH_APPS, false)
+                    .putString(Prefs.Key.UNIDAD_VEL, if (profile === papa) "km" else "mi").commit())
+            }
+            ActivityScenario.launch<HomeActivity>(Intent(context, HomeActivity::class.java)
+                .setAction("com.ruben.launcherruby.test.HOME_LIFECYCLE")).use { scenario ->
+                awaitEssentials(scenario, requireSettled = true)
+                fun awaitMap(): View {
+                    val deadline = SystemClock.elapsedRealtime() + 15000
+                    while (SystemClock.elapsedRealtime() < deadline) {
+                        var map: View? = null
+                        scenario.onActivity { if (it.mapManager != null) map = it.findViewById(R.id.mapView) }
+                        map?.let { return it }
+                        SystemClock.sleep(50)
+                    }
+                    error("Card map was not initialized")
+                }
+                lateinit var original: HomeActivity
+                val map = awaitMap()
+                scenario.onActivity { original = it }
+                fun switchTo(profile: String, dashboard: String) {
+                    scenario.onActivity { it.profileSwitchController.toggleProfile() }
+                    val deadline = SystemClock.elapsedRealtime() + 5000
+                    while (SystemClock.elapsedRealtime() < deadline) {
+                        var applied = false
+                        scenario.onActivity {
+                            assertSame(original, it)
+                            applied = it.profilePrefs.activeProfile == profile &&
+                                it.prefsCache.velocidadEsKm == (profile == "PAPA") &&
+                                it.dashboardCoordinator.dashboardActual == dashboard
+                        }
+                        if (applied) return
+                        SystemClock.sleep(25)
+                    }
+                    fail("Profile $profile was not applied to $dashboard")
+                }
+                repeat(2) {
+                    switchTo(if (it % 2 == 0) "RUBEN" else "PAPA", "card")
+                    scenario.onActivity { assertSame(map, it.findViewById<View>(R.id.mapView)) }
+                }
+                assertTrue(ruben.edit().putString(Prefs.Key.DASHBOARD_TIPO, "classic").commit())
+                switchTo("RUBEN", "classic")
+                scenario.onActivity {
+                    assertFalse(map.isAttachedToWindow)
+                    assertNull(it.mapManager)
+                }
+                switchTo("PAPA", "card")
+                assertNotSame(map, awaitMap())
+            }
+        } finally {
+            snapshots.forEach { (prefs, before) -> restore(prefs, before) }
+        }
+    }
+
     private fun exercise(layout: String, expectedView: Int, nextLayout: String = layout, nextView: Int = expectedView,
                          cardMapEnabled: Boolean = false, resumeAfterSettings: Boolean = false,
                          failReplacement: Boolean = false) {

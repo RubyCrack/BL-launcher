@@ -18,10 +18,10 @@ class HomeResumeIntegrationContractTest {
     }
 
     @Test
-    fun warmResumeRefreshesTheProfileAvatarWithoutRebindingItsControls() {
-        val warmResume = JavapBytecode.homePresentationMethod("private final void applyWarmResumeState();")
-        assertTrue(warmResume.contains("HomeProfileSwitchController.renderAvatar:"))
-        assertFalse(warmResume.contains("HomeProfileSwitchController.bind:"))
+    fun restoringEssentialsRefreshesTheProfileAvatarWithoutRebindingItsControls() {
+        val restore = JavapBytecode.method(JavapBytecode.HOME_STARTUP, "private final void restoreStartupEssentialsState();")
+        assertTrue(restore.contains("HomeProfileSwitchController.renderAvatar:"))
+        assertFalse(restore.contains("HomeProfileSwitchController.bind:"))
     }
 
     @Test

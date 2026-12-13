@@ -655,7 +655,12 @@ internal object JavapBytecode {
             return beforeSuper + "\n" + actions.joinToString("\n") + "\n" +
                 cleanupMethod(HOME_ACTIVITY, "public final void detachHomeRuntime\$app();")
         }
-        if (name in setOf("onStart", "onResume", "onPause", "onStop", "onTrimMemory", "onLowMemory")) {
+        if (name == "onResume") {
+            assertInOrder(method(HOME_ACTIVITY, signature), invocation("AppCompatActivity.onResume:"),
+                invocation("restoreForegroundPresentation:"))
+            return method(HOME_ACTIVITY, "private final void restoreForegroundPresentation();")
+        }
+        if (name in setOf("onStart", "onPause", "onStop", "onTrimMemory", "onLowMemory")) {
             return method(HOME_ACTIVITY, signature)
         }
         if (name == "applyWarmResumeState") return method(HOME_STARTUP, signature)
