@@ -23,7 +23,7 @@ internal class SettingsTabHostController(
     private val styler: SettingsUiStyler,
     private val cacheCapacity: Int = DEFAULT_CACHE_CAPACITY
 ) {
-    private data class CachedTab(val content: View, val host: View)
+    private data class CachedTab(val content: View, val host: View, var styledTheme: String? = null)
 
     private val tabs = object : LinkedHashMap<String, CachedTab>(cacheCapacity, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedTab>): Boolean {
@@ -77,7 +77,10 @@ internal class SettingsTabHostController(
             container.addView(host)
             animateEntry(host)
         }
-        styler.applyLightThemeContrast(host)
+        if (entry.styledTheme != styledTheme) {
+            styler.applyLightThemeContrast(host)
+            entry.styledTheme = styledTheme
+        }
         host.setTag(R.id.tag_settings_tab_style_owner, true)
     }
 
@@ -90,6 +93,7 @@ internal class SettingsTabHostController(
         tabs.values.forEach { entry ->
             styler.applyLightThemeContrast(entry.host)
             refreshSectionTabs(entry.host)
+            entry.styledTheme = theme
         }
         styledTheme = theme
     }

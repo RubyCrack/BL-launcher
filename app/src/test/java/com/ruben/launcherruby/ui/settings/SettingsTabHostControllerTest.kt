@@ -4,7 +4,10 @@ import android.app.Application
 import android.view.ContextThemeWrapper
 import android.widget.FrameLayout
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import io.mockk.spyk
+import io.mockk.verify
 import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +107,34 @@ class SettingsTabHostControllerTest {
         } finally {
             host.clear()
             outerJob.cancel()
+        }
+    }
+
+    @Test fun cachedTabSkipsRedundantContrastPassUntilThemeChanges() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val profiles = ProfilePrefsManager(context)
+        profiles.putString(Prefs.Key.UI_THEME, "Dark")
+        val styler = spyk(SettingsUiStyler(context, profiles))
+        val host = SettingsTabHostController(context, profiles, styler, cacheCapacity = 2)
+        val container = FrameLayout(context)
+        try {
+            host.show(container, "about", R.layout.tab_general_about) {}
+            host.show(container, "other", R.layout.tab_general_about) {}
+            host.show(container, "about", R.layout.tab_general_about) {}
+            host.show(container, "other", R.layout.tab_general_about) {}
+
+            // Each tab styled once on first show, skipped on cache hits.
+            verify(exactly = 2) { styler.applyLightThemeContrast(any()) }
+
+            profiles.putString(Prefs.Key.UI_THEME, "Light")
+            host.show(container, "about", R.layout.tab_general_about) {}
+
+            // Theme change re-styles both cached tabs once; showing "about" again skips re-styling.
+            verify(exactly = 4) { styler.applyLightThemeContrast(any()) }
+            host.show(container, "about", R.layout.tab_general_about) {}
+            verify(exactly = 4) { styler.applyLightThemeContrast(any()) }
+        } finally {
+            host.clear()
         }
     }
 }

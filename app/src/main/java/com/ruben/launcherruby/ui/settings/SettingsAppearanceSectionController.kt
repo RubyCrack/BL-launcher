@@ -105,8 +105,17 @@ internal class SettingsAppearanceSectionController(
     }
 
     private fun showThemeChoices(container: FrameLayout) {
-        tabHost.show(container, "appearance_theme_choices", R.layout.tab_appearance_theme_choices,
-            onShow = { view -> themeController.bindThemeChoices(TabAppearanceThemeChoicesBinding.bind(view)); null }, init = {})
+        tabHost.show(
+            container = container,
+            cacheKey = "appearance_theme_choices",
+            layoutRes = R.layout.tab_appearance_theme_choices,
+            onShow = { view ->
+                themeController.refreshThemeChoices(TabAppearanceThemeChoicesBinding.bind(view))
+                null
+            }
+        ) { view ->
+            themeController.bindThemeChoices(TabAppearanceThemeChoicesBinding.bind(view))
+        }
     }
 
     private fun showDashboardEffects(container: FrameLayout) {

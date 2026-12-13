@@ -36,6 +36,7 @@ class SettingsThemeController(
 ) : DefaultLifecycleObserver {
     private val previews = SettingsDashboardPreviews(activity, profilePrefs)
     private var themeFade: ValueAnimator? = null
+    private var appliedThemeSignature: Pair<String, String>? = null
 
     init {
         activity.lifecycle.addObserver(this)
@@ -57,6 +58,9 @@ class SettingsThemeController(
     fun applyStoredTheme() {
         val previous = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         ThemeManager.syncAutomaticTheme(profilePrefs)
+        val current = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val signature = profilePrefs.activeProfile to current
+        if (appliedThemeSignature == signature) return
         renderTheme(previous)
     }
 
@@ -70,6 +74,14 @@ class SettingsThemeController(
     fun bindThemeChoices(binding: TabAppearanceThemeChoicesBinding) {
         configurarThemesList(binding.themeContainer)
         configurarGlobalDynamic(binding)
+    }
+
+    fun refreshThemeChoices(binding: TabAppearanceThemeChoicesBinding) {
+        actualizarThemeChips(binding.themeContainer)
+        updateGlobalDynamicState(
+            binding,
+            profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND)
+        )
     }
 
     fun bindDashboardEffects(binding: TabAppearanceDashboardEffectsBinding) {
@@ -133,25 +145,28 @@ class SettingsThemeController(
         refreshDashboardEffectsVisibility(binding)
     }
 
+    private fun updateGlobalDynamicState(binding: TabAppearanceThemeChoicesBinding, on: Boolean) {
+        settingsUiStyler.applySegmentOptionState(binding.btnGlobalDynamicOff, !on)
+        settingsUiStyler.applySegmentOptionState(binding.btnGlobalDynamicOn, on)
+    }
+
     private fun configurarGlobalDynamic(binding: TabAppearanceThemeChoicesBinding) {
         val buttonOff = binding.btnGlobalDynamicOff
         val buttonOn = binding.btnGlobalDynamicOn
 
-        fun update(on: Boolean) {
-            settingsUiStyler.applySegmentOptionState(buttonOff, !on)
-            settingsUiStyler.applySegmentOptionState(buttonOn, on)
-        }
-
-        update(profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND))
+        updateGlobalDynamicState(
+            binding,
+            profilePrefs.getBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, Prefs.Default.GLOBAL_DYNAMIC_BACKGROUND)
+        )
 
         buttonOff.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, false)
-            update(false)
+            updateGlobalDynamicState(binding, false)
         }
 
         buttonOn.setOnClickListener {
             profilePrefs.putBoolean(Prefs.Key.GLOBAL_DYNAMIC_BACKGROUND, true)
-            update(true)
+            updateGlobalDynamicState(binding, true)
             AlertUtils.show(activity, "El fondo global usará el color de la música")
         }
         
@@ -173,13 +188,14 @@ class SettingsThemeController(
             "Cyber Purple" to "Púrpura cibernético"
         )
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val interFont = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter)
 
         container.removeAllViews()
         temas.forEach { (tema, etiqueta) ->
             val btn = TextView(activity).apply {
                 text = etiqueta
                 tag = tema
-                typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.inter)
+                typeface = interFont
                 textSize = 16f
                 includeFontPadding = false
                 maxLines = 1
@@ -248,6 +264,7 @@ class SettingsThemeController(
     private fun renderTheme(previous: String) {
         themeFade?.end()
         val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        appliedThemeSignature = profilePrefs.activeProfile to theme
         ThemeManager.applyTheme(theme, animatedBackgroundView)
         onThemeApplied()
         activity.findViewById<android.widget.LinearLayout>(R.id.themeContainer)?.let(::actualizarThemeChips)

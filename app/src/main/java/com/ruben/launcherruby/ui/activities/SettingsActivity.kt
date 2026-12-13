@@ -37,6 +37,7 @@ import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.dashboardStyle
 import com.ruben.launcherruby.ui.settings.SettingsAppSelectorController
 import com.ruben.launcherruby.ui.settings.SettingsAppearanceSectionController
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
@@ -77,6 +78,7 @@ class SettingsActivity : AppCompatActivity() {
     private var ultimaSeccion = SettingsNavigationPolicy.DEFAULT.section.key
     private var ultimoTab = SettingsNavigationPolicy.DEFAULT.tab
     private var hadSpotifyViewModel = false
+    private var hasResumedOnce = false
 
     private lateinit var binding: ActivitySettingsBinding
 
@@ -420,6 +422,7 @@ class SettingsActivity : AppCompatActivity() {
         com.ruben.launcherruby.core.diagnostics.performance.PerfProbe.attachFrames(this, "Settings")
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.animatedBackground.pausarAnimador()
         window.ocultarBarrasSistema()
         sidebarController.bind(
             mapOf(
@@ -455,6 +458,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.hasExtra("settings_section") || intent.hasExtra("settings_tab")) {
+            hasResumedOnce = false
             mostrarRuta(SettingsNavigationPolicy.restore(
                 intent.getStringExtra("settings_section"), intent.getStringExtra("settings_tab")
             ), null)
@@ -493,23 +497,26 @@ class SettingsActivity : AppCompatActivity() {
         settingsThemeController.applyStoredTheme()
         aplicarModoMovimientoSettings()
 
-        if (ultimaSeccion == SettingsSection.FUNCTIONS.key && ultimoTab in setOf("apps", "automation")) {
-            mostrarSeccionFunctions(ultimoTab)
-        }
+        if (hasResumedOnce) {
+            if (ultimaSeccion == SettingsSection.FUNCTIONS.key && ultimoTab in setOf("apps", "automation")) {
+                mostrarSeccionFunctions(ultimoTab)
+            }
 
-        // Refrescar la pestaña de permisos si estamos en ella
-        if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
-            tabHostController.invalidate("gen_permisos")
-            mostrarSeccionSystem(ultimoTab)
-        }
-        if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
-            settingsAndroidTweaksController.refresh()
+            // Refrescar la pestaña de permisos si estamos en ella
+            if (ultimaSeccion == SettingsSection.SYSTEM.key && ultimoTab == "permissions") {
+                tabHostController.invalidate("gen_permisos")
+                mostrarSeccionSystem(ultimoTab)
+            }
+            if (ultimaSeccion == SettingsSection.ADVANCED.key && ultimoTab == "tweaks") {
+                settingsAndroidTweaksController.refresh()
+            }
         }
         if (ultimaSeccion == SettingsSection.CONNECTIONS.key &&
             settingsConnectionsSectionControllerDelegate.isInitialized()
         ) {
             settingsConnectionsSectionController.onResume()
         }
+        hasResumedOnce = true
     }
 
     override fun onPause() {
@@ -621,6 +628,9 @@ class SettingsActivity : AppCompatActivity() {
         if (settingsSpotifyControllerDelegate.isInitialized()) {
             settingsSpotifyController.refreshTheme()
         }
+        if (enPrimerPlano) {
+            aplicarModoMovimientoSettings()
+        }
     }
 
     private fun limpiarRecursosSeccionActual() {
@@ -682,7 +692,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun aplicarModoMovimientoSettings() {
-        if (MotionSettingsManager.config(profilePrefs).ambient) {
+        val dashboard = profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO)
+        val style = profilePrefs.dashboardStyle(dashboard)
+        if (!settingsUiStyler.isLightThemeActive() && style != "minimal" && MotionSettingsManager.config(profilePrefs).ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
             binding.animatedBackground.pausarAnimador()
