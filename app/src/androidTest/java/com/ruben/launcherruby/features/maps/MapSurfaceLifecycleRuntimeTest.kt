@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.maps
 
+import android.os.Bundle
 import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.OnMapReadyCallback
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -10,6 +12,30 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MapSurfaceLifecycleRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun managerCreatesOnlyOneRendererAndCannotReattachAfterRelease() {
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            var creates = 0
+            var requests = 0
+            val view = object : MapView(context) {
+                override fun onCreate(state: Bundle?) { creates++ }
+                override fun getMapAsync(callback: OnMapReadyCallback) { requests++ }
+                override fun onDestroy() {}
+            }
+            val manager = MapManager(context, view)
+            try {
+                repeat(2) { manager.inicializar(null) }
+                assertSame(manager, MapManager.getInstancia())
+            } finally {
+                manager.liberar()
+            }
+            manager.inicializar(null)
+            assertNotSame(manager, MapManager.getInstancia())
+            assertEquals(1, creates)
+            assertEquals(1, requests)
+        }
+    }
 
     @Test fun duplicateLifecycleSignalsOnlyReachTheSdkOncePerTransition() = fixture { surface, calls, _ ->
         repeat(2) { surface.start() }

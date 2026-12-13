@@ -10,6 +10,7 @@ import android.location.Location
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.MainThread
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.*
@@ -100,7 +101,8 @@ class MapManager(
     private val context: Context = context.applicationContext
     private val prefsManager = ProfilePrefsManager(this.context)
 
-    private val liberado   = AtomicBoolean(false)
+    private val liberado = AtomicBoolean(false)
+    private var initialized = false
 
     private val workDiagnostics = MapWorkDiagnostics.register()
     private val cameraController = MapCameraController(
@@ -128,8 +130,10 @@ class MapManager(
         onStartupPhase = onStartupPhase
     )
 
+    @MainThread
     fun inicializar(savedInstanceState: Bundle?) {
-        // FIX-INSTANCIA-RACE: AtomicReference.set() es thread-safe.
+        if (initialized || liberado.get()) return
+        initialized = true
         instanciaActiva.set(WeakReference(this))
         surfaceController.initialize(savedInstanceState)
     }
@@ -197,6 +201,7 @@ class MapManager(
         radarCoordinator.animateNearby(location)
     }
 
+    @MainThread
     fun liberar() {
         if (!liberado.compareAndSet(false, true)) return
         workDiagnostics.release()
