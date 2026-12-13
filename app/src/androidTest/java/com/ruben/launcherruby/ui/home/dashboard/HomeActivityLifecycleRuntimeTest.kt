@@ -10,13 +10,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.Stage
+import com.google.android.gms.maps.MapView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.features.maps.MapDiagnostics
+import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
@@ -26,6 +30,8 @@ import kotlinx.coroutines.isActive
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class HomeActivityLifecycleRuntimeTest {
@@ -55,7 +61,7 @@ class HomeActivityLifecycleRuntimeTest {
     @Test fun cardDoesNotPassMapStateToClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, true)
     @Test fun cardDoesNotReceiveClassicState() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, true)
 
-    @Test fun dockSwitchKeepsHomeAndCompatibleMapAcrossProfiles() {
+    @Test fun homeReusesCompatibleMapsAcrossProfileAndDashboardChanges() {
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val papa = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
         val ruben = context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
@@ -75,11 +81,15 @@ class HomeActivityLifecycleRuntimeTest {
             ActivityScenario.launch<HomeActivity>(Intent(context, HomeActivity::class.java)
                 .setAction("com.ruben.launcherruby.test.HOME_LIFECYCLE")).use { scenario ->
                 awaitEssentials(scenario, requireSettled = true)
-                fun awaitMap(): View {
+                fun awaitMap(loaded: Boolean = false): View {
                     val deadline = SystemClock.elapsedRealtime() + 15000
                     while (SystemClock.elapsedRealtime() < deadline) {
                         var map: View? = null
-                        scenario.onActivity { if (it.mapManager != null) map = it.findViewById(R.id.mapView) }
+                        scenario.onActivity {
+                            if (it.mapManager != null && (!loaded || MapDiagnostics.snapshot(null).lastMapLoadedAgeMs != null)) {
+                                map = it.findViewById(R.id.mapView)
+                            }
+                        }
                         map?.let { return it }
                         SystemClock.sleep(50)
                     }
@@ -115,7 +125,52 @@ class HomeActivityLifecycleRuntimeTest {
                     assertNull(it.mapManager)
                 }
                 switchTo("PAPA", "card")
-                assertNotSame(map, awaitMap())
+                val cardMap = awaitMap(loaded = true)
+                assertNotSame(map, cardMap)
+                val cardManager = requireNotNull(MapManager.getInstancia())
+                fun switchDashboard(dashboard: String, expectedView: Int, enabled: Boolean = true) {
+                    scenario.moveToState(Lifecycle.State.CREATED)
+                    assertTrue(papa.edit().putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
+                        .putBoolean(Prefs.Key.CARD_MAP_ENABLED, enabled).commit())
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                    awaitDashboard(scenario, expectedView)
+                    scenario.onActivity { assertSame(original, it) }
+                }
+                switchDashboard("classic", R.id.classicMainSurface)
+                scenario.onActivity {
+                    assertNull(cardMap.parent)
+                    assertNull(it.mapManager)
+                }
+                assertSame(cardManager, MapManager.getInstancia())
+                switchDashboard("performance", R.id.tachoViewPerformance)
+                switchDashboard("card", R.id.mapContainer)
+                assertSame(cardMap, awaitMap())
+                val rendered = CountDownLatch(1)
+                scenario.onActivity {
+                    assertSame(cardManager, it.mapManager)
+                    (cardMap as MapView).getMapAsync { googleMap ->
+                        googleMap.snapshot { bitmap ->
+                            if (bitmap != null) {
+                                bitmap.recycle()
+                                rendered.countDown()
+                            }
+                        }
+                    }
+                }
+                assertTrue("The retained map must render after reattachment", rendered.await(5, TimeUnit.SECONDS))
+
+                switchDashboard("classic", R.id.classicMainSurface)
+                scenario.onActivity { it.onLowMemory() }
+                assertNull(MapManager.getInstancia())
+                switchDashboard("card", R.id.mapContainer)
+                val newMap = awaitMap(loaded = true)
+                assertNotSame(cardMap, newMap)
+                switchDashboard("card", R.id.mapContainer, enabled = false)
+                scenario.onActivity {
+                    assertNull(newMap.parent)
+                    assertNull(it.mapManager)
+                }
+                assertNull(MapManager.getInstancia())
             }
         } finally {
             snapshots.forEach { (prefs, before) -> restore(prefs, before) }
@@ -324,7 +379,7 @@ class HomeActivityLifecycleRuntimeTest {
         assertNull(field(home.dashboardCoordinator, "viewRefs"))
         assertNull(field(home.mediaCoordinator, "viewRefs"))
         val map = home.mapPresentationController
-        listOf("root", "manager", "mapPreDraw", "backgroundPreDraw", "pendingSavedState",
+        listOf("root", "manager", "parkedMap", "mapPreDraw", "backgroundPreDraw", "pendingSavedState",
             "pendingPosition", "mapStartupJob", "sdkPreparation",
             "inflateCardMap", "onPanelBound", "onMapSubmitted", "onPhase", "onInitialized",
             "motionAllowed", "thermalLevel", "radarRecords", "applyMotion").forEach {

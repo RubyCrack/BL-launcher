@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="mapView" type="id" />
     <item name="tag_home_surface_style" type="id" />
     <item name="tag_home_minimal_text_style" type="id" />
     <item name="tag_settings_surface_kind" type="id" />

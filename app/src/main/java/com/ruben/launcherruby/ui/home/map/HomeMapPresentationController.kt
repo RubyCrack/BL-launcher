@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
@@ -35,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private const val MAP_RETENTION_MS = 30_000L
 
 internal enum class HomeMapStatusMessage {
     NONE,
@@ -97,6 +100,7 @@ class HomeMapPresentationController(
     private var activity: HomeActivity? = null
     private var root: View? = null
     private var dashboardType: String? = null
+    private var boundProfile: String? = null
     private var cardMapEnabled = true
     private var detached = false
     private var mapWorkCancelled = false
@@ -125,6 +129,10 @@ class HomeMapPresentationController(
     var manager: MapManager? = null
         private set
     internal val requiresMap get() = HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)
+    private var mapLoaded = false
+    private data class ParkedMap(val view: MapView, val manager: MapManager, val expiresAt: Long)
+    private var parkedMap: ParkedMap? = null
+    private val expireParkedMap = Runnable { releaseParkedMap() }
 
     private val mapInitializationRunnable = Runnable {
         val host = activity ?: return@Runnable
@@ -169,6 +177,12 @@ class HomeMapPresentationController(
         applyMotion: () -> Unit,
     ) {
         check(!detached && (this.activity == null || this.activity === activity))
+        val profile = activity.profilePrefs.activeProfile
+        if (boundProfile != profile || !cardMapEnabled) releaseParkedMap()
+        boundProfile = profile
+        mapWorkCancelled = false
+        firstFrameReached = false
+        mapInflated = false
         this.activity = activity
         this.root = root
         this.dashboardType = dashboardType
@@ -188,7 +202,7 @@ class HomeMapPresentationController(
         val host = activity ?: return
         if (detached || mapWorkCancelled || firstFrameReached || mapPreDraw != null) return
         val mcu = JancarMcuEventMonitor.state.value
-        if (requiresMap && mcu.powerAwake && !mcu.reverseActive) {
+        if (requiresMap && parkedMap == null && mcu.powerAwake && !mcu.reverseActive) {
             val appContext = host.applicationContext
             sdkPreparation = host.homeScope.launch(DispatcherProvider.io) {
                 try {
@@ -227,8 +241,11 @@ class HomeMapPresentationController(
         initializationPending = false
         mapInitializationQueued = false
         if (requiresMap) {
-            MapDiagnostics.beginMapAttempt()
-            onMapAttemptStarting()
+            if (parkedMap?.let { SystemClock.elapsedRealtime() >= it.expiresAt } == true) releaseParkedMap()
+            if (parkedMap == null) {
+                MapDiagnostics.beginMapAttempt()
+                onMapAttemptStarting()
+            }
             publishPhase(StartupMapPhase.INFLATE_START)
             PerfProbe.mark("Home.map.inflate.start")
             try {
@@ -245,6 +262,7 @@ class HomeMapPresentationController(
                 val failedManager = manager.also { manager = null }
                 BestEffortCleanupRunner.run(
                     { failedManager?.liberar() },
+                    ::releaseParkedMap,
                     ::onMapInitializationFailed,
                     { root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE },
                 )?.takeIf { it !== error }?.let(error::addSuppressed)
@@ -288,12 +306,13 @@ class HomeMapPresentationController(
         val host = activity ?: return false
         // Binding root avoids the intermediate DecorView layers on Android 9 head units.
         val bindingRoot = root ?: return false
-        val mapView: MapView? = bindingRoot.findViewById(R.id.mapView)
+        val mapHost = bindingRoot.findViewById<ViewGroup>(R.id.mapContainerRoot)
         bind(bindingRoot, cardDashboard = dashboardType == "card", onMapLoadUnconfirmed = {
             root?.findViewById<View>(R.id.mapFlashbangShield)?.visibility = View.GONE
         })
         refreshFallback()
-        if (mapView == null) {
+        if (mapHost == null) {
+            releaseParkedMap()
             publishPhase(StartupMapPhase.UNAVAILABLE)
             MapDiagnostics.markFatalError("Home mapView null; mapInflated=$mapInflated")
             refreshFallback()
@@ -302,11 +321,14 @@ class HomeMapPresentationController(
             return false
         }
         publishPhase(StartupMapPhase.INFLATE_END)
-        val createdManager = MapManager(
+        val retained = parkedMap
+        val mapView = retained?.view ?: MapView(host).apply { id = R.id.mapView }
+        val createdManager = retained?.manager ?: MapManager(
             context = host,
             mapView = mapView,
             onMapLoaded = loaded@{
                 if (activity == null || detached || mapWorkCancelled) return@loaded
+                mapLoaded = true
                 onMapLoaded()
                 refreshFallback()
                 PerfProbe.mark("Home.map.loaded")
@@ -338,9 +360,20 @@ class HomeMapPresentationController(
         )
         // Own the instance before SDK lifecycle calls can fail.
         manager = createdManager
-        startMapInitialization(MapDiagnostics.snapshot(environment))
+        parkedMap = null
+        statusHandler.removeCallbacks(expireParkedMap)
+        val matchParent = ViewGroup.LayoutParams.MATCH_PARENT
+        mapHost.addView(mapView, 0, ViewGroup.LayoutParams(matchParent, matchParent))
         createdManager.setCamaraCalmada(thermalLevel?.invoke() != ThermalLevel.NORMAL)
-        createdManager.inicializar(savedState)
+        if (retained == null) {
+            mapLoaded = false
+            renderAutoCenterPaused(false)
+            startMapInitialization(MapDiagnostics.snapshot(environment))
+            createdManager.inicializar(savedState)
+        } else {
+            mapLoaded = true
+            resumeActivePresentation()
+        }
         pendingPosition?.let { fix ->
             val sampledAtMs = fix.elapsedRealtimeNanos / 1_000_000L
             if (GpsFixAdmissionGate().accepts(sampledAtMs, SystemClock.elapsedRealtime())) {
@@ -351,10 +384,12 @@ class HomeMapPresentationController(
         createdManager.setPreferenciaEstilo(
             host.profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
         )
+        if (retained != null) createdManager.notificarCambioTemaLauncher()
         if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) createdManager.iniciar()
         if (host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             !JancarMcuEventMonitor.state.value.reverseActive
         ) createdManager.reanudar()
+        if (retained != null) publishPhase(StartupMapPhase.MAP_LOADED)
         applyMotion?.invoke()
         refreshFallback()
         return true
@@ -473,12 +508,14 @@ class HomeMapPresentationController(
                     ?.withEndAction(null)?.setListener(null)?.cancel() },
                 { manager?.liberar() },
                 ::clear,
+                ::releaseParkedMap,
             )?.let { throw it }
         } finally {
             manager = null
             root = null
             activity = null
             dashboardType = null
+            boundProfile = null
             inflateCardMap = null
             onPanelBound = null
             onMapSubmitted = null
@@ -491,11 +528,43 @@ class HomeMapPresentationController(
         }
     }
 
+    // Keep only the initialized map and its renderer while the dashboard tree is rebuilt.
+    internal fun parkForDashboardReplacement(): Boolean {
+        val host = activity ?: return false
+        if (boundProfile != host.profilePrefs.activeProfile || !JancarMcuEventMonitor.state.value.powerAwake) return false
+        if (parkedMap == null) {
+            val active = manager ?: return false
+            val view = root?.findViewById<MapView>(R.id.mapView) ?: return false
+            val parent = view.parent as? ViewGroup ?: return false
+            if (!mapLoaded) return false
+            active.pausar()
+            active.detener()
+            active.expireLocation()
+            parent.removeView(view)
+            parkedMap = ParkedMap(view, active, SystemClock.elapsedRealtime() + MAP_RETENTION_MS)
+            manager = null
+            statusHandler.postDelayed(expireParkedMap, MAP_RETENTION_MS)
+        }
+        cancelPendingMapWork()
+        pauseTransientWork()
+        clear()
+        root = null
+        return true
+    }
+
+    internal fun releaseParkedMap() {
+        statusHandler.removeCallbacks(expireParkedMap)
+        val retained = parkedMap
+        parkedMap = null
+        retained?.manager?.liberar()
+    }
+
     private var fallbackContainer: View? = null
     private var fallbackReason: TextView? = null
     private var statusBanner: TextView? = null
     private var startupStatusBanner: TextView? = null
     private var autoCenterPausedBanner: TextView? = null
+    private var autoCenterPaused = false
     private var isCardDashboard = false
     private var latestMapState: MapDiagnostics.State? = null
     private var gpsStatus = HomeGpsStatus.INACTIVE
@@ -520,6 +589,7 @@ class HomeMapPresentationController(
         statusBanner = root.findViewById(R.id.mapNetworkBanner)
         startupStatusBanner = root.findViewById(R.id.mapStartupStatusBanner)
         autoCenterPausedBanner = root.findViewById(R.id.mapAutoCenterPausedBanner)
+        renderAutoCenterPaused(autoCenterPaused)
         isCardDashboard = cardDashboard
         this.onMapLoadUnconfirmed = onMapLoadUnconfirmed
         latestMapState?.let(::render)
@@ -608,6 +678,7 @@ class HomeMapPresentationController(
     }
 
     fun renderAutoCenterPaused(paused: Boolean) {
+        autoCenterPaused = paused
         autoCenterPausedBanner?.visibility = if (paused) View.VISIBLE else View.GONE
     }
 

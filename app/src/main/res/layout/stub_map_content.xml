@@ -20,21 +20,13 @@
     El FrameLayout hereda match_parent del ViewStub padre, sin coste
     adicional de measure porque sus dos hijos también son match_parent.
 
-    RENDIMIENTO (AC8257):
-    inflate() se llama 400ms después del primer frame desde
-    inflarComponentesPesados(). El MapView (inicialización GL, carga de
-    tiles) no bloquea el layout pass inicial ni el primer draw del dock
-    y del panel de música.
+    HomeMapPresentationController añade el MapView debajo de los overlays
+    después del primer frame, cuando el mapa integrado está habilitado.
 -->
 <FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
-
-    <com.google.android.gms.maps.MapView
-        android:id="@+id/mapView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"/>
 
     <LinearLayout
         android:id="@+id/mapFallbackContainer"

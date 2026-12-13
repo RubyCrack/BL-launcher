@@ -263,6 +263,7 @@ class HomeActivity : AppCompatActivity() {
             onPowerChanged = { awake ->
                 if (!awake) {
                     com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+                        { mapPresentationController.releaseParkedMap() },
                         { dashboardCoordinator.cancelDecorativeTransitions() },
                         { mediaCoordinator.pauseLibrary() },
                         { mediaCoordinator.dismissSelector() },
@@ -363,14 +364,15 @@ class HomeActivity : AppCompatActivity() {
             obdObserverJob?.cancel()
             obdObserverJob = null
             telemetryCoordinator.stopFusion()
-            mapPresentationController.detach()
+            val reuseMapPresentation = mapPresentationController.parkForDashboardReplacement()
+            if (!reuseMapPresentation) mapPresentationController.detach()
             PerfProbe.cancelStartupMapTrace()
             dashboardCoordinator.prepareDestroy()
             mediaCoordinator.detach()
             navigationController.clear()
             dashboardCoordinator.clearPresentation()
             mediaCoordinator = HomeMediaCoordinator()
-            mapPresentationController = HomeMapPresentationController()
+            if (!reuseMapPresentation) mapPresentationController = HomeMapPresentationController()
             attachDashboard()
             bindDashboardPresentation(null)
             if (dashboardCoordinator.isCardFreeformActive) dashboardCoordinator.freeformController.markNeedsRestore()
@@ -842,6 +844,7 @@ class HomeActivity : AppCompatActivity() {
         if (!dashboardCoordinator.isAttached) return
         if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
             if (HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
+                mapPresentationController.releaseParkedMap()
                 mapManager?.bajaMemoria()
                 AppIconCache.trim()
                 SpotifyServices.trimArtworkMemoryIfInitialized()
@@ -854,6 +857,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        mapPresentationController.releaseParkedMap()
         if (!dashboardCoordinator.isAttached) return
         mapManager?.bajaMemoria()
         AppIconCache.trim()
