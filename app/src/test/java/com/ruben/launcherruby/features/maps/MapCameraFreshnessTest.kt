@@ -50,6 +50,50 @@ class MapCameraFreshnessTest {
 
     private fun idle() = Shadows.shadowOf(Looper.getMainLooper()).idle()
 
+    @Test fun stationaryGpsNoiseDoesNotAnimateButAccumulatedDisplacementStillMovesTheMap() {
+        controller.attachMap(map, LatLng(0.0, 0.0))
+        controller.resume()
+        fun report(latitudeDegrees: Double) {
+            controller.updateLocation(fix(3.3f).apply {
+                latitude = latitudeDegrees
+                speed = 0f
+            })
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        }
+        report(40.0)
+        clearMocks(map, marker, answers = false)
+
+        report(40.000014)
+        report(40.000027)
+        verify(exactly = 0) { marker.position = any() }
+        verify(exactly = 0) { map.animateCamera(any(), any(), any()) }
+        verify(exactly = 0) { map.moveCamera(any()) }
+
+        report(40.000041)
+        verify(atLeast = 1) { marker.position = any() }
+    }
+
+    @Test fun freshFixAfterExpiryAndRealMotionBypassTheStationaryDeadband() {
+        controller.attachMap(map, LatLng(0.0, 0.0))
+        controller.resume()
+        controller.updateLocation(fix().apply { speed = 0f })
+        idle()
+        controller.expireLocation()
+        controller.updateLocation(fix().apply {
+            latitude = 40.00001
+            speed = 0f
+        })
+        idle()
+        verify { map.addMarker(match { it.position == LatLng(40.00001, -3.0) }) }
+
+        controller.updateLocation(fix().apply {
+            latitude = 40.00002
+            speed = 3f
+        })
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        verify(atLeast = 1) { marker.position = LatLng(40.00002, -3.0) }
+    }
+
     @Test fun expiryHidesMarkerAndOnlyAcceptedRealFixRestoresIt() {
         controller.attachMap(map, LatLng(0.0, 0.0))
         controller.resume()

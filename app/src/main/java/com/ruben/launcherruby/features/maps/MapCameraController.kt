@@ -67,6 +67,7 @@ internal class MapCameraController(
         val tieneBearing: Boolean,
         val bearingGps: Float,
         val speedMps: Float,
+        val stationaryRadiusM: Float,
         val ahoraMs: Long,
         val isReal: Boolean
     )
@@ -141,6 +142,7 @@ internal class MapCameraController(
     private val gpsUpdateCoordinator = MapGpsUpdateCoordinator<GpsSnapshot>(
         schedule = uiHandler::post,
         deliver = { snapshot ->
+            val stationaryRadiusM = if (locationFresh) snapshot.stationaryRadiusM else 0f
             if (snapshot.isReal) locationFresh = true
             procesarTickGpsEnMain(
                 snapshot.lat,
@@ -148,6 +150,7 @@ internal class MapCameraController(
                 snapshot.tieneBearing,
                 snapshot.bearingGps,
                 snapshot.speedMps,
+                stationaryRadiusM,
                 snapshot.ahoraMs
             )
         }
@@ -258,6 +261,9 @@ internal class MapCameraController(
                 tieneBearing = location.hasBearing() && location.speed > 0.5f,
                 bearingGps = location.bearing,
                 speedMps = if (location.hasSpeed()) location.speed else 0f,
+                stationaryRadiusM = if (isReal && location.hasSpeed() && location.speed >= 0f &&
+                    location.speed < CAMERA_SMOOTH_MIN_SPEED_MPS && location.hasAccuracy()
+                ) location.accuracy.coerceAtMost(UMBRAL_CAM_MOVIMIENTO_CALMADO_M) else 0f,
                 // All time deltas use the monotonic clock; wall time can jump after boot.
                 ahoraMs = SystemClock.elapsedRealtime(),
                 isReal = isReal
@@ -363,11 +369,14 @@ internal class MapCameraController(
         tieneBearing: Boolean,
         bearingGps: Float,
         velocidadGps: Float,
+        stationaryRadiusM: Float,
         ahoraMs: Long
     ) {
         val gpsSpeedKmh = velocidadGps * MPS_TO_KMH
         val distanciaInferida = calcularDistanciaDesdeUltimaPosicion(nuevoLat, nuevoLng)
-        positionController.resolveTick(ahoraMs, velocidadGps, distanciaInferida)
+        // Compare with the last displayed fix so slow displacement accumulates beyond GPS noise.
+        val anchor = miUbicacion?.takeIf { distanciaInferida < stationaryRadiusM }
+        positionController.resolveTick(ahoraMs, velocidadGps, if (anchor == null) distanciaInferida else 0f)
         ultimaVelocidadMps = positionController.effectiveSpeedMps
 
         val heading = headingReliabilityLatch.update(
@@ -377,7 +386,7 @@ internal class MapCameraController(
         ultimoBearing = heading.bearing
         ultimoBearingEsFiable = heading.isReliable
 
-        val nuevaPosicion = LatLng(nuevoLat, nuevoLng)
+        val nuevaPosicion = anchor ?: LatLng(nuevoLat, nuevoLng)
         miUbicacion = nuevaPosicion
         val profile = if (dynamicZoomEnabled) {
             autoZoomStabilizer.resolve(ultimaVelocidadMps * MPS_TO_KMH, ahoraMs)
