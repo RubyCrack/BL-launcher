@@ -8,7 +8,7 @@
 
 ## 1. Alcance de este aviso
 
-Este documento informa sobre límites técnicos y riesgos de uso de **BlackBird Launcher**. Descargar, instalar o ejecutar el software no demuestra por sí solo que el usuario haya leído o aceptado íntegramente este texto. El aviso mostrado al primer arranque es un resumen informativo; el botón «ENTENDIDO» registra su lectura, no un consentimiento general de privacidad ni una renuncia a derechos. La licencia del software se regula por [GPLv3](https://github.com/RubyCrack/BL-launcher-releases/blob/HEAD/LICENSE).
+Este documento informa sobre límites técnicos y riesgos de uso de **BlackBird Launcher**. Descargar, instalar o ejecutar el software no demuestra por sí solo que el usuario haya leído o aceptado íntegramente este texto. El aviso mostrado al primer arranque es un resumen informativo; el botón «ENTENDIDO» registra su lectura, no un consentimiento general de privacidad ni una renuncia a derechos. La licencia del software se regula por [GPLv3](https://github.com/RubyCrack/BL-launcher/blob/HEAD/LICENSE).
 
 ---
 
@@ -48,7 +48,7 @@ Este documento informa sobre límites técnicos y riesgos de uso de **BlackBird 
 
 ## 6. Exclusión de Garantías y Limitación de Responsabilidad (*AS IS*)
 
-De acuerdo con las secciones 15 y 16 de la licencia **GNU General Public License v3.0 (GPLv3)**, el programa se distribuye «tal cual», sin garantía, y con los límites de responsabilidad previstos en esa licencia **en la medida permitida por la ley aplicable**. Nada de este aviso pretende eliminar derechos irrenunciables ni responsabilidades que la ley impida excluir. Consulta el [texto íntegro de la licencia](https://github.com/RubyCrack/BL-launcher-releases/blob/HEAD/LICENSE).
+De acuerdo con las secciones 15 y 16 de la licencia **GNU General Public License v3.0 (GPLv3)**, el programa se distribuye «tal cual», sin garantía, y con los límites de responsabilidad previstos en esa licencia **en la medida permitida por la ley aplicable**. Nada de este aviso pretende eliminar derechos irrenunciables ni responsabilidades que la ley impida excluir. Consulta el [texto íntegro de la licencia](https://github.com/RubyCrack/BL-launcher/blob/HEAD/LICENSE).
 
 ---
 
