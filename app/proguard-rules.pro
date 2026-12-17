@@ -9,17 +9,12 @@
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.**
 
-# ── ViewBinding ───────────────────────────────────────────────
--keep class com.ruben.launcherruby.databinding.** { *; }
-
-# ── Tu app — Activities y Utils ───────────────────────────────
--keep class com.ruben.launcherruby.ui.activities.** { *; }
--keep class com.ruben.launcherruby.ui.views.** { *; }
--keep class com.ruben.launcherruby.core.** { *; }
--keep class com.ruben.launcherruby.hardware.** { *; }
--keep class com.ruben.launcherruby.features.** { *; }
--keep class com.ruben.launcherruby.utils.** { *; }
--keep class com.ruben.launcherruby.models.** { *; }
+# ── Custom Views (AAPT2 ya conserva las usadas en XML; conserva constructores presentes) ─
+-keepclassmembers class com.ruben.launcherruby.** extends android.view.View {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
 
 # ── AndroidX Media (MediaSession) ─────────────────────────────
 -keep class androidx.media.** { *; }
@@ -36,7 +31,11 @@
 # ── NotificationListenerService ───────────────────────────────
 -keep class com.ruben.launcherruby.core.notifications.NotificationReceiver { *; }
 
-# ── Evitar que se ofusquen los nombres de Prefs ───────────────
--keepclassmembers class com.ruben.launcherruby.core.prefs.Prefs* {
-    public static final *;
-}
+# ── Enums persistidos por .name / valueOf ─────────────────────
+-keep enum com.ruben.launcherruby.hardware.canbus.state.ConsumptionSource { *; }
+-keep enum com.ruben.launcherruby.hardware.obd.ObdConnectionKind { *; }
+-keep enum com.ruben.launcherruby.ui.settings.SettingsPermissionAction { *; }
+
+# ── Crash / Watchdog stack traces en dispositivo (mantener líneas) ─
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
