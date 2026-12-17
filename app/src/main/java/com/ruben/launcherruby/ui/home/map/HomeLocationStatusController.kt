@@ -127,6 +127,18 @@ class HomeLocationStatusController(
     internal val gnssQuality: GnssFixQuality? get() = lastGnssSignal.quality
     internal val isGpsActive: Boolean get() = gpsSessionActive
 
+    fun isFixStillFresh(location: Location): Boolean {
+        if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true) ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
+            !GpsFixAdmissionGate.isFresh(location.elapsedRealtimeNanos / 1_000_000L, SystemClock.elapsedRealtime())
+        ) return false
+        val provider = location.provider ?: return false
+        val manager = locationManager ?: runCatching {
+            context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        }.getOrNull() ?: return false
+        return runCatching { manager.isLocationEnabled && manager.isProviderEnabled(provider) }.getOrDefault(false)
+    }
+
     fun detach() {
         try {
             stopGpsForScreenStop()
@@ -137,13 +149,15 @@ class HomeLocationStatusController(
 
     @SuppressLint("MissingPermission")
     fun startGps() {
-        cleanupGpsResources()
+        cleanupGpsResources(notifyFixExpired = gpsSessionActive)
         if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)) {
+            expireRetainedFix()
             publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.DISABLED)
             return
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            expireRetainedFix()
             publishHomeGpsStatus(HomeGpsStatus.PERMISSION_REQUIRED)
             return
         }
@@ -151,6 +165,7 @@ class HomeLocationStatusController(
             context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         }.getOrNull()
         if (manager == null) {
+            expireRetainedFix()
             publishHomeGpsStatus(HomeGpsStatus.UNAVAILABLE)
             return
         }
@@ -192,13 +207,20 @@ class HomeLocationStatusController(
 
     @SuppressLint("MissingPermission")
     private fun refreshLocationProvider(): Boolean {
-        if (!gpsSessionActive || isActivityDestroyed()) return false
-        val manager = locationManager ?: return false
+        if (!gpsSessionActive || isActivityDestroyed()) {
+            expireRetainedFix()
+            return false
+        }
+        val manager = locationManager ?: run {
+            expireRetainedFix()
+            return false
+        }
         if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true) ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
             val hadSelectedProvider = selectedProvider != null
             removeSelectedLocationProvider(manager)
+            expireRetainedFix()
             publishGpsSpeed(null)
             publishHomeGpsStatus(if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true))
                 HomeGpsStatus.DISABLED else HomeGpsStatus.PERMISSION_REQUIRED)
@@ -218,6 +240,7 @@ class HomeLocationStatusController(
         )
         if (!transition.shouldReselect) {
             if (transition.preferredProvider == null) {
+                expireRetainedFix()
                 publishGpsSpeed(null)
                 publishHomeGpsStatus(HomeGpsStatus.PROVIDERS_DISABLED)
             }
@@ -227,6 +250,7 @@ class HomeLocationStatusController(
         removeSelectedLocationProvider(manager)
         val nextProvider = transition.preferredProvider
         if (nextProvider == null) {
+            expireRetainedFix()
             publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.PROVIDERS_DISABLED)
             return true
@@ -239,6 +263,7 @@ class HomeLocationStatusController(
             register = { provider -> registerLocationProvider(manager, provider) }
         )
         if (registeredProvider == null) {
+            expireRetainedFix()
             publishGpsSpeed(null)
             publishHomeGpsStatus(HomeGpsStatus.UNAVAILABLE)
         }
@@ -359,19 +384,19 @@ class HomeLocationStatusController(
     }
 
     /** A paused Home screen is not a GPS failure; resume will publish the live state again. */
-    fun stopGpsForScreenStop() {
-        cleanupGpsResources()
+    fun stopGpsForScreenStop(keepLastFix: Boolean = false) {
+        cleanupGpsResources(notifyFixExpired = !keepLastFix)
         publishHomeGpsStatus(HomeGpsStatus.INACTIVE)
     }
 
-    private fun cleanupGpsResources() {
+    private fun cleanupGpsResources(notifyFixExpired: Boolean = true) {
         agpsJob?.cancel()
         agpsJob = null
         gpsSessionActive = false
         gnssRegistrationAttempts = 0
         providerSessionGeneration++
         unregisterProviderChangeReceiver()
-        cancelGpsFixExpiry()
+        if (notifyFixExpired) cancelGpsFixExpiry()
         val manager = locationManager
         val listener = locationListener?.also { it.active = false }
         val callback = gnssCallback?.also { it.active = false }
@@ -385,7 +410,7 @@ class HomeLocationStatusController(
         }
         publishGpsSpeed(null)
         clearGnssSignal()
-        onFixExpired()
+        if (notifyFixExpired) onFixExpired()
     }
 
     private fun clearGnssSignal() {
@@ -427,6 +452,11 @@ class HomeLocationStatusController(
             publishHomeGpsStatus(HomeGpsStatus.STALE)
         }
         onGpsIndicatorInvalidated()
+    }
+
+    private fun expireRetainedFix() {
+        cancelGpsFixExpiry()
+        onFixExpired()
     }
 
     private fun cancelGpsFixExpiry() {

@@ -10,12 +10,14 @@ import android.location.LocationManager
 import android.os.Looper
 import android.os.SystemClock
 import com.ruben.launcherruby.core.events.LauncherEventBus
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.location.GnssFixQuality
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -233,6 +235,82 @@ class HomeLocationStatusControllerTest {
         } finally {
             controller.detach()
             mcuState.value = savedMcu
+        }
+    }
+
+    @Test
+    fun isFixStillFreshValidatesGateAndGuardsProviderQuirksAndPausePreservesExpiryTimer() {
+        val context = RuntimeEnvironment.getApplication()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        shadowOf(locationManager).setLocationEnabled(true)
+        shadowOf(locationManager).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val prefs = context.getSharedPreferences("loc-fresh-${UUID.randomUUID()}", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, true).commit()
+
+        var expiredCount = 0
+        val controller = HomeLocationStatusController(
+            context = context,
+            prefs = prefs,
+            isActivityDestroyed = { false },
+            updateGpsSpeed = {},
+            updateMapPosition = {},
+            updateWeatherPosition = {},
+            updateGnssQuality = {},
+            onFixExpired = { expiredCount++ },
+            updateGnssSignal = {},
+            sendAgpsCommand = { _, _ -> }
+        )
+        try {
+            val fresh = android.location.Location(LocationManager.GPS_PROVIDER).apply {
+                elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+            }
+            assertTrue(controller.isFixStillFresh(fresh))
+            assertFalse(controller.isFixStillFresh(android.location.Location(null as String?).apply {
+                elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+            }))
+            assertFalse(controller.isFixStillFresh(android.location.Location("unknown_oem_provider").apply {
+                elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+            }))
+            assertFalse(controller.isFixStillFresh(android.location.Location(LocationManager.GPS_PROVIDER).apply {
+                elapsedRealtimeNanos = (android.os.SystemClock.elapsedRealtime() - 16_000L).coerceAtLeast(1L) * 1_000_000L
+            }))
+            assertFalse(controller.isFixStillFresh(android.location.Location(LocationManager.GPS_PROVIDER).apply {
+                elapsedRealtimeNanos = (android.os.SystemClock.elapsedRealtime() + 5_000L) * 1_000_000L
+            }))
+            prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, false).commit()
+            assertFalse(controller.isFixStillFresh(fresh))
+            prefs.edit().putBoolean(Prefs.Key.GPS_ACTIVADO, true).commit()
+            shadowOf(locationManager).setLocationEnabled(false)
+            assertFalse(controller.isFixStillFresh(fresh))
+            shadowOf(locationManager).setLocationEnabled(true)
+            shadowOf(context).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+            assertFalse(controller.isFixStillFresh(fresh))
+            shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+
+            val onFresh = HomeLocationStatusController::class.java
+                .getDeclaredMethod("onFreshLocationFix", Long::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            onFresh.invoke(controller, android.os.SystemClock.elapsedRealtime())
+            controller.stopGpsForScreenStop(keepLastFix = true)
+            assertEquals(0, expiredCount)
+            controller.startGps()
+            assertEquals(0, expiredCount)
+            shadowOf(Looper.getMainLooper()).idleFor(15_002L, TimeUnit.MILLISECONDS)
+            assertEquals(1, expiredCount)
+
+            onFresh.invoke(controller, android.os.SystemClock.elapsedRealtime())
+            controller.stopGpsForScreenStop(keepLastFix = true)
+            shadowOf(locationManager).setLocationEnabled(false)
+            assertFalse(locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER))
+            assertFalse(locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
+            controller.startGps()
+            assertEquals(2, expiredCount)
+            shadowOf(Looper.getMainLooper()).idleFor(15_002L, TimeUnit.MILLISECONDS)
+            assertEquals(2, expiredCount)
+        } finally {
+            controller.detach()
         }
     }
 

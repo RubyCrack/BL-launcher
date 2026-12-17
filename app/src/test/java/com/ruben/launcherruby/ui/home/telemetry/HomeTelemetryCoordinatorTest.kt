@@ -341,6 +341,37 @@ class HomeTelemetryCoordinatorTest {
         }
     }
 
+    @Test
+    fun stopSensorsPreservesMapFixWhileAwakeAndExpiresWhenSleeping() {
+        val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor.javaClass.getDeclaredField("_state")
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val power = powerField.get(com.ruben.launcherruby.utils.JancarMcuEventMonitor)
+            as MutableStateFlow<McuState>
+        val previous = power.value
+        try {
+            power.value = McuState(accActive = true, powerAwake = true, powerRevision = 1L)
+            val coordinator = HomeTelemetryCoordinator()
+            var expiredCount = 0
+            val home = mockk<HomeActivity>(relaxed = true)
+            val locationController = mockk<com.ruben.launcherruby.ui.home.map.HomeLocationStatusController>(relaxed = true)
+            coordinator.attach(home, HomeTelemetryCoordinator.Output(onMapPositionExpired = { expiredCount++ }))
+            setField(coordinator, "locationController", locationController)
+
+            coordinator.stopSensors()
+            assertEquals(0, expiredCount)
+            io.mockk.verify(exactly = 1) { locationController.stopGpsForScreenStop(true) }
+
+            power.value = McuState(accActive = false, powerAwake = false, powerRevision = 2L)
+            coordinator.stopSensors()
+            assertEquals(1, expiredCount)
+            io.mockk.verify(exactly = 1) { locationController.stopGpsForScreenStop(false) }
+            coordinator.detach()
+        } finally {
+            power.value = previous
+        }
+    }
+
     private fun assertDetached(coordinator: HomeTelemetryCoordinator) {
         assertNull(field(coordinator, "activity"))
         assertNull(field(coordinator, "output"))

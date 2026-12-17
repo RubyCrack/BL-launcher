@@ -125,7 +125,7 @@ class HomeMapStartupFailureTest {
                     }
                     setField(owner, "initializationPending", true)
                     assertTrue(owner.initializeIfSafe())
-                    assertNull(field(owner, "pendingPosition"))
+                    assertNull(field(owner, "lastRealPosition"))
                     val work = MapWorkDiagnostics.snapshot(SystemClock.elapsedRealtime())
                     assertEquals(expectedInputs, work.counts[MapWorkEvent.LOCATION_INPUT.ordinal])
                     assertEquals(1, started)

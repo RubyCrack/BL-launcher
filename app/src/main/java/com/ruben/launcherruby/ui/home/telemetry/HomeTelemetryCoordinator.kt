@@ -129,6 +129,7 @@ internal class HomeTelemetryCoordinator {
     fun bindIcons(gps: ImageView?, bluetooth: ImageView?, renderStatus: ((HomeStatusIconsState) -> Unit)? = null) =
         statusIcons.bindIcons(gps, bluetooth, renderStatus)
     val speedSnapshot: GpsSpeedSnapshot get() = locationStatusController.speedSnapshot
+    fun isGpsFixFresh(location: Location): Boolean = locationStatusController.isFixStillFresh(location)
     fun startSensors() {
         sensorsRequested = true
         if (!powerAwake || !JancarMcuEventMonitor.state.value.powerAwake) return
@@ -140,19 +141,22 @@ internal class HomeTelemetryCoordinator {
     fun stopSensors() {
         sensorsRequested = false
         fusionRequested = false
-        pauseSensors()
+        pauseSensors(keepLastFix = powerAwake && JancarMcuEventMonitor.state.value.powerAwake)
     }
     fun stopFusion() {
         fusionRequested = false
         fusionController?.stop()
     }
-    private fun pauseSensors() {
+    private fun pauseSensors(keepLastFix: Boolean = false) {
         BestEffortCleanupRunner.run(
-            ::expireRadarPosition,
+            {
+                // Keep the map fix's existing deadline while Settings covers Home.
+                if (keepLastFix) expireRadarPosition() else expireGpsPosition()
+            },
             { statusIconsController?.invalidate() },
             { fusionController?.stop() },
             { radarRuntimeController?.pausePendingWork() },
-            { locationController?.stopGpsForScreenStop() }
+            { locationController?.stopGpsForScreenStop(keepLastFix) }
         )?.let { throw it }
     }
     fun updateStatusIcons() = statusIcons.updateStatusIcons()
@@ -331,7 +335,7 @@ internal class HomeTelemetryCoordinator {
             { radarRuntimeController?.onPowerChanged(false) },
             { owner.mapPresentationController.pauseTransientWork() },
             { owner.mapPresentationController.manager?.pausar() },
-            ::pauseSensors
+            { pauseSensors() }
         )?.let {
             android.util.Log.w("HomeTelemetry", "Could not pause all map resources", it)
         }

@@ -81,7 +81,7 @@ class HomeLocationStatusControllerContractTest {
         ).readText()
         val receiver = source.substringAfter("private fun registerProviderChangeReceiver()")
             .substringBefore("private fun unregisterProviderChangeReceiver()")
-        val cleanup = source.substringAfter("private fun cleanupGpsResources()")
+        val cleanup = source.substringAfter("private fun cleanupGpsResources(")
             .substringBefore("private fun publishHomeGpsStatus(")
 
         assertTrue(receiver.contains("LocationManager.PROVIDERS_CHANGED_ACTION"))

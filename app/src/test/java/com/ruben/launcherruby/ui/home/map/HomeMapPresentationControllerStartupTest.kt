@@ -201,7 +201,7 @@ class HomeMapPresentationControllerStartupTest {
                 onMapSubmitted = {
                     controller.updateRealPosition(fix)
                     bufferedDuringSubmit = HomeMapPresentationController::class.java
-                        .getDeclaredField("pendingPosition")
+                        .getDeclaredField("lastRealPosition")
                         .apply { isAccessible = true }
                         .get(controller) as Location?
                 },
@@ -220,6 +220,99 @@ class HomeMapPresentationControllerStartupTest {
 
             assertNotNull(bufferedDuringSubmit)
             assertEquals(fix.latitude, bufferedDuringSubmit!!.latitude, 1e-6)
+
+            var fixFresh = false
+            val fakeManager = mockk<MapManager>(relaxed = true)
+            controller.attach(
+                activity = home,
+                root = FrameLayout(context),
+                dashboardType = "card",
+                cardMapEnabled = true,
+                inflateCardMap = { false },
+                onPanelBound = {},
+                onMapSubmitted = {},
+                onPhase = { _, _ -> },
+                onInitialized = {},
+                motionAllowed = { false },
+                thermalLevel = { ThermalLevel.NORMAL },
+                radarRecords = { emptyList() },
+                applyMotion = {},
+                isRealPositionFresh = { fixFresh }
+            )
+            HomeMapPresentationController::class.java.getDeclaredField("manager")
+                .apply { isAccessible = true }.set(controller, fakeManager)
+            controller.updateRealPosition(fix)
+            controller.resumePresentation()
+            val afterExpiredResume = HomeMapPresentationController::class.java
+                .getDeclaredField("lastRealPosition")
+                .apply { isAccessible = true }
+                .get(controller) as Location?
+            assertNull(afterExpiredResume)
+            verify(exactly = 1) { fakeManager.expireLocation() }
+
+            fixFresh = true
+            controller.updateRealPosition(fix)
+            controller.resumePresentation()
+            val afterFreshResume = HomeMapPresentationController::class.java
+                .getDeclaredField("lastRealPosition")
+                .apply { isAccessible = true }
+                .get(controller) as Location?
+            assertNotNull(afterFreshResume)
+            verify(exactly = 1) { fakeManager.expireLocation() }
+
+            for ((index, status) in listOf(
+                HomeGpsStatus.DISABLED,
+                HomeGpsStatus.PERMISSION_REQUIRED,
+                HomeGpsStatus.PROVIDERS_DISABLED,
+                HomeGpsStatus.UNAVAILABLE
+            ).withIndex()) {
+                controller.updateRealPosition(fix)
+                controller.updateGpsStatus(status)
+                val afterStatus = HomeMapPresentationController::class.java
+                    .getDeclaredField("lastRealPosition")
+                    .apply { isAccessible = true }
+                    .get(controller) as Location?
+                assertNull(afterStatus)
+                verify(exactly = 2 + index) { fakeManager.expireLocation() }
+            }
+
+            // Reattaching a parked map when freshRealPosition is false must expire the retained fix.
+            val parkedClass = Class.forName("com.ruben.launcherruby.ui.home.map.HomeMapPresentationController\$ParkedMap")
+            val parkedCtor = parkedClass.getDeclaredConstructor(
+                com.google.android.gms.maps.MapView::class.java,
+                MapManager::class.java,
+                Long::class.javaPrimitiveType
+            ).apply { isAccessible = true }
+            val parkedManager = mockk<MapManager>(relaxed = true)
+            val parkedView = com.google.android.gms.maps.MapView(context)
+            val container = FrameLayout(context).apply { id = R.id.mapContainerRoot }
+            val wrapper = FrameLayout(context).apply { addView(container) }
+            val lifecycle = androidx.lifecycle.LifecycleRegistry(home).apply {
+                currentState = androidx.lifecycle.Lifecycle.State.CREATED
+            }
+            every { home.lifecycle } returns lifecycle
+            every { home.profilePrefs } returns mockk(relaxed = true) {
+                every { activeProfile } returns "PAPA"
+                every { getString(any(), any()) } returns "auto"
+            }
+            fixFresh = false
+            controller.attach(
+                activity = home, root = wrapper, dashboardType = "card", cardMapEnabled = true,
+                inflateCardMap = { false }, onPanelBound = {}, onMapSubmitted = {},
+                onPhase = { _, _ -> }, onInitialized = {}, motionAllowed = { false },
+                thermalLevel = { ThermalLevel.NORMAL }, radarRecords = { emptyList() },
+                applyMotion = {}, isRealPositionFresh = { fixFresh }
+            )
+            HomeMapPresentationController::class.java.getDeclaredField("manager")
+                .apply { isAccessible = true }.set(controller, null)
+            HomeMapPresentationController::class.java.getDeclaredField("parkedMap")
+                .apply { isAccessible = true }.set(controller, parkedCtor.newInstance(parkedView, parkedManager, SystemClock.elapsedRealtime() + 30_000L))
+            HomeMapPresentationController::class.java.getDeclaredField("lastRealPosition")
+                .apply { isAccessible = true }.set(controller, fix)
+            HomeMapPresentationController::class.java.getDeclaredMethod("initializeMap", android.os.Bundle::class.java)
+                .apply { isAccessible = true }.invoke(controller, null)
+            verify(exactly = 1) { parkedManager.expireLocation() }
+            assertNull(HomeMapPresentationController::class.java.getDeclaredField("lastRealPosition").apply { isAccessible = true }.get(controller))
         } finally {
             controller.detach()
             testScope.cancel()

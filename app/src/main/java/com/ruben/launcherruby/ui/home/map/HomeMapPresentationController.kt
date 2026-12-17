@@ -23,7 +23,6 @@ import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.MapManager
-import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.radar.RadarRecord
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -109,7 +108,7 @@ class HomeMapPresentationController(
     private var sdkPreparation: Job? = null
     private var mapStartupJob: Job? = null
     private var mapInitializationQueued = false
-    private var pendingPosition: Location? = null
+    private var lastRealPosition: Location? = null
     private var mapInflated = false
     private var pendingSavedState: Bundle? = null
     private var environment: MapDiagnostics.Environment? = null
@@ -126,6 +125,7 @@ class HomeMapPresentationController(
     private var thermalLevel: (() -> ThermalLevel)? = null
     private var radarRecords: (() -> List<RadarRecord>)? = null
     private var applyMotion: (() -> Unit)? = null
+    private var isRealPositionFresh: ((Location) -> Boolean)? = null
     var manager: MapManager? = null
         private set
     internal val requiresMap get() = HomeMapSurfacePolicy.requiresMap(dashboardType, cardMapEnabled)
@@ -175,6 +175,7 @@ class HomeMapPresentationController(
         thermalLevel: () -> ThermalLevel,
         radarRecords: () -> List<RadarRecord>,
         applyMotion: () -> Unit,
+        isRealPositionFresh: (Location) -> Boolean = { true },
     ) {
         check(!detached && (this.activity == null || this.activity === activity))
         val profile = activity.profilePrefs.activeProfile
@@ -196,6 +197,7 @@ class HomeMapPresentationController(
         this.thermalLevel = thermalLevel
         this.radarRecords = radarRecords
         this.applyMotion = applyMotion
+        this.isRealPositionFresh = isRealPositionFresh
     }
 
     fun scheduleAfterFirstFrame(savedState: Bundle?) {
@@ -273,7 +275,7 @@ class HomeMapPresentationController(
                 refreshFallback()
             } finally {
                 pendingSavedState = null
-                pendingPosition = null
+                if (manager == null) lastRealPosition = null
             }
         } else {
             if (dashboardType == "card") onPanelBound?.invoke()
@@ -289,17 +291,21 @@ class HomeMapPresentationController(
 
     fun updateRealPosition(location: Location) {
         val active = manager
-        if (active != null) {
-            active.actualizarPosicion(location)
-        } else if (requiresMap && (initializationPending || mapInitializationQueued || mapStartupJob?.isActive == true)) {
-            // Reverse can defer creation beyond the end of the startup coroutine.
-            pendingPosition = Location(location)
+        if (active != null || parkedMap != null ||
+            requiresMap && (initializationPending || mapInitializationQueued || mapStartupJob?.isActive == true)
+        ) {
+            lastRealPosition = Location(location)
         }
+        active?.actualizarPosicion(location)
+    }
+
+    private fun freshRealPosition(): Location? = lastRealPosition?.takeIf {
+        isRealPositionFresh?.invoke(it) == true
     }
 
     fun expirePosition() {
-        pendingPosition = null
-        manager?.expireLocation()
+        lastRealPosition = null
+        (manager ?: parkedMap?.manager)?.expireLocation()
     }
 
     private fun initializeMap(savedState: Bundle?): Boolean {
@@ -374,12 +380,9 @@ class HomeMapPresentationController(
             mapLoaded = true
             resumeActivePresentation()
         }
-        pendingPosition?.let { fix ->
-            val sampledAtMs = fix.elapsedRealtimeNanos / 1_000_000L
-            if (GpsFixAdmissionGate().accepts(sampledAtMs, SystemClock.elapsedRealtime())) {
-                createdManager.actualizarPosicion(fix)
-            }
-        }
+        val freshFix = freshRealPosition()
+        if (freshFix != null) createdManager.actualizarPosicion(freshFix)
+        else if (retained != null) expirePosition()
         createdManager.updateRadarRecords(radarRecords?.invoke().orEmpty())
         createdManager.setPreferenciaEstilo(
             host.profilePrefs.getString(Prefs.Key.MAP_STYLE_MODE, Prefs.Default.MAP_STYLE_MODE)
@@ -460,6 +463,8 @@ class HomeMapPresentationController(
             initializeIfSafe()
             return
         }
+        if (activity == null) return
+        if (freshRealPosition() == null) expirePosition()
         manager?.reanudar()
         resumeActivePresentation()
     }
@@ -482,7 +487,7 @@ class HomeMapPresentationController(
         sdkPreparation = null
         mapStartupJob?.cancel()
         mapStartupJob = null
-        pendingPosition = null
+        lastRealPosition = null
         environmentJob?.cancel()
         environmentJob = null
         initializationPending = false
@@ -525,6 +530,7 @@ class HomeMapPresentationController(
             thermalLevel = null
             radarRecords = null
             applyMotion = null
+            isRealPositionFresh = null
         }
     }
 
@@ -539,13 +545,14 @@ class HomeMapPresentationController(
             if (!mapLoaded) return false
             active.pausar()
             active.detener()
-            active.expireLocation()
             parent.removeView(view)
             parkedMap = ParkedMap(view, active, SystemClock.elapsedRealtime() + MAP_RETENTION_MS)
             manager = null
             statusHandler.postDelayed(expireParkedMap, MAP_RETENTION_MS)
         }
+        val fix = lastRealPosition
         cancelPendingMapWork()
+        lastRealPosition = fix
         pauseTransientWork()
         clear()
         root = null
@@ -556,7 +563,10 @@ class HomeMapPresentationController(
         statusHandler.removeCallbacks(expireParkedMap)
         val retained = parkedMap
         parkedMap = null
-        retained?.manager?.liberar()
+        if (retained != null) {
+            lastRealPosition = null
+            retained.manager.liberar()
+        }
     }
 
     private var fallbackContainer: View? = null
@@ -638,6 +648,9 @@ class HomeMapPresentationController(
     }
 
     fun updateGpsStatus(status: HomeGpsStatus) {
+        if (status == HomeGpsStatus.DISABLED || status == HomeGpsStatus.PERMISSION_REQUIRED ||
+            status == HomeGpsStatus.PROVIDERS_DISABLED || status == HomeGpsStatus.UNAVAILABLE
+        ) expirePosition()
         if (gpsStatus == status) return
         gpsStatus = status
         latestMapState?.let(::render)
