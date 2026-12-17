@@ -288,9 +288,10 @@ class OtaRecoveryTest {
         assertEquals(OtaState.Phase.ERROR, state.value.phase)
     }
 
-    @Test fun interruptedSignedDownloadRestoresOfflineAndResumesWithoutCatalog() = runBlocking {
+    @Test fun alternateRepositorySignedDownloadRestoresOfflineAndResumesWithoutCatalog() = runBlocking {
         val bytes = signedUpdate()
-        val release = release(bytes)
+        val canonical = release(bytes)
+        val release = canonical.copy(apkUrl = canonical.apkUrl.replace("BL-launcher-releases", "BL-launcher"))
         val offset = bytes.size / 2
         metadata(release)
         File(cache, "${release.sha256}.part").writeBytes(bytes.copyOf(offset))
@@ -313,6 +314,38 @@ class OtaRecoveryTest {
         assertEquals(1, requests)
         assertEquals(state.value.message, OtaState.Phase.READY, state.value.phase)
         assertNotNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun readyBuildWinsOverDifferentPartialOfTheSameVersion() = runBlocking {
+        val bytes = signedUpdate()
+        val canonical = release(bytes)
+        val partial = canonical.copy(sha256 = "0".repeat(64))
+        val ready = canonical.copy(apkUrl = canonical.apkUrl.replace("BL-launcher-releases", "BL-launcher"))
+        metadata(partial)
+        File(cache, "${partial.sha256}.part").writeBytes(bytes.copyOf(bytes.size / 2))
+        metadata(ready)
+        File(cache, "${ready.sha256}.apk").writeBytes(bytes)
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(OtaState.Phase.READY, state.value.phase)
+        assertEquals(ready, state.value.release)
+    }
+
+    @Test fun newerPartialPreventsFallingBackToOlderReadyBuild() = runBlocking {
+        val bytes = signedUpdate()
+        val olderReady = release(bytes, installed.longVersionCode + 1)
+        val newerPartial = release(bytes, installed.longVersionCode + 2).copy(sha256 = "c".repeat(64))
+        metadata(olderReady)
+        File(cache, "${olderReady.sha256}.apk").writeBytes(bytes)
+        metadata(newerPartial)
+        File(cache, "${newerPartial.sha256}.part").writeBytes(bytes.copyOf(bytes.size / 2))
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(newerPartial, state.value.release)
+        assertNull(OtaUpdater.verifiedApk(context))
     }
 
     @Test fun pauseKeepsProgressAndResumeUsesTheSavedByteOffset() = runBlocking {

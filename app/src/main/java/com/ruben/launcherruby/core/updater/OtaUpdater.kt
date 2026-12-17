@@ -59,9 +59,9 @@ internal sealed class OtaInstallPlan {
 
 internal object OtaUpdater {
     private const val STABLE_RELEASE_URL =
-        "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases/latest"
+        "https://api.github.com/repos/$OTA_RELEASE_REPOSITORY/releases/latest"
     private const val BETA_RELEASES_URL =
-        "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases?per_page=30&page="
+        "https://api.github.com/repos/$OTA_RELEASE_REPOSITORY/releases?per_page=30&page="
     private const val CATALOG_PAGE_SIZE = 30
     private const val MAX_CATALOG_PAGES = 10
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -116,9 +116,11 @@ internal object OtaUpdater {
                 try {
                 val releases = cleanCache(context).filter {
                     channel == OtaChannel.BETA || !it.prerelease
-                }.sortedByDescending { it.versionCode }
+                }.sortedWith(compareByDescending<OtaRelease> { it.versionCode }.thenBy { it.sha256 })
                 var recovered: OtaState? = null
+                var partialVersion: Long? = null
                 for (release in releases) {
+                    if (partialVersion?.let { release.versionCode < it } == true) break
                     val apk = readyFile(context, release)
                     val partial = partialFile(context, release)
                     val ready = verifyApk(context, apk, release)
@@ -132,8 +134,12 @@ internal object OtaUpdater {
                     deleteQuietly(apk)
                     val downloaded = partial.length()
                     if (partial.isFile && downloaded in 1 until release.size) {
-                        recovered = pausedState(release, downloaded)
-                        break
+                        // A different build of this version may already be verified and installable.
+                        if (partialVersion == null) {
+                            recovered = pausedState(release, downloaded)
+                            partialVersion = release.versionCode
+                        }
+                        continue
                     }
                     // A metadata-only entry can recover a download stopped before its first byte.
                     if (!apk.exists() && (!partial.exists() || partial.isFile && downloaded == 0L)) {
@@ -632,7 +638,8 @@ internal object OtaUpdater {
                     listOf(OtaReleaseParser.Asset("update.apk", saved.getString("url"),
                         saved.getLong("size"), "sha256:${saved.getString("sha256")}")),
                     OtaChannel.BETA,
-                    explicitVersionCode = saved.optLong("versionCode", 0L).takeIf { it > 0L })
+                    explicitVersionCode = saved.optLong("versionCode", 0L).takeIf { it > 0L },
+                    restoringFromCache = true)
                     .also { require(metadata.name.removeSuffix(".tmp") == "${it.sha256}.json") }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure

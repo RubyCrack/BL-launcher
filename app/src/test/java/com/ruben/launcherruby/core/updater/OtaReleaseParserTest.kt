@@ -58,6 +58,19 @@ class OtaReleaseParserTest {
         }
         rejects {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
+                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher/releases/download/v3.7.6/BlackBird.apk")))
+        }
+        rejects {
+            OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
+                listOf(asset.copy(url = "https://github.com/RubyCrack/other-repo/releases/download/v3.7.6/BlackBird.apk")),
+                restoringFromCache = true)
+        }
+        val legacyRestored = OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
+            listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher/releases/download/v3.7.6/BlackBird.apk")),
+            restoringFromCache = true)
+        assertTrue(legacyRestored.apkUrl.contains("/RubyCrack/BL-launcher/"))
+        rejects {
+            OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
                 listOf(asset.copy(url = "https://github.com:8443/RubyCrack/BL-launcher-releases/releases/download/v3.7.6/BlackBird.apk")))
         }
         rejects {

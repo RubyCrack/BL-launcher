@@ -58,6 +58,10 @@ class OtaStartupRuntimeTest {
         val apkCalls = AtomicInteger()
         clientField.set(null, originalClient.newBuilder().addInterceptor { chain ->
             val body = if (chain.request().url.host == "api.github.com") {
+                assertEquals(
+                    "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases/latest",
+                    chain.request().url.toString()
+                )
                 catalogCalls.incrementAndGet()
                 json.toResponseBody()
             } else {

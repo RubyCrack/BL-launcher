@@ -150,6 +150,19 @@ class OtaPartialRecoveryTest {
         assertEquals(25, state.value.progress)
     }
 
+    @Test fun restoresPartialFromAlternateRepositoryWhileOffline() = runBlocking {
+        val alternate = release.copy(apkUrl = release.apkUrl.replace("BL-launcher-releases", "BL-launcher"))
+        saveMetadata(alternate)
+        File(cache, "${alternate.sha256}.part").writeBytes(bytes.copyOf(25_000))
+        rejectNetwork()
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(alternate, state.value.release)
+        assertEquals(25, state.value.progress)
+    }
+
     @Test fun failedPromotionSyncKeepsPreviousApkAndRetryUsesTheMovedPayload() = runBlocking {
         val signers = mockk<SigningInfo> {
             every { apkContentsSigners } returns arrayOf(Signature(byteArrayOf(42)))

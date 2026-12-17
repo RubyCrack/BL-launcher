@@ -23,6 +23,8 @@ internal data class OtaRelease(
     val prerelease: Boolean
 )
 
+internal const val OTA_RELEASE_REPOSITORY = "RubyCrack/BL-launcher-releases"
+
 internal object OtaReleaseParser {
     const val MAX_APK_BYTES = 250L * 1024L * 1024L
     private val versionCodeLine = Regex("(?im)^versionCode:\\s*([1-9][0-9]*)\\s*$")
@@ -86,7 +88,8 @@ internal object OtaReleaseParser {
         notes: String,
         assets: List<Asset>,
         channel: OtaChannel = OtaChannel.STABLE,
-        explicitVersionCode: Long? = null
+        explicitVersionCode: Long? = null,
+        restoringFromCache: Boolean = false
     ): OtaRelease {
         require(!draft && (!prerelease || channel == OtaChannel.BETA)) {
             "La release no pertenece al canal seleccionado"
@@ -107,7 +110,8 @@ internal object OtaReleaseParser {
         val uri = URI(url)
         val rawPath = uri.rawPath.orEmpty()
         require(uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 &&
-            rawPath.startsWith("/RubyCrack/BL-launcher-releases/releases/download/") &&
+            (rawPath.startsWith("/$OTA_RELEASE_REPOSITORY/releases/download/") ||
+                restoringFromCache && rawPath.startsWith("/RubyCrack/BL-launcher/releases/download/")) &&
             uri.normalize().rawPath == rawPath &&
             !rawPath.contains("..") && !rawPath.contains("%2e", ignoreCase = true) &&
             uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
