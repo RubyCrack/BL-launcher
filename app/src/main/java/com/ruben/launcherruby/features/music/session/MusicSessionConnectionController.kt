@@ -18,6 +18,7 @@ import com.ruben.launcherruby.core.concurrent.IsolatedBlockingCallExecutor
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -70,8 +71,9 @@ internal class MusicSessionConnectionController(
     @Volatile var activeController: MediaController? = null
         private set
 
-    @Volatile var seekRevision = 0L
-        private set
+    private val seekRevisionCounter = AtomicLong(0L)
+    val seekRevision: Long get() = seekRevisionCounter.get()
+    private val callbackSequenceCounter = AtomicLong(0L)
 
     @Volatile var compatController: MediaControllerCompat? = null
         private set
@@ -151,7 +153,8 @@ internal class MusicSessionConnectionController(
     }
 
     fun stop() {
-        seekRevision++
+        seekRevisionCounter.incrementAndGet()
+        callbackSequenceCounter.incrementAndGet()
         ++callbackGeneration
         callbackLeaseGate.release()
         discoveryJob?.cancel()
@@ -270,13 +273,41 @@ internal class MusicSessionConnectionController(
         }
     }
 
+    fun currentCallbackSequence(): Long = callbackSequenceCounter.get()
+
+    /** Updates the cached snapshot on Main only if no newer callback superseded the live read, returning the active seekRevision or null if rejected. */
+    fun applyLiveSeekSnapshot(
+        controller: MediaController,
+        expectedSeekRevision: Long,
+        expectedCallbackSequence: Long,
+        metadata: MediaMetadata?,
+        playback: PlaybackState?
+    ): Long? {
+        if (activeController !== controller ||
+            seekRevision != expectedSeekRevision ||
+            callbackSequenceCounter.get() != expectedCallbackSequence
+        ) return null
+        val revision = if (!sameTrack(snapshot.metadata, metadata) || snapshot.playback.seekAction() != playback.seekAction()) {
+            seekRevisionCounter.incrementAndGet()
+        } else {
+            seekRevision
+        }
+        callbackSequenceCounter.incrementAndGet()
+        receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.METADATA or MusicSessionSnapshot.PLAYBACK
+        snapshot.metadata = metadata
+        snapshot.playback = playback
+        this.playback[controller.sessionToken] = playback
+        return revision
+    }
+
     private fun select(next: MediaController?) {
         if (activeController?.sessionToken == next?.sessionToken) {
             synchronizeCandidateCallbacks()
             return
         }
 
-        seekRevision++
+        seekRevisionCounter.incrementAndGet()
+        callbackSequenceCounter.incrementAndGet()
         callbackLeaseGate.release()
         snapshotRead?.cancel()
         mainHandler.removeCallbacks(selectionRefresh)
@@ -317,12 +348,15 @@ internal class MusicSessionConnectionController(
             }
             if (seed == null) return@launch
             if (!callbackLeaseGate.isCurrent(lease, controller.sessionToken)) return@launch
-            val previousPlayback = snapshot.playback?.state
+            val previousPlayback = snapshot.playback
             val previousMetadata = snapshot.metadata
             snapshot.mergeSeed(seed, receivedDuringRead)
-            if (!sameTrack(previousMetadata, snapshot.metadata)) seekRevision++
+            if (!sameTrack(previousMetadata, snapshot.metadata) ||
+                previousPlayback.seekAction() != snapshot.playback.seekAction()
+            ) seekRevisionCounter.incrementAndGet()
+            callbackSequenceCounter.incrementAndGet()
             playback[controller.sessionToken] = snapshot.playback
-            if (previousPlayback != snapshot.playback?.state) selectFromCandidates()
+            if (previousPlayback?.state != snapshot.playback?.state) selectFromCandidates()
             if (activeController === controller) onSnapshotSeeded(controller)
         }
     }
@@ -504,7 +538,8 @@ internal class MusicSessionConnectionController(
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
                 receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.METADATA
-                if (!sameTrack(snapshot.metadata, metadata)) seekRevision++
+                if (!sameTrack(snapshot.metadata, metadata)) seekRevisionCounter.incrementAndGet()
+                callbackSequenceCounter.incrementAndGet()
                 snapshot.metadata = metadata
                 recordCallback("metadata", metadata)
                 onMetadataChanged(controller)
@@ -515,6 +550,8 @@ internal class MusicSessionConnectionController(
             if (mediaCallback === this && callbackLeaseGate.isCurrent(lease, controller.sessionToken)) {
                 val previous = snapshot.playback
                 receivedDuringRead = receivedDuringRead or MusicSessionSnapshot.PLAYBACK
+                if (previous.seekAction() != state.seekAction()) seekRevisionCounter.incrementAndGet()
+                callbackSequenceCounter.incrementAndGet()
                 snapshot.playback = state
                 playback[controller.sessionToken] = state
                 if (previous?.state != state?.state) selectFromCandidates()

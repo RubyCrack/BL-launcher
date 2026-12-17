@@ -614,7 +614,6 @@ class MusicManagerSourceTransitionsTest {
     private class RecordingTransport : MusicTransportController.Backend {
         override val shuffleMode: Int? = null
         override val repeatMode: Int? = null
-        override val supportsSeek: Boolean? = true
         val seeks = mutableListOf<Boolean>()
         val positions = mutableListOf<Long>()
         var skips = 0

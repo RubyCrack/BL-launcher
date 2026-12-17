@@ -6,6 +6,7 @@ import android.content.Context
 import android.media.MediaDescription
 import android.media.session.MediaController
 import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.media.session.MediaSessionManager
 import android.os.Handler
 import android.os.Looper
@@ -254,6 +255,33 @@ class MusicSessionConnectionControllerContractTest {
             )
             registeredCallback.onQueueChanged(mutableListOf(item))
             assertEquals("Track 2", connection.snapshot.queue.single().title)
+
+            val playable = PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PAUSED, 0L, 0f)
+                .setActions(PlaybackState.ACTION_SEEK_TO)
+                .build()
+            registeredCallback.onPlaybackStateChanged(playable)
+            val seekRevision = connection.seekRevision
+            registeredCallback.onPlaybackStateChanged(playable)
+            assertEquals(seekRevision, connection.seekRevision)
+            registeredCallback.onPlaybackStateChanged(
+                PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 0L, 0f).build()
+            )
+            assertEquals(seekRevision + 1, connection.seekRevision)
+
+            // Same-track callback bumps callbackSequence without changing seekRevision and rejects stale live seek snapshots.
+            val stableRevision = connection.seekRevision
+            val capturedSeq = connection.currentCallbackSequence()
+            registeredCallback.onPlaybackStateChanged(
+                PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 120L, 1f).build()
+            )
+            assertEquals(stableRevision, connection.seekRevision)
+            assertNull(connection.applyLiveSeekSnapshot(controller, stableRevision, capturedSeq, null, playable))
+            val currentSeq = connection.currentCallbackSequence()
+            assertEquals(stableRevision + 1, connection.applyLiveSeekSnapshot(controller, stableRevision, currentSeq, null, playable))
+            // Second overlapping seek preflight with the old sequence/revision must be rejected after applyLiveSeekSnapshot advances.
+            assertNull(connection.applyLiveSeekSnapshot(controller, stableRevision, currentSeq, null, playable))
+            assertEquals(stableRevision + 1, connection.seekRevision)
 
             connection.stop()
             assertNull(connection.compatController)

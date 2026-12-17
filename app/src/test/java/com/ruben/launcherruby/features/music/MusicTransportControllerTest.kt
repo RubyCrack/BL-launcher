@@ -63,10 +63,10 @@ class MusicTransportControllerTest {
 
     @Test
     fun dispatchSeek_clampsPositionAndRequestsRefresh() = runTest {
-        val backend = FakeBackend(supportsSeek = true)
+        val backend = FakeBackend()
         val controller = controller(backend)
 
-        val command = checkNotNull(controller.prepareSeek(75_000L, 60_000L, ignoreDuration = false))
+        val command = checkNotNull(controller.prepareSeek(75_000L, 60_000L))
         assertTrue(backend.seekPositions.isEmpty())
         val accepted = controller.dispatchSeek(command) { it() }
 
@@ -76,18 +76,14 @@ class MusicTransportControllerTest {
     }
 
     @Test
-    fun prepareSeek_rejectsUnsupportedOrIgnoredDuration() {
-        val unsupported = controller(FakeBackend(supportsSeek = false))
-        val ignored = controller(FakeBackend(supportsSeek = true))
-
-        assertNull(unsupported.prepareSeek(5_000L, 60_000L, ignoreDuration = false))
-        assertNull(ignored.prepareSeek(5_000L, 60_000L, ignoreDuration = true))
+    fun prepareSeek_rejectsMissingDuration() {
+        assertNull(controller(FakeBackend()).prepareSeek(5_000L, 0L))
     }
 
     @Test fun rejectedSendCannotStartSeekFeedbackOrRequestRefresh() = runTest {
-        val backend = FakeBackend(supportsSeek = true).apply { seekAccepted = false }
+        val backend = FakeBackend().apply { seekAccepted = false }
         val controller = controller(backend)
-        val command = checkNotNull(controller.prepareSeek(5_000L, 60_000L, ignoreDuration = false))
+        val command = checkNotNull(controller.prepareSeek(5_000L, 60_000L))
         assertFalse(controller.dispatchSeek(command) { it() })
         assertEquals(listOf(5_000L), backend.seekPositions)
         assertEquals(0, backend.refreshCalls)
@@ -120,7 +116,6 @@ class MusicTransportControllerTest {
     ) = MusicTransportController(backend, actionMinIntervalMs = 250L, nowMs = nowMs)
 
     private class FakeBackend(
-        override var supportsSeek: Boolean? = true,
         override var repeatMode: Int? = PlaybackStateCompat.REPEAT_MODE_NONE
     ) : MusicTransportController.Backend {
         override var shuffleMode: Int? = PlaybackStateCompat.SHUFFLE_MODE_NONE

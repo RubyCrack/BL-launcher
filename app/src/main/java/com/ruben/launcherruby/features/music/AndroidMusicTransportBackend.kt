@@ -5,7 +5,6 @@ import android.content.Intent
 import android.media.session.MediaController
 import android.os.Handler
 import android.support.v4.media.session.MediaControllerCompat
-import android.support.v4.media.session.PlaybackStateCompat
 import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
 import com.ruben.launcherruby.hardware.jancar.radio.JancarRadioClient
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
@@ -29,12 +28,6 @@ internal class AndroidMusicTransportBackend(
 
     override val repeatMode: Int?
         get() = sessionSnapshot().repeat
-
-    override val supportsSeek: Boolean?
-        get() {
-            val actions = sessionSnapshot().actions ?: return null
-            return actions and PlaybackStateCompat.ACTION_SEEK_TO != 0L
-        }
 
     override fun togglePlayPause(targetPlaying: () -> Boolean): Boolean {
         val controller = activeController() ?: return false

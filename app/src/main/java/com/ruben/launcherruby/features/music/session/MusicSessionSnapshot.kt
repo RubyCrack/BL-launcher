@@ -7,6 +7,8 @@ import android.media.session.PlaybackState
 import android.support.v4.media.session.MediaControllerCompat
 import com.ruben.launcherruby.features.music.queue.QueueTrack
 
+internal fun PlaybackState?.seekAction(): Long = (this?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO
+
 /** Mutable only on Main after delivery from the Binder reader. */
 internal data class MusicSessionSnapshot(
     @Volatile var metadata: MediaMetadata? = null,
@@ -16,7 +18,12 @@ internal data class MusicSessionSnapshot(
     @Volatile var shuffle: Int? = null,
     @Volatile var repeat: Int? = null
 ) {
-    val actions: Long? get() = compatActions ?: playback?.actions
+    val actions: Long?
+        get() {
+            val native = playback
+            val compat = compatActions ?: return native?.actions
+            return (compat and PlaybackState.ACTION_SEEK_TO.inv()) or native.seekAction()
+        }
 
     companion object {
         const val METADATA = 1

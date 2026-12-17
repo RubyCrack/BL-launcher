@@ -10,7 +10,6 @@ internal class MusicTransportController(
     interface Backend {
         val shuffleMode: Int?
         val repeatMode: Int?
-        val supportsSeek: Boolean?
 
         fun togglePlayPause(targetPlaying: () -> Boolean): Boolean
         fun skipToNext()
@@ -57,8 +56,8 @@ internal class MusicTransportController(
         backend.setRepeatMode(next)
     }
 
-    fun prepareSeek(positionMs: Long, durationMs: Long, ignoreDuration: Boolean): (() -> Boolean)? {
-        if (backend.supportsSeek != true || durationMs <= 0L || ignoreDuration) return null
+    fun prepareSeek(positionMs: Long, durationMs: Long): (() -> Boolean)? {
+        if (durationMs <= 0L) return null
         return backend.seekCommand(positionMs.coerceIn(0L, durationMs))
     }
 

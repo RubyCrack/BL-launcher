@@ -109,7 +109,6 @@ class MusicManagerNextTrackContractTest {
         }
         every { primaryController.playbackState } returns playback
         val backend = mockk<MusicTransportController.Backend>(relaxed = true)
-        every { backend.supportsSeek } returns true
         every { backend.seekCommand(15_000L) } answers {
             check(Looper.myLooper() == Looper.getMainLooper())
             return@answers {
@@ -137,6 +136,47 @@ class MusicManagerNextTrackContractTest {
         }
         assertFalse(seek.await())
         verify(exactly = 1) { backend.seekCommand(any()) }
+
+        // Live playback without ACTION_SEEK_TO must block seek even if the cached compat action still permits it,
+        // while preserving unrelated compat actions in the snapshot.
+        val noSeekPlayback = PlaybackState.Builder()
+            .setActions(0L)
+            .setState(PlaybackState.STATE_PAUSED, 0L, 0f)
+            .build()
+        val compatActions = PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_SKIP_TO_NEXT
+        val compatSeekSnapshot = snapshot.copy(compatActions = compatActions)
+        assertEquals(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_SKIP_TO_NEXT,
+            compatSeekSnapshot.copy(playback = noSeekPlayback).actions)
+        assertEquals(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_PLAY,
+            snapshot.copy(compatActions = PlaybackState.ACTION_PLAY).actions)
+        switchController(primaryController)
+        setField(connection, "snapshot", compatSeekSnapshot)
+        publish(compatSeekSnapshot)
+        every { primaryController.metadata } returns metadata
+        every { primaryController.playbackState } returns noSeekPlayback
+        assertFalse(manager.seekTo(10_000L, manager.state.value))
+        verify(exactly = 1) { backend.seekCommand(any()) }
+
+        // Converse race: live playback with ACTION_SEEK_TO succeeds and updates connection.snapshot so a
+        // subsequent refresh does not revert soportaSeek back to false.
+        val staleNoSeekSnapshot = snapshot.copy(playback = noSeekPlayback, compatActions = 0L)
+        every { backend.seekCommand(12_000L) } answers {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            return@answers { true }
+        }
+        setField(connection, "snapshot", staleNoSeekSnapshot)
+        every { primaryController.playbackState } returns playback
+        assertTrue(manager.seekTo(12_000L, manager.state.value))
+        verify(exactly = 1) { backend.seekCommand(12_000L) }
+        publish(field(connection, "snapshot") as MusicSessionSnapshot)
+        assertTrue(manager.state.value.soportaSeek)
+
+        every { primaryController.playbackState } returnsMany listOf(playback, noSeekPlayback)
+        val rejectedSend = mockk<() -> Boolean>(relaxed = true)
+        every { backend.seekCommand(13_000L) } returns rejectedSend
+        assertFalse(manager.seekTo(13_000L, manager.state.value))
+        verify(exactly = 1) { backend.seekCommand(13_000L) }
+        verify(exactly = 0) { rejectedSend() }
     }
 
     @Test

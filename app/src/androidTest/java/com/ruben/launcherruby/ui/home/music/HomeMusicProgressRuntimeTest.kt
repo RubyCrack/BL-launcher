@@ -323,7 +323,6 @@ class HomeMusicProgressRuntimeTest {
     private class SeekRecorder : MusicTransportController.Backend {
         val positions = mutableListOf<Long>()
         var acceptSeek = true
-        override val supportsSeek = true
         override val shuffleMode: Int? = null
         override val repeatMode: Int? = null
         override fun togglePlayPause(targetPlaying: () -> Boolean) = false

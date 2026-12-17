@@ -24,6 +24,7 @@ import com.ruben.launcherruby.features.music.session.MusicAutoResumeWaitControll
 import com.ruben.launcherruby.features.music.session.MusicAutoResumeSession
 import com.ruben.launcherruby.features.music.session.MusicSessionConnectionController
 import com.ruben.launcherruby.features.music.session.MusicSessionSnapshot
+import com.ruben.launcherruby.features.music.session.seekAction
 import com.ruben.launcherruby.features.music.session.MusicNativeSourceCoordinator
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -138,7 +139,7 @@ class MusicManager(
     private fun nombreFuente(packageName: String): String = sourceProfileResolver.sourceName(
         source = fuenteNativa(packageName),
         stationName = { JancarRadioClient.snapshot.value.stationName },
-        applicationName = { obtenerNombreApp(packageName) }
+        applicationName = { packageMetadataResolver.labelFor(packageName) }
     )
 
     private fun resolveSessionPackages(ctrlPackage: String): MusicSessionPackageResolution =
@@ -285,7 +286,6 @@ class MusicManager(
     private val albumArt = AlbumArtProcessor(onReady = ::requestUpdate)
     private val sessionArtworkLoader by lazy { SessionArtworkLoader(context) }
 
-    private fun resetSessionArtwork() = albumArt.reset()
     private val oemAlbumArt = OemAlbumArtProcessor(::requestUpdate)
 
     @Volatile private var pendingProfileSelectionRefresh = false
@@ -465,7 +465,7 @@ class MusicManager(
             playbackSnapshotResolver.reset()
             optimisticPlaybackCoordinator.reset()
             metadataDiagnostics.clearLastEvent()
-            resetSessionArtwork()
+            albumArt.reset()
             oemAlbumArt.reset()
             invalidatePerfilCache()
             radioDetector.reset()
@@ -658,7 +658,7 @@ class MusicManager(
         synchronized(publicationLock) {
             playbackContextRevision++
             optimisticPlaybackCoordinator.onContextChanged()
-            resetSessionArtwork()
+            albumArt.reset()
         }
         nextTrackPublicationCache.clear()
         invalidatePerfilCache()
@@ -786,7 +786,7 @@ class MusicManager(
         val localMetadata = localOemMetadata(ctrl?.packageName)
         if (localMetadata != null) {
             playbackSnapshotResolver.reset()
-            resetSessionArtwork()
+            albumArt.reset()
             statePublisher.publish(generation,
                 OemLocalMusic.state(localMetadata, playbackContextRevision), OemLocalMusic.PACKAGE_NAME,
                 oemAlbumArt.artwork(localMetadata, scope))
@@ -800,7 +800,12 @@ class MusicManager(
 
         val meta          = session.metadata
         val playbackState = session.playback
-        val perfil        = perfilActual()
+        val perfil        = if (session === sessionConnectionController.snapshot) {
+            perfilActual()
+        } else {
+            invalidatePerfilCache()
+            perfilEfectivo(ctrl.packageName, meta, playbackState)
+        }
         val btSnapshot = JancarBluetoothClient.snapshot.value
         val snapshot = playbackSnapshotResolver.resolve(stateAssembler.sessionInput(
             metadata = meta,
@@ -808,7 +813,7 @@ class MusicManager(
             source = sourceInput(ctrl.packageName),
             bluetooth = btSnapshot,
             profile = perfil,
-            applicationName = { obtenerNombreApp(ctrl.packageName) },
+            applicationName = { packageMetadataResolver.labelFor(ctrl.packageName) },
             transportActions = session.actions ?: 0L,
             shuffleMode = session.shuffle,
             repeatMode = session.repeat,
@@ -824,7 +829,7 @@ class MusicManager(
     }
 
     private fun publicarEstadoSinControlador(generation: Long) {
-        synchronized(publicationLock) { resetSessionArtwork() }
+        synchronized(publicationLock) { albumArt.reset() }
         val active = activeSource()
         if (active.nativeRadio) {
             playbackSnapshotResolver.reset()
@@ -938,7 +943,7 @@ class MusicManager(
         optimisticPlaybackCoordinator.onContextChanged()
         stateBuilder.reset()
         invalidatePerfilCache()
-        resetSessionArtwork()
+        albumArt.reset()
         true
     }
 
@@ -953,7 +958,8 @@ class MusicManager(
         val generation: Long,
         val profile: String,
         val source: Int,
-        val sessionRevision: Long
+        @Volatile var sessionRevision: Long,
+        val callbackSequence: Long
     )
 
     internal suspend fun seekTo(positionMs: Long, expectedState: MusicState): Boolean {
@@ -966,13 +972,9 @@ class MusicManager(
             val power = JancarMcuEventMonitor.state.value
             if (!power.powerAwake) return@onMainThread null
             SeekPreflight(
-                ctrl = ctrl,
-                contextRevision = contextRevision,
-                powerRevision = power.powerRevision,
-                generation = lifecycleGeneration.get(),
-                profile = playbackProfileId,
-                source = playbackMediaSource,
-                sessionRevision = connection.seekRevision
+                ctrl = ctrl, contextRevision = contextRevision, powerRevision = power.powerRevision,
+                generation = lifecycleGeneration.get(), profile = playbackProfileId, source = playbackMediaSource,
+                sessionRevision = connection.seekRevision, callbackSequence = connection.currentCallbackSequence()
             )
         } ?: return false
         fun isCurrent(): Boolean {
@@ -990,19 +992,26 @@ class MusicManager(
         val live = connection.read { preflight.ctrl.metadata to preflight.ctrl.playbackState } ?: return false
         val command = onMainThread {
             if (!isCurrent()) return@onMainThread null
-            publicarEstado(preflight.generation, connection.snapshot.copy(metadata = live.first, playback = live.second))
-            if (!isCurrent() || expectedState.playbackIdentity() != _state.value.playbackIdentity()) {
+            val updatedRevision = connection.applyLiveSeekSnapshot(
+                preflight.ctrl, preflight.sessionRevision, preflight.callbackSequence, live.first, live.second
+            ) ?: return@onMainThread null
+            if (updatedRevision != preflight.sessionRevision) {
+                preflight.sessionRevision = updatedRevision
+                invalidatePerfilCache()
+            }
+            publicarEstado(preflight.generation)
+            val state = _state.value
+            if (!isCurrent() || !state.soportaSeek || expectedState.playbackIdentity() != state.playbackIdentity()) {
                 return@onMainThread null
             }
-            // Capture the validated session's controls in the same Main turn as the check.
-            transportController.prepareSeek(positionMs, _state.value.duracion, perfilActual()?.ignorarDuracion == true)
+            // Capture the validated session's controls in the same Main turn as state.soportaSeek check.
+            transportController.prepareSeek(positionMs, state.duracion)
         } ?: return false
-        val job = currentCoroutineContext().job
+        val job = currentCoroutineContext()[Job]
         return transportController.dispatchSeek(command) { send ->
-            connection.read { job.isActive && isCurrent() && send() } == true
+            connection.read {
+                job?.isActive != false && isCurrent() && preflight.ctrl.playbackState.seekAction() != 0L && send()
+            } == true
         }
     }
-
-    private fun obtenerNombreApp(packageName: String): String =
-        packageMetadataResolver.labelFor(packageName)
 }
