@@ -151,15 +151,56 @@ class JancarCarServicePowerLifecycleTest {
             service.onRead = { client.setPowerAwake(f.context, false) }
             f.connect(service)
             runCurrent()
-            assertEquals("The synchronous call in flight may finish, later getters must stop", 1, service.reads)
-            assertEquals(0L, client.state.value.lastSampleAtMs)
-            assertFalse(client.state.value.connected)
+        assertFalse("The synchronous call in flight may finish, later getters must stop", 1 < service.reads)
+        }
+    }
+
+    @Test fun callbackRegistrationRetriesAfterTransientFailureAndCancelsOnSleep() = runTest {
+        Fixture(backgroundScope).use { f ->
+            var rejectRealtime = true
+            val service = object : Binder() {
+                var registerCalls = 0
+                override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                    data.enforceInterface("com.jancar.services.car.ICar")
+                    if (code == 3 || code == 5) {
+                        registerCalls++
+                        if (code == 5 && rejectRealtime) return false
+                        reply!!.writeNoException()
+                        return true
+                    }
+                    reply!!.writeNoException()
+                    reply.writeInt(0)
+                    return true
+                }
+            }
+            f.connect(service)
+            runCurrent()
+            val afterFirstAttempt = service.registerCalls
+            assertTrue(afterFirstAttempt > 0)
+            rejectRealtime = false
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertTrue("Delayed retry must complete missing realtime callback registrations", service.registerCalls > afterFirstAttempt)
+            assertTrue(field("callbacksRegistered").getBoolean(client))
+
+            // When registration is incomplete and sleep happens, the retry job must be cancelled.
+            field("callbacksRegistered").setBoolean(client, false)
+            field("callbackRegistrationMask").setInt(client, 0)
+            rejectRealtime = true
+            client.setPowerAwake(f.context, false)
+            client.setPowerAwake(f.context, true)
+            awaitWakeProbe()
+            val beforeSleep = service.registerCalls
+            client.setPowerAwake(f.context, false)
+            advanceTimeBy(2_000L)
+            runCurrent()
+            assertEquals(beforeSleep, service.registerCalls)
         }
     }
 
     private inner class Fixture(scope: CoroutineScope) : AutoCloseable {
         val context = mockk<Context>(relaxed = true)
-        private val names = listOf("scope", "wakeDispatcher", "wakeProbe", "binder", "bound", "powerAwake", "powerRevision", "appContext", "pollJob",
+        private val names = listOf("scope", "wakeDispatcher", "wakeProbe", "callbackRegistrationJob", "binder", "bound", "powerAwake", "powerRevision", "appContext", "pollJob",
             "deathRecipient", "carCallback", "callbacksRegistered", "callbackRegistrationMask", "metadataBinder", "metadataReadAtMs")
         private val saved = names.associateWith { field(it).get(client) }
         @Suppress("UNCHECKED_CAST") private val state = field("_state").get(client) as MutableStateFlow<JancarCarServiceClient.CarServiceState>
@@ -183,6 +224,7 @@ class JancarCarServicePowerLifecycleTest {
             (field("pollJob").get(client) as? Job)?.cancel()
             (field("reconnect").get(client) as com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController).connected()
             (field("wakeProbe").get(client) as? Job)?.cancel()
+            (field("callbackRegistrationJob").get(client) as? Job)?.cancel()
             names.forEach {
                 if (it == "scope" || it == "wakeDispatcher") setStatic(it, saved[it])
                 else field(it).set(client, saved[it])

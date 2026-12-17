@@ -114,6 +114,66 @@ class JancarCarServiceLifecycleTest {
         }
     }
 
+    @Test fun snapshotStopsAfterPowerSessionChangesDuringGetter() {
+        val saved = listOf("binder", "powerAwake", "powerRevision", "carCallback", "metadataBinder", "metadataReadAtMs")
+            .associateWith { field(client, it).get(client) }
+        @Suppress("UNCHECKED_CAST")
+        val pushedSignals = field(client, "pushedSignals").get(client) as MutableSet<Any>
+        val savedPushed = pushedSignals.toSet()
+        val stateFlow = state()
+        val originalState = stateFlow.value
+        val calls = AtomicInteger()
+        val service = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                calls.incrementAndGet()
+                field(client, "powerRevision").setLong(client, (saved["powerRevision"] as Long) + 2)
+                reply!!.writeNoException()
+                reply.writeFloat(12f)
+                return true
+            }
+        }
+        try {
+            field(client, "powerAwake").setBoolean(client, true)
+            field(client, "binder").set(client, service)
+            field(client, "metadataBinder").set(client, null)
+            val staleState = CarServiceState(lastEvent = "pre_snapshot")
+            stateFlow.value = staleState
+            client.javaClass.getDeclaredMethod("readSnapshot").apply { isAccessible = true }.invoke(client)
+            assertEquals(1, calls.get())
+            assertEquals(staleState, stateFlow.value)
+            assertNull(field(client, "metadataBinder").get(client))
+
+            // Also verify publishSnapshot rejects a SnapshotSession whose powerRevision, carCallback, or powerAwake changed.
+            val sessionClass = Class.forName("com.ruben.launcherruby.hardware.canbus.client.JancarCarServiceClient\$SnapshotSession")
+            val sessionCtor = sessionClass.getDeclaredConstructor(IBinder::class.java, Long::class.javaPrimitiveType, IBinder::class.java)
+                .apply { isAccessible = true }
+            val publishMethod = client.javaClass.getDeclaredMethod(
+                "publishSnapshot",
+                CarServiceState::class.java,
+                sessionClass,
+                Boolean::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType
+            ).apply { isAccessible = true }
+            val staleSession = sessionCtor.newInstance(service, saved["powerRevision"] as Long, null)
+            assertNull(publishMethod.invoke(client, CarServiceState(connected = true, speed = 42), staleSession, true, 1234L))
+
+            val currentRev = field(client, "powerRevision").getLong(client)
+            val wrongCallback = sessionCtor.newInstance(service, currentRev, Binder())
+            assertNull(publishMethod.invoke(client, CarServiceState(connected = true, speed = 42), wrongCallback, true, 1234L))
+
+            field(client, "powerAwake").setBoolean(client, false)
+            val sleepingSession = sessionCtor.newInstance(service, currentRev, field(client, "carCallback").get(client) as IBinder?)
+            assertNull(publishMethod.invoke(client, CarServiceState(connected = true, speed = 42), sleepingSession, true, 1234L))
+            assertEquals(staleState, stateFlow.value)
+            assertNull(field(client, "metadataBinder").get(client))
+        } finally {
+            pushedSignals.clear()
+            pushedSignals.addAll(savedPushed)
+            saved.forEach { (name, value) -> field(client, name).set(client, value) }
+            stateFlow.value = originalState
+        }
+    }
+
     private fun stopRecording() {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val finished = CountDownLatch(1)

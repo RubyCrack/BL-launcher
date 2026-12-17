@@ -163,6 +163,7 @@ object JancarCanBusClient {
     private var appContext: Context? = null
     private var listenerGeneration = Long.MIN_VALUE
     private var canListener: IBinder? = null
+    private val callbackSequences = java.util.concurrent.ConcurrentHashMap<Int, Long>(6)
 
     private fun createListener(generation: Long) = object : Binder() {
         init {
@@ -190,11 +191,11 @@ object JancarCanBusClient {
                         data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
                         when (code) {
                             CALLBACK_HVAC -> logParcelable("HVAC", data, ::readHvac)
-                            CALLBACK_CABIN -> logParcelable("CABIN", data, ::readCabin)
-                            CALLBACK_RADAR -> logParcelable("RADAR", data, ::readRadar)
-                            CALLBACK_STEER -> logParcelable("STEER", data, ::readSteer)
-                            CALLBACK_LIGHT -> logParcelable("LIGHT", data, ::readLight)
-                            CALLBACK_DASHBOARD -> logParcelable("DASHBOARD", data) {
+                            CALLBACK_CABIN -> recordCallback("CABIN", code, data, ::readCabin)
+                            CALLBACK_RADAR -> recordCallback("RADAR", code, data, ::readRadar)
+                            CALLBACK_STEER -> recordCallback("STEER", code, data, ::readSteer)
+                            CALLBACK_LIGHT -> recordCallback("LIGHT", code, data, ::readLight)
+                            CALLBACK_DASHBOARD -> recordCallback("DASHBOARD", code, data) {
                                 readDashboard(it, isCallback = true)
                             }
                             CALLBACK_TPMS -> logUnsupportedCallback("TPMS", data)
@@ -350,12 +351,34 @@ object JancarCanBusClient {
         generation: Long,
         powerRevision: Long = connectionController.powerRevision
     ) {
-        if (!readGetter(binder, generation, powerRevision, "CABIN", TRANSACTION_GET_CABIN, ::readCabin)) return
-        if (!readGetter(binder, generation, powerRevision, "RADAR", TRANSACTION_GET_RADAR, ::readRadar)) return
-        if (!readGetter(binder, generation, powerRevision, "STEER", TRANSACTION_GET_STEER, ::readSteer)) return
-        if (!readGetter(binder, generation, powerRevision, "LIGHT", TRANSACTION_GET_LIGHT, ::readLight)) return
-        readGetter(binder, generation, powerRevision, "DASHBOARD", TRANSACTION_GET_DASHBOARD) {
+        if (!readGuardedGetter(binder, generation, powerRevision, "CABIN", TRANSACTION_GET_CABIN, CALLBACK_CABIN, ::readCabin)) return
+        if (!readGuardedGetter(binder, generation, powerRevision, "RADAR", TRANSACTION_GET_RADAR, CALLBACK_RADAR, ::readRadar)) return
+        if (!readGuardedGetter(binder, generation, powerRevision, "STEER", TRANSACTION_GET_STEER, CALLBACK_STEER, ::readSteer)) return
+        if (!readGuardedGetter(binder, generation, powerRevision, "LIGHT", TRANSACTION_GET_LIGHT, CALLBACK_LIGHT, ::readLight)) return
+        readGuardedGetter(binder, generation, powerRevision, "DASHBOARD", TRANSACTION_GET_DASHBOARD, CALLBACK_DASHBOARD) {
             readDashboard(it, isCallback = false)
+        }
+    }
+
+    private fun recordCallback(name: String, code: Int, data: Parcel, reader: (Parcel) -> Unit) =
+        logParcelable(name, data) { parcel ->
+            reader(parcel)
+            callbackSequences.compute(code) { _, current -> (current ?: 0L) + 1L }
+        }
+
+    private fun readGuardedGetter(
+        binder: IBinder,
+        generation: Long,
+        powerRevision: Long,
+        name: String,
+        code: Int,
+        callbackCode: Int,
+        reader: (Parcel) -> Unit
+    ): Boolean {
+        var sequence = 0L
+        if (!connectionController.runIfCurrent(generation) { sequence = callbackSequences[callbackCode] ?: 0L }) return false
+        return readGetter(binder, generation, powerRevision, name, code) { parcel ->
+            if ((callbackSequences[callbackCode] ?: 0L) == sequence) reader(parcel)
         }
     }
 

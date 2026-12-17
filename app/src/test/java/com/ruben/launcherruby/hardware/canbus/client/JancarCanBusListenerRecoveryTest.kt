@@ -37,6 +37,9 @@ class JancarCanBusListenerRecoveryTest {
         val originalListener = field("canListener").get(client)
         val originalGeneration = field("listenerGeneration").getLong(client)
         @Suppress("UNCHECKED_CAST")
+        val callbackSequences = field("callbackSequences").get(client) as MutableMap<Int, Long>
+        val originalSequences = callbackSequences.toMap()
+        @Suppress("UNCHECKED_CAST")
         val state = field("_state").get(client) as MutableStateFlow<JancarCanBusClient.NativeCanState>
         val originalState = state.value
         val register = client.javaClass.getDeclaredMethod("registerListener", IBinder::class.java, Long::class.javaPrimitiveType)
@@ -59,8 +62,12 @@ class JancarCanBusListenerRecoveryTest {
             connection.onServiceConnected(component, service)
             runCurrent()
             val first = service.listeners.single()
+            service.onCabinRead = { pushCabin(first, frontLeftDoor = 1) }
+            service.onLightRead = { pushLight(first, 1) }
             repeat(2) { client.requestPassiveRecovery("regression", it + 1) }
             runCurrent()
+            assertEquals("The cabin callback must win over the older pending cabin getter reply", 1, state.value.cabin.frontLeftDoor)
+            assertEquals("The callback must win over the older pending getter reply", 1, state.value.leftTurn)
             assertEquals(3, service.listeners.size)
             service.listeners.forEach { assertSame("Recovery must reuse its listener Binder", first, it) }
             connection.onServiceDisconnected(component)
@@ -83,18 +90,41 @@ class JancarCanBusListenerRecoveryTest {
             replaceFinal(controllerField, originalController)
             field("canListener").set(client, originalListener)
             field("listenerGeneration").setLong(client, originalGeneration)
+            callbackSequences.clear()
+            callbackSequences.putAll(originalSequences)
             state.value = originalState
         }
     }
 
     private class CanBinder : Binder() {
         val listeners = mutableListOf<IBinder>()
+        var onCabinRead: (() -> Unit)? = null
+        var onLightRead: (() -> Unit)? = null
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             data.enforceInterface("com.autoai.canbus.ICanBus")
             reply!!.writeNoException()
-            if (code == 1) listeners += data.readStrongBinder()!! else reply.writeInt(0)
+            when (code) {
+                1 -> listeners += data.readStrongBinder()!!
+                14 -> {
+                    onCabinRead?.invoke()
+                    reply.writeInt(1)
+                    repeat(22) { reply.writeInt(0) }
+                }
+                17 -> {
+                    onLightRead?.invoke()
+                    reply.writeInt(1)
+                    repeat(3) { reply.writeInt(0) }
+                }
+                else -> reply.writeInt(0)
+            }
             return true
         }
+    }
+
+    private fun pushCabin(callback: IBinder, frontLeftDoor: Int) = push(callback, 2) { data ->
+        data.writeInt(0) // bonnet
+        data.writeInt(frontLeftDoor)
+        repeat(20) { data.writeInt(0) }
     }
 
     private fun pushLight(callback: IBinder, left: Int) = push(callback, 5) { data ->
