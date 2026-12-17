@@ -174,8 +174,8 @@ class SettingsGeneralController(
 
     private fun showLegalDocuments() {
         val urls = arrayOf(
-            "https://github.com/RubyCrack/BL-launcher-releases/blob/HEAD/PRIVACY.md",
-            "https://github.com/RubyCrack/BL-launcher-releases/blob/HEAD/TERMS.md",
+            "https://github.com/RubyCrack/BL-launcher/blob/HEAD/docs/PRIVACY.md",
+            "https://github.com/RubyCrack/BL-launcher/blob/HEAD/docs/TERMS.md",
             "https://open-meteo.com/en/licence",
             "https://www.openstreetmap.org/copyright"
         )

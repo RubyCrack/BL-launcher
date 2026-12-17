@@ -244,7 +244,8 @@ class SettingsActivity : AppCompatActivity() {
             profilePrefs,
             settingsUiStyler,
             binding.animatedBackground,
-            ::applySettingsVisualTheme
+            ::applySettingsVisualTheme,
+            ::aplicarModoMovimientoSettings
         )
     }
     private val settingsGeneralControllerDelegate = lazy {

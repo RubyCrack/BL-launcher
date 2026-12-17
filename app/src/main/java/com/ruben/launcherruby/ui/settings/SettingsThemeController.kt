@@ -32,7 +32,8 @@ class SettingsThemeController(
     private val profilePrefs: ProfilePrefsManager,
     private val settingsUiStyler: SettingsUiStyler,
     private val animatedBackgroundView: AnimatedGradientView?,
-    private val onThemeApplied: () -> Unit
+    private val onThemeApplied: () -> Unit,
+    private val onDashboardAppearanceChanged: () -> Unit = {}
 ) : DefaultLifecycleObserver {
     private val previews = SettingsDashboardPreviews(activity, profilePrefs)
     private var themeFade: ValueAnimator? = null
@@ -137,6 +138,7 @@ class SettingsThemeController(
                 "performance" -> profilePrefs.putBoolean(Prefs.Key.PERFORMANCE_MINIMAL, value == "minimal")
             }
             refreshDashboardEffectsVisibility(binding)
+            onDashboardAppearanceChanged()
             previews.refresh()
         }
         binding.btnGraphicsQualityStandard.setOnClickListener { choose(GRAPHICS_STANDARD) }
@@ -308,6 +310,7 @@ class SettingsThemeController(
             card.setOnClickListener {
                 profilePrefs.putString(Prefs.Key.DASHBOARD_TIPO, dashboard)
                 actualizarSeleccion(dashboard)
+                onDashboardAppearanceChanged()
                 previews.refresh()
             }
         }
