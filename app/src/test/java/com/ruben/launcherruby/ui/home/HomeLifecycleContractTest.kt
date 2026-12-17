@@ -51,7 +51,7 @@ class HomeLifecycleContractTest {
             JavapBytecode.invocation("pauseSensors:")
         )
         JavapBytecode.assertInOrder(
-            JavapBytecode.cleanupMethod(TELEMETRY, "private final void pauseSensors();"),
+            JavapBytecode.cleanupMethod(TELEMETRY, "private final void pauseSensors(boolean);"),
             JavapBytecode.invocation("HomeMapFusionController.stop:"),
             JavapBytecode.invocation("HomeLocationStatusController.stopGpsForScreenStop:")
         )

@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.dashboard
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.location.Location
 import android.app.Activity
 import android.os.Bundle
 import android.os.SystemClock
@@ -62,6 +63,9 @@ class HomeActivityLifecycleRuntimeTest {
     @Test fun cardDoesNotReceiveClassicState() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, true)
 
     @Test fun homeReusesCompatibleMapsAcrossProfileAndDashboardChanges() {
+        instrumentation.uiAutomation.grantRuntimePermission(
+            context.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION
+        )
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val papa = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
         val ruben = context.getSharedPreferences("${Prefs.FILE}_profile_ruben", Context.MODE_PRIVATE)
@@ -70,6 +74,7 @@ class HomeActivityLifecycleRuntimeTest {
             assertTrue(global.edit().putString(Prefs.Key.PERFIL_ACTIVO, "PAPA")
                 .putBoolean(Prefs.Key.LEGAL_NOTICE_ACKNOWLEDGED_V1, true)
                 .putBoolean(Prefs.Key.NOTIF_LISTENER_PROMPTED, true)
+                .putBoolean(Prefs.Key.GPS_ACTIVADO, true)
                 .putBoolean("startup_permissions_prompted_v1", true)
                 .putBoolean("startup_follow_up_allowed_v1", false).commit())
             for (profile in listOf(papa, ruben)) {
@@ -136,6 +141,19 @@ class HomeActivityLifecycleRuntimeTest {
                     awaitDashboard(scenario, expectedView)
                     scenario.onActivity { assertSame(original, it) }
                 }
+                val camera = requireNotNull(field(cardManager, "cameraController"))
+                val markerMotion = requireNotNull(field(camera, "markerMotionController"))
+                scenario.onActivity {
+                    it.mapPresentationController.updateRealPosition(Location("gps").apply {
+                        latitude = 40.4168
+                        longitude = -3.7038
+                        accuracy = 8f
+                        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                    })
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { assertNotNull("The fresh fix must produce a car marker", field(markerMotion, "marker")) }
+
                 switchDashboard("classic", R.id.classicMainSurface)
                 scenario.onActivity {
                     assertNull(cardMap.parent)
@@ -158,6 +176,11 @@ class HomeActivityLifecycleRuntimeTest {
                     }
                 }
                 assertTrue("The retained map must render after reattachment", rendered.await(5, TimeUnit.SECONDS))
+                scenario.onActivity {
+                    assertNotNull("Returning before expiry must retain the car marker", field(markerMotion, "marker"))
+                    it.mapPresentationController.expirePosition()
+                    assertNull("An expired fix must remove the car marker", field(markerMotion, "marker"))
+                }
 
                 switchDashboard("classic", R.id.classicMainSurface)
                 scenario.onActivity { it.onLowMemory() }
@@ -380,9 +403,9 @@ class HomeActivityLifecycleRuntimeTest {
         assertNull(field(home.mediaCoordinator, "viewRefs"))
         val map = home.mapPresentationController
         listOf("root", "manager", "parkedMap", "mapPreDraw", "backgroundPreDraw", "pendingSavedState",
-            "pendingPosition", "mapStartupJob", "sdkPreparation",
+            "lastRealPosition", "mapStartupJob", "sdkPreparation",
             "inflateCardMap", "onPanelBound", "onMapSubmitted", "onPhase", "onInitialized",
-            "motionAllowed", "thermalLevel", "radarRecords", "applyMotion").forEach {
+            "motionAllowed", "thermalLevel", "radarRecords", "applyMotion", "isRealPositionFresh").forEach {
             assertNull("Map kept $it", field(map, it))
         }
         assertFalse(field(map, "initializationPending") as Boolean)

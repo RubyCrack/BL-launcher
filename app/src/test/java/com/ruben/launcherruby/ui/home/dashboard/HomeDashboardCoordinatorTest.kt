@@ -205,8 +205,8 @@ class HomeDashboardCoordinatorTest {
         val previous = power.value
         try {
             val home = home()
-            val manager = mockk<com.ruben.launcherruby.features.maps.MapManager>(relaxed = true)
-            every { home.mapManager } returns manager
+            val map = mockk<com.ruben.launcherruby.ui.home.map.HomeMapPresentationController>(relaxed = true)
+            every { home.mapPresentationController } returns map
             var currentLifecycle = androidx.lifecycle.Lifecycle.State.STARTED
             val lifecycle = mockk<androidx.lifecycle.Lifecycle>(relaxed = true) {
                 every { currentState } answers { currentLifecycle }
@@ -220,21 +220,21 @@ class HomeDashboardCoordinatorTest {
             currentLifecycle = androidx.lifecycle.Lifecycle.State.RESUMED
             hostResumed = true
             coordinator.aplicarEstadoMarchaAtras(false)
-            verify(exactly = 0) { manager.reanudar() }
+            verify(exactly = 0) { map.resumePresentation() }
 
             power.value = previous.copy(powerAwake = true, accActive = true)
             hostResumed = false
             coordinator.aplicarEstadoMarchaAtras(false)
-            verify(exactly = 0) { manager.reanudar() }
+            verify(exactly = 0) { map.resumePresentation() }
 
             hostResumed = true
             currentLifecycle = androidx.lifecycle.Lifecycle.State.STARTED
             coordinator.aplicarEstadoMarchaAtras(false)
-            verify(exactly = 0) { manager.reanudar() }
+            verify(exactly = 0) { map.resumePresentation() }
 
             currentLifecycle = androidx.lifecycle.Lifecycle.State.RESUMED
             coordinator.aplicarEstadoMarchaAtras(false)
-            verify(exactly = 1) { manager.reanudar() }
+            verify(exactly = 1) { map.resumePresentation() }
         } finally {
             power.value = previous
         }

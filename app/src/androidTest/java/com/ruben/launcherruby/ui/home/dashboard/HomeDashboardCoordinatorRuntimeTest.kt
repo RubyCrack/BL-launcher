@@ -149,9 +149,9 @@ class HomeDashboardCoordinatorRuntimeTest {
                 map.run()
                 post.run()
                 listOf("mapPreDraw", "backgroundPreDraw", "pendingSavedState", "manager", "root", "activity",
-                    "pendingPosition", "mapStartupJob", "sdkPreparation",
+                    "lastRealPosition", "mapStartupJob", "sdkPreparation",
                     "inflateCardMap", "onPanelBound", "onMapSubmitted", "onPhase", "onInitialized",
-                    "motionAllowed", "thermalLevel", "radarRecords", "applyMotion").forEach {
+                    "motionAllowed", "thermalLevel", "radarRecords", "applyMotion", "isRealPositionFresh").forEach {
                     assertNull(it, field(mapOwner, it))
                 }
                 assertFalse(field(mapOwner, "initializationPending") as Boolean)

@@ -342,7 +342,8 @@ class HomeActivity : AppCompatActivity() {
             motionAllowed = { dashboardCoordinator.isStartupMotionAllowed() && prefsCache.motion.transitions },
             thermalLevel = { telemetryCoordinator.thermalBudget.level },
             radarRecords = telemetryCoordinator::onMapAttached,
-            applyMotion = { dashboardCoordinator.themeMotionController.applyMapMotionPreference() })
+            applyMotion = { dashboardCoordinator.themeMotionController.applyMapMotionPreference() },
+            isRealPositionFresh = telemetryCoordinator::isGpsFixFresh)
         mapPresentationController.scheduleAfterFirstFrame(savedInstanceState?.takeIf {
             canRestoreDashboardState(it) && mapPresentationController.requiresMap
         })
