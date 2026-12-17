@@ -16,6 +16,14 @@ internal sealed interface C4FapResult {
     data object Unvalidated : C4FapResult
     data object Unavailable : C4FapResult
     data object TimedOut : C4FapResult
+
+    val diagnosticLabel: String
+        get() = when (this) {
+            is Success -> "Success"
+            Unvalidated -> "Unvalidated"
+            Unavailable -> "Unavailable"
+            TimedOut -> "TimedOut"
+        }
 }
 
 internal object C4FapProbe {

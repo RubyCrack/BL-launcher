@@ -135,7 +135,7 @@ internal object ObdDiagnosticRecording {
     private var onFailure: (() -> Unit)? = null
 
     internal fun fapSnapshotLine(snapshot: C4FapSnapshot): String = buildString {
-        append("OBD_FAP_SNAPSHOT result=${snapshot.result.javaClass.simpleName} attemptUtc=${Instant.ofEpochMilli(snapshot.atMillis)}")
+        append("OBD_FAP_SNAPSHOT result=${snapshot.result.diagnosticLabel} attemptUtc=${Instant.ofEpochMilli(snapshot.atMillis)}")
         snapshot.lastReading?.let { reading ->
             append(" readingUtc=${Instant.ofEpochMilli(reading.readAtMillis)}")
             append(" regenerationActive=${reading.regenerationActive} distanceSinceRegenerationKm=${reading.distanceSinceRegenerationKm}")

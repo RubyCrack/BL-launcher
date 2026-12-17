@@ -281,6 +281,51 @@ class ObdProbeTest {
         assertTrue(fap.canReadAutomatically("ELM", 1))
     }
 
+    @Test fun readAutomaticFapPublishesUnavailableOnIoFailureWithoutBlockingSameCycle() = runTest {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
+        val fap = C4FapState(adapter, power) { adapter.value }
+        val failingPort = object : ObdTransport {
+            override suspend fun connect() = Unit
+            override suspend fun write(bytes: ByteArray) { throw IOException("bus dropped") }
+            override suspend fun read(): ByteArray = awaitCancellation()
+            override fun close() = Unit
+        }
+        val failed = runCatching {
+            ObdDashboardTelemetry.readAutomaticFap(
+                failingPort, "ELM", fap, power,
+                publishContext = kotlin.coroutines.EmptyCoroutineContext
+            ) {}
+        }
+        assertTrue(failed.isFailure)
+        assertTrue(failed.exceptionOrNull() is IOException)
+        assertEquals(C4FapResult.Unavailable, fap.current()?.result)
+        assertFalse(fap.canReadAutomatically("ELM", 1))
+
+        val timeoutFap = C4FapState(adapter, power, elapsedMs = { testScheduler.currentTime }) { adapter.value }
+        val writeTimedOut = runCatching {
+            ObdDashboardTelemetry.readAutomaticFap(
+                object : ObdTransport {
+                    override suspend fun connect() = Unit
+                    override suspend fun write(bytes: ByteArray) = awaitCancellation()
+                    override suspend fun read(): ByteArray = awaitCancellation()
+                    override fun close() = Unit
+                },
+                "ELM", timeoutFap, power,
+                publishContext = kotlin.coroutines.EmptyCoroutineContext
+            ) {}
+        }
+        assertTrue(writeTimedOut.exceptionOrNull() is ObdWriteTimeoutException)
+        assertEquals(C4FapResult.TimedOut, timeoutFap.current()?.result)
+        assertFalse(timeoutFap.canReadAutomatically("ELM", 1))
+        advanceTimeBy(30_000)
+        assertTrue(timeoutFap.canReadAutomatically("ELM", 1))
+
+        assertEquals("ObdWriteTimeoutException", ObdWriteTimeoutException("AT", RuntimeException()).diagnosticObdType())
+        assertEquals("ObdIdentityException", ObdIdentityException().diagnosticObdType())
+        assertEquals("ObdUnsupportedGattException", ObdUnsupportedGattException().diagnosticObdType())
+    }
+
     @Test fun accSleepClosesPendingBluetoothReadAndWakeOpensAFreshSession() = runTest {
         val power = MutableStateFlow(McuState(powerRevision = 1))
         val first = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
@@ -337,6 +382,27 @@ class ObdProbeTest {
         assertTrue(result.exceptionOrNull() is TimeoutCancellationException)
         assertTrue(delegate.closed)
         assertFalse(delegate.sent.contains("010C\r"))
+    }
+
+    @Test fun cachedSlowPidDoesNotTriggerFapWithoutFreshEcuData() = runTest {
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 08 02 00 00>", "41 05 78>", "NO DATA>")
+        val readings = mutableListOf<ObdDashboardReading?>()
+        var ecuResponses = 0
+        val job = launch {
+            ObdDashboardTelemetry.poll(port, adapterVoltageEnabled = { false }, onEcuLive = {
+                ecuResponses++
+                false
+            }) { readings += it }
+        }
+        try {
+            advanceTimeBy(251)
+            assertEquals(80, readings.last()?.coolantC)
+            assertTrue(port.sent.contains("010F\r"))
+            assertEquals(1, ecuResponses)
+        } finally {
+            job.cancelAndJoin()
+        }
     }
 
     @Test fun advertisedVoltageWithRepeatedInvalidRepliesUsesAdapterUntilEcuRecovers() = runTest {
@@ -522,12 +588,12 @@ class ObdProbeTest {
         val port = Port(
             "ATZ\rELM327 v1.5\r>",
             "OK>", "OK>", "OK>", "OK>",
-            "12.5V>",
             "SEARCHING...\r7F 01 78\r41 00 BE 3E B8 11>",
             "41 0C 0F A0>",
             "41 05 78>",
             "41 0D 00>",
-            "41 04 80>"
+            "41 04 80>",
+            "12.5V>"
         )
         val trace = ObdTrace()
         var result: ObdProbeResult? = null
@@ -549,8 +615,8 @@ class ObdProbeTest {
         val port = Port(
             "ATZ\rELM327 v2.1\r>",
             "OK>", "OK>", "OK>", "OK>",
-            "12.1V>",
-            "SEARCHING...\rNO DATA>"
+            "SEARCHING...\rNO DATA>",
+            "12.1V>"
         )
         val trace = ObdTrace()
         var result: ObdProbeResult? = null
@@ -565,13 +631,13 @@ class ObdProbeTest {
     }
 
     @Test fun interruptedCapabilityFrameCannotMarkEcuOnlineOrTriggerPidReads() = runTest {
-        val port = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>", "12.1V>",
-            "0: 41 00 BE 3E\rNO DATA\r1: B8 11>")
+        val port = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>",
+            "0: 41 00 BE 3E\rNO DATA\r1: B8 11>", "12.1V>")
         lateinit var result: ObdProbeResult
         ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
         assertFalse(result.ecuConnected)
         assertEquals(EcuFailureReason.NO_DATA, result.failureReason)
-        assertEquals("0100\r", port.sent.last())
+        assertEquals(listOf("0100\r", "ATRV\r"), port.sent.drop(5))
         assertTrue(port.closed)
     }
 
@@ -579,8 +645,8 @@ class ObdProbeTest {
         val port = Port(
             "ATZ\rVGATE v1.5\r>",
             "OK>", "OK>", "OK>", "OK>",
-            "11.8V>",
-            "UNABLE TO CONNECT>"
+            "UNABLE TO CONNECT>",
+            "11.8V>"
         )
         var result: ObdProbeResult? = null
         ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
@@ -596,7 +662,6 @@ class ObdProbeTest {
             private val replies = ArrayDeque(listOf(
                 "ATZ\rELM327 v1.5\r>",
                 "OK>", "OK>", "OK>", "OK>",
-                "12.5V>",
                 "41 00 BE 3E B8 11>"
             ))
             var closed = false
@@ -620,7 +685,7 @@ class ObdProbeTest {
 
     @Test fun capabilityWriteTimeoutIsNotAnEcuResponseTimeout() = runTest {
         for (blockWrite in listOf(true, false)) {
-            val replies = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>", "12.5V>")
+            val replies = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>")
             val port = object : ObdTransport by replies {
                 override suspend fun write(bytes: ByteArray) {
                     if (blockWrite && bytes.toString(Charsets.US_ASCII) == "0100\r") awaitCancellation()
@@ -636,31 +701,69 @@ class ObdProbeTest {
         }
     }
 
-    @Test fun voltageTimeoutAbortsSessionImmediatelyWithoutQuerying0100() = runTest {
+    @Test fun voltageTimeoutKeepsAllEcuMetricsAndClosesUnsynchronizedSession() = runTest {
         // 5 setup replies: ATZ, ATE0, ATL0, ATH0, ATSP0. No reply for ATRV.
         val port = Port(
             "ATZ\rELM327 v1.5\r>",
-            "OK>", "OK>", "OK>", "OK>"
+            "OK>", "OK>", "OK>", "OK>", "41 00 BE 3E B8 11>",
+            "41 0C 0F A0>", "41 05 78>", "41 0D 00>", "41 04 80>"
         )
         val trace = ObdTrace()
         var result: ObdProbeResult? = null
         ObdProbe.run(port, trace, queryEcu = true, onResult = { result = it })
         assertNotNull(result)
-        assertFalse(result!!.ecuConnected)
-        assertEquals(EcuFailureReason.ADAPTER_TIMEOUT, result!!.failureReason)
-        assertEquals(listOf("ATZ\r", "ATE0\r", "ATL0\r", "ATH0\r", "ATSP0\r", "ATRV\r"), port.sent)
-        assertFalse("Session must not continue to 0100 after ATRV timeout", port.sent.contains("0100\r"))
-        assertTrue(trace.snapshot().contains("reason=adapter_timeout"))
+        assertTrue(result!!.ecuConnected)
+        assertEquals(EcuFailureReason.TIMEOUT, result!!.failureReason)
+        assertEquals(1000, result!!.metrics.rpm)
+        assertEquals(80, result!!.metrics.coolantTempC)
+        assertEquals(0, result!!.metrics.speedKmh)
+        assertEquals(50.2f, result!!.metrics.engineLoadPercent!!, 0.1f)
+        assertNull(result!!.metrics.voltage)
+        assertEquals(listOf("0100\r", "010C\r", "0105\r", "010D\r", "0104\r", "ATRV\r"), port.sent.drop(5))
+        assertTrue(trace.snapshot().contains("TELEMETRY_TIMEOUT"))
         assertTrue(port.closed)
     }
 
+    @Test fun capabilityFailureIsPreservedWhenVoltageReadSubsequentlyTimesOut() = runTest {
+        val port = Port(
+            "ATZ\rELM327 v1.5\r>",
+            "OK>", "OK>", "OK>", "OK>",
+            "NO DATA>"
+        )
+        var result: ObdProbeResult? = null
+        ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
+        assertNotNull(result)
+        assertFalse(result!!.ecuConnected)
+        assertEquals(EcuFailureReason.NO_DATA, result!!.failureReason)
+        assertNull(result!!.metrics.voltage)
+        assertTrue(port.closed)
+    }
+
+    @Test fun voltageTimeoutTakesPriorityOverEarlierPidFailure() = runTest {
+        for (blockWrite in listOf(false, true)) {
+            val replies = Port("ELM327 v1.5>", "OK>", "OK>", "OK>", "OK>",
+                "41 00 08 10 00 00>", "41 0C 0F A0>", "NO DATA>")
+            val port = object : ObdTransport by replies {
+                override suspend fun write(bytes: ByteArray) {
+                    if (blockWrite && bytes.toString(Charsets.US_ASCII) == "ATRV\r") awaitCancellation()
+                    replies.write(bytes)
+                }
+            }
+            lateinit var result: ObdProbeResult
+            ObdProbe.run(port, ObdTrace(), queryEcu = true, onResult = { result = it })
+            assertTrue(result.ecuConnected)
+            assertEquals(if (blockWrite) EcuFailureReason.SEND_TIMEOUT else EcuFailureReason.TIMEOUT, result.failureReason)
+            assertEquals(1000, result.metrics.rpm)
+            assertNull(result.metrics.coolantTempC)
+            assertTrue(replies.closed)
+        }
+    }
+
     @Test fun telemetryPidTimeoutTerminatesSessionWithoutQueryingRemainingPids() = runTest {
-        // Replies for setup, ATRV, 0100 (supports 0C, 05, 0D, 04).
         // 010C times out (no reply provided for 010C).
         val port = Port(
             "ATZ\rELM327 v1.5\r>",
             "OK>", "OK>", "OK>", "OK>",
-            "12.5V>",
             "41 00 BE 3E B8 11>" // Supports 0C, 05, 0D, 04
         )
         val trace = ObdTrace()
@@ -669,13 +772,9 @@ class ObdProbeTest {
         assertNotNull(result)
         assertTrue(result!!.ecuConnected)
         assertEquals(EcuFailureReason.TIMEOUT, result!!.failureReason)
-        assertEquals(12.5f, result!!.metrics.voltage!!, 0.01f)
+        assertNull(result!!.metrics.voltage)
         assertNull(result!!.metrics.rpm)
-        // Sent commands must contain 010C, but MUST NOT contain 0105, 010D, 0104
-        assertTrue(port.sent.contains("010C\r"))
-        assertFalse("Must not query 0105 after 010C timeout", port.sent.contains("0105\r"))
-        assertFalse("Must not query 010D after 010C timeout", port.sent.contains("010D\r"))
-        assertFalse("Must not query 0104 after 010C timeout", port.sent.contains("0104\r"))
+        assertEquals(listOf("0100\r", "010C\r"), port.sent.drop(5))
         assertTrue(port.closed)
     }
 
@@ -683,12 +782,12 @@ class ObdProbeTest {
         val port = Port(
             "ATZ\rELM327 v1.5\r>",
             "OK>", "OK>", "OK>", "OK>",
-            "12.5V>",
             "41 00 BE 3E B8 11>", // Supports 0C, 05, 0D, 04
             "CAN ERROR\r>",
             "CAN ERROR\r>",
             "CAN ERROR\r>",
-            "CAN ERROR\r>"
+            "CAN ERROR\r>",
+            "12.5V>"
         )
         val trace = ObdTrace()
         var result: ObdProbeResult? = null

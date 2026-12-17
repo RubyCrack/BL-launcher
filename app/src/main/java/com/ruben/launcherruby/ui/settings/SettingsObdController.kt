@@ -481,7 +481,7 @@ internal class SettingsObdController(
             view.obdStatus.setText(R.string.settings_obd_checking_ecu)
             fun publish(result: C4FapResult): Boolean {
                 if (!fapState.publish(saved, powerRevision, result)) return false
-                sessionTrace.event("FAP_RESULT utc=${Instant.now()} result=${result.javaClass.simpleName}")
+                sessionTrace.event("FAP_RESULT utc=${Instant.now()} result=${result.diagnosticLabel}")
                 return true
             }
             try {
@@ -618,7 +618,8 @@ internal class SettingsObdController(
     }
 
     private suspend fun showFailure(view: TabConnectionsObdBinding, message: Int, failure: Exception) {
-        trace.event("ERROR ${failure.javaClass.simpleName}: ${failure.message}")
+        val typeName = (failure as? java.io.IOException)?.diagnosticObdType() ?: failure.javaClass.simpleName
+        trace.event("ERROR $typeName: ${failure.message}")
         if (binding === view && currentCoroutineContext().isActive) view.obdStatus.setText(message)
     }
 

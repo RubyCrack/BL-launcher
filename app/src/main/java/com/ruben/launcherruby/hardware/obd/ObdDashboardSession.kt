@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.hardware.obd
 
+import android.os.SystemClock
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -54,9 +55,16 @@ internal data class C4FapSnapshot(
 internal class C4FapState(
     selection: StateFlow<String?>,
     private val power: StateFlow<McuState>,
+    private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
     private val selectedAdapter: () -> String?
 ) {
-    private data class Entry(val adapter: String, val powerRevision: Long, val snapshot: C4FapSnapshot)
+    private data class Entry(
+        val adapter: String,
+        val powerRevision: Long,
+        val snapshot: C4FapSnapshot,
+        val automaticAttempts: Int,
+        val retryAtMs: Long?
+    )
 
     private val entry = MutableStateFlow<Entry?>(null)
     val snapshots = combine(entry, selection, power) { recorded, selected, current ->
@@ -66,22 +74,46 @@ internal class C4FapState(
 
     fun current(): C4FapSnapshot? = entry.value.snapshotFor(selectedAdapter(), power.value)
 
-    fun canReadAutomatically(adapter: String, revision: Long): Boolean =
-        admits(adapter, revision) && current() == null
+    fun canReadAutomatically(adapter: String, revision: Long): Boolean {
+        if (!admits(adapter, revision)) return false
+        val attempt = entry.value?.takeIf { it.adapter == adapter && it.powerRevision == revision }
+            ?: return true
+        if (attempt.snapshot.lastReading != null) return false
+        if (attempt.automaticAttempts == 0) return true
+        return attempt.retryAtMs?.let { elapsedMs() >= it } == true
+    }
 
-    fun publish(adapter: String, powerRevision: Long, result: C4FapResult): Boolean {
-        if (!admits(adapter, powerRevision)) return false
+    fun publish(
+        adapter: String,
+        powerRevision: Long,
+        result: C4FapResult,
+        automatic: Boolean = false
+    ): Boolean {
         val now = System.currentTimeMillis()
         val reading = (result as? C4FapResult.Success)?.reading?.copy(readAtMillis = now)
+        var accepted = false
         entry.update { previous ->
-            val previousReading = previous?.takeIf { it.adapter == adapter && it.powerRevision == powerRevision }
-                ?.snapshot?.lastReading
-            Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: previousReading))
+            accepted = false
+            if (!admits(adapter, powerRevision)) return@update previous
+            accepted = true
+            val sameCycle = previous?.takeIf { it.adapter == adapter && it.powerRevision == powerRevision }
+            val attempts = (sameCycle?.automaticAttempts ?: 0) + if (automatic) 1 else 0
+            val retryAtMs = when {
+                result is C4FapResult.Success -> null
+                automatic -> if (attempts == 1 && result == C4FapResult.TimedOut) {
+                    elapsedMs() + FAP_RETRY_DELAY_MS
+                } else null
+                else -> sameCycle?.retryAtMs
+            }
+            Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: sameCycle?.snapshot?.lastReading),
+                attempts, retryAtMs)
         }
-        return true
+        return accepted
     }
 
     fun clear() { entry.value = null }
+
+    private companion object { const val FAP_RETRY_DELAY_MS = 30_000L }
 
     private fun admits(adapter: String, revision: Long): Boolean {
         val current = power.value
@@ -101,7 +133,7 @@ internal class ObdDashboardSession(
     read: (String, C4FapState) -> Flow<ObdLiveState?>
 ) {
     private val selection = adapter.stateIn(scope, SharingStarted.Eagerly, null)
-    val fap = C4FapState(selection, power, currentSelection ?: { selection.value })
+    val fap = C4FapState(selection, power, selectedAdapter = currentSelection ?: { selection.value })
     private val state = MutableStateFlow(ObdLiveState.unavailable)
     val states = state.asStateFlow()
     private val pauseCount = MutableStateFlow(0)

@@ -156,6 +156,65 @@ class ObdDashboardSessionTest {
         assertEquals(true, fap.canReadAutomatically("OTHER", 2))
     }
 
+    @Test fun automaticFapAllowsOneDelayedRetryOnlyForTimeout() = runTest {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
+        val fap = C4FapState(adapter, power, elapsedMs = { testScheduler.currentTime }) { adapter.value }
+
+        assertEquals(true, fap.canReadAutomatically("ELM", 1))
+        assertEquals(true, fap.publish("ELM", 1, C4FapResult.TimedOut, automatic = true))
+        advanceTimeBy(29_999)
+        assertEquals(false, fap.canReadAutomatically("ELM", 1))
+        advanceTimeBy(1)
+        power.value = power.value.copy(reverseActive = true)
+        assertEquals(false, fap.canReadAutomatically("ELM", 1))
+        power.value = power.value.copy(reverseActive = false)
+        assertEquals(true, fap.canReadAutomatically("ELM", 1))
+        assertEquals(true, fap.publish("ELM", 1, C4FapResult.TimedOut, automatic = true))
+        advanceTimeBy(30_000)
+        assertEquals(false, fap.canReadAutomatically("ELM", 1))
+
+        power.value = power.value.copy(powerRevision = 2)
+        assertEquals(true, fap.canReadAutomatically("ELM", 2))
+        assertEquals(true, fap.publish("ELM", 2, C4FapResult.Unvalidated, automatic = true))
+        advanceTimeBy(30_000)
+        assertEquals(false, fap.canReadAutomatically("ELM", 2))
+
+        // Manual TimedOut must not suppress automatic FAP reads or pending retries.
+        power.value = power.value.copy(powerRevision = 3)
+        assertEquals(true, fap.publish("ELM", 3, C4FapResult.TimedOut, automatic = false))
+        assertEquals(true, fap.canReadAutomatically("ELM", 3))
+        assertEquals(true, fap.publish("ELM", 3, C4FapResult.TimedOut, automatic = true))
+        assertEquals(false, fap.canReadAutomatically("ELM", 3))
+        assertEquals(true, fap.publish("ELM", 3, C4FapResult.Unavailable, automatic = false))
+        advanceTimeBy(30_000)
+        assertEquals(true, fap.canReadAutomatically("ELM", 3))
+        assertEquals(true, fap.publish("ELM", 3, C4FapResult.Success(C4FapReading(false, 1, 2, 0.1, 1, 1, 100)), automatic = false))
+        assertEquals(false, fap.canReadAutomatically("ELM", 3))
+        assertEquals("Success", C4FapResult.Success(C4FapReading(false, 1, 2, 0.1, 1, 1, 100)).diagnosticLabel)
+        assertEquals("Unvalidated", C4FapResult.Unvalidated.diagnosticLabel)
+        assertEquals("Unavailable", C4FapResult.Unavailable.diagnosticLabel)
+        assertEquals("TimedOut", C4FapResult.TimedOut.diagnosticLabel)
+    }
+
+    @Test fun manualTimeoutAfterSuccessPreservesReadingAndSuppressesAutomaticProbe() = runTest {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
+        val fap = C4FapState(adapter, power) { adapter.value }
+        val reading = C4FapReading(false, 1, 2, 0.1, 1, 1, 100)
+
+        assertEquals(true, fap.publish("ELM", 1, C4FapResult.Success(reading)))
+        val valid = requireNotNull(fap.current()?.lastReading)
+        assertEquals(true, fap.publish("ELM", 1, C4FapResult.TimedOut))
+        assertEquals(C4FapResult.TimedOut, fap.current()?.result)
+        assertEquals(valid, fap.current()?.lastReading)
+        assertEquals(false, fap.canReadAutomatically("ELM", 1))
+
+        power.value = power.value.copy(powerRevision = 2)
+        assertNull(fap.current())
+        assertEquals(true, fap.canReadAutomatically("ELM", 2))
+    }
+
     @Test fun overlappingPausePollingKeepsPollingStoppedUntilLastCallerFinishes() = runTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerAwake = true))

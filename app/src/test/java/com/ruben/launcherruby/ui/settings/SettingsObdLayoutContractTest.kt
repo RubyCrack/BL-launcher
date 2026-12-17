@@ -561,8 +561,8 @@ class SettingsObdLayoutContractTest {
             private val replies = ArrayDeque(listOf(
                 "ATZ\rELM327 v1.5\r>",
                 "OK>", "OK>", "OK>", "OK>",
-                "12.4V>",
-                "7F 01 12>"
+                "7F 01 12>",
+                "12.4V>"
             ))
             var closed = false
             override suspend fun connect() = Unit
@@ -613,12 +613,12 @@ class SettingsObdLayoutContractTest {
             private val replies = ArrayDeque(listOf(
                 "ATZ\rELM327 v1.5\r>",
                 "OK>", "OK>", "OK>", "OK>",
-                "12.5V>",
                 "41 00 BE 3E B8 11>",
                 "41 0C 0F A0>",
                 "41 05 78>",
                 "41 0D 00>",
-                "41 04 80>"
+                "41 04 80>",
+                "12.5V>"
             ))
             var closed = false
             override suspend fun connect() = Unit
@@ -644,7 +644,7 @@ class SettingsObdLayoutContractTest {
         assertTrue(text.contains("1000 RPM"))
     }
 
-    @Test fun formatProbeResultDisplaysAdapterTimeoutWithoutAttributingFaultToEcu() = kotlinx.coroutines.test.runTest {
+    @Test fun formatProbeResultDisplaysCapabilityTimeoutWithoutClaimingAdapterFailure() = kotlinx.coroutines.test.runTest {
         val port = object : com.ruben.launcherruby.hardware.obd.ObdTransport {
             private val replies = ArrayDeque(listOf(
                 "ATZ\rELM327 v1.5\r>",
@@ -663,17 +663,30 @@ class SettingsObdLayoutContractTest {
 
         assertNotNull(result)
         assertFalse(result!!.ecuConnected)
-        assertEquals(com.ruben.launcherruby.hardware.obd.EcuFailureReason.ADAPTER_TIMEOUT, result!!.failureReason)
+        assertEquals(com.ruben.launcherruby.hardware.obd.EcuFailureReason.TIMEOUT, result!!.failureReason)
         assertTrue(port.closed)
-        assertFalse("Must not query 0100 after ATRV timeout", port.sent.contains("0100\r"))
+        assertEquals("0100\r", port.sent.last())
 
         val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
         val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
 
         val text = controller.formatProbeResult("Adaptador OBD", result!!)
-        assertTrue("Must indicate adapter did not respond", text.contains("adaptador sin respuesta"))
+        assertFalse(text.contains("adaptador sin respuesta"))
         assertTrue("Must display timeout cause", text.contains("tiempo de espera agotado"))
+        assertFalse(text.contains("ECU respondió"))
+    }
+
+    @Test fun formatProbeResultDisplaysAdapterTimeoutWithoutAttributingFaultToEcu() {
+        val activity = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().get()
+        val controller = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {})
+        val result = com.ruben.launcherruby.hardware.obd.ObdProbeResult(
+            identity = "ELM327 v1.5",
+            ecuConnected = false,
+            failureReason = com.ruben.launcherruby.hardware.obd.EcuFailureReason.ADAPTER_TIMEOUT
+        )
+
+        val text = controller.formatProbeResult("Adaptador OBD", result)
+        assertTrue("Must identify adapter timeout", text.contains("adaptador sin respuesta"))
         assertFalse("Must not falsely attribute fault to ECU", text.contains("ECU sin respuesta"))
-        assertFalse("Must not claim ECU responded", text.contains("ECU"))
     }
 }

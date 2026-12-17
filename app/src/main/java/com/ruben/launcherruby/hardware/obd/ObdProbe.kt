@@ -163,7 +163,6 @@ internal object ObdProbe {
     private suspend fun readEcu(port: ObdTransport, trace: ObdTrace, identity: String): ObdProbeResult {
         var metrics = ObdLiveMetrics()
         var ecuConnected = false
-        var waitingForVoltage = true
         var failureReason: EcuFailureReason? = null
 
         suspend fun <T : Any> readPid(command: String, decode: (String) -> T?): T? {
@@ -176,28 +175,30 @@ internal object ObdProbe {
         }
 
         try {
-            val voltage = ObdHexDecoder.parseVoltage(exchange(port, trace, "ATRV", 3_000))
-            waitingForVoltage = false
-            metrics = metrics.copy(voltage = voltage)
-            if (voltage != null) trace.event("VOLTAGE_READ ${voltage}V")
-
             val raw = exchange(port, trace, "0100", 8_000)
             val mask = ObdHexDecoder.supportedPidMask(raw)
-            if (mask == null) {
-                failureReason = ObdHexDecoder.detectEcuFailureReason(raw)
-            } else {
-                ecuConnected = true
+            ecuConnected = mask != null
+            if (ecuConnected) {
                 trace.event("ECU_ONLINE Mode01 supported PIDs detected")
+            } else {
+                failureReason = ObdHexDecoder.detectEcuFailureReason(raw)
+            }
+
+            if (mask != null) {
                 if (ObdHexDecoder.isPidSupported(mask, 0x0C)) metrics = metrics.copy(rpm = readPid("010C", ObdHexDecoder::decodeRpm))
                 if (ObdHexDecoder.isPidSupported(mask, 0x05)) metrics = metrics.copy(coolantTempC = readPid("0105", ObdHexDecoder::decodeCoolant))
                 if (ObdHexDecoder.isPidSupported(mask, 0x0D)) metrics = metrics.copy(speedKmh = readPid("010D", ObdHexDecoder::decodeSpeed))
                 if (ObdHexDecoder.isPidSupported(mask, 0x04)) metrics = metrics.copy(engineLoadPercent = readPid("0104", ObdHexDecoder::decodeEngineLoad))
             }
+
+            val voltage = ObdHexDecoder.parseVoltage(exchange(port, trace, "ATRV", 3_000))
+            metrics = metrics.copy(voltage = voltage)
+            if (voltage != null) trace.event("VOLTAGE_READ ${voltage}V")
         } catch (_: ObdWriteTimeoutException) {
-            failureReason = EcuFailureReason.SEND_TIMEOUT
+            if (ecuConnected || failureReason == null) failureReason = EcuFailureReason.SEND_TIMEOUT
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            failureReason = if (waitingForVoltage) EcuFailureReason.ADAPTER_TIMEOUT else EcuFailureReason.TIMEOUT
+            if (ecuConnected || failureReason == null) failureReason = EcuFailureReason.TIMEOUT
             if (ecuConnected) trace.event("TELEMETRY_TIMEOUT session_terminated")
         }
 
@@ -205,7 +206,7 @@ internal object ObdProbe {
             trace.event("ECU_METRICS $metrics failureReason=$failureReason")
         } else {
             val stage = when {
-                waitingForVoltage || failureReason == EcuFailureReason.SEND_TIMEOUT -> "ADAPTER_OFFLINE"
+                failureReason == EcuFailureReason.SEND_TIMEOUT -> "ADAPTER_OFFLINE"
                 failureReason == EcuFailureReason.RESPONSE_PENDING -> "ECU_RESPONSE_PENDING"
                 failureReason == EcuFailureReason.NEGATIVE_RESPONSE -> "ECU_REQUEST_REJECTED"
                 else -> "ECU_OFFLINE"
@@ -233,7 +234,7 @@ internal object ObdProbe {
                     throw IOException("ELM rejected $command after FAP read")
                 }
             }
-            val readiness = exchange(port, trace, "0100", 8_000L)
+            val readiness = exchange(port, trace, "0100")
             if (ObdHexDecoder.supportedPidMask(readiness) == null) {
                 throw IOException("ECU unavailable after restoring adapter settings")
             }
@@ -252,7 +253,7 @@ internal object ObdProbe {
         } catch (_: ObdWriteTimeoutException) {
             C4FapResult.TimedOut
         } catch (failure: IOException) {
-            trace.event("C4_FAP_IO_ERROR ${failure.javaClass.simpleName}")
+            trace.event("C4_FAP_IO_ERROR ${failure.diagnosticObdType()}")
             C4FapResult.Unavailable
         }
         trace.event(if (reading is C4FapResult.Success) "C4_FAP_READ" else "C4_FAP_UNAVAILABLE")
@@ -295,4 +296,11 @@ internal object ObdProbe {
             onPartialReply?.invoke(reply.toString())
         }
     }
+}
+
+internal fun IOException.diagnosticObdType(): String = when (this) {
+    is ObdWriteTimeoutException -> "ObdWriteTimeoutException"
+    is ObdIdentityException -> "ObdIdentityException"
+    is ObdUnsupportedGattException -> "ObdUnsupportedGattException"
+    else -> javaClass.simpleName
 }

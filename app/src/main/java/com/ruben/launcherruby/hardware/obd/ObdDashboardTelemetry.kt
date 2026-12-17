@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
@@ -90,12 +91,13 @@ internal object ObdDashboardTelemetry {
         liveScope?.cancel()
         val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
         val prefs = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        val power = JancarMcuEventMonitor.state
         return ObdDashboardSession(
             scope,
             selectedAdapter(prefs),
-            JancarMcuEventMonitor.state,
+            power,
             currentSelection = { configuredAdapter(prefs) }
-        ) { saved, fap -> readings(app, saved, fap) }.also {
+        ) { saved, fap -> readings(app, saved, fap, power) }.also {
             liveApp = app
             liveScope = scope
             liveSession = it
@@ -174,7 +176,12 @@ internal object ObdDashboardTelemetry {
     }
 
     @SuppressLint("MissingPermission")
-    private fun readings(context: Context, saved: String, fap: C4FapState): Flow<ObdLiveState?> {
+    private fun readings(
+        context: Context,
+        saved: String,
+        fap: C4FapState,
+        power: StateFlow<McuState> = JancarMcuEventMonitor.state
+    ): Flow<ObdLiveState?> {
         var adapterVoltageEnabled = true
         return flow<ObdLiveState?> {
             val kind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') }
@@ -243,7 +250,7 @@ internal object ObdDashboardTelemetry {
                                 }
                             },
                             onEcuLive = {
-                                readAutomaticFap(port, saved, fap) {
+                                readAutomaticFap(port, saved, fap, power) {
                                     recoveringFap = true
                                     pids.clear()
                                     pids.putAll(unsupportedPids)
@@ -270,7 +277,8 @@ internal object ObdDashboardTelemetry {
                         reportFailure(ObdLiveFailure.ECU_UNAVAILABLE, unsupportedPids.toMap())
                     }
                 } catch (_: FapInterrupted) {
-                    JancarMcuEventMonitor.state.first { it.powerAwake && !it.reverseActive }
+                    recoveringFap = false
+                    power.first { it.powerAwake && !it.reverseActive }
                     continue
                 } catch (e: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
@@ -301,6 +309,7 @@ internal object ObdDashboardTelemetry {
         adapter: String,
         fap: C4FapState,
         power: StateFlow<McuState> = JancarMcuEventMonitor.state,
+        publishContext: kotlin.coroutines.CoroutineContext = DispatcherProvider.mainImmediate,
         onStart: suspend () -> Unit
     ): Boolean {
         val revision = power.value.powerRevision
@@ -342,9 +351,9 @@ internal object ObdDashboardTelemetry {
             throw failure
         } finally {
             result?.let { outcome ->
-                withContext(DispatcherProvider.mainImmediate) {
-                    if (fap.publish(adapter, revision, outcome)) {
-                        ObdDiagnosticRecording.log(recording, "OBD_FAP_RESULT result=${outcome.javaClass.simpleName}")
+                withContext(publishContext + NonCancellable) {
+                    if (fap.publish(adapter, revision, outcome, automatic = true)) {
+                        ObdDiagnosticRecording.log(recording, "OBD_FAP_RESULT result=${outcome.diagnosticLabel}")
                     }
                 }
             }
@@ -394,9 +403,9 @@ internal object ObdDashboardTelemetry {
                 var nextRecordingSlow = 0
                 val emptySample = ObdDashboardReading()
                 var sample = emptySample
-                var recordingEcuResponded = false
-                val onRecordedPid: (String, ObdPidReading) -> Unit = { command, value ->
-                    if (value.status == ObdPidStatus.OK) recordingEcuResponded = true
+                var ecuResponded = false
+                val onEcuPid: (String, ObdPidReading) -> Unit = { command, value ->
+                    if (value.status == ObdPidStatus.OK) ecuResponded = true
                     onPid(command, value)
                 }
                 while (true) {
@@ -406,18 +415,18 @@ internal object ObdDashboardTelemetry {
                         onRecordingChanged()
                         ObdDiagnosticRecording.log(recording, "OBD_SUPPORTED commands=$commands identity=$identity")
                     }
-                    for (pid in fast) sample = sample.read(port, pid, recording, lastSampleMs, onPid, clockMs)
-                    recordingEcuResponded = false
+                    ecuResponded = false
+                    for (pid in fast) sample = sample.read(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
                     if (recording != null) {
-                        for (pid in recordingFast) sample.read(port, pid, recording, lastSampleMs, onRecordedPid, clockMs)
+                        for (pid in recordingFast) sample.read(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
                         if (recordingSlow.isNotEmpty()) {
-                            sample.read(port, recordingSlow[nextRecordingSlow], recording, lastSampleMs, onRecordedPid, clockMs)
+                            sample.read(port, recordingSlow[nextRecordingSlow], recording, lastSampleMs, onEcuPid, clockMs)
                             nextRecordingSlow = (nextRecordingSlow + 1) % recordingSlow.size
                         }
                     }
                     if (slow.isNotEmpty()) {
                         val pid = slow[next]
-                        sample = sample.read(port, pid, recording, lastSampleMs, onPid, clockMs)
+                        sample = sample.read(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
                         if (pid == Pid.VOLTAGE) {
                             invalidVoltageReplies = if (sample.moduleVoltage == null) {
                                 (invalidVoltageReplies + 1).coerceAtMost(2)
@@ -433,7 +442,7 @@ internal object ObdDashboardTelemetry {
                     } else sample
                     publish(displayed.takeUnless { it == emptySample })
 
-                    if ((sample.hasEcuData || recordingEcuResponded) && onEcuLive()) {
+                    if (ecuResponded && onEcuLive()) {
                         sample = emptySample
                         adapterVoltage = null
                         lastVoltageRequest = TimeSource.Monotonic.markNow() - 5.seconds
