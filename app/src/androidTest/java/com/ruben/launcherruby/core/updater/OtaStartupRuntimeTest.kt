@@ -49,7 +49,7 @@ class OtaStartupRuntimeTest {
         val bytes = instrumentation.context.assets.open("ota-update.apk").use { it.readBytes() }
         val code = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode + 1
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        val url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/v99.0.0/update.apk"
+        val url = "https://github.com/RubyCrack/BL-launcher/releases/download/v99.0.0/update.apk"
         val json = JSONObject().put("tag_name", "v99.0.0").put("body", "versionCode: $code")
             .put("draft", false).put("prerelease", false).put("assets", JSONArray().put(JSONObject()
                 .put("name", "update.apk").put("browser_download_url", url).put("size", bytes.size)
@@ -59,7 +59,7 @@ class OtaStartupRuntimeTest {
         clientField.set(null, originalClient.newBuilder().addInterceptor { chain ->
             val body = if (chain.request().url.host == "api.github.com") {
                 assertEquals(
-                    "https://api.github.com/repos/RubyCrack/BL-launcher-releases/releases/latest",
+                    "https://api.github.com/repos/RubyCrack/BL-launcher/releases/latest",
                     chain.request().url.toString()
                 )
                 catalogCalls.incrementAndGet()

@@ -6,7 +6,7 @@
 ### *Entorno de inicio automotriz de alto rendimiento para sistemas de infoentretenimiento Android*
 
 <p align="center">
-  <a href="https://github.com/RubyCrack/BL-launcher-releases/releases/latest">
+  <a href="https://github.com/RubyCrack/BL-launcher/releases/latest">
     <img src="https://img.shields.io/badge/Release-v3.8.0-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.8.0" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 9.0+" />

@@ -31,7 +31,7 @@ class OtaCacheIsolationTest {
         val digest = "a".repeat(64)
         File(cache, "$digest.json").writeText(JSONObject()
             .put("tag", "v99.0.0").put("notes", "versionCode: 99999")
-            .put("url", "https://github.com/RubyCrack/BL-launcher-releases/releases/download/v99.0.0/update.apk")
+            .put("url", "https://github.com/RubyCrack/BL-launcher/releases/download/v99.0.0/update.apk")
             .put("size", 1000).put("sha256", digest).put("prerelease", false).toString())
         File(cache, "$digest.part").writeBytes(ByteArray(100))
         val unreadableEntry = File(cache, "${"b".repeat(64)}.json").apply { mkdirs() }

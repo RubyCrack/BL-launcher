@@ -62,7 +62,7 @@ class OtaRecoveryTest {
 
     private fun release(bytes: ByteArray, code: Long = installed.longVersionCode + 1, tag: String = "v99.0.0") =
         OtaRelease(code, tag, "versionCode: $code\nCambios",
-            "https://github.com/RubyCrack/BL-launcher-releases/releases/download/$tag/update.apk",
+            "https://github.com/RubyCrack/BL-launcher/releases/download/$tag/update.apk",
             bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes)
                 .joinToString("") { "%02x".format(it) }, false)
 
@@ -291,7 +291,7 @@ class OtaRecoveryTest {
     @Test fun alternateRepositorySignedDownloadRestoresOfflineAndResumesWithoutCatalog() = runBlocking {
         val bytes = signedUpdate()
         val canonical = release(bytes)
-        val release = canonical.copy(apkUrl = canonical.apkUrl.replace("BL-launcher-releases", "BL-launcher"))
+        val release = canonical.copy(apkUrl = canonical.apkUrl.replace("BL-launcher", "BL-launcher-releases"))
         val offset = bytes.size / 2
         metadata(release)
         File(cache, "${release.sha256}.part").writeBytes(bytes.copyOf(offset))
@@ -320,7 +320,7 @@ class OtaRecoveryTest {
         val bytes = signedUpdate()
         val canonical = release(bytes)
         val partial = canonical.copy(sha256 = "0".repeat(64))
-        val ready = canonical.copy(apkUrl = canonical.apkUrl.replace("BL-launcher-releases", "BL-launcher"))
+        val ready = canonical.copy(apkUrl = canonical.apkUrl.replace("BL-launcher", "BL-launcher-releases"))
         metadata(partial)
         File(cache, "${partial.sha256}.part").writeBytes(bytes.copyOf(bytes.size / 2))
         metadata(ready)

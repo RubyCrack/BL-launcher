@@ -64,7 +64,7 @@ class OtaPartialRecoveryTest {
     private val cache = File(directory, "updates").apply { mkdirs() }
     private val bytes = ByteArray(100_000) { it.toByte() }
     private val release = OtaRelease(99999, "v99.0.0", "versionCode: 99999",
-        "https://github.com/RubyCrack/BL-launcher-releases/releases/download/v99.0.0/update.apk",
+        "https://github.com/RubyCrack/BL-launcher/releases/download/v99.0.0/update.apk",
         bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }, false)
     @Suppress("UNCHECKED_CAST")
@@ -151,7 +151,7 @@ class OtaPartialRecoveryTest {
     }
 
     @Test fun restoresPartialFromAlternateRepositoryWhileOffline() = runBlocking {
-        val alternate = release.copy(apkUrl = release.apkUrl.replace("BL-launcher-releases", "BL-launcher"))
+        val alternate = release.copy(apkUrl = release.apkUrl.replace("BL-launcher", "BL-launcher-releases"))
         saveMetadata(alternate)
         File(cache, "${alternate.sha256}.part").writeBytes(bytes.copyOf(25_000))
         rejectNetwork()

@@ -8,7 +8,7 @@ import org.junit.Test
 class OtaReleaseParserTest {
     private val digest = "a".repeat(64)
     private val url =
-        "https://github.com/RubyCrack/BL-launcher-releases/releases/download/v3.7.6/BlackBird.apk"
+        "https://github.com/RubyCrack/BL-launcher/releases/download/v3.7.6/BlackBird.apk"
     private val asset = OtaReleaseParser.Asset("BlackBird.apk", url, 12_000_000L, "sha256:$digest")
 
     @Test fun acceptsOneStableApkWithVersionCodeAndDigest() {
@@ -58,7 +58,7 @@ class OtaReleaseParserTest {
         }
         rejects {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
-                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher/releases/download/v3.7.6/BlackBird.apk")))
+                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/v3.7.6/BlackBird.apk")))
         }
         rejects {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
@@ -66,20 +66,20 @@ class OtaReleaseParserTest {
                 restoringFromCache = true)
         }
         val legacyRestored = OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
-            listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher/releases/download/v3.7.6/BlackBird.apk")),
+            listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/v3.7.6/BlackBird.apk")),
             restoringFromCache = true)
-        assertTrue(legacyRestored.apkUrl.contains("/RubyCrack/BL-launcher/"))
+        assertTrue(legacyRestored.apkUrl.contains("/RubyCrack/BL-launcher-releases/"))
         rejects {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
                 listOf(asset.copy(url = "https://github.com:8443/RubyCrack/BL-launcher-releases/releases/download/v3.7.6/BlackBird.apk")))
         }
         rejects {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
-                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/../../other/releases/download/v1/x.apk")))
+                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher/releases/download/../../other/releases/download/v1/x.apk")))
         }
         rejects {
             OtaReleaseParser.validate(false, false, "v3.7.6", "versionCode: 56",
-                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher-releases/releases/download/%2e%2e/x.apk")))
+                listOf(asset.copy(url = "https://github.com/RubyCrack/BL-launcher/releases/download/%2e%2e/x.apk")))
         }
     }
 

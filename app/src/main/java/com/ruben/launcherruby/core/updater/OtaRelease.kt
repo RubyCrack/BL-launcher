@@ -23,7 +23,7 @@ internal data class OtaRelease(
     val prerelease: Boolean
 )
 
-internal const val OTA_RELEASE_REPOSITORY = "RubyCrack/BL-launcher-releases"
+internal const val OTA_RELEASE_REPOSITORY = "RubyCrack/BL-launcher"
 
 internal object OtaReleaseParser {
     const val MAX_APK_BYTES = 250L * 1024L * 1024L
@@ -111,7 +111,7 @@ internal object OtaReleaseParser {
         val rawPath = uri.rawPath.orEmpty()
         require(uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 &&
             (rawPath.startsWith("/$OTA_RELEASE_REPOSITORY/releases/download/") ||
-                restoringFromCache && rawPath.startsWith("/RubyCrack/BL-launcher/releases/download/")) &&
+                restoringFromCache && rawPath.startsWith("/RubyCrack/BL-launcher-releases/releases/download/")) &&
             uri.normalize().rawPath == rawPath &&
             !rawPath.contains("..") && !rawPath.contains("%2e", ignoreCase = true) &&
             uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
