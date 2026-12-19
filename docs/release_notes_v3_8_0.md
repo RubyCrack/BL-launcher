@@ -1,15 +1,19 @@
-versionCode: 62
+versionCode: 63
 
-# BlackBird Launcher v3.8.0 — Pre-release (Beta)
+# BlackBird Launcher v3.8.0 — Release estable
 
-> **Fecha**: 2026-12-10
+> **Fecha**: 2026-12-19
 
 > [!NOTE]
-> **Canal Beta.** Entrega preliminar de la serie **v3.8.0**, enfocada en la estabilidad tras el reposo del coche, el nuevo modo de mapa externo en ventana flotante, la lectura directa por OBD2 y mejoras generales de interfaz.
+> **Canal estable.** Entrega estable de la serie **v3.8.0**, enfocada en la estabilidad tras el reposo del coche, el nuevo modo de mapa externo en ventana flotante, la lectura directa por OBD2 y mejoras generales de interfaz.
 
 ---
 
 ## 🚀 Novedades principales
+
+### 🚘 Climatizador CANBus
+- **Consigna del Citroën C4:** Cuando el proveedor no devuelve el perfil, la selección exacta del CANBox permite aplicar la calibración de 21 °C a 19 °C. Se mantiene la lectura original para otros perfiles.
+
 
 ### 🏎️ Tacómetro y salpicadero Performance
 - **Tacómetro rediseñado:** Aguja con movimiento suave, marca de pico máximo durante 1,1 s tras acelerar, marcas cada 250 RPM, tipografía numérica de ancho fijo y escalonamiento térmico (30, 20 o 0 FPS según temperatura y reposo), extendido también a la vista de ruta segura en los tres diseños.

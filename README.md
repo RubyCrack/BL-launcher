@@ -6,11 +6,8 @@
 ### *Entorno de inicio automotriz de alto rendimiento para sistemas de infoentretenimiento Android*
 
 <p align="center">
-  <a href="../../releases/latest">
-    <img src="https://img.shields.io/badge/Release-v3.7.7-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.7.7" />
-  </a>
-  <a href="docs/release_notes_v3_8_0.md">
-    <img src="https://img.shields.io/badge/Pre--release-v3.8.0--beta-F59E0B?style=flat-square" alt="Pre-release 3.8.0 Beta" />
+  <a href="https://github.com/RubyCrack/BL-launcher-releases/releases/latest">
+    <img src="https://img.shields.io/badge/Release-v3.8.0-007ACC?style=flat-square&logo=android&logoColor=white" alt="Versión 3.8.0" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Android%209.0%2B%20(API%2028)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 9.0+" />
   <img src="https://img.shields.io/badge/Target_Hardware-AC8257%20%2F%20Jancar-C23B22?style=flat-square" alt="Hardware Objetivo" />
@@ -222,7 +219,7 @@ Si se omiten `MAPS_API_KEY` o `SPOTIFY_CLIENT_ID`, el proyecto compila con caden
 
 Para información detallada sobre la arquitectura interna, modelos de memoria, protocolos de bus CAN y directrices de ingeniería:
 * [Arquitectura y Guías Técnicas](docs/README.md)
-* [Notas Técnicas de la Versión v3.8.0 (Beta)](docs/release_notes_v3_8_0.md)
+* [Notas Técnicas de la Versión v3.8.0 (Estable)](docs/release_notes_v3_8_0.md)
 * [Notas Técnicas de la Versión v3.7.7 (Oficial)](docs/release_notes_v3_7_7.md)
 
 ---
