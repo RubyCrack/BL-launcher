@@ -5,6 +5,8 @@ import android.content.ContentResolver
 import android.content.Context
 import android.database.MatrixCursor
 import android.net.Uri
+import com.ruben.launcherruby.hardware.canbus.diagnostics.PsaHvacSetpointCalibration
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionPolicy
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
@@ -124,6 +126,37 @@ class JancarCanBoxConfigTest {
         every { securityResolver.query(any(), null, null, null, null) } throws SecurityException("denied")
         val securityError = JancarCanBoxConfigReader.read(mockContext(securityResolver)) { 1 }
         assertEquals(JancarCanBoxConfigReader.ERROR_PROVIDER_SECURITY, securityError.error)
+    }
+
+    @Test fun read_calibraClimatizadorConLosIdsExactosSiElProveedorNoDevuelveElPerfil() {
+        val resolver = mockk<ContentResolver>()
+        every { resolver.query(any(), null, null, null, null) } returns configCursor(addRow = false)
+        val context = mockContext(resolver)
+        val ids = mapOf(
+            "persist.sys.can_car_series" to 13,
+            "persist.sys.can_car_mode" to 5,
+            "persist.sys.can_car_year" to 1,
+            "persist.sys.can_car_cfg" to 1,
+            "persist.sys.can_box" to 1
+        )
+
+        val config = JancarCanBoxConfigReader.read(context, ids::get)
+
+        assertEquals(19f, PsaHvacSetpointCalibration.from(config).resolve(21f, 0, 14f, 32f).celsius, 0f)
+        assertEquals(JancarCanBoxConfigReader.ERROR_NO_ROWS, config.error)
+        assertEquals(InstantConsumptionPolicy.UNKNOWN_UNIT, InstantConsumptionPolicy.unitFor(config))
+
+        for ((changedKey, value) in ids) {
+            val otherIds = ids + (changedKey to (value + 1))
+            val otherConfig = JancarCanBoxConfigReader.read(context, otherIds::get)
+            val setpoint = PsaHvacSetpointCalibration.from(otherConfig).resolve(21f, 0, 14f, 32f)
+            assertEquals(changedKey, 21f, setpoint.celsius, 0f)
+        }
+
+        every { resolver.query(any(), null, null, null, null) } returns
+            configCursor(brand = "Citroen", model = "C4L", year = "2013~2018", canbox = "Raise")
+        val providerConfig = JancarCanBoxConfigReader.read(context, ids::get)
+        assertEquals(21f, PsaHvacSetpointCalibration.from(providerConfig).resolve(21f, 0, 14f, 32f).celsius, 0f)
     }
 
     private fun mockContext(resolver: ContentResolver): Context = mockk {
