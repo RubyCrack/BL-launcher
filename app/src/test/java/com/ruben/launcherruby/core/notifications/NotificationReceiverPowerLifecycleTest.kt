@@ -500,9 +500,12 @@ class NotificationReceiverPowerLifecycleTest {
     }
 
     @Test
-    fun failedResyncReadDoesNotWedgeSubsequentResyncs() {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun failedResyncReadDoesNotWedgeSubsequentResyncs() = runTest {
         val active = mapsNotification(id = 1, title = "300 m", text = "Gira a la izquierda")
         val receiver = createConnectedReceiver()
+        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.retryRead = { it() }
         var attempts = 0
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
@@ -514,6 +517,7 @@ class NotificationReceiverPowerLifecycleTest {
         NotificationReceiver.onPowerChanged(true)
         NotificationReceiver.onPowerChanged(false)
         NotificationReceiver.onPowerChanged(true)
+        runCurrent()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(2, attempts)
