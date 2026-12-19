@@ -220,6 +220,7 @@ class HomeActivity : AppCompatActivity() {
             renderMusicModes = { mediaCoordinator.actualizarShuffleRepeat(musicManager.state.value) },
             suppressArtworkTheme = { mediaCoordinator.albumArtController.suppressArtworkThemeColorForCurrentArtwork() },
             onBackdropVisibilityChanged = { mediaCoordinator.albumArtController.onBackdropHostVisibilityChanged() },
+            onMusicVisibilityChanged = mediaCoordinator::onMusicVisibilityChanged,
             onDrivingStateChanged = mediaCoordinator::onDrivingStateChanged,
             stopMusicText = { mediaCoordinator.musicTextController.onStop() },
             onDrivingSpeedChanged = { telemetryCoordinator.thermalBudget.onSpeedChanged(viewModel.carManager.resolvedSpeedSnapshot()?.speedKmh) },
@@ -321,7 +322,10 @@ class HomeActivity : AppCompatActivity() {
             startupMotionAllowed = dashboardCoordinator::isStartupMotionAllowed, transitionMotionAllowed = dashboardCoordinator::isTransitionMotionAllowed,
             updateCruiseMusicState = { dashboardCoordinator.cruisePanel?.onMusicState(it) }, updateCruiseMusicUi = { dashboardCoordinator.cruisePanel?.onMusicUi(it) },
             clearCruiseListener = { dashboardCoordinator.cruisePanel?.setMusicStripVisibilityListener(null) },
-            updateAnimatedBackground = { dashboardCoordinator.themeMotionController.updateAnimatedBackground() },
+            updateAnimatedBackground = {
+                dashboardCoordinator.themeMotionController.updateAnimatedBackground()
+                dashboardCoordinator.phoneCardControllerRef?.onMotionPolicyChanged()
+            },
             classicPresentation = { dashboardCoordinator.classicDashboard != null }, artworkAccent = { dashboardCoordinator.artworkMusicModeAccentColor },
             thermalLevel = { telemetryCoordinator.thermalBudget.level }, motionSuppressedBySpeed = { telemetryCoordinator.thermalBudget.motionSuppressedBySpeed },
             restoreGlobalBackground = { dashboardCoordinator.themeMotionController.restoreGlobalBackground(it) }))
@@ -729,6 +733,7 @@ class HomeActivity : AppCompatActivity() {
                 views.tachoViewCard?.setMotionActive(powerAwake)
                 views.activeSafeRouteView?.setMotionActive(powerAwake)
                 startupTasks.refreshPreferenceSnapshot()
+                mediaCoordinator.startAnimatorScaleObserver()
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.onResume()
                 mediaCoordinator.vinylController.onResume()
@@ -744,6 +749,8 @@ class HomeActivity : AppCompatActivity() {
                 restoreCardFreeformIfReady()
             } else {
                 mediaCoordinator.hostResumed = false
+                mediaCoordinator.visibleFreeformMusic = false
+                mediaCoordinator.stopAnimatorScaleObserver()
                 mediaCoordinator.updateMiniEqualizerMotion()
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
                 views.tachoViewCard?.setMotionActive(false)
@@ -820,6 +827,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
         mediaCoordinator.visibleFreeformMusic = false
+        mediaCoordinator.stopAnimatorScaleObserver()
         mediaCoordinator.updateMiniEqualizerMotion()
         mediaCoordinator.radioWaveController.detener()
         mediaCoordinator.vinylController.onPause()

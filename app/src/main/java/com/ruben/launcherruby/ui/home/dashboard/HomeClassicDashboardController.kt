@@ -216,7 +216,7 @@ class HomeClassicDashboardController(
         views.musicProgressTouch = binding.musicProgressTouch
         views.musicProgressContainer = binding.progressContainer
         views.musicAlbumBackdrop = binding.musicAlbumBackdrop
-        views.musicBackdropHost = binding.classicMusicCard
+        views.musicBackdropHost = binding.classicMusicPresentation
         views.musicBackdropProfile = HomeMusicBackdropProfile.CLASSIC
         views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
             horizontalContent = listOf(binding.txtSongName, binding.txtArtistAndAlbum),

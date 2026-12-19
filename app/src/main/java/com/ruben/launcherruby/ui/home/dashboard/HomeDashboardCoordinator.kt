@@ -66,6 +66,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val renderMusicModes: () -> Unit = {},
         val suppressArtworkTheme: () -> Unit = {},
         val onBackdropVisibilityChanged: () -> Unit = {},
+        val onMusicVisibilityChanged: () -> Unit = {},
         val onDrivingStateChanged: () -> Unit = {},
         val stopMusicText: () -> Unit = {},
         val onDrivingSpeedChanged: () -> Unit = {},
@@ -247,7 +248,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         get() = phoneCardControllerRef ?: run {
             HomePhoneCardController(
                 phoneWidgetProvider = { views.phoneWidget },
-                musicWidgetProvider = { views.musicWidget },
+                musicWidgetProvider = { views.musicWidget?.let { views.musicBackdropHost ?: it } },
                 animatedBgProvider = { views.phoneAnimatedBackground },
                 statusProvider = { views.txtPhoneStatus },
                 primaryProvider = { views.txtPhonePrimary },
@@ -262,9 +263,17 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
                 motionSuppressedBySpeedProvider = {
                     (output?.motionSuppressedBySpeed?.invoke() == true)
                 },
-                onVisibilityChanged = { publishFrameMetricsSection() },
+                onVisibilityChanged = {
+                    classicDashboard?.binding?.let { b ->
+                        val showCard = b.classicMusicPresentation.visibility == View.VISIBLE ||
+                            views.phoneWidget?.visibility == View.VISIBLE
+                        b.classicMusicCard.visibility = if (showCard) View.VISIBLE else View.GONE
+                    }
+                    publishFrameMetricsSection()
+                },
                 isHostAlive = { !detached && activity != null && !host.isFinishing && !host.isDestroyed },
-                showMusicWidget = { prefsCache.showMusicWidget }
+                showMusicWidget = { prefsCache.showMusicWidget },
+                onMusicVisibilityChanged = { output?.onMusicVisibilityChanged?.invoke() }
             )
 
         }.also { phoneCardControllerRef = it }

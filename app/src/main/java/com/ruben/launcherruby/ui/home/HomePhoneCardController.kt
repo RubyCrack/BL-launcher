@@ -52,7 +52,8 @@ class HomePhoneCardController(
         }
     },
     private val isHostAlive: () -> Boolean = { true },
-    private val showMusicWidget: () -> Boolean = { true }
+    private val showMusicWidget: () -> Boolean = { true },
+    private val onMusicVisibilityChanged: () -> Unit = {}
 ) {
     private var job: Job? = null
     private var generation = 0L
@@ -134,30 +135,37 @@ class HomePhoneCardController(
     }
 
     fun refreshVisibility() {
-        updateMusicVisibility(phoneWidgetProvider())
+        val musicChanged = updateMusicVisibility(phoneWidgetProvider())
         onVisibilityChanged()
+        if (musicChanged) onMusicVisibilityChanged()
     }
 
-    private fun updateMusicVisibility(phone: View?) {
-        musicWidgetProvider()?.visibility = if (showMusicWidget() && (phone == null || !lastState.visible)) View.VISIBLE else View.GONE
+    private fun updateMusicVisibility(phone: View?): Boolean {
+        val widget = musicWidgetProvider() ?: return false
+        val visibility = if (showMusicWidget() && (phone == null || !lastState.visible)) View.VISIBLE else View.GONE
+        if (widget.visibility == visibility) return false
+        widget.visibility = visibility
+        return true
     }
 
     private fun render(state: CallCardState) {
         val phone = phoneWidgetProvider()
         if (phone == null) {
             lastState = CallCardState.HIDDEN
-            updateMusicVisibility(null)
+            val musicChanged = updateMusicVisibility(null)
             setBackgroundAnimation(false)
             onVisibilityChanged()
+            if (musicChanged) onMusicVisibilityChanged()
             return
         }
         lastState = state
-        updateMusicVisibility(phone)
+        val musicChanged = updateMusicVisibility(phone)
 
         if (!state.visible) {
             phone.visibility = View.GONE
             setBackgroundAnimation(false)
             onVisibilityChanged()
+            if (musicChanged) onMusicVisibilityChanged()
             return
         }
 
@@ -184,6 +192,7 @@ class HomePhoneCardController(
 
         phone.visibility = View.VISIBLE
         onVisibilityChanged()
+        if (musicChanged) onMusicVisibilityChanged()
     }
 
     private fun isCurrentSession(session: Long): Boolean =

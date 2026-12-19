@@ -111,6 +111,12 @@ internal class HomeMusicTextController(
         applyText: (TextView, String) -> Unit
     ) {
         view ?: return
+        val hidden = if (view.isAttachedToWindow) !view.isShown else view.visibility != View.VISIBLE
+        if (hidden) {
+            normalize(view)
+            applyText(view, update.text)
+            return
+        }
         view.animate().cancel()
         view.animate()
             .translationX(OUTGOING_TRANSLATION_X)

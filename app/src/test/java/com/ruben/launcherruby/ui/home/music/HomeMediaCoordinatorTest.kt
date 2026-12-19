@@ -206,7 +206,80 @@ class HomeMediaCoordinatorTest {
             assertNull(it, field(coordinator, it))
         }
         assertFalse(coordinator.hostResumed)
+        assertEquals(false, field(coordinator, "observingAnimatorScale"))
         assertTrue((field(coordinator, "layoutCallbacks") as List<*>).isEmpty())
+    }
+
+    @Test fun animatorScaleObserverRespectsLifecycleAndPowerAndStopsTextOnHide() {
+        val context = RuntimeEnvironment.getApplication()
+        val resolver = mockk<android.content.ContentResolver>(relaxed = true)
+        val removed = mutableListOf<Runnable>()
+        val posted = mutableListOf<Pair<Runnable, Long>>()
+        val decor = mockk<android.view.View>(relaxed = true) {
+            every { removeCallbacks(any()) } answers { removed += firstArg<Runnable>(); true }
+            every { postDelayed(any(), any()) } answers {
+                posted += firstArg<Runnable>() to secondArg<Long>()
+                true
+            }
+        }
+        val window = mockk<android.view.Window>(relaxed = true) { every { decorView } returns decor }
+        val home = mockk<HomeActivity>(relaxed = true) {
+            every { contentResolver } returns resolver
+            every { this@mockk.window } returns window
+        }
+        val coordinator = HomeMediaCoordinator().apply { attach(home) }
+        var bgUpdates = 0
+        setField(coordinator, "output", HomeMediaCoordinator.Output(updateAnimatedBackground = { bgUpdates++ }))
+        val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor::class.java
+            .getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val power = powerField.get(com.ruben.launcherruby.utils.JancarMcuEventMonitor)
+            as MutableStateFlow<com.ruben.launcherruby.utils.McuState>
+        val previousPower = power.value
+        val observer = field(coordinator, "animatorScaleObserver") as android.database.ContentObserver
+        val refresh = field(coordinator, "refreshAnimatorScale") as Runnable
+        try {
+            coordinator.startAnimatorScaleObserver()
+            coordinator.startAnimatorScaleObserver()
+            verify(exactly = 1) { resolver.registerContentObserver(any(), false, observer) }
+
+            // Inactive / ACC_OFF must ignore changes.
+            observer.onChange(false)
+            assertEquals(0, bgUpdates)
+            coordinator.hostResumed = true
+            power.value = previousPower.copy(powerAwake = false, accActive = false)
+            observer.onChange(false)
+            assertEquals(0, bgUpdates)
+
+            // Active + awake runs immediately and schedules one delayed retry.
+            power.value = previousPower.copy(powerAwake = true, accActive = true)
+            observer.onChange(false)
+            assertEquals(1, bgUpdates)
+            assertEquals(1, removed.size)
+            assertSame(refresh, removed[0])
+            assertEquals(1, posted.size)
+            assertSame(refresh, posted[0].first)
+            assertEquals(500L, posted[0].second)
+
+            val text = mockk<HomeMusicTextController>(relaxed = true)
+            val art = mockk<HomeAlbumArtController>(relaxed = true)
+            setField(coordinator, "musicTextControllerRef", text)
+            setField(coordinator, "albumArtControllerRef", art)
+            coordinator.onMusicVisibilityChanged()
+            verify(exactly = 1) { art.onBackdropHostVisibilityChanged() }
+            verify(exactly = 1) { text.onStop() }
+
+            coordinator.stopAnimatorScaleObserver()
+            verify(exactly = 1) { resolver.unregisterContentObserver(observer) }
+            assertEquals(2, removed.size)
+            assertSame(refresh, removed[1])
+            coordinator.detach()
+            verify(exactly = 1) { resolver.unregisterContentObserver(observer) }
+            assertEquals(false, field(coordinator, "observingAnimatorScale"))
+        } finally {
+            power.value = previousPower
+            coordinator.detach()
+        }
     }
 
     private fun controllerFields(coordinator: HomeMediaCoordinator) = coordinator.javaClass.declaredFields

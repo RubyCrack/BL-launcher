@@ -157,6 +157,63 @@ class HomeDashboardCoordinatorTest {
         assertDetached(coordinator)
     }
 
+    @Test fun classicMusicCardTracksPresentationAndPhoneVisibilityAndForwardsMusicChanges() {
+        val card = mockk<com.google.android.material.card.MaterialCardView>(relaxed = true)
+        var presentationVisibility = android.view.View.VISIBLE
+        val presentation = mockk<android.widget.FrameLayout>(relaxed = true) {
+            every { visibility } answers { presentationVisibility }
+            every { visibility = any() } answers { presentationVisibility = firstArg() }
+        }
+        val widget = mockk<android.view.View>(relaxed = true)
+        val phone = mockk<android.view.View>(relaxed = true) {
+            every { visibility } returns android.view.View.GONE
+        }
+        val binding = mockk<com.ruben.launcherruby.databinding.ActivityHomeBinding>(relaxed = true).also { b ->
+            com.ruben.launcherruby.databinding.ActivityHomeBinding::class.java.getDeclaredField("classicMusicCard")
+                .apply { isAccessible = true }.set(b, card)
+            com.ruben.launcherruby.databinding.ActivityHomeBinding::class.java.getDeclaredField("classicMusicPresentation")
+                .apply { isAccessible = true }.set(b, presentation)
+        }
+        val classic = mockk<HomeClassicDashboardController>(relaxed = true) {
+            every { this@mockk.binding } returns binding
+        }
+        var showMusic = false
+        val home = home()
+        every { home.prefsCache.showMusicWidget } answers { showMusic }
+        home.views.musicWidget = widget
+        home.views.musicBackdropHost = presentation
+        home.views.phoneWidget = phone
+        var musicChanged = 0
+        val events = mutableListOf<String>()
+        every { card.visibility = any() } answers { events += "card:${firstArg<Int>()}" }
+        val coordinator = HomeDashboardCoordinator().apply {
+            attach(home, HomeDashboardCoordinator.Output(onMusicVisibilityChanged = {
+                events += "musicChanged"
+                musicChanged++
+            }))
+        }
+        HomeDashboardCoordinator::class.java.getDeclaredField("activeDashboard")
+            .apply { isAccessible = true }.set(coordinator, classic)
+        val phoneController = coordinator.phoneCardController
+        @Suppress("UNCHECKED_CAST")
+        val musicProvider = field(phoneController, "musicWidgetProvider") as () -> android.view.View?
+        assertSame(presentation, musicProvider())
+
+        phoneController.refreshVisibility()
+        assertEquals("card:${android.view.View.GONE}", events.first())
+        assertEquals(android.view.View.GONE, presentationVisibility)
+
+        // Card must become VISIBLE BEFORE onMusicVisibilityChanged runs.
+        events.clear()
+        showMusic = true
+        phoneController.refreshVisibility()
+        val cardVisibleIdx = events.indexOf("card:${android.view.View.VISIBLE}")
+        val musicChangedIdx = events.indexOf("musicChanged")
+        assertTrue("card must become VISIBLE before onMusicVisibilityChanged: $events",
+            cardVisibleIdx >= 0 && musicChangedIdx > cardVisibleIdx)
+        assertEquals(2, musicChanged)
+    }
+
     @Test fun phoneCardUsesPowerAwakeAndOutputThermalInsteadOfEventBus() {
         val powerField = com.ruben.launcherruby.utils.JancarMcuEventMonitor::class.java
             .getDeclaredField("_state").apply { isAccessible = true }

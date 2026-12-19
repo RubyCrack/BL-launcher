@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +20,16 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.HomePhoneCardController
+import com.ruben.launcherruby.core.thermal.ThermalLevel
+import com.ruben.launcherruby.features.phone.CallCardMode
+import com.ruben.launcherruby.features.phone.CallCardState
+import com.ruben.launcherruby.ui.views.RadioWaveView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
 import com.ruben.launcherruby.testing.DiagnosticTestActivity
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
@@ -200,9 +211,16 @@ class CardMusicPresentationTest {
                         assertEquals(20*density,album.radius,.01f)
                         val ids=listOf(R.id.btnShuffle,R.id.btnPrev,R.id.btnPlayPause,R.id.btnNext,R.id.btnRepeat)
                         for((index,id) in ids.withIndex()) {
-                            val view=find<View>(id); val target=if(id==R.id.btnPlayPause) { if(roomy) 72 else 64 } else if(roomy) 56 else 52
-                            assertEquals((target*density+.5f).toInt(),view.width)
-                            assertEquals((target*density+.5f).toInt(),view.height)
+                            val view=find<View>(id)
+                            val target = when {
+                                style == "ring" && id == R.id.btnPlayPause -> 50
+                                style == "ring" && (id == R.id.btnPrev || id == R.id.btnNext) -> 48
+                                id == R.id.btnPlayPause -> if (roomy) 72 else 64
+                                else -> if (roomy) 56 else 52
+                            }
+                            val label = "$width/$height/$scale/$style button $id"
+                            assertEquals(label, (target*density+.5f).toInt(),view.width)
+                            assertEquals(label, (target*density+.5f).toInt(),view.height)
                             assertTrue("Button outside Classic $width/$height/$scale/$style",bounds(root,widget).contains(bounds(root,view)))
                             assertFalse("Artwork overlaps transport",Rect.intersects(bounds(root,album),bounds(root,view)))
                             for(other in ids.drop(index+1)) assertFalse(Rect.intersects(bounds(root,view),bounds(root,find(other))))
@@ -257,8 +275,8 @@ class CardMusicPresentationTest {
                     ui.updateControls(false,false,true,style,175_000L,true,false)
                     measure(widget,(560*density).toInt(),(280*density).toInt())
                     assertEquals((124*density+.5f).toInt(),find<View>(R.id.cardAlbum).width)
-                    assertEquals((72*density+.5f).toInt(),find<View>(R.id.btnPlayPause).width)
-                    assertEquals((56*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
+                    assertEquals(((if (style == "ring") 50 else 72)*density+.5f).toInt(),find<View>(R.id.btnPlayPause).width)
+                    assertEquals(((if (style == "ring") 48 else 56)*density+.5f).toInt(),find<View>(R.id.btnPrev).width)
                     assertEquals(32f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtSongName).textSize,.01f)
                     assertEquals(22f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtArtistAndAlbum).textSize,.01f)
                     assertEquals(18f*widget.resources.displayMetrics.scaledDensity,find<TextView>(R.id.txtNextTrack).textSize,.01f)
@@ -318,6 +336,70 @@ class CardMusicPresentationTest {
                 }
             }
         } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun classicWidgetOffStopsMusicLayersAndPreservesIncomingCalls() {
+        org.junit.Assume.assumeTrue(android.animation.ValueAnimator.areAnimatorsEnabled())
+        org.junit.Assume.assumeTrue(com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake)
+        val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, DiagnosticTestActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as DiagnosticTestActivity
+        try {
+            instrumentation.runOnMainSync {
+                val root = LayoutInflater.from(activity).inflate(R.layout.activity_home, null)
+                activity.setContentView(root)
+                val phone = root.findViewById<ViewStub>(R.id.classicPhoneStub).inflate()
+                val music = root.findViewById<View>(R.id.classicMusicPresentation)
+                val gradient = root.findViewById<AnimatedGradientView>(R.id.musicAnimatedBackground)
+                val backdrop = root.findViewById<ImageView>(R.id.musicAlbumBackdrop)
+                val calls = MutableStateFlow(CallCardState.HIDDEN)
+                var enabled = true
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                val controller = HomePhoneCardController(
+                    { phone }, { music }, { null }, { null }, { null }, { null }, { null },
+                    { false }, { ThermalLevel.NORMAL }, { false }, callStates = { calls },
+                    showMusicWidget = { enabled }
+                )
+                try {
+                    controller.start(scope)
+                    gradient.reanudarAnimador()
+                    assertTrue(gradient.isAnimating)
+                    enabled = false
+                    controller.refreshVisibility()
+                    assertFalse(gradient.isShown)
+                    assertFalse(gradient.isAnimating)
+                    backdrop.visibility = View.VISIBLE
+                    assertFalse(backdrop.isShown)
+                    calls.value = CallCardState(CallCardMode.INCOMING, "Caller", "")
+                    assertTrue(phone.isShown)
+                    assertFalse(music.isShown)
+                    calls.value = CallCardState.HIDDEN
+                    assertFalse(phone.isShown)
+                    assertFalse(music.isShown)
+                    enabled = true
+                    controller.refreshVisibility()
+                    assertTrue(gradient.isAnimating)
+                    assertTrue(backdrop.isShown)
+                } finally {
+                    gradient.pausarAnimador()
+                    controller.onDestroy()
+                    scope.cancel()
+                }
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun cardRestoresTheWeightedRadioWaveHeightAfterNativeFm() = instrumentation.runOnMainSync {
+        val context = android.view.ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
+        val root = LayoutInflater.from(context).inflate(R.layout.activity_home_card, null)
+        val wave = root.findViewById<RadioWaveView>(R.id.radioWaveView)
+        val views = HomeViews().apply { radioWaveView = wave }
+        val controller = HomeNativeRadioPresentationController(views, wave.resources.displayMetrics.density) { true }
+        assertEquals(0, wave.layoutParams.height)
+        controller.cacheDefaults()
+        controller.render(MusicManager.MusicState(esRadio = true, esRadioNativaSinCaratula = true))
+        assertEquals((52f * wave.resources.displayMetrics.density).toInt(), wave.layoutParams.height)
+        controller.render(MusicManager.MusicState(esRadio = true))
+        assertEquals(0, wave.layoutParams.height)
     }
 
     @Test fun staticPaletteCannotBeRestartedByLifecycleOrCanvasCallbacks() {

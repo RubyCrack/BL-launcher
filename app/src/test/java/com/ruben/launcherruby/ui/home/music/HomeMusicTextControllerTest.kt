@@ -51,4 +51,29 @@ class HomeMusicTextControllerTest {
         verify { next.view.visibility = View.GONE }
         controller.clear()
     }
+
+    @Test fun hiddenAttachedAndDetachedViewsApplyImmediatelyWithoutAnimating() {
+        for (attached in listOf(true, false)) {
+            val title = Text(); val artist = Text(); val next = Text()
+            every { title.view.isAttachedToWindow } returns attached
+            every { artist.view.isAttachedToWindow } returns attached
+            every { title.view.isShown } returns false
+            every { artist.view.isShown } returns false
+            every { title.view.visibility } returns if (attached) View.VISIBLE else View.GONE
+            every { artist.view.visibility } returns if (attached) View.VISIBLE else View.GONE
+            val controller = HomeMusicTextController()
+            controller.bindViews(title.view, artist.view, next.view)
+            controller.render("A", "Artist A", true, true)
+            controller.render("B", "Artist B", true, true)
+            controller.setNextTrack(NextTrack("C", "Artist C"))
+            assertEquals("B", title.value.toString())
+            assertEquals("Artist B", artist.value.toString())
+            assertEquals("Siguiente · C — Artist C", next.value.toString())
+            assertTrue(title.ends.isEmpty())
+            assertTrue(artist.ends.isEmpty())
+            verify(atLeast = 1) { title.view.alpha = 1f; title.view.translationX = 0f }
+            verify(atLeast = 1) { artist.view.alpha = 1f; artist.view.translationX = 0f }
+            controller.clear()
+        }
+    }
 }

@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -41,6 +42,7 @@ class HomeMusicProgressAccessibilityContractTest {
     private lateinit var views: HomeViews
     private lateinit var parent: InterceptParent
     private val seeks = mutableListOf<Long>()
+    private val completedSeeks = mutableListOf<Long>()
     private var seekReply: CompletableDeferred<Boolean>? = null
     private var state = MusicManager.MusicState(
         duracion = 60_000, posicion = 1_000, soportaSeek = true,
@@ -63,7 +65,7 @@ class HomeMusicProgressAccessibilityContractTest {
             seekTo = { position, expected ->
                 assertEquals(state, expected)
                 seeks += position
-                seekReply?.await() ?: true
+                (seekReply?.await() ?: true).also { completedSeeks += position }
             }
         )
         controller.configurarSeekProgreso()
@@ -75,21 +77,32 @@ class HomeMusicProgressAccessibilityContractTest {
         owner.lifecycle.currentState = Lifecycle.State.DESTROYED
     }
 
-    @Test fun ringDragEndingInInteriorSeeksAndReleasesTracking() {
+    @Test fun ringDragFollowsPerimeterContinuouslyAndReleasesTracking() {
         val ring = views.musicProgressRing!!
         assertTrue(ring.isTrackHit(30f, 2f))
         assertFalse(ring.isTrackHit(150f, 50f))
-        assertTrue(touch(MotionEvent.ACTION_DOWN, 30f, 2f))
+        val slop = android.view.ViewConfiguration.get(ring.context).scaledTouchSlop.toFloat()
+        val expectedDown = (ring.fractionAt(150f, 5f) * state.duracion).toLong()
+        val expectedNearSlop = (ring.fractionAt(150f + slop, 5f) * state.duracion).toLong()
+        val expectedPastSlop = (ring.fractionAt(150f + slop + 2f, 5f) * state.duracion).toLong()
+        assertTrue(touch(MotionEvent.ACTION_DOWN, 150f, 5f))
         assertTrue(parent.blocked)
-        assertTrue(touch(MotionEvent.ACTION_MOVE, 150f, 50f))
-        assertTrue(touch(MotionEvent.ACTION_UP, 150f, 50f))
+        assertEquals(expectedDown.toInt(), ring.progress)
+        assertTrue(touch(MotionEvent.ACTION_MOVE, 150f + slop, 5f))
+        assertEquals(expectedNearSlop.toInt(), ring.progress)
+        assertTrue(touch(MotionEvent.ACTION_MOVE, 150f + slop + 2f, 5f))
+        assertEquals(expectedPastSlop.toInt(), ring.progress)
+        // Moving across touchSlop along the edge must not jump to horizontal x/width.
+        assertTrue("Jump detected on ring drag: $expectedDown -> ${ring.progress}",
+            kotlin.math.abs(ring.progress - expectedDown) < 2_500L)
+        assertTrue(touch(MotionEvent.ACTION_UP, 150f + slop + 2f, 5f))
         assertFalse(parent.blocked)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(listOf(30_000L), seeks)
+        assertEquals(listOf(expectedPastSlop), seeks)
         // A subsequent publication must advance: a stuck tracking flag suppresses this render.
-        publish(30_000)
-        publish(40_000)
-        assertEquals(40_000, ring.progress)
+        publish(expectedPastSlop)
+        publish(50_000)
+        assertEquals(50_000, ring.progress)
     }
 
     @Test fun cancellationOutsideTrackRestoresLatestPositionWithoutSeeking() {
@@ -142,9 +155,83 @@ class HomeMusicProgressAccessibilityContractTest {
     @Test fun unsupportedTimelineRejectsAccessibleSeek() {
         state = state.copy(soportaSeek = false)
         controller.actualizarProgreso(state)
-        assertFalse(ViewCompat.performAccessibilityAction(views.musicProgressRing!!,
+        val ring = views.musicProgressRing!!
+        val info = AccessibilityNodeInfoCompat.obtain()
+        try {
+            ViewCompat.onInitializeAccessibilityNodeInfo(ring, info)
+            assertEquals(ProgressBar::class.java.name, info.className)
+            assertEquals(60_000f, info.rangeInfo!!.max)
+            assertEquals(1_000f, info.rangeInfo!!.current)
+            assertFalse(info.isScrollable)
+            assertFalse(info.actionList.any { it.id == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD })
+            assertFalse(info.actionList.any { it.id == AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD })
+            assertFalse(ViewCompat.performAccessibilityAction(ring, AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+            assertFalse(ViewCompat.performAccessibilityAction(ring, AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD, null))
+            assertTrue(seeks.isEmpty())
+        } finally { info.recycle() }
+    }
+
+    @Test fun nullStateAccessibilityNodeIsNonClickableProgressBar() {
+        val ring = views.musicProgressRing!!
+        val nullController = HomeMusicProgressController(
+            views, owner.lifecycleScope, { "ring" }, { null }, { 0L }, { false }, { _, _ -> false }
+        )
+        try {
+            nullController.configurarSeekProgreso()
+            val info = AccessibilityNodeInfoCompat.obtain()
+            try {
+                ViewCompat.onInitializeAccessibilityNodeInfo(ring, info)
+                assertEquals(ProgressBar::class.java.name, info.className)
+                assertFalse(ring.isClickable)
+                assertFalse(info.isClickable)
+            } finally { info.recycle() }
+        } finally { nullController.detach() }
+    }
+
+    @Test fun hiddenWidgetTrackChangeAndSeekLossClearPendingStateAndFlags() {
+        val widget = View(RuntimeEnvironment.getApplication())
+        views.musicBackdropHost = widget
+        val ring = views.musicProgressRing!!
+        assertTrue(ViewCompat.performAccessibilityAction(ring,
             AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
-        assertTrue(seeks.isEmpty())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(6_000, ring.progress)
+        widget.visibility = View.GONE
+        state = state.copy(titulo = "Track B", posicion = 20_000L, soportaSeek = false)
+        controller.actualizarProgreso(state)
+        assertFalse(ring.isEnabled)
+        assertFalse(ring.isClickable)
+        widget.visibility = View.VISIBLE
+        controller.actualizarProgreso(state)
+        assertEquals(20_000, ring.progress)
+        state = state.copy(soportaSeek = true)
+        controller.actualizarProgreso(state)
+        assertTrue(ring.isEnabled)
+        assertTrue(ring.isClickable)
+    }
+
+    @Test fun pillCornerOutsideStrokeIsNotHit() {
+        val ring = views.musicProgressRing!!
+        assertFalse(ring.isTrackHit(0f, 0f))
+        ring.layout(0, 0, 0, 0)
+        assertFalse(ring.isTrackHit(0f, 0f))
+        assertEquals(0f, ring.fractionAt(0f, 0f), 0f)
+    }
+
+    @Test fun hidingTheWidgetDoesNotCancelACommittedSeek() {
+        val widget = View(RuntimeEnvironment.getApplication())
+        views.musicBackdropHost = widget
+        val reply = CompletableDeferred<Boolean>()
+        seekReply = reply
+        assertTrue(ViewCompat.performAccessibilityAction(views.musicProgressRing!!,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(6_000L), seeks)
+        widget.visibility = View.GONE
+        controller.actualizarProgreso(state)
+        reply.complete(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(6_000L), completedSeeks)
     }
 
     @Test fun accessibilityReturnsWhileSeekIsPendingAndRejectedSendRestoresPosition() {
@@ -213,9 +300,10 @@ class HomeMusicProgressAccessibilityContractTest {
         publish(10_000)
         assertEquals(10_000, views.musicProgressRing!!.progress)
         touch(MotionEvent.ACTION_DOWN, 30f, 2f)
-        touch(MotionEvent.ACTION_UP, 150f, 50f)
+        val expected = (views.musicProgressRing!!.fractionAt(150f, 2f) * state.duracion).toLong()
+        touch(MotionEvent.ACTION_UP, 150f, 2f)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(listOf(30_000L), seeks)
+        assertEquals(listOf(expected), seeks)
     }
 
     @Test fun interiorDownNeverReachesTouchListener() {

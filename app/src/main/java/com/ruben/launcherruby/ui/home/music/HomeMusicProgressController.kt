@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.view.AccessibilityDelegateCompat
@@ -19,6 +20,7 @@ import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.features.music.policy.MusicPlaybackIdentity
 import com.ruben.launcherruby.features.music.policy.playbackIdentity
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.views.PillProgressView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -59,14 +61,32 @@ class HomeMusicProgressController(
     private val pendingSeek = PendingSeekTracker(SEEK_CONFIRM_TIMEOUT_MS, SEEK_CONFIRM_TOLERANCE_MS)
 
     fun actualizarProgreso(state: MusicManager.MusicState) {
+        if (!canRenderTimeline()) {
+            actualizarSeekProgreso(state)
+            cancelGesture()
+            stopTicker()
+            return
+        }
         actualizarSeekProgreso(state)
         actualizarBarrasProgreso(state)
         if (shouldAdvance(state) && !isActivityGone()) {
             iniciarProgresoCoroutine()
         } else {
-            progressJob?.cancel()
-            progressJob = null
+            stopTicker()
         }
+    }
+
+    private fun stopTicker() {
+        progressJob?.cancel()
+        progressJob = null
+    }
+
+    private fun canRenderTimeline(): Boolean {
+        val host = views.musicBackdropHost ?: views.musicWidget
+        val visible = host == null || if (host.isAttachedToWindow) host.isShown else host.visibility == View.VISIBLE
+        return visible &&
+            (views.musicProgress != null || views.musicProgressBlock != null || views.musicProgressRing != null ||
+                views.txtTimeCurrent != null || views.txtTimeTotal != null)
     }
 
     private fun shouldAdvance(state: MusicManager.MusicState): Boolean =
@@ -77,7 +97,7 @@ class HomeMusicProgressController(
         progressJob = scope.launch(DispatcherProvider.mainImmediate) {
             while (isActive) {
                 delay(1000L)
-                if (isActivityGone()) break
+                if (isActivityGone() || !canRenderTimeline()) break
                 val latestState = currentState() ?: break
                 if (!shouldAdvance(latestState)) break
                 actualizarBarrasProgreso(latestState)
@@ -86,6 +106,7 @@ class HomeMusicProgressController(
     }
 
     private fun actualizarBarrasProgreso(s: MusicManager.MusicState) {
+        if (!canRenderTimeline()) return
         synchronizePlaybackIdentity(s)
         if (progressSeekingByUser) return
         if (s.esRadio || s.duracion <= 0L) {
@@ -169,7 +190,7 @@ class HomeMusicProgressController(
     }
 
     private fun configureSeekAccessibility(view: View) {
-        view.isClickable = true
+        view.isClickable = false
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(
@@ -177,8 +198,14 @@ class HomeMusicProgressController(
                 info: AccessibilityNodeInfoCompat
             ) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
-                info.className = SeekBar::class.java.name
-                val state = currentState() ?: return
+                val state = currentState()
+                if (state == null) {
+                    info.className = ProgressBar::class.java.name
+                    info.isClickable = false
+                    return
+                }
+                val seekable = isSeekProgresoActivo(state)
+                info.className = if (seekable) SeekBar::class.java.name else ProgressBar::class.java.name
                 val duration = state.duracion
                 if (duration <= 0L) return
 
@@ -190,6 +217,7 @@ class HomeMusicProgressController(
                     duration.toFloat(),
                     position.toFloat()
                 )
+                if (!seekable) return
                 info.isScrollable = true
                 info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD)
                 info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD)
@@ -230,8 +258,6 @@ class HomeMusicProgressController(
         synchronizePlaybackIdentity(state)
         if (event.actionMasked != MotionEvent.ACTION_DOWN &&
             (!progressSeekingByUser || gestureView !== view || gestureIdentity != playbackIdentity)) return false
-        val targetMs = calcularSeekDesdeTouch(event.x, view.width, state.duracion)
-
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelGesture()
@@ -239,14 +265,15 @@ class HomeMusicProgressController(
                 gestureIdentity = playbackIdentity
                 gestureView = view
                 view.parent?.requestDisallowInterceptTouchEvent(true)
-                renderTimeline(targetMs, state.duracion)
+                renderTimeline(seekPosition(view, event, state.duracion), state.duracion)
                 true
             }
             MotionEvent.ACTION_MOVE -> {
-                renderTimeline(targetMs, state.duracion)
+                renderTimeline(seekPosition(view, event, state.duracion), state.duracion)
                 true
             }
             MotionEvent.ACTION_UP -> {
+                val targetMs = seekPosition(view, event, state.duracion)
                 cancelGesture()
                 view.performClick()
                 requestSeek(targetMs, state)
@@ -284,10 +311,12 @@ class HomeMusicProgressController(
         )
     }
 
-    private fun calcularSeekDesdeTouch(x: Float, width: Int, duracion: Long): Long {
-        if (width <= 0 || duracion <= 0L) return 0L
-        val fraction = (x / width.toFloat()).coerceIn(0f, 1f)
-        return (duracion * fraction).toLong().coerceIn(0L, duracion)
+    private fun seekPosition(view: View, event: MotionEvent, duration: Long): Long {
+        if (view.width <= 0 || duration <= 0L) return 0L
+        val fraction = if (view is PillProgressView) {
+            view.fractionAt(event.x, event.y)
+        } else event.x / view.width
+        return (duration * fraction.coerceIn(0f, 1f)).toLong()
     }
 
     private fun accessiblePosition(state: MusicManager.MusicState): Long =
@@ -338,8 +367,7 @@ class HomeMusicProgressController(
 
     /** Cancela el avance y limpia el flag de arrastre (onStop/onDestroy). */
     fun detener() {
-        progressJob?.cancel()
-        progressJob = null
+        stopTicker()
         cancelGesture()
         playbackIdentity = null
         renderedPositionMs = -1L

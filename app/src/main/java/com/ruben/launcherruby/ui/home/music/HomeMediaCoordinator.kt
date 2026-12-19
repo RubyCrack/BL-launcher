@@ -1,6 +1,11 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.Manifest
+import android.animation.ValueAnimator
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -190,6 +195,12 @@ internal class HomeMediaCoordinator {
     internal fun pauseVinylIfBound() { vinylControllerRef?.onPause() }
     internal fun resumeVinylIfBound() { vinylControllerRef?.onResume() }
     internal fun stopProgressIfBound() { musicProgressControllerRef?.detener() }
+
+    fun onMusicVisibilityChanged() {
+        albumArtControllerRef?.onBackdropHostVisibilityChanged()
+        musicTextControllerRef?.onStop()
+        musicStateCoordinatorRef?.currentState?.let { musicProgressControllerRef?.actualizarProgreso(it) }
+    }
     internal fun syncProgressIfBound(state: MusicManager.MusicState) { musicProgressControllerRef?.actualizarProgreso(state) }
     fun destroyLibrary() {
         val library = spotifyLibraryControllerRef
@@ -316,7 +327,7 @@ internal class HomeMediaCoordinator {
             accentColor         = { output?.accentColor?.invoke() ?: android.graphics.Color.WHITE },
             onArtworkThemeColorsChanged = { dominant, vibrant -> output?.onArtworkThemeColorsChanged?.invoke(dominant, vibrant) },
             decorativeEffectsAllowed = { output?.startupMotionAllowed?.invoke() == true },
-            backdropTransitionAllowed = { output?.transitionMotionAllowed?.invoke() == true },
+            backdropTransitionAllowed = { ValueAnimator.areAnimatorsEnabled() && output?.transitionMotionAllowed?.invoke() == true },
             onRestoreGlobalBackground = { output?.restoreGlobalBackground?.invoke(prefsCache.uiTheme) }
         ).also { albumArtControllerRef = it }
 
@@ -368,17 +379,58 @@ internal class HomeMediaCoordinator {
     )
 
     private fun vinylMotionAllowed(): Boolean {
-        if (output?.startupMotionAllowed?.invoke() != true ||
+        if (!ValueAnimator.areAnimatorsEnabled() || output?.startupMotionAllowed?.invoke() != true ||
             output?.motionSuppressedBySpeed?.invoke() == true
         ) return false
         val mcu = JancarMcuEventMonitor.state.value
         return !mcu.reverseActive && mcu.powerAwake
     }
 
+    private val refreshAnimatorScale = Runnable {
+        if (detached || (!hostResumed && !visibleFreeformMusic) || !JancarMcuEventMonitor.state.value.powerAwake) {
+            return@Runnable
+        }
+        output?.updateAnimatedBackground?.invoke()
+        vinylControllerRef?.onMotionPolicyChanged()
+        albumArtControllerRef?.reevaluateBackdropTransition()
+        updateMiniEqualizerMotion()
+    }
+
+    private val animatorScaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (detached || (!hostResumed && !visibleFreeformMusic) || !JancarMcuEventMonitor.state.value.powerAwake) {
+                return
+            }
+            val decor = activity?.window?.decorView ?: return
+            decor.removeCallbacks(refreshAnimatorScale)
+            refreshAnimatorScale.run()
+            // The framework applies its own scale update asynchronously.
+            decor.postDelayed(refreshAnimatorScale, 500L)
+        }
+    }
+
+    private var observingAnimatorScale = false
+
     fun bindMusicMotion() {
         if (views.btnSelectorMusica is MiniEqualizerView) {
             views.musicAnimatedBackground?.onAnimationChanged = ::updateMiniEqualizerMotion
         }
+    }
+
+    fun startAnimatorScaleObserver() {
+        if (detached || observingAnimatorScale) return
+        val resolver = activity?.contentResolver ?: return
+        resolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animatorScaleObserver
+        )
+        observingAnimatorScale = true
+    }
+
+    fun stopAnimatorScaleObserver() {
+        activity?.window?.decorView?.removeCallbacks(refreshAnimatorScale)
+        if (!observingAnimatorScale) return
+        activity?.contentResolver?.unregisterContentObserver(animatorScaleObserver)
+        observingAnimatorScale = false
     }
 
     fun updateMiniEqualizerMotion() {
@@ -397,7 +449,7 @@ internal class HomeMediaCoordinator {
             sharesMusicFrames = vinylControllerRef?.isSpinning == true ||
                 views.musicAnimatedBackground?.isAnimating == true
         )
-        equalizer.setAnimationBudget(interval)
+        equalizer.setAnimationBudget(interval.takeIf { ValueAnimator.areAnimatorsEnabled() })
     }
 
     fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
@@ -535,6 +587,7 @@ internal class HomeMediaCoordinator {
         detached = true
         hostResumed = false
         visibleFreeformMusic = false
+        stopAnimatorScaleObserver()
         val boundViews = viewRefs
         boundViews?.musicAnimatedBackground?.onAnimationChanged = null
         val manager = callbackManager

@@ -19,11 +19,9 @@ class HomeNativeRadioPresentationContractTest {
     fun androidAdapterCapturesOnlyValidMissingDefaults() {
         listOf(
             "private class AndroidHomeNativeRadioPresentationViewPort(",
-            "private var radioWaveDefaultHeight = 0",
             "private var songTextNormalSizePx = 0f",
             "private var artistTextNormalSizePx = 0f",
             "private var songTextNormalTypeface: Typeface? = null",
-            "if (radioWaveDefaultHeight <= 0 && waveHeight > 0)",
             "if (songTextNormalSizePx <= 0f)",
             "if (artistTextNormalSizePx <= 0f)"
         ).forEach { expected ->
@@ -39,7 +37,6 @@ class HomeNativeRadioPresentationContractTest {
             "song.setTypeface(songTextNormalTypeface, Typeface.BOLD)",
             "FM_WAVE_CARD_HEIGHT_DP = 52f",
             "FM_WAVE_HEIGHT_DP = 52f",
-            "radioWaveDefaultHeight.takeIf { it > 0 } ?: params.height",
             "if (params.height != targetHeight)"
         ).forEach { expected ->
             assertTrue("Missing native radio presentation: $expected", controller.contains(expected))

@@ -44,14 +44,13 @@ private class AndroidHomeNativeRadioPresentationViewPort(
     private val views: HomeViews,
     private val density: Float
 ) : HomeNativeRadioPresentationViewPort {
-    private var radioWaveDefaultHeight = 0
+    private var radioWaveDefaultHeight: Int? = null
     private var songTextNormalSizePx = 0f
     private var artistTextNormalSizePx = 0f
     private var songTextNormalTypeface: Typeface? = null
 
     override fun cacheDefaults() {
-        val waveHeight = views.radioWaveView?.layoutParams?.height ?: 0
-        if (radioWaveDefaultHeight <= 0 && waveHeight > 0) radioWaveDefaultHeight = waveHeight
+        if (radioWaveDefaultHeight == null) radioWaveDefaultHeight = views.radioWaveView?.layoutParams?.height
         if (songTextNormalSizePx <= 0f) {
             views.txtSongName?.let { view ->
                 songTextNormalSizePx = view.textSize
@@ -89,11 +88,12 @@ private class AndroidHomeNativeRadioPresentationViewPort(
         val wave = views.radioWaveView ?: return
         if (wave.parent is ClassicMusicPanelLayout) return
         val params = wave.layoutParams ?: return
+        if (radioWaveDefaultHeight == null) radioWaveDefaultHeight = params.height
         val targetHeight = if (active) {
             val heightDp = if (isCard) FM_WAVE_CARD_HEIGHT_DP else FM_WAVE_HEIGHT_DP
             (density * heightDp).toInt()
         } else {
-            radioWaveDefaultHeight.takeIf { it > 0 } ?: params.height
+            radioWaveDefaultHeight ?: params.height
         }
         if (params.height != targetHeight) {
             params.height = targetHeight

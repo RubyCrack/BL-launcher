@@ -61,6 +61,9 @@ class PillProgressView @JvmOverloads constructor(
     private val drawPath = Path()
     private val pathMeasure = PathMeasure()
     private val bounds = RectF()
+    private var trackPoints = FloatArray(0)
+    private var nearestDistanceSquared = Float.POSITIVE_INFINITY
+    private var nearestFraction = 0f
 
     init {
         val density = resources.displayMetrics.density
@@ -95,15 +98,37 @@ class PillProgressView @JvmOverloads constructor(
 
     /** Only the outline is a seek target so the transport buttons remain directly tappable. */
     fun isTrackHit(x: Float, y: Float): Boolean {
-        val tolerance = resources.displayMetrics.density * TRACK_TOUCH_TOLERANCE_DP
-        if (x < bounds.left - tolerance || x > bounds.right + tolerance ||
-            y < bounds.top - tolerance || y > bounds.bottom + tolerance
-        ) {
-            return false
+        if (trackPoints.isEmpty()) return false
+        val hitRadius = progressPaint.strokeWidth / 2f + resources.displayMetrics.density * TRACK_TOUCH_TOLERANCE_DP
+        projectToTrack(x, y)
+        return nearestDistanceSquared <= hitRadius * hitRadius
+    }
+
+    internal fun fractionAt(x: Float, y: Float): Float {
+        if (trackPoints.isEmpty()) return 0f
+        projectToTrack(x, y)
+        return nearestFraction
+    }
+
+    private fun projectToTrack(x: Float, y: Float) {
+        nearestDistanceSquared = Float.POSITIVE_INFINITY
+        nearestFraction = 0f
+        for (i in 3 until trackPoints.size step 3) {
+            val x0 = trackPoints[i - 2]
+            val y0 = trackPoints[i - 1]
+            val dx = trackPoints[i + 1] - x0
+            val dy = trackPoints[i + 2] - y0
+            val lengthSquared = dx * dx + dy * dy
+            if (lengthSquared == 0f) continue
+            val along = (((x - x0) * dx + (y - y0) * dy) / lengthSquared).coerceIn(0f, 1f)
+            val ex = x - x0 - along * dx
+            val ey = y - y0 - along * dy
+            val distance = ex * ex + ey * ey
+            if (distance < nearestDistanceSquared) {
+                nearestDistanceSquared = distance
+                nearestFraction = trackPoints[i - 3] + along * (trackPoints[i] - trackPoints[i - 3])
+            }
         }
-        val inset = progressPaint.strokeWidth / 2f + tolerance
-        return x <= bounds.left + inset || x >= bounds.right - inset ||
-            y <= bounds.top + inset || y >= bounds.bottom - inset
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -119,12 +144,24 @@ class PillProgressView @JvmOverloads constructor(
     }
 
     private fun rebuildTrackGeometry(w: Int, h: Int) {
-        val strokeHalf = progressPaint.strokeWidth / 2f
+        val strokeWidth = progressPaint.strokeWidth
+        if (w <= strokeWidth || h <= strokeWidth) {
+            bounds.setEmpty()
+            pathTrack.reset()
+            drawPath.reset()
+            pathMeasure.setPath(pathTrack, false)
+            trackPoints = FloatArray(0)
+            progressPaint.shader = null
+            pathDirty = true
+            return
+        }
+        val strokeHalf = strokeWidth / 2f
         bounds.set(strokeHalf, strokeHalf, w - strokeHalf, h - strokeHalf)
         pathTrack.reset()
         val radius = bounds.height() / 2f
         pathTrack.addRoundRect(bounds, radius, radius, Path.Direction.CW)
         pathMeasure.setPath(pathTrack, true)
+        trackPoints = pathTrack.approximate(0.5f)
         pathDirty = true
         rebuildShader()
     }

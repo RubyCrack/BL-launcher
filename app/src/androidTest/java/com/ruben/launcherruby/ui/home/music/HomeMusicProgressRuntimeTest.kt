@@ -172,6 +172,100 @@ class HomeMusicProgressRuntimeTest {
         manager.liberar()
     }
 
+    @Test fun hiddenProgressStopsAndRestoresLatestPositionWhenShown() = onMain {
+        val widget = View(instrumentation.targetContext)
+        views.musicBackdropHost = widget
+        publish(track())
+        val first = job()!!
+        val beforeHiding = views.musicProgress!!.progress
+        widget.visibility = View.GONE
+        publish(current.copy(posicion = 18_000L))
+        assertTrue(first.isCancelled)
+        assertNull(job())
+        assertEquals(beforeHiding, views.musicProgress!!.progress)
+
+        widget.visibility = View.VISIBLE
+        publish(current.copy(playbackStatus = PlaybackStatus.PAUSED))
+        assertEquals(18_000, views.musicProgress!!.progress)
+        assertEquals("0:18", views.txtTimeCurrent!!.text)
+    }
+
+    @Test fun hiddenTrackChangeAndSeekLossClearPendingSeekState() = onMain {
+        val widget = View(instrumentation.targetContext)
+        views.musicBackdropHost = widget
+        controller.configurarSeekProgreso()
+        val first = track().copy(playbackStatus = PlaybackStatus.PAUSED, soportaSeek = true, posicion = 5_000L)
+        publish(first)
+        assertTrue(views.musicProgressTouch!!.isEnabled)
+        val pendingField = HomeMusicProgressController::class.java.getDeclaredField("pendingSeek").apply { isAccessible = true }
+        val tracker = pendingField.get(controller) as PendingSeekTracker
+        tracker.start(40_000L, SystemClock.elapsedRealtime())
+        publish(first)
+        assertEquals(40_000, views.musicProgress!!.progress)
+
+        widget.visibility = View.GONE
+        // Track B while still seekable must clear pendingSeek from Track A.
+        publish(first.copy(titulo = "Track B", posicion = 22_000L, soportaSeek = true))
+        assertNull(tracker.displayOverride(22_000L, SystemClock.elapsedRealtime()))
+
+        // Losing seek while hidden must disable touch targets immediately.
+        publish(first.copy(titulo = "Track C", posicion = 25_000L, soportaSeek = false))
+        assertFalse(views.musicProgressTouch!!.isEnabled)
+        assertFalse(views.musicProgressTouch!!.isClickable)
+        widget.visibility = View.VISIBLE
+        publish(current)
+        assertEquals(25_000, views.musicProgress!!.progress)
+        assertEquals("0:25", views.txtTimeCurrent!!.text)
+    }
+
+    @Test fun ringTapsFollowThePaintedPerimeter() = onMain {
+        style = "ring"
+        val ring = views.musicProgressRing!!
+        val density = ring.resources.displayMetrics.density
+        val width = (260f * density).toInt()
+        val height = (72f * density).toInt()
+        ring.layout(0, 0, width, height)
+        val strokeHalf = (10f * density) / 2f
+        val bounds = android.graphics.RectF(strokeHalf, strokeHalf, width - strokeHalf, height - strokeHalf)
+        val path = android.graphics.Path().apply {
+            addRoundRect(bounds, bounds.height() / 2f, bounds.height() / 2f, android.graphics.Path.Direction.CW)
+        }
+        val measure = android.graphics.PathMeasure(path, true)
+        val pos = FloatArray(2)
+        val expectedFractions = listOf(0f, 0.25f, 0.5f, 0.75f)
+        val seeks = mutableListOf<Long>()
+        val ringController = HomeMusicProgressController(views, owner.lifecycleScope,
+            { style }, { current }, { timestamp }, { gone }, { position, _ -> seeks += position; true })
+        current = track().copy(playbackStatus = PlaybackStatus.PAUSED, soportaSeek = true)
+        ringController.configurarSeekProgreso()
+        ringController.actualizarProgreso(current)
+        try {
+            for (fraction in expectedFractions) {
+                measure.getPosTan(measure.length * fraction, pos, null)
+                if (fraction == 0.25f) {
+                    assertTrue("Orientation probe fraction=0.25 pos=(${pos[0]},${pos[1]}) mid=${height / 2f}",
+                        pos[1] < height / 2f)
+                }
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val now = SystemClock.uptimeMillis()
+                    val event = MotionEvent.obtain(now, now, action, pos[0], pos[1], 0)
+                    try { assertTrue("Tap missed at fraction=$fraction (${pos[0]},${pos[1]})", ring.dispatchTouchEvent(event)) } finally { event.recycle() }
+                }
+            }
+            assertEquals(expectedFractions.size, seeks.size)
+            for ((index, fraction) in expectedFractions.withIndex()) {
+                assertEquals("Fraction mismatch at $fraction",
+                    (current.duracion * fraction).toDouble(), seeks[index].toDouble(), 150.0)
+            }
+        } finally { ringController.detach() }
+    }
+
+    @Test fun performanceWithoutTimelineNeverStartsProgress() = onMain {
+        views.clearMusicViews()
+        publish(track())
+        assertNull(job())
+    }
+
     @Test fun callbacksReuseJobWhilePauseAndStopCancelItAndResumeCreatesOne() = onMain {
         publish(track())
         val first = job()!!

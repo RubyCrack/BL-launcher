@@ -307,8 +307,8 @@ class SettingsMusicDelegationContractTest {
             "Estilo de progreso",
             "Línea y Bloque muestran la posición de la canción y permiten tocar o arrastrar para avanzar " +
                 "si la app de música lo admite.\n\n" +
-                "Anillo rodea los controles y queda más integrado visualmente, pero es solo indicador: no " +
-                "se usa para buscar dentro de la canción."
+                "Anillo rodea los controles. Si la app permite buscar, toca o arrastra por su borde " +
+                "(empieza a la izquierda en sentido horario)."
         )
         assertInfoListener(
             bindPlayback,
