@@ -5,8 +5,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
+import com.ruben.launcherruby.utils.McuState
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 /**
  * Vigía del Main Thread (detector de ANR ligero).
@@ -15,14 +19,14 @@ import java.util.concurrent.atomic.AtomicLong
  * [stallThresholdMs]. Si el Main Thread no responde en ese plazo, vuelca su stack trace a un archivo
  * `anr_*.txt` mediante [AppErrorLog] para verlo/exportarlo desde Ajustes.
  *
- * Se estaciona cuando [isPowerAwake] es `false` (`ACC_OFF`) y aplica una ventana de gracia tras
+ * Espera la señal de encendido durante `ACC_OFF` y aplica una ventana de gracia tras
  * `ACC_ON` para no disparar falsos ANR ni I/O en eMMC durante transiciones STR.
  */
 class MainThreadWatchdog internal constructor(
     context: Context,
     private val checkIntervalMs: Long,
     private val stallThresholdMs: Long,
-    private val isPowerAwake: () -> Boolean = { true },
+    private val power: StateFlow<McuState>,
     private val accOnGraceMs: Long = ACC_ON_GRACE_MS,
     private val uptimeMs: () -> Long = SystemClock::uptimeMillis,
     private val sleepMs: (Long) -> Boolean = ::sleepInterruptedDefault,
@@ -40,21 +44,25 @@ class MainThreadWatchdog internal constructor(
     private val watcher = Thread({ loop() }, "MainThreadWatchdog").apply { isDaemon = true }
 
     internal fun loop() {
-        var wasAsleep = false
+        var readyRevision = power.value.takeIf { it.powerAwake }?.powerRevision
         while (!Thread.currentThread().isInterrupted) {
-            if (!isPowerAwake()) {
-                wasAsleep = true
-                if (sleepMs(POLL_MS)) return
+            val current = power.value
+            if (!current.powerAwake) {
+                readyRevision = null
+                try {
+                    runBlocking { power.first { it.powerAwake } }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
                 continue
             }
-            if (wasAsleep) {
-                wasAsleep = false
+            val revision = current.powerRevision
+            if (readyRevision != revision) {
+                readyRevision = revision
                 if (accOnGraceMs > 0L && sleepMs(accOnGraceMs)) return
-                if (!isPowerAwake()) {
-                    wasAsleep = true
-                    continue
-                }
             }
+            if (!isAwakeIn(revision)) continue
 
             val expected = tick.incrementAndGet()
             val beat = Runnable { lastProcessedTick.updateAndGet { prev -> maxOf(prev, expected) } }
@@ -63,11 +71,7 @@ class MainThreadWatchdog internal constructor(
             val deadline = uptimeMs() + stallThresholdMs
             var dumped = false
             // Espera hasta el umbral; si el Main procesa el latido antes, sale enseguida.
-            while (lastProcessedTick.get() < expected) {
-                if (!isPowerAwake()) {
-                    wasAsleep = true
-                    break
-                }
+            while (lastProcessedTick.get() < expected && isAwakeIn(revision)) {
                 if (!dumped && uptimeMs() >= deadline) {
                     dumpStall(expected)
                     dumped = true
@@ -75,11 +79,14 @@ class MainThreadWatchdog internal constructor(
                 }
                 if (sleepMs(POLL_MS)) return
             }
-            if (wasAsleep) continue
+            if (!isAwakeIn(revision)) continue
 
             if (sleepMs(checkIntervalMs)) return
         }
     }
+
+    private fun isAwakeIn(revision: Long): Boolean =
+        power.value.let { it.powerAwake && it.powerRevision == revision }
 
     private fun dumpStall(stalledTick: Long) {
         runCatching {
@@ -115,14 +122,14 @@ class MainThreadWatchdog internal constructor(
             context: Context,
             checkIntervalMs: Long = 2_000L,
             stallThresholdMs: Long = 5_000L,
-            isPowerAwake: () -> Boolean = { true }
+            power: StateFlow<McuState>
         ) {
             if (instance != null) return
             instance = MainThreadWatchdog(
                 context = context,
                 checkIntervalMs = checkIntervalMs,
                 stallThresholdMs = stallThresholdMs,
-                isPowerAwake = isPowerAwake
+                power = power
             ).also {
                 it.watcher.start()
             }

@@ -102,7 +102,7 @@ class BlackBirdApplication : Application() {
         MainThreadWatchdog.install(
             this,
             stallThresholdMs = 1800L,
-            isPowerAwake = { JancarMcuEventMonitor.state.value.powerAwake }
+            power = JancarMcuEventMonitor.state
         )
         // Persiste los análisis de LeakCanary en filesDir/LeakTraces para que "Exportar
         // diagnóstico" los incluya. Real solo en debug; en release es un stub no-op.

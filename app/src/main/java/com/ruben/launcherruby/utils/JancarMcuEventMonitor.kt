@@ -111,7 +111,7 @@ object JancarMcuEventMonitor {
             ACTION_BACKCAR_FINISH ->
                 McuIntentUpdate(current.copy(reverseActive = false), "MCU_REVERSE active=false")
             ACTION_ACC -> {
-                val awake = getAccState(intent)
+                val awake = getAccState(intent) ?: return McuIntentUpdate(current)
                 McuIntentUpdate(
                     state = applyPowerSignal(current.copy(accActive = awake), awake),
                     diagnosticEvent = "MCU_ACC active=$awake"
@@ -200,9 +200,19 @@ object JancarMcuEventMonitor {
         }
     }
 
-    private fun getAccState(intent: Intent): Boolean {
-        val accState = intent.getIntExtra("acc", -1)
-        return if (accState != -1) accState == 1 else intent.getBooleanExtra("acc", true)
+    @Suppress("DEPRECATION")
+    private fun getAccState(intent: Intent): Boolean? {
+        val value = try {
+            intent.extras?.get("acc")
+        } catch (_: RuntimeException) {
+            // Older Android versions can throw a plain RuntimeException when decoding extras.
+            return null
+        }
+        return when (value) {
+            is Boolean -> value
+            is Int -> if (value in 0..1) value == 1 else null
+            else -> null
+        }
     }
 
     private fun getBrakeState(intent: Intent): Boolean {

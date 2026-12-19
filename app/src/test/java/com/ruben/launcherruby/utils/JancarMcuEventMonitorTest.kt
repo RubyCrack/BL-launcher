@@ -2,6 +2,9 @@ package com.ruben.launcherruby.utils
 
 import android.app.Application
 import android.content.Intent
+import android.os.BadParcelableException
+import android.os.Bundle
+import java.io.Serializable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +38,44 @@ class JancarMcuEventMonitorTest {
         assertTrue(sleeping.accActive)
         assertTrue(sleeping.reverseActive)
         assertTrue(sleeping.brakeActive)
+    }
+
+    @Test fun incompleteOrInvalidAccBroadcastKeepsTheLastPowerState() {
+        val action = "com.jancar.services.action.acc"
+        val awake = McuState()
+        val asleep = JancarMcuEventMonitor.applyPowerSignal(awake.copy(accActive = false), false)
+        val invalid = listOf(
+            Intent(action),
+            Intent(action).putExtra("acc", "1"),
+            Intent(action).putExtra("acc", object : Serializable {
+                override fun equals(other: Any?) = other === this || other == 1
+                override fun hashCode() = 1
+            }),
+            Intent(action).putExtra("acc", -1),
+            Intent(action).putExtra("acc", 2),
+            Intent(action).putExtra("acc", null as String?)
+        ) + listOf(BadParcelableException("Invalid ACC extras"), RuntimeException("Unknown parcel type")).map { failure ->
+            object : Intent(action) {
+                override fun getExtras(): Bundle = throw failure
+            }
+        }
+
+        for (current in listOf(awake, asleep)) {
+            for (intent in invalid) {
+                assertEquals(McuIntentUpdate(current), JancarMcuEventMonitor.reduceMcuIntent(current, intent))
+            }
+        }
+    }
+
+    @Test fun validBooleanAndIntegerAccExtrasHaveTheSameMeaning() {
+        val action = "com.jancar.services.action.acc"
+        for (active in listOf(false, true)) {
+            val current = McuState(accActive = !active)
+            val boolean = JancarMcuEventMonitor.reduceMcuIntent(current, Intent(action).putExtra("acc", active))
+            val integer = JancarMcuEventMonitor.reduceMcuIntent(current, Intent(action).putExtra("acc", if (active) 1 else 0))
+            assertEquals(integer, boolean)
+            assertEquals(active, boolean.state.powerAwake)
+        }
     }
 
     @Test fun quickBootDiagnosticName_soloClasificaEventosAutochipsConocidos() {

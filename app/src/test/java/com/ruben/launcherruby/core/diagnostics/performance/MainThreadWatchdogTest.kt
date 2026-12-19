@@ -2,6 +2,13 @@ package com.ruben.launcherruby.core.diagnostics.performance
 
 import android.app.Application
 import com.ruben.launcherruby.core.diagnostics.crash.AppErrorLog
+import com.ruben.launcherruby.utils.McuState
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,28 +27,24 @@ class MainThreadWatchdogTest {
     val tmp = TemporaryFolder()
 
     @Test
-    fun parksDuringAccOffAndAppliesGracePeriodAfterAccOn() {
+    fun parksWithoutPollingDuringAccOffAndAppliesGracePeriodAfterAccOn() {
         val dir = tmp.newFolder()
         var nowMs = 1_000L
-        var awake = false
+        val power = MutableStateFlow(McuState(powerAwake = false, powerRevision = 1))
         var beatsPosted = 0
-        val sleepLog = mutableListOf<Long>()
-        var cycles = 0
+        val sleepLog = java.util.concurrent.CopyOnWriteArrayList<Long>()
 
-        lateinit var watchdog: MainThreadWatchdog
-        watchdog = MainThreadWatchdog(
+        val watchdog = MainThreadWatchdog(
             context = RuntimeEnvironment.getApplication(),
             checkIntervalMs = 2_000L,
             stallThresholdMs = 1_800L,
-            isPowerAwake = { awake },
+            power = power,
             accOnGraceMs = 3_000L,
             uptimeMs = { nowMs },
             sleepMs = { ms ->
                 sleepLog += ms
                 nowMs += ms
-                cycles++
-                if (cycles == 2) awake = true
-                cycles >= 4
+                sleepLog.size >= 2
             },
             postBeat = { beat ->
                 beatsPosted++
@@ -51,10 +54,19 @@ class MainThreadWatchdogTest {
             dumpDir = dir
         )
 
-        watchdog.loop()
+        val result = FutureTask<Unit>(watchdog::loop)
+        val watcher = Thread(result).apply { isDaemon = true; start() }
+        try {
+            runBlocking { withTimeout(5_000) { power.subscriptionCount.first { it > 0 } } }
+            assertTrue(sleepLog.isEmpty())
+            power.value = power.value.copy(powerAwake = true)
+            result.get(5, TimeUnit.SECONDS)
+        } finally {
+            watcher.interrupt()
+            watcher.join(5_000)
+        }
 
-        // Two sleeps while ACC_OFF (200ms each), then 3000ms grace on ACC_ON, then 1 beat + 2000ms checkInterval.
-        assertEquals(listOf(200L, 200L, 3_000L, 2_000L), sleepLog)
+        assertEquals(listOf(3_000L, 2_000L), sleepLog)
         assertEquals(1, beatsPosted)
         assertEquals(0, AppErrorLog.count(dir))
     }
@@ -63,7 +75,7 @@ class MainThreadWatchdogTest {
     fun staleBeatFromPreviousCycleDoesNotSatisfyNextCycleAndStallDumpsOnce() {
         val dir = tmp.newFolder()
         var nowMs = 0L
-        var awake = true
+        val power = MutableStateFlow(McuState())
         val postedBeats = mutableListOf<Runnable>()
         var step = 0
 
@@ -71,21 +83,22 @@ class MainThreadWatchdogTest {
             context = RuntimeEnvironment.getApplication(),
             checkIntervalMs = 2_000L,
             stallThresholdMs = 1_000L,
-            isPowerAwake = { awake },
-            accOnGraceMs = 0L,
+            power = power,
+            accOnGraceMs = 3_000L,
             uptimeMs = { nowMs },
             sleepMs = { ms ->
                 nowMs += ms
                 step++
                 when (step) {
                     1 -> {
-                        // Cycle 1 stalls during ACC_OFF transition without dumping.
-                        awake = false
+                        // The complete OFF/ON cycle happens between watchdog checks.
+                        power.value = power.value.copy(powerAwake = false, powerRevision = 1)
+                        power.value = power.value.copy(powerAwake = true)
                         false
                     }
                     2 -> {
-                        // ACC_ON resumes; old beat from cycle 1 runs late.
-                        awake = true
+                        assertEquals(3_000L, ms)
+                        // The old beat arrives during the grace period.
                         postedBeats.first().run()
                         false
                     }
@@ -106,5 +119,87 @@ class MainThreadWatchdogTest {
         val content = AppErrorLog.read(entries.single())
         assertTrue(content.contains("Tick: 2"))
         assertTrue(content.contains("MAIN_THREAD_STALL"))
+    }
+
+    @Test
+    fun interruptWhileParkedInAccOffExitsCleanlyWithoutSleepingOrPosting() {
+        val dir = tmp.newFolder()
+        val power = MutableStateFlow(McuState(powerAwake = false, powerRevision = 1))
+        var beatsPosted = 0
+        val sleepLog = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val watchdog = MainThreadWatchdog(
+            context = RuntimeEnvironment.getApplication(),
+            checkIntervalMs = 2_000L,
+            stallThresholdMs = 1_800L,
+            power = power,
+            accOnGraceMs = 3_000L,
+            sleepMs = { ms -> sleepLog += ms; false },
+            postBeat = { beatsPosted++ },
+            targetThread = Thread.currentThread(),
+            dumpDir = dir
+        )
+        val interruptedAfterReturn = java.util.concurrent.atomic.AtomicBoolean(false)
+        val result = FutureTask<Unit> {
+            watchdog.loop()
+            interruptedAfterReturn.set(Thread.currentThread().isInterrupted)
+        }
+        val watcher = Thread(result).apply { isDaemon = true; start() }
+        try {
+            runBlocking { withTimeout(5_000) { power.subscriptionCount.first { it > 0 } } }
+            watcher.interrupt()
+            result.get(5, TimeUnit.SECONDS)
+        } finally {
+            watcher.interrupt()
+            watcher.join(5_000)
+        }
+        assertTrue(interruptedAfterReturn.get())
+        assertTrue(sleepLog.isEmpty())
+        assertEquals(0, beatsPosted)
+    }
+
+    @Test
+    fun rapidOffOnDuringGracePeriodRestartsGraceBeforePostingBeat() {
+        val dir = tmp.newFolder()
+        var nowMs = 0L
+        val power = MutableStateFlow(McuState(powerAwake = false, powerRevision = 1))
+        var beatsPosted = 0
+        val sleepLog = mutableListOf<Long>()
+        val watchdog = MainThreadWatchdog(
+            context = RuntimeEnvironment.getApplication(),
+            checkIntervalMs = 2_000L,
+            stallThresholdMs = 1_800L,
+            power = power,
+            accOnGraceMs = 3_000L,
+            uptimeMs = { nowMs },
+            sleepMs = { ms ->
+                sleepLog += ms
+                nowMs += ms
+                if (sleepLog.size == 1) {
+                    power.value = power.value.copy(powerAwake = false, powerRevision = 2)
+                    power.value = power.value.copy(powerAwake = true)
+                    false
+                } else {
+                    sleepLog.size >= 3
+                }
+            },
+            postBeat = { beat ->
+                beatsPosted++
+                beat.run()
+            },
+            targetThread = Thread.currentThread(),
+            dumpDir = dir
+        )
+        val result = FutureTask<Unit>(watchdog::loop)
+        val watcher = Thread(result).apply { isDaemon = true; start() }
+        try {
+            runBlocking { withTimeout(5_000) { power.subscriptionCount.first { it > 0 } } }
+            power.value = power.value.copy(powerAwake = true)
+            result.get(5, TimeUnit.SECONDS)
+        } finally {
+            watcher.interrupt()
+            watcher.join(5_000)
+        }
+        assertEquals(listOf(3_000L, 3_000L, 2_000L), sleepLog)
+        assertEquals(1, beatsPosted)
     }
 }
