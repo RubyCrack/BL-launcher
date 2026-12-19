@@ -368,10 +368,21 @@ class MusicManagerSourceTransitionsTest {
         assertTrue(backend.positions.isEmpty())
     }
 
-    @Test fun oemPublicationDoesNotBorrowControllerMediaId() = onMain {
+    @Test fun oemPublicationDoesNotBorrowControllerArtworkOrMediaId() = onMain {
         val session = MediaSession(instrumentation.targetContext, "mixed-metadata-origin")
+        val raw = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        val processed = Bitmap.createBitmap(8, 8, Bitmap.Config.RGB_565)
+        var conversions = 0
+        val processor = com.ruben.launcherruby.features.music.artwork.AlbumArtProcessor(
+            workerDispatcher = Dispatchers.Unconfined, deliveryDispatcher = Dispatchers.Unconfined,
+            processBitmap = { conversions++; processed }
+        )
+        val previousProcessor = field(manager, "albumArt")
+        setField(manager, "albumArt", processor)
         try {
-            session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "late-controller-id").build())
+            val artOnly = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "late-controller-id")
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build()
             val controller = MediaController(instrumentation.targetContext, session.sessionToken)
             val resolver = MusicPlaybackSnapshotResolver(3_000L)
             fun snapshot(title: String) = resolver.resolve(MusicPlaybackSnapshotResolver.Input(
@@ -383,19 +394,54 @@ class MusicManagerSourceTransitionsTest {
             ))
             val publish = manager.javaClass.getDeclaredMethod("publicarEstadoControlador", Long::class.javaPrimitiveType,
                 MediaController::class.java, MusicAppProfile::class.java, MusicPlaybackSnapshotResolver.Snapshot::class.java,
-                Bitmap::class.java, String::class.java, NextTrack::class.java, MediaMetadata::class.java).apply { isAccessible = true }
+                String::class.java, NextTrack::class.java, MediaMetadata::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
             val generation = (field(manager, "lifecycleGeneration") as AtomicLong).get()
             val firstSnapshot = snapshot("A")
             assertEquals(MetadataOrigin.OEM_BLUETOOTH, firstSnapshot.metadataOrigin)
-            publish.invoke(manager, generation, controller, null, firstSnapshot, null, "stale-controller-id", null, null)
+            publish.invoke(manager, generation, controller, null, firstSnapshot, "stale-controller-id", null, artOnly, source.value)
             val first = manager.state.value
             assertEquals("", first.mediaId)
-            publish.invoke(manager, generation, controller, null, snapshot("B"), null, "stale-controller-id", null, null)
+            publish.invoke(manager, generation, controller, null, snapshot("B"), "stale-controller-id", null, artOnly, source.value)
             assertNotEquals(first.playbackIdentity(), manager.state.value.playbackIdentity())
-            publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.MEDIA_SESSION),
-                null, "captured-track-id", null, null)
+            publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.CACHE),
+                "stale-controller-id", null, artOnly, source.value)
+            assertEquals("", manager.state.value.mediaId)
+            assertEquals(0, conversions)
+            assertNull(manager.artworkPublicationFlow.value.artwork)
+            val matching = MediaMetadata.Builder(artOnly).putString(MediaMetadata.METADATA_KEY_TITLE, "A").build()
+            repeat(2) {
+                publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.MEDIA_SESSION),
+                    "captured-track-id", null, matching, source.value)
+            }
             assertEquals("captured-track-id", manager.state.value.mediaId)
-        } finally { session.release() }
+            assertEquals(1, conversions)
+            assertSame(processed, manager.artworkPublicationFlow.value.artwork)
+            processor.reset()
+            repeat(2) {
+                publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.NONE),
+                    "late-controller-id", null, artOnly, source.value)
+            }
+            assertEquals(2, conversions)
+            assertSame(processed, manager.artworkPublicationFlow.value.artwork)
+            assertEquals("", manager.state.value.mediaId)
+            processor.reset()
+            source.value = MediaSourceCatalog.SOURCE_BT_MUSIC
+            try {
+                publish.invoke(manager, generation, controller, null, firstSnapshot.copy(metadataOrigin = MetadataOrigin.NONE),
+                    "late-controller-id", null, artOnly, source.value)
+                assertEquals(2, conversions)
+                assertNull(manager.artworkPublicationFlow.value.artwork)
+                assertEquals("", manager.state.value.mediaId)
+            } finally {
+                source.value = MediaSourceCatalog.SOURCE_NONE
+            }
+        } finally {
+            setField(manager, "albumArt", previousProcessor)
+            processor.reset()
+            session.release()
+            raw.recycle()
+            processed.recycle()
+        }
     }
 
     @Suppress("UNCHECKED_CAST")

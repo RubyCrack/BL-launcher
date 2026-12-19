@@ -52,8 +52,9 @@ class HomeMusicBackdropRenderingTest {
         val views = HomeViews().apply { musicAlbumBackdrop = image }
         var mode = Prefs.BG_MODE_MUSIC
         var style = MusicBackgroundStylePolicy.ARTWORK
+        var allowTransition = true
         val controller = HomeMusicBackdropController(views,
-            { mode }, { style }, { false })
+            { mode }, { style }, { false }, transitionAllowed = { allowTransition })
         val bitmaps = mutableListOf<Bitmap>()
         fun present(crossfade: Boolean = false): Bitmap {
             val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
@@ -96,6 +97,41 @@ class HomeMusicBackdropRenderingTest {
         assertEquals(1, f.image.bitmapWrites)
         assertSame(bitmap, (f.image.drawable as BitmapDrawable).bitmap)
         assertEquals(View.VISIBLE, f.image.visibility)
+    }
+
+    @Test fun paletteReapplyPreservesAnActiveCrossfade() = withFixture { f ->
+        f.present()
+        val finalBitmap = f.present(crossfade = true)
+        val transition = f.image.drawable
+        val gradient = com.ruben.launcherruby.ui.views.AnimatedGradientView(f.context)
+        f.views.musicAnimatedBackground = gradient
+        gradient.visibility = View.VISIBLE
+        f.image.visibility = View.GONE
+        f.controller.reapplyPresentation()
+        assertTrue(transition is TransitionDrawable)
+        assertSame(transition, f.image.drawable)
+        assertEquals(View.VISIBLE, f.image.visibility)
+        assertEquals(View.GONE, gradient.visibility)
+        f.allowTransition = false
+        f.controller.reapplyPresentation()
+        assertSame(finalBitmap, (f.image.drawable as BitmapDrawable).bitmap)
+    }
+
+    @Test fun hostHiddenCollapsesActiveCrossfadeToFinalBackdrop() = withFixture { f ->
+        f.present()
+        val finalBitmap = f.present(crossfade = true)
+        val state = HomeMusicBackdropController::class.java.getDeclaredField("backdropState")
+            .apply { isAccessible = true }.get(f.controller) as HomeMusicBackdropState
+        val pending = state.begin(requestKey(ArtworkIdentity(456, 2)))!!
+        val pendingJob = Job()
+        HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
+            .apply { isAccessible = true }.set(f.controller, pendingJob)
+        assertTrue(f.image.drawable is TransitionDrawable)
+        f.controller.onHostHidden()
+        assertTrue(pendingJob.isCancelled)
+        assertFalse(state.isPending(pending))
+        assertEquals(View.VISIBLE, f.image.visibility)
+        assertSame(finalBitmap, (f.image.drawable as BitmapDrawable).bitmap)
     }
 
     @Test fun pauseCollapsesCrossfadeOnceAndRetainsFinalBackdrop() = withFixture { f ->

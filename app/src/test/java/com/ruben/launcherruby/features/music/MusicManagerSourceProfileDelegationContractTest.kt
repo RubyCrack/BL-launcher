@@ -13,12 +13,12 @@ class MusicManagerSourceProfileDelegationContractTest {
     @Test
     fun `manager delegates source profile and package normalization rules`() {
         assertTrue(source.contains("private val sourceProfileResolver = MusicSourceProfileResolver()"))
-        assertTrue(source.contains("sourceProfileResolver.source(sourceInput(packageName))"))
+        assertTrue(source.contains("sourceProfileResolver.source(sourceInput(packageName, mediaSource))"))
         assertTrue(source.contains("sourceProfileResolver.profile("))
         assertTrue(source.contains("sourceProfileResolver.fallbackProfile(packageName)"))
         assertTrue(source.contains("sourceProfileResolver.resolvePackages("))
         assertTrue(source.contains("resolveSessionPackages(ctrlPackage).persistentPackage"))
-        assertTrue(source.contains("resolveSessionPackages(ctrlPackage).visualPackage"))
+        assertTrue(source.contains("resolveSessionPackages(ctrlPackage, mediaSource).visualPackage"))
         assertFalse(source.contains("sourceProfileResolver.persistentPackage("))
         assertFalse(source.contains("sourceProfileResolver.visualPackage("))
 

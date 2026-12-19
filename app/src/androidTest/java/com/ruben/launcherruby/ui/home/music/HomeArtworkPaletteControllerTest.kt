@@ -123,6 +123,7 @@ class HomeArtworkPaletteControllerTest {
                 assertTrue("Global background must retain its independent policy", isStatic(global))
                 assertEquals(style == MusicBackgroundStylePolicy.PALETTE, isStatic(local))
             }
+            assertEquals(listOf(Color.RED, Color.RED, Color.RED), f.leds)
         }
     }
 

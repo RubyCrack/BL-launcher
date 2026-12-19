@@ -56,7 +56,8 @@ class HomeMusicBackdropIntegrationContractTest {
         assertFalse(replay.contains("backdropController.onArtwork"))
         assertTrue(realArtwork.contains("backdropController.onArtwork(bitmap)"))
         assertFalse(snapshotLoad.contains("backdropController.onArtwork"))
-        assertTrue(albumController.countMatches("backdropController.onArtwork(bitmap)") == 1)
+        assertTrue(albumController.contains("if (presentationLifecycle.allowsDecorativeWork) backdropController.onArtwork(bitmap)"))
+        assertTrue(albumController.countMatches("backdropController.onArtwork(bitmap)") == 2)
     }
 
     @Test

@@ -28,6 +28,10 @@ internal object OemLocalMusic {
             positionUpdatedAtMs = metadata.positionUpdatedAtMs,
             playbackStatus = status,
             metadataOrigin = MetadataOrigin.OEM_LOCAL,
+            // The player can reuse an index when the USB queue changes.
+            mediaId = if (metadata.index >= 0 && (metadata.name.isNotBlank() || metadata.info.isNotBlank())) {
+                "oem:${metadata.mediaType}:${metadata.index}:${metadata.name.length}:${metadata.name}${metadata.info}"
+            } else "",
             playbackContextRevision = contextRevision
         )
     }

@@ -17,6 +17,7 @@ class AlbumArtProcessor(
     private val deliveryDispatcher: CoroutineDispatcher = DispatcherProvider.main,
     private val processBitmap: (Bitmap) -> Bitmap? = ::convert
 ) {
+    internal var elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime
     private var ultimaCaratulaRaw: WeakReference<Bitmap>? = null
     private var ultimaCaratulaProcesada: Bitmap? = null
     private var ultimaCaratulaMetadata: MediaMetadata? = null
@@ -41,40 +42,44 @@ class AlbumArtProcessor(
     // Binder can return a new Bitmap on every read; retain metadata only while artwork is in flight.
     internal fun sessionArtwork(
         metadata: MediaMetadata?,
-        caratulaRaw: Bitmap?,
-        allowUriFallback: Boolean,
         scope: CoroutineScope,
+        allowUriFallback: Boolean = true,
         loadUri: suspend (List<String>) -> Bitmap?
     ): Bitmap? {
         val cachedMetadata = sessionMetadata?.get()
-        if (metadata != null && metadata === cachedMetadata && caratulaRaw == null &&
-            sessionAllowsUri == allowUriFallback && (hasSettledArtwork || job?.isActive == true)
+        if (metadata != null && metadata === cachedMetadata && sessionAllowsUri == allowUriFallback &&
+            (hasSettledArtwork || job?.isActive == true)
         ) {
             return ultimaCaratulaProcesada
         }
-        if (metadata == null && caratulaRaw == null) {
+        if (metadata == null) {
             if (sessionTrack != null || token != null) reset()
             return null
         }
-        val track = metadata?.let {
-            val id = it.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
+        val track = metadata.let {
+            val id = if (allowUriFallback) it.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty() else ""
             if (id.isNotBlank()) ArtworkTrack(id, null, null, null)
             else ArtworkTrack(id, it.getString(MediaMetadata.METADATA_KEY_TITLE),
                 it.getString(MediaMetadata.METADATA_KEY_ARTIST), it.getString(MediaMetadata.METADATA_KEY_ALBUM))
         }
         if (track != sessionTrack) reset()
-        val raw = caratulaRaw ?: runCatching {
-            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val raw = runCatching {
+            metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
         }.getOrNull()
         val uris = if (allowUriFallback && raw == null) SessionArtworkLoader.uris(metadata) else emptyList()
-        if (raw == null && metadata !== cachedMetadata && uris.isNotEmpty() && uris == ultimaCaratulaUris &&
-            hasSettledArtwork && ultimaCaratulaProcesada == null && SystemClock.elapsedRealtime() >= retryUriAfterMs
-        ) reset()
-        return artwork(raw, scope, uris, loadUri).also {
+        val retryDelay = if (raw == null && metadata !== cachedMetadata && uris.isNotEmpty() &&
+            uris == ultimaCaratulaUris && hasSettledArtwork && ultimaCaratulaProcesada == null
+        ) {
+            (retryUriAfterMs - elapsedRealtimeMs()).coerceAtLeast(0L).also { reset() }
+        } else 0L
+        return artwork(raw, scope, uris) { candidates ->
+            if (retryDelay > 0L) delay(retryDelay)
+            loadUri(candidates)
+        }.also {
             sessionTrack = track
             sessionAllowsUri = allowUriFallback
-            if (metadata !== sessionMetadata?.get()) sessionMetadata = metadata?.let(::WeakReference)
+            if (metadata !== sessionMetadata?.get()) sessionMetadata = WeakReference(metadata)
             ultimaCaratulaMetadata = if (!hasSettledArtwork && (raw != null || uris.isNotEmpty())) metadata else null
         }
     }
@@ -118,7 +123,7 @@ class AlbumArtProcessor(
                         ultimaCaratulaProcesada = output
                         ultimaCaratulaMetadata = null
                         if (output == null && requestedUris.isNotEmpty()) {
-                            retryUriAfterMs = SystemClock.elapsedRealtime() + URI_RETRY_DELAY_MS
+                            retryUriAfterMs = elapsedRealtimeMs() + URI_RETRY_DELAY_MS
                         }
                         output = null
                         job = null
@@ -157,6 +162,7 @@ class AlbumArtProcessor(
         ultimaCaratulaUris = emptyList()
         sessionMetadata = null
         sessionTrack = null
+        sessionAllowsUri = false
         retryUriAfterMs = 0L
     }
 

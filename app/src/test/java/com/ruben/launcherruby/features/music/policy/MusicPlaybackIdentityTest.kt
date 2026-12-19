@@ -34,4 +34,12 @@ class MusicPlaybackIdentityTest {
             assertEquals("", state.playbackIdentity().mediaId)
         }
     }
+
+    @Test fun oemLocalMediaIdDistinguishesIdenticalTags() {
+        val first = MusicState(mediaId = "oem:0:0:4:SameArtist", titulo = "Same", artista = "Artist",
+            metadataOrigin = MetadataOrigin.OEM_LOCAL)
+        val second = first.copy(mediaId = "oem:0:1:4:SameArtist")
+        assertNotEquals(first.playbackIdentity(), second.playbackIdentity())
+        assertEquals(first.mediaId, first.playbackIdentity().mediaId)
+    }
 }

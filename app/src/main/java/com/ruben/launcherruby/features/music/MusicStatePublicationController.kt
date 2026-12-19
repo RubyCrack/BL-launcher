@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.features.music
 
+import com.ruben.launcherruby.features.music.policy.exposesMediaId
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -67,7 +68,7 @@ internal class MusicStatePublicationController(
         profileId: String
     ): Long {
         val resolvedPackageName = state.paqueteApp.ifBlank { packageName }
-        val mediaId = state.mediaId.takeIf { state.metadataOrigin == com.ruben.launcherruby.features.music.policy.MetadataOrigin.MEDIA_SESSION }.orEmpty()
+        val mediaId = state.mediaId.takeIf { state.metadataOrigin.exposesMediaId() }.orEmpty()
         val revision = artworkRevisionState.revisionFor(
             MusicArtworkSemanticIdentity(
                 packageName = resolvedPackageName,

@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -33,20 +34,135 @@ class AlbumArtConversionFailureTest {
             .build()
         val read: suspend (List<String>) -> Bitmap? = { loads++; result.await() }
         try {
-            assertNull(processor.sessionArtwork(metadata(), null, true, this, read))
+            assertNull(processor.sessionArtwork(metadata(), this, loadUri = read))
             runCurrent()
             repeat(5) {
-                assertNull(processor.sessionArtwork(metadata(), null, true, this, read))
+                assertNull(processor.sessionArtwork(metadata(), this, loadUri = read))
                 runCurrent()
             }
             assertEquals(1, loads)
             result.complete(bitmap)
             runCurrent()
-            assertSame(bitmap, processor.sessionArtwork(metadata(), null, true, this, read))
+            assertSame(bitmap, processor.sessionArtwork(metadata(), this, loadUri = read))
             assertEquals(1, loads)
         } finally {
             processor.reset()
             bitmap.recycle()
+        }
+    }
+
+    @Test fun freshMetadataDuringCooldownSchedulesOneRetry() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 1_000L
+        val processor = AlbumArtProcessor(workerDispatcher = dispatcher, deliveryDispatcher = dispatcher).apply {
+            elapsedRealtimeMs = { nowMs }
+        }
+        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        fun metadata() = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "track-a")
+            .putString(MediaMetadata.METADATA_KEY_ART_URI, "content://player/cover")
+            .build()
+        var loads = 0
+        val read: suspend (List<String>) -> Bitmap? = { if (++loads == 1) null else bitmap }
+        try {
+            processor.sessionArtwork(metadata(), this, loadUri = read)
+            runCurrent()
+            repeat(5) { processor.sessionArtwork(metadata(), this, loadUri = read) }
+            runCurrent()
+            assertEquals(1, loads)
+            advanceTimeBy(AlbumArtProcessor.URI_RETRY_DELAY_MS - 1L)
+            nowMs += AlbumArtProcessor.URI_RETRY_DELAY_MS - 1L
+            runCurrent()
+            assertEquals(1, loads)
+            advanceTimeBy(1L)
+            nowMs += 1L
+            runCurrent()
+            assertEquals(2, loads)
+            assertSame(bitmap, processor.sessionArtwork(metadata(), this, loadUri = read))
+        } finally {
+            processor.reset()
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun newMetadataDuringCooldownCancelsQueuedRetry() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var nowMs = 1_000L
+        val processor = AlbumArtProcessor(workerDispatcher = dispatcher, deliveryDispatcher = dispatcher).apply {
+            elapsedRealtimeMs = { nowMs }
+        }
+        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        fun metadata(id: String, uri: String) = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id)
+            .putString(MediaMetadata.METADATA_KEY_ART_URI, uri)
+            .build()
+        val requested = mutableListOf<List<String>>()
+        val read: suspend (List<String>) -> Bitmap? = { uris ->
+            requested += uris
+            if (uris.single().endsWith("/b")) bitmap else null
+        }
+        try {
+            processor.sessionArtwork(metadata("track-a", "content://player/a"), this, loadUri = read)
+            runCurrent()
+            processor.sessionArtwork(metadata("track-a", "content://player/a"), this, loadUri = read)
+            runCurrent()
+            processor.sessionArtwork(metadata("track-b", "content://player/b"), this, loadUri = read)
+            advanceTimeBy(AlbumArtProcessor.URI_RETRY_DELAY_MS)
+            nowMs += AlbumArtProcessor.URI_RETRY_DELAY_MS
+            runCurrent()
+            assertEquals(
+                listOf(listOf("content://player/a"), listOf("content://player/b")),
+                requested
+            )
+        } finally {
+            processor.reset()
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun disabledUriFallbackIgnoresMediaIdAndNeverLoadsUris() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val rawA = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val rawB = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val outA = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        val outB = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        var conversions = 0
+        var uriLoads = 0
+        val processor = AlbumArtProcessor(
+            workerDispatcher = dispatcher, deliveryDispatcher = dispatcher,
+            processBitmap = { if (conversions++ == 0) outA else outB }
+        )
+        try {
+            val metaA = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "same-id")
+                .putString(MediaMetadata.METADATA_KEY_TITLE, "A")
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, rawA)
+                .build()
+            val metaB = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "same-id")
+                .putString(MediaMetadata.METADATA_KEY_TITLE, "B")
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, rawB)
+                .build()
+            val uriOnly = MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "uri-id")
+                .putString(MediaMetadata.METADATA_KEY_ART_URI, "content://player/cover")
+                .build()
+            processor.sessionArtwork(metaA, this, allowUriFallback = false) { uriLoads++; null }
+            runCurrent()
+            assertSame(outA, processor.currentArtwork)
+            assertEquals(1, conversions)
+            // Same METADATA_KEY_MEDIA_ID with different title must reset and reprocess when allowUriFallback = false.
+            processor.sessionArtwork(metaB, this, allowUriFallback = false) { uriLoads++; null }
+            runCurrent()
+            assertSame(outB, processor.currentArtwork)
+            assertEquals(2, conversions)
+            processor.sessionArtwork(uriOnly, this, allowUriFallback = false) { uriLoads++; null }
+            runCurrent()
+            assertEquals(0, uriLoads)
+            assertNull(processor.currentArtwork)
+        } finally {
+            processor.reset()
+            listOf(rawA, rawB, outA, outB).forEach { if (!it.isRecycled) it.recycle() }
         }
     }
 
@@ -62,7 +178,7 @@ class AlbumArtConversionFailureTest {
                 null
             })
         try {
-            processor.sessionArtwork(metadata, null, true, this) { null }
+            processor.sessionArtwork(metadata, this) { null }
             runCurrent()
             val retained = processor.javaClass.getDeclaredField("ultimaCaratulaMetadata").apply { isAccessible = true }
             assertNull(retained.get(processor))

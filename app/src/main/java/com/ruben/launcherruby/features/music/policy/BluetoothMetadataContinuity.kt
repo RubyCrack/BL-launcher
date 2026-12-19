@@ -12,6 +12,9 @@ data class TrackMetadata(
 
 enum class MetadataOrigin { MEDIA_SESSION, OEM_BLUETOOTH, OEM_LOCAL, CACHE, NONE }
 
+internal fun MetadataOrigin.exposesMediaId(): Boolean =
+    this == MetadataOrigin.MEDIA_SESSION || this == MetadataOrigin.OEM_LOCAL
+
 data class ResolvedTrackMetadata(
     val metadata: TrackMetadata = TrackMetadata(),
     val origin: MetadataOrigin = MetadataOrigin.NONE

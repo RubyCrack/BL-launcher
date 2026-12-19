@@ -124,6 +124,7 @@ class HomeAlbumArtController(
 
     private fun refreshBackdropForHostPresentationChange(isShown: Boolean) {
         if (!isShown) {
+            albumTransition.settle()
             backdropController.onHostHidden()
         } else if (presentationLifecycle.allowsDecorativeWork) {
             currentRealArtwork()?.let(backdropController::onArtwork)
@@ -249,6 +250,7 @@ class HomeAlbumArtController(
             clearedVisible ||
             wasWaitingForRadioIcon
         if (startsNewHandoff) {
+            backdropController.cancelPendingArtwork()
             asyncCoordinator.cancelSnapshotRead()
         }
         if (startsNewHandoff || transition.playbackStatusChanged) {
@@ -302,6 +304,7 @@ class HomeAlbumArtController(
             asyncCoordinator.cancelSnapshotRead()
             handoffState.onRealArtwork()
             fallbackLifecycle.clear()
+            if (presentationLifecycle.allowsDecorativeWork) backdropController.onArtwork(bitmap)
             persistSnapshotIfEligible(key, publication.state, bitmap)
             scheduleInactiveFallback(publication.state.playbackStatus)
             return
@@ -317,7 +320,8 @@ class HomeAlbumArtController(
             isNewSong &&
             publication.state.reproduciendo &&
             !fmTunerActive() &&
-            views.imgAlbum?.drawable != null
+            views.imgAlbum?.drawable != null &&
+            views.imgAlbum?.isShown != false
 
         if (doCrossfade) {
             val currentDrawable = views.imgAlbum?.drawable

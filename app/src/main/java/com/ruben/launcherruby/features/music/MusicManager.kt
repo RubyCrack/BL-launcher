@@ -127,25 +127,25 @@ class MusicManager(
         genericRadioDetected = { radioDetector.esRadioGenerica(meta, playbackState) }
     )
 
-    private fun sourceInput(packageName: String?): MediaSourceResolver.Input =
-        MediaSourceResolver.input(JancarMediaSourceClient.source.value, packageName)
+    private fun sourceInput(packageName: String?, mediaSource: Int = JancarMediaSourceClient.source.value): MediaSourceResolver.Input =
+        MediaSourceResolver.input(mediaSource, packageName)
 
-    private fun fuenteNativa(packageName: String?): MediaSourceResolver.Source =
-        sourceProfileResolver.source(sourceInput(packageName))
+    private fun fuenteNativa(packageName: String?, mediaSource: Int = JancarMediaSourceClient.source.value): MediaSourceResolver.Source =
+        sourceProfileResolver.source(sourceInput(packageName, mediaSource))
 
-    private fun fuenteEsRadioNativa(packageName: String?): Boolean =
-        fuenteNativa(packageName) == MediaSourceResolver.Source.NATIVE_RADIO
+    private fun fuenteEsRadioNativa(packageName: String?, mediaSource: Int = JancarMediaSourceClient.source.value): Boolean =
+        fuenteNativa(packageName, mediaSource) == MediaSourceResolver.Source.NATIVE_RADIO
 
-    private fun nombreFuente(packageName: String): String = sourceProfileResolver.sourceName(
-        source = fuenteNativa(packageName),
+    private fun nombreFuente(packageName: String, mediaSource: Int = JancarMediaSourceClient.source.value): String = sourceProfileResolver.sourceName(
+        source = fuenteNativa(packageName, mediaSource),
         stationName = { JancarRadioClient.snapshot.value.stationName },
         applicationName = { packageMetadataResolver.labelFor(packageName) }
     )
 
-    private fun resolveSessionPackages(ctrlPackage: String): MusicSessionPackageResolution =
+    private fun resolveSessionPackages(ctrlPackage: String, mediaSource: Int = JancarMediaSourceClient.source.value): MusicSessionPackageResolution =
         sourceProfileResolver.resolvePackages(
             controllerPackage = ctrlPackage,
-            source = fuenteNativa(ctrlPackage),
+            source = fuenteNativa(ctrlPackage, mediaSource),
             preferredPackage = paquetePreferido,
             preferredNativeRadioPackage = { JancarAppCatalog.preferredNativeRadioPackage(context) }
         )
@@ -153,8 +153,8 @@ class MusicManager(
     private fun paquetePersistibleParaSesion(ctrlPackage: String): String? =
         resolveSessionPackages(ctrlPackage).persistentPackage
 
-    private fun paqueteVisualParaSesion(ctrlPackage: String): String =
-        resolveSessionPackages(ctrlPackage).visualPackage
+    private fun paqueteVisualParaSesion(ctrlPackage: String, mediaSource: Int = JancarMediaSourceClient.source.value): String =
+        resolveSessionPackages(ctrlPackage, mediaSource).visualPackage
 
     private fun perfilActual(): MusicAppProfile? = sourceProfileResolver.currentProfile(
         hasSession = controladorActivo != null,
@@ -806,11 +806,12 @@ class MusicManager(
             invalidatePerfilCache()
             perfilEfectivo(ctrl.packageName, meta, playbackState)
         }
+        val sampledSource = JancarMediaSourceClient.source.value
         val btSnapshot = JancarBluetoothClient.snapshot.value
         val snapshot = playbackSnapshotResolver.resolve(stateAssembler.sessionInput(
             metadata = meta,
             playback = playbackState,
-            source = sourceInput(ctrl.packageName),
+            source = MediaSourceResolver.input(sampledSource, ctrl.packageName),
             bluetooth = btSnapshot,
             profile = perfil,
             applicationName = { packageMetadataResolver.labelFor(ctrl.packageName) },
@@ -820,11 +821,15 @@ class MusicManager(
             nowMs = SystemClock.elapsedRealtime()
         ))
         synchronized(publicationLock) {
-            if (generation != lifecycleGeneration.get()) return
-            publicarEstadoControlador(generation, ctrl, perfil, snapshot, null,
+            if (generation != lifecycleGeneration.get() ||
+                sampledSource != playbackMediaSource ||
+                sampledSource != JancarMediaSourceClient.source.value
+            ) return
+            publicarEstadoControlador(generation, ctrl, perfil, snapshot,
                 meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty(),
                 if (snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION) resolveNextTrack(ctrl, meta, playbackState, session.queue) else null,
-                meta)
+                meta,
+                sampledSource)
         }
     }
 
@@ -889,30 +894,34 @@ class MusicManager(
         ctrl: MediaController,
         perfil: MusicAppProfile?,
         snapshot: MusicPlaybackSnapshotResolver.Snapshot,
-        caratulaRaw: Bitmap?,
         mediaId: String,
         nextTrack: NextTrack?,
-        sampledMetadata: MediaMetadata?
+        sampledMetadata: MediaMetadata?,
+        sampledSource: Int
     ) {
         val profileId = profilePrefs.activeProfile
         val revision = playbackContextRevision
         val caratulaProcesada = albumArt.sessionArtwork(
-            metadata = sampledMetadata,
-            caratulaRaw = caratulaRaw,
-            allowUriFallback = snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION,
-            scope = scope
+            metadata = sampledMetadata.takeUnless {
+                snapshot.metadataOrigin == MetadataOrigin.OEM_BLUETOOTH ||
+                    snapshot.metadataOrigin == MetadataOrigin.CACHE ||
+                    (snapshot.metadataOrigin == MetadataOrigin.NONE &&
+                        JancarMediaSourceClient.isBluetoothMusicSource(sampledSource))
+            },
+            scope = scope,
+            allowUriFallback = snapshot.metadataOrigin == MetadataOrigin.MEDIA_SESSION
         ) { candidates ->
             sessionArtworkLoader.load(profileId, revision, candidates)
         }
         val pkg = ctrl.packageName
-        val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg) }
+        val nativeRadio = JancarRadioClient.snapshot.value.takeIf { fuenteEsRadioNativa(pkg, sampledSource) }
         val result = stateBuilder.build(stateAssembler.stateInputs(
             snapshot = snapshot,
             profile = perfil,
             packageName = pkg,
             artwork = caratulaProcesada,
-            appName = nombreFuente(pkg),
-            visualPackage = paqueteVisualParaSesion(pkg),
+            appName = nombreFuente(pkg, sampledSource),
+            visualPackage = paqueteVisualParaSesion(pkg, sampledSource),
             fallbackNativeRadio = perfilPara(pkg)?.esRadioNativa == true,
             nativeRadio = nativeRadio
         ))

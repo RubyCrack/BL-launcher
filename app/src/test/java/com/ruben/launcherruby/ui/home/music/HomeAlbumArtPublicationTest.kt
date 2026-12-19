@@ -110,6 +110,38 @@ class HomeAlbumArtPublicationTest {
         assertSame(bitmap, (views.imgAlbum!!.drawable as? BitmapDrawable)?.bitmap)
     }
 
+    @Test fun hiddenAlbumSkipsCrossfadeAndArtworklessHandoffCancelsPendingBackdrop() {
+        val context = RuntimeEnvironment.getApplication()
+        val hiddenImg = io.mockk.mockk<ImageView>(relaxed = true)
+        val drawables = mutableListOf<android.graphics.drawable.Drawable?>()
+        io.mockk.every { hiddenImg.drawable } answers { drawables.lastOrNull() }
+        io.mockk.every { hiddenImg.setImageBitmap(any()) } answers { drawables += BitmapDrawable(context.resources, firstArg<Bitmap>()) }
+        io.mockk.every { hiddenImg.setImageDrawable(any()) } answers { drawables += firstArg<android.graphics.drawable.Drawable?>() }
+        io.mockk.every { hiddenImg.isShown } returns false
+        views.imgAlbum = hiddenImg
+        val transitionController = HomeAlbumArtController(context, scope, cache, prefs, views, manager, vinyl,
+            { false }, { false }, {}, {}, appliedColors::add, {}, { Color.WHITE },
+            decorativeEffectsAllowed = { true }, backdropTransitionAllowed = { true })
+        val second = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        try {
+            transitionController.onResume()
+            transitionController.onMusicPublication(publication("Track 1", 1, PlaybackStatus.PLAYING, bitmap))
+            transitionController.onMusicPublication(publication("Track 2", 2, PlaybackStatus.PLAYING, second))
+            assertTrue("Hidden imgAlbum must not start TransitionDrawable",
+                drawables.none { it is android.graphics.drawable.TransitionDrawable })
+            val backdrop = HomeAlbumArtController::class.java.getDeclaredField("backdropController")
+                .apply { isAccessible = true }.get(transitionController) as HomeMusicBackdropController
+            val pendingJob = kotlinx.coroutines.Job()
+            HomeMusicBackdropController::class.java.getDeclaredField("backdropOperation")
+                .apply { isAccessible = true }.set(backdrop, pendingJob)
+            transitionController.onMusicPublication(publication("Track 3", 3, PlaybackStatus.PLAYING, null))
+            assertTrue("Artworkless handoff must cancel pending backdrop job", pendingJob.isCancelled)
+        } finally {
+            transitionController.onDestroy()
+            second.recycle()
+        }
+    }
+
     @Test fun replacementPausedContextDoesNotKeepPreviousCover() {
         val replacement = publication("A", 2, PlaybackStatus.PAUSED)
         controller.onMusicPublication(replacement.copy(source = replacement.source.copy(contextRevision = 1)))

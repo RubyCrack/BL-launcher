@@ -39,6 +39,24 @@ class OemLocalMusicTest {
         assertFalse(state.soportaShuffle)
         assertFalse(state.soportaRepeat)
     }
+    @Test fun indexedUsbEntriesHaveDistinctIdsEvenWithIdenticalTags() {
+        val track = MediaMetadataSnapshot(name = "Same song", info = "Same artist",
+            mediaType = MediaSourceCatalog.SOURCE_MUSIC, totalCount = 2)
+        val first = OemLocalMusic.state(track, 1)
+        val second = OemLocalMusic.state(track.copy(index = 1), 1)
+        assertTrue(first.mediaId.isNotBlank())
+        assertNotEquals(first.mediaId, second.mediaId)
+        assertNotEquals(first.mediaId, OemLocalMusic.state(track.copy(name = "Other song"), 1).mediaId)
+        assertNotEquals(first.mediaId, OemLocalMusic.state(track.copy(mediaType = MediaSourceCatalog.SOURCE_MUSIC + 1), 1).mediaId)
+        assertEquals(first.mediaId, OemLocalMusic.state(track.copy(positionMs = 5000), 1).mediaId)
+        assertNotEquals(
+            OemLocalMusic.state(track.copy(name = "ab", info = "c"), 1).mediaId,
+            OemLocalMusic.state(track.copy(name = "a", info = "bc"), 1).mediaId
+        )
+        assertEquals("", OemLocalMusic.state(track.copy(index = -1), 1).mediaId)
+        assertEquals("", OemLocalMusic.state(track.copy(name = "", info = ""), 1).mediaId)
+    }
+
     @Test fun unknownOrStoppedPlaybackDoesNotBecomePlayingAndProgressRemainsBounded() {
         val unknown = OemLocalMusic.state(MediaMetadataSnapshot(name = "Title", durationMs = -1, positionMs = -1), 0L)
         assertFalse(unknown.reproduciendo)

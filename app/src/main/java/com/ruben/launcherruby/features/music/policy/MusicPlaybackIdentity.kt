@@ -13,7 +13,7 @@ internal data class MusicPlaybackIdentity(
 )
 
 internal fun MusicState.playbackIdentity(): MusicPlaybackIdentity {
-    val trackId = mediaId.takeIf { metadataOrigin == MetadataOrigin.MEDIA_SESSION }.orEmpty()
+    val trackId = mediaId.takeIf { metadataOrigin.exposesMediaId() }.orEmpty()
     val hasMediaId = trackId.isNotBlank()
     // Metadata-only corrections must not cancel a seek when the provider identifies the track.
     return MusicPlaybackIdentity(playbackContextRevision, paqueteApp, trackId,

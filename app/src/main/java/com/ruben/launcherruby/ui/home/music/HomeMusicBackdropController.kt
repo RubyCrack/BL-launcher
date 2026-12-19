@@ -12,6 +12,7 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.views.BlurUtils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -20,13 +21,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class HomeMusicBackdropController(
+internal class HomeMusicBackdropController(
     private val views: HomeViews,
     private val animatedBackgroundMode: () -> Int,
     private val backgroundStyle: () -> String,
     private val isActivityDestroyed: () -> Boolean,
     private val transitionAllowed: () -> Boolean = { true },
-    scope: CoroutineScope? = null
+    scope: CoroutineScope? = null,
+    private val worker: CoroutineDispatcher = DispatcherProvider.artwork,
+    private val render: (Bitmap, HomeMusicBackdropGeometry) -> Bitmap? = { bitmap, geometry ->
+        BlurUtils.createMusicBackdrop(bitmap, geometry)
+    }
 ) {
     private val backdropState = HomeMusicBackdropState(initiallyActive = false)
     private val ownedScope: CoroutineScope? =
@@ -44,10 +49,8 @@ class HomeMusicBackdropController(
             onFallback()
             return
         }
-        val host = views.musicBackdropHost
-        if (host != null && !host.isShown) {
-            cancelBackdropWork()
-            backdropState.cancelPending()
+        if (!isBackdropHostVisible()) {
+            cancelPendingArtwork()
             return
         }
 
@@ -85,8 +88,7 @@ class HomeMusicBackdropController(
             geometry = geometry
         )
         if (backdropState.hasCurrent(requestKey)) {
-            cancelBackdropWork()
-            backdropState.cancelPending()
+            cancelPendingArtwork()
             return
         }
         if (backdropState.isPending(requestKey)) return
@@ -95,13 +97,13 @@ class HomeMusicBackdropController(
         if (token == null) return
 
         backdropOperation?.cancel()
-        backdropOperation = renderScope.launch(DispatcherProvider.mainImmediate) {
+        backdropOperation = renderScope.launch {
             var processed: Bitmap? = null
             var published = false
             try {
-                processed = withContext(DispatcherProvider.artwork) {
+                withContext(worker) {
                     ensureActive()
-                    BlurUtils.createMusicBackdrop(bitmap, requestKey.geometry)
+                    processed = render(bitmap, requestKey.geometry)
                 }
                 ensureActive()
                 if (
@@ -112,12 +114,13 @@ class HomeMusicBackdropController(
                 ) {
                     return@launch
                 }
-                if (processed == null) {
+                val backdrop = processed
+                if (backdrop == null) {
                     backdropState.clear()
                     showFallback()
                     return@launch
                 }
-                showBackdrop(processed, allowCrossfade = !geometryChanged)
+                showBackdrop(backdrop, allowCrossfade = !geometryChanged)
                 backdropState.complete(token)
                 published = true
             } catch (_: CancellationException) {
@@ -127,16 +130,21 @@ class HomeMusicBackdropController(
                 if (backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
             } finally {
                 if (backdropState.isPending(token)) backdropState.cancelPending()
-                if (!published && processed != null && !processed.isRecycled) {
-                    processed.recycle()
+                if (!published && displayedBackdrop !== processed) {
+                    processed?.takeUnless { it.isRecycled }?.recycle()
                 }
             }
         }
     }
 
-    fun onHostHidden() {
+    fun cancelPendingArtwork() {
         cancelBackdropWork()
         backdropState.cancelPending()
+    }
+
+    fun onHostHidden() {
+        cancelPendingArtwork()
+        collapseBackdropTransition()
     }
 
     fun onFallback() {
@@ -157,8 +165,15 @@ class HomeMusicBackdropController(
             onFallback()
             return
         }
-        if (backdropState.isShowing && displayedBackdrop != null) {
-            showBackdrop(displayedBackdrop!!, allowCrossfade = false)
+        val backdrop = displayedBackdrop
+        if (backdropState.isShowing && backdrop != null) {
+            val transition = activeTransition
+            val view = views.musicAlbumBackdrop
+            if (transition != null && view?.drawable === transition && transitionAllowed()) {
+                showArtworkLayer(view)
+            } else {
+                showBackdrop(backdrop, allowCrossfade = false)
+            }
         } else {
             showFallback()
         }
@@ -222,6 +237,7 @@ class HomeMusicBackdropController(
                 )
             )
             backdropView.setImageDrawable(transition)
+            displayedBackdrop = backdrop
             transition.startTransition(CROSSFADE_DURATION_MS.toInt())
             activeTransition = transition
             transitionState.start()
@@ -239,8 +255,12 @@ class HomeMusicBackdropController(
             backdropView.postDelayed(completion, CROSSFADE_DURATION_MS)
         } else {
             setBackdropBitmapIfChanged(backdropView, backdrop)
+            displayedBackdrop = backdrop
         }
-        displayedBackdrop = backdrop
+        showArtworkLayer(backdropView)
+    }
+
+    private fun showArtworkLayer(backdropView: ImageView) {
         backdropView.visibility = View.VISIBLE
         views.musicAnimatedBackground?.visibility = View.GONE
     }

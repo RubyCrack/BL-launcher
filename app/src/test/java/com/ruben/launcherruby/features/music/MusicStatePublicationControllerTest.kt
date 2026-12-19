@@ -188,6 +188,26 @@ class MusicStatePublicationControllerTest {
         assertEquals(PlaybackStatus.PAUSED, publicationFlow.value.state.playbackStatus)
     }
 
+    @Test fun oemLocalMediaIdAdvancesRevisionWhileNonIdOriginsStripMediaId() {
+        val first = MusicManager.MusicState(
+            titulo = "Same", artista = "Artist", mediaId = "oem:0:0:4:SameArtist",
+            metadataOrigin = MetadataOrigin.OEM_LOCAL
+        )
+        publisher.publish(7L, first, "com.jancar.local")
+        val rev1 = publicationFlow.value.source.revision
+        assertEquals(first.mediaId, publicationFlow.value.source.mediaId)
+        publisher.publish(7L, first.copy(mediaId = "oem:0:1:4:SameArtist"), "com.jancar.local")
+        val rev2 = publicationFlow.value.source.revision
+        assertEquals(rev1 + 1L, rev2)
+        assertEquals("oem:0:1:4:SameArtist", publicationFlow.value.source.mediaId)
+
+        for (origin in listOf(MetadataOrigin.OEM_BLUETOOTH, MetadataOrigin.CACHE, MetadataOrigin.NONE)) {
+            val state = first.copy(mediaId = "stale-id", metadataOrigin = origin)
+            publisher.publish(7L, state, "com.jancar.bt")
+            assertEquals("", publicationFlow.value.source.mediaId)
+        }
+    }
+
     private fun semanticIdentity(
         artwork: MusicArtworkBitmapIdentity?
     ) = MusicArtworkSemanticIdentity(
