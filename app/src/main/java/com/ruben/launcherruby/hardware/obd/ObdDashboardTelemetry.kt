@@ -77,7 +77,7 @@ internal object ObdDashboardTelemetry {
     private var liveApp: Context? = null
     private var liveScope: CoroutineScope? = null
     private var liveSession: ObdDashboardSession? = null
-    private var liveScaleReadFailures: ConcurrentHashMap<String, ConcurrentHashMap<Pair<String, String>, Int>>? = null
+    private var liveScaleReadFailures: ConcurrentHashMap<String, ConcurrentHashMap<Pair<String?, String>, Int>>? = null
 
     @Synchronized
     fun live(context: Context): ObdDashboardSession {
@@ -87,17 +87,17 @@ internal object ObdDashboardTelemetry {
         val scope = CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate)
         val prefs = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val power = JancarMcuEventMonitor.state
-        val scaleReadFailures = ConcurrentHashMap<String, ConcurrentHashMap<Pair<String, String>, Int>>()
+        val optionalReadFailures = ConcurrentHashMap<String, ConcurrentHashMap<Pair<String?, String>, Int>>()
         return ObdDashboardSession(
             scope,
             selectedAdapter(prefs),
             power,
             currentSelection = { configuredAdapter(prefs) }
-        ) { saved, fap -> readings(app, saved, fap, power, scaleReadFailures.getOrPut(saved) { ConcurrentHashMap() }) }.also {
+        ) { saved, fap -> readings(app, saved, fap, power, optionalReadFailures.getOrPut(saved) { ConcurrentHashMap() }) }.also {
             liveApp = app
             liveScope = scope
             liveSession = it
-            liveScaleReadFailures = scaleReadFailures
+            liveScaleReadFailures = optionalReadFailures
         }
     }
 
@@ -194,7 +194,7 @@ internal object ObdDashboardTelemetry {
         saved: String,
         fap: C4FapState,
         power: StateFlow<McuState> = JancarMcuEventMonitor.state,
-        scaleReadFailures: MutableMap<Pair<String, String>, Int>
+        optionalReadFailures: MutableMap<Pair<String?, String>, Int>
     ): Flow<ObdLiveState?> {
         var adapterVoltageEnabled = true
         return flow<ObdLiveState?> {
@@ -241,7 +241,8 @@ internal object ObdDashboardTelemetry {
                         val supportedPids = linkedSetOf<String>()
                         poll(
                             port, { adapterVoltageEnabled }, { adapterVoltageEnabled = false },
-                            scaleReadFailures = scaleReadFailures,
+                            optionalReadFailures = optionalReadFailures,
+                            powerRevision = power.value.powerRevision,
                             stage = {
                                 if (it == ObdLiveStage.UNAVAILABLE) {
                                     pids.clear()
@@ -299,8 +300,8 @@ internal object ObdDashboardTelemetry {
                     power.first { it.powerAwake && !it.reverseActive }
                     delay(RETRY_DELAY_MS)
                     continue
-                } catch (failure: OptionalScaleFailure) {
-                    reportFailure(failure.reason, unsupportedPids.toMap(), detail = "optional_scale_limit")
+                } catch (failure: OptionalPidFailure) {
+                    reportFailure(failure.reason, unsupportedPids.toMap(), detail = "optional_pid")
                     delay(backoffMs)
                     backoffMs = (backoffMs + RETRY_DELAY_MS).coerceAtMost(MAX_RETRY_DELAY_MS)
                     continue
@@ -327,8 +328,8 @@ internal object ObdDashboardTelemetry {
     }
 
     private class FapInterrupted : IOException("FAP interrupted by vehicle state")
-    private class OptionalScaleFailure(val reason: ObdLiveFailure, cause: Exception) :
-        IOException("Optional scale query failed", cause)
+    private class OptionalPidFailure(val reason: ObdLiveFailure, cause: Exception) :
+        IOException("Optional PID query failed", cause)
 
     internal suspend fun readAutomaticFap(
         port: ObdTransport,
@@ -403,7 +404,8 @@ internal object ObdDashboardTelemetry {
         onRecordingChanged: () -> Unit = {},
         onEcuLive: suspend () -> Boolean = { false },
         clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
-        scaleReadFailures: MutableMap<Pair<String, String>, Int> = mutableMapOf(),
+        optionalReadFailures: MutableMap<Pair<String?, String>, Int> = mutableMapOf(),
+        powerRevision: Long = 0L,
         publish: suspend (ObdDashboardReading?) -> Unit
     ) {
         val openingRecording = ObdDiagnosticRecording.acceptingSessionId
@@ -413,11 +415,11 @@ internal object ObdDashboardTelemetry {
         ObdProbe.withSession(port, trace, onLinked = { stage(ObdLiveStage.INITIALIZING) }) { identity ->
             stage(ObdLiveStage.CHECKING_ECU)
             try {
-                val (supported, unsupported) = pidCapabilities(port, clockMs)
+                val (supported, unsupported, hasExtendedPage) = pidCapabilities(port, clockMs)
                 val recordingId = ObdDiagnosticRecording.acceptingSessionId
                 onCapabilities(supported.map { it.command }.toSet(), unsupported.map { it.command }.toSet())
                 val commands = supported.joinToString(",") { it.command }
-                if (supported.none { !it.scaleLimit }) {
+                if (!hasExtendedPage && supported.all { it.scaleLimit }) {
                     ObdDiagnosticRecording.log(recordingId, "OBD_SUPPORTED commands=${commands.ifEmpty { "none" }} identity=$identity")
                     publish(null)
                     return@withSession
@@ -425,12 +427,18 @@ internal object ObdDashboardTelemetry {
                 val fast = supported.filter { it == ObdMode01Pid.RPM || it == ObdMode01Pid.MAP }
                 val recordSpeed = ObdMode01Pid.SPEED in supported
                 val scaleLimits = supported.filter { it.scaleLimit }
+                val allDiagnosticOnce = supported.filter { it.sessionOnce }
+                val diagnosticOnce = allDiagnosticOnce.toMutableList()
+                val idleScope = "power:$powerRevision"
                 val recordingSlow = supported.filter { it.recordingOnly && it != ObdMode01Pid.SPEED && it !in scaleLimits }
-                val slow = supported.filterNot { it.recordingOnly || it in fast }
+                val allSlow = supported.filterNot { it.recordingOnly || it.sessionOnce || it in fast }
+                val activeSlow = allSlow.toMutableList()
+                val invalidSlowCounts = mutableMapOf<ObdMode01Pid, Int>()
+                val retrySlowAt = mutableMapOf<ObdMode01Pid, Long>()
                 var lastRecording: String? = null
+                var extendedPageRecording: String? = null
                 val lastSampleMs = mutableMapOf<String, Long>()
                 val moduleVoltageSupported = ObdMode01Pid.VOLTAGE in supported
-                var invalidVoltageReplies = 0
                 var adapterVoltage: Float? = null
                 var lastVoltageRequest = TimeSource.Monotonic.markNow() - 5.seconds
                 var next = 0
@@ -464,47 +472,78 @@ internal object ObdDashboardTelemetry {
                     }
                     onPid(command, value)
                 }
+                suspend fun readOptional(command: String, recording: String?, exchange: suspend () -> Unit): Boolean {
+                    if (ObdDiagnosticRecording.acceptingSessionId != recording) return false
+                    val key = (recording ?: idleScope) to command
+                    val failures = optionalReadFailures[key] ?: 0
+                    if (failures >= OPTIONAL_LINK_FAILURE_LIMIT) {
+                        val tag = if (ObdMode01Pid.fromCommand(command)?.scaleLimit == true) {
+                            "OBD_SCALE_LIMIT_SKIPPED"
+                        } else "OBD_PID_SKIPPED"
+                        ObdDiagnosticRecording.log(recording, "$tag pid=$command reason=previous_failure")
+                        return false
+                    }
+                    try {
+                        exchange()
+                        optionalReadFailures.remove(key)
+                        return true
+                    } catch (failure: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        val stillAccepting = ObdDiagnosticRecording.acceptingSessionId == recording
+                        when (failure) {
+                            is TimeoutCancellationException, is ObdWriteTimeoutException -> {
+                                if (stillAccepting) optionalReadFailures[key] = OPTIONAL_LINK_FAILURE_LIMIT
+                                throw OptionalPidFailure(ObdLiveFailure.ADAPTER_TIMEOUT, failure)
+                            }
+                            is IOException -> {
+                                if (stillAccepting) {
+                                    optionalReadFailures[key] = failures + 1
+                                    if (failures + 1 >= OPTIONAL_LINK_FAILURE_LIMIT) {
+                                        throw OptionalPidFailure(ObdLiveFailure.TRANSPORT, failure)
+                                    }
+                                }
+                            }
+                        }
+                        throw failure
+                    }
+                }
+                suspend fun readOptionalPid(pid: ObdMode01Pid, recording: String?) {
+                    val read = readOptional(pid.command, recording) {
+                        readPid(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
+                    }
+                    if (!read && ObdDiagnosticRecording.acceptingSessionId == recording) {
+                        onPid(pid.command, ObdPidReading(null, pid.unit, clockMs(), 0, null, ObdPidStatus.INVALID_RESPONSE))
+                    }
+                }
+                optionalReadFailures.keys.removeAll { it.first != idleScope && it.first != recordingId }
                 while (true) {
                     val recording = ObdDiagnosticRecording.acceptingSessionId
                     if (recording != lastRecording) {
                         lastRecording = recording
                         onRecordingChanged()
                         scaleMaximums.clear()
-                        if (recording == null) {
-                            scaleReadFailures.clear()
-                        } else {
-                            scaleReadFailures.keys.removeAll { it.first != recording }
+                        optionalReadFailures.keys.removeAll { it.first != idleScope && it.first != recording }
+                        if (recording != null) {
+                            diagnosticOnce.clear()
+                            diagnosticOnce.addAll(allDiagnosticOnce)
                         }
                         ObdDiagnosticRecording.log(recording, "OBD_SUPPORTED commands=$commands identity=$identity")
                         if (recording != null) {
-                            for (pid in scaleLimits) {
-                                if (ObdDiagnosticRecording.acceptingSessionId != recording) break
-                                val key = recording to pid.command
-                                val failures = scaleReadFailures[key] ?: 0
-                                if (failures >= SCALE_LINK_FAILURE_LIMIT) {
-                                    onEcuPid(pid.command, ObdPidReading(null, pid.unit, clockMs(), 0, null, ObdPidStatus.INVALID_RESPONSE))
-                                    ObdDiagnosticRecording.log(recording, "OBD_SCALE_LIMIT_SKIPPED pid=${pid.command} reason=previous_failure")
-                                } else try {
-                                    readPid(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
-                                    scaleReadFailures.remove(key)
-                                } catch (failure: Exception) {
-                                    currentCoroutineContext().ensureActive()
-                                    val stillAccepting = ObdDiagnosticRecording.acceptingSessionId == recording
-                                    when (failure) {
-                                        is TimeoutCancellationException, is ObdWriteTimeoutException -> {
-                                            if (stillAccepting) scaleReadFailures[key] = SCALE_LINK_FAILURE_LIMIT
-                                            throw OptionalScaleFailure(ObdLiveFailure.ADAPTER_TIMEOUT, failure)
-                                        }
-                                        is IOException -> {
-                                            if (stillAccepting) scaleReadFailures[key] = failures + 1
-                                            if (failures + 1 >= SCALE_LINK_FAILURE_LIMIT) {
-                                                throw OptionalScaleFailure(ObdLiveFailure.TRANSPORT, failure)
-                                            }
-                                        }
+                            if (hasExtendedPage && extendedPageRecording != recording) {
+                                extendedPageRecording = recording
+                                readOptional("0160", recording) {
+                                    val mask = measurePid(port, "0160", "bitmask", recording, lastSampleMs,
+                                        { _, _ -> }, clockMs, SECONDARY_PID_PAGE_TIMEOUT_MS) { raw ->
+                                        ObdHexDecoder.supportedPidMask(raw, 0x60)
+                                    }?.toInt()
+                                    if (mask != null) {
+                                        val extended = (1..32).filter { ObdHexDecoder.isPidSupported(mask, it) }
+                                            .joinToString(",") { "01" + (0x60 + it).toString(16).uppercase(Locale.ROOT) }
+                                        ObdDiagnosticRecording.log(recording, "OBD_EXTENDED_SUPPORTED commands=${extended.ifEmpty { "none" }}")
                                     }
-                                    throw failure
                                 }
                             }
+                            for (pid in scaleLimits) readOptionalPid(pid, recording)
                         }
                     }
                     ecuResponded = false
@@ -516,34 +555,66 @@ internal object ObdDashboardTelemetry {
                             nextRecordingSlow = (nextRecordingSlow + 1) % recordingSlow.size
                         }
                     }
-                    if (slow.isNotEmpty()) {
-                        val pid = slow[next]
-                        sample = sample.read(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
-                        if (pid == ObdMode01Pid.VOLTAGE) {
-                            invalidVoltageReplies = if (sample.moduleVoltage == null) {
-                                (invalidVoltageReplies + 1).coerceAtMost(2)
-                            } else 0
+                    val nowMs = clockMs()
+                    retrySlowAt.entries.removeAll { (pid, retryAt) ->
+                        if (nowMs < retryAt) false else {
+                            activeSlow.add(pid)
+                            true
                         }
-                        next = (next + 1) % slow.size
                     }
-                    val needsAdapterVoltage = invalidVoltageReplies >= 2 ||
+                    if (activeSlow.isNotEmpty()) {
+                        val pid = activeSlow[next]
+                        sample = sample.read(port, pid, recording, lastSampleMs, onEcuPid, clockMs)
+                        val invalid = (pid == ObdMode01Pid.VOLTAGE && sample.moduleVoltage == null) ||
+                            (pid == ObdMode01Pid.OIL && sample.oilC == null)
+                        if (invalid) {
+                            val count = (invalidSlowCounts[pid] ?: 0) + 1
+                            invalidSlowCounts[pid] = count
+                            if (count >= OPTIONAL_INVALID_LIMIT) {
+                                activeSlow.removeAt(next)
+                                retrySlowAt[pid] = clockMs() + OPTIONAL_RECHECK_MS
+                                ObdDiagnosticRecording.log(recording, "OBD_PID_SKIPPED pid=${pid.command} reason=repeated_invalid retryMs=$OPTIONAL_RECHECK_MS")
+                            } else next++
+                        } else {
+                            invalidSlowCounts.remove(pid)
+                            if (pid == ObdMode01Pid.VOLTAGE) {
+                                adapterVoltage = null
+                                lastVoltageRequest = TimeSource.Monotonic.markNow() - 5.seconds
+                            }
+                            next++
+                        }
+                        next = if (activeSlow.isEmpty()) 0 else next % activeSlow.size
+                    }
+                    val needsAdapterVoltage = (invalidSlowCounts[ObdMode01Pid.VOLTAGE] ?: 0) >= 2 ||
                         (!moduleVoltageSupported && sample != emptySample)
-                    val refreshVoltage = lastVoltageRequest.elapsedNow() >= 5.seconds
+                    val hasRecurringWork = fast.isNotEmpty() || activeSlow.isNotEmpty() ||
+                        (recording != null && (recordSpeed || recordingSlow.isNotEmpty())) ||
+                        (needsAdapterVoltage && adapterVoltageEnabled())
                     val displayed = if (needsAdapterVoltage) {
                         sample.copy(adapterVoltage = adapterVoltage)
                     } else sample
-                    publish(displayed.takeUnless { it == emptySample })
+                    if (displayed != emptySample || hasRecurringWork) {
+                        publish(displayed.takeUnless { it == emptySample })
+                    }
 
                     if (ecuResponded && onEcuLive()) {
                         sample = emptySample
                         lastRecording = null
-                        scaleMaximums.clear()
-                        if (ObdDiagnosticRecording.acceptingSessionId == null) scaleReadFailures.clear()
+                        diagnosticOnce.clear()
+                        diagnosticOnce.addAll(allDiagnosticOnce)
+                        activeSlow.clear()
+                        activeSlow.addAll(allSlow)
+                        invalidSlowCounts.clear()
+                        retrySlowAt.clear()
+                        next = 0
                         adapterVoltage = null
                         lastVoltageRequest = TimeSource.Monotonic.markNow() - 5.seconds
                         continue
                     }
-                    if (needsAdapterVoltage && adapterVoltageEnabled() && refreshVoltage) {
+                    while (diagnosticOnce.isNotEmpty() && ObdDiagnosticRecording.acceptingSessionId == recording) {
+                        readOptionalPid(diagnosticOnce.removeAt(0), recording)
+                    }
+                    if (needsAdapterVoltage && adapterVoltageEnabled() && lastVoltageRequest.elapsedNow() >= 5.seconds) {
                         lastVoltageRequest = TimeSource.Monotonic.markNow()
                         adapterVoltage = try {
                             measurePid(port, "ATRV", "V", recording, lastSampleMs, onPid, clockMs, decode = ObdHexDecoder::parseVoltage)
@@ -558,7 +629,12 @@ internal object ObdDashboardTelemetry {
                         if (adapterVoltage == null) disableAdapterVoltage()
                         else publish(sample.copy(adapterVoltage = adapterVoltage))
                     }
-                    delay(POLL_DELAY_MS)
+                    if (!hasRecurringWork && retrySlowAt.isEmpty() && !hasExtendedPage) {
+                        return@withSession
+                    }
+                    val delayMs = if (hasRecurringWork || hasExtendedPage) POLL_DELAY_MS
+                    else (retrySlowAt.values.min() - clockMs()).coerceAtLeast(POLL_DELAY_MS)
+                    delay(delayMs)
                 }
             } finally {
                 // The UI can drop stale data while Bluetooth still owns the old session.
@@ -570,10 +646,15 @@ internal object ObdDashboardTelemetry {
         }
     }
 
-    private suspend fun pidCapabilities(port: ObdTransport, clockMs: () -> Long): Pair<List<ObdMode01Pid>, List<ObdMode01Pid>> {
+    private data class PidCapabilities(
+        val supported: List<ObdMode01Pid>, val unsupported: List<ObdMode01Pid>, val hasExtendedPage: Boolean
+    )
+
+    private suspend fun pidCapabilities(port: ObdTransport, clockMs: () -> Long): PidCapabilities {
         val masks = mutableListOf<Int>()
         val intervals = mutableMapOf<String, Long>()
-        for ((page, command) in listOf("0100", "0120", "0140").withIndex()) {
+        val pages = listOf("0100", "0120", "0140")
+        for ((page, command) in pages.withIndex()) {
             // An exchange without the ELM prompt leaves the stream unsafe for the next command.
             val timeout = if (page == 0) 8_000L else SECONDARY_PID_PAGE_TIMEOUT_MS
             val mask = measurePid(port, command, "bitmask", ObdDiagnosticRecording.acceptingSessionId, intervals,
@@ -591,7 +672,7 @@ internal object ObdDashboardTelemetry {
             pid !in advertised && (page < masks.size ||
                 masks.lastOrNull()?.let { !ObdHexDecoder.isPidSupported(it, 32) } == true)
         }
-        return advertised to refused
+        return PidCapabilities(advertised, refused, ObdHexDecoder.isPidSupported(masks.getOrNull(2), 32))
     }
 
     private suspend fun readPid(
@@ -616,7 +697,8 @@ internal object ObdDashboardTelemetry {
             ObdMode01Pid.BAROMETRIC -> copy(barometricKpa = value?.toInt())
             ObdMode01Pid.VOLTAGE -> copy(moduleVoltage = value?.toFloat())
             ObdMode01Pid.SPEED, ObdMode01Pid.FUEL_RATE, ObdMode01Pid.MAF,
-            ObdMode01Pid.MAP_MAX, ObdMode01Pid.MAF_MAX -> this
+            ObdMode01Pid.MAP_MAX, ObdMode01Pid.MAF_MAX,
+            ObdMode01Pid.MIL_STATUS, ObdMode01Pid.MIL_DISTANCE -> this
         }
     }
 
@@ -648,10 +730,16 @@ internal object ObdDashboardTelemetry {
             decoded == null && raw.contains("NO DATA", ignoreCase = true) -> ObdPidStatus.NO_DATA
             else -> ObdPidStatus.INVALID_RESPONSE
         }
-        val reading = ObdPidReading(value, unit, now, now - started, gap, status)
+        val milOn = if (command == ObdMode01Pid.MIL_STATUS.command && value != null) {
+            ObdHexDecoder.decodeMilOn(raw)
+        } else null
+        val reading = ObdPidReading(value, unit, now, now - started, gap, status, milOn)
         onPid(command, reading)
         logPid(recording, command, raw, reading, status.name.lowercase(Locale.ROOT),
             decoded.takeIf { value == null })
+        if (recording != null && milOn != null) {
+            ObdDiagnosticRecording.log(recording, "OBD_MIL milOn=$milOn dtcCount=$value sampleElapsedMs=$now")
+        }
         return value
     }
 
@@ -670,7 +758,9 @@ internal object ObdDashboardTelemetry {
 
     private const val POLL_DELAY_MS = 250L
     private const val PID_TIMEOUT_MS = 1_250L
-    private const val SCALE_LINK_FAILURE_LIMIT = 2
+    private const val OPTIONAL_LINK_FAILURE_LIMIT = 2
+    private const val OPTIONAL_INVALID_LIMIT = 3
+    private const val OPTIONAL_RECHECK_MS = 30_000L
     private const val SECONDARY_PID_PAGE_TIMEOUT_MS = 3_000L
     private const val RETRY_DELAY_MS = 10_000L
     private const val MAX_RETRY_DELAY_MS = 30_000L

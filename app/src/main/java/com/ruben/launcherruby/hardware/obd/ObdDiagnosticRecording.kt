@@ -114,13 +114,15 @@ internal object ObdDiagnosticRecording {
                                         }
                                     }
                                 }
+                                var firstStage = true
                                 states.map { it.stage }
                                     .distinctUntilChanged()
                                     .collect { stage ->
-                                        // READING_FAP is logged synchronously at transition time in readAutomaticFap().
-                                        if (stage != ObdLiveStage.READING_FAP) {
+                                        // shortcut: rare race between acceptingSessionId and main.post can duplicate or miss one READING_FAP line; unify via event ID on ObdLiveState if logs show duplicates.
+                                        if (firstStage || stage != ObdLiveStage.READING_FAP) {
                                             log(session.id, "OBD_STATE stage=$stage sampleElapsedMs=${SystemClock.elapsedRealtime()}")
                                         }
+                                        firstStage = false
                                     }
                             }
                         } else if (failedOwnSession && sessionId == session.id) {

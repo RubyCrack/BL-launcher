@@ -27,6 +27,8 @@
     <string name="settings_obd_speed_pid">Velocidad (010D)</string>
     <string name="settings_obd_fuel_pid">Caudal de combustible (015E)</string>
     <string name="settings_obd_maf_pid">Caudal de aire (0110)</string>
+    <string name="settings_obd_mil_status_pid">Testigo avería (0101)</string>
+    <string name="settings_obd_mil_distance_pid">Distancia con avería (0121)</string>
     <string name="settings_obd_pid_in_recording">%1$s · se consulta al grabar</string>
     <string name="settings_obd_pid_waiting">%1$s · esperando lectura</string>
     <string name="settings_obd_voltage_adapter">Voltaje del adaptador (ATRV)</string>

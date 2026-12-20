@@ -52,7 +52,7 @@ class ObdProbeTest {
         try {
             every { ObdDiagnosticRecording.acceptingSessionId } returns "recording"
             every { ObdDiagnosticRecording.log(any(), any()) } returns Unit
-            val failed = mutableMapOf<Pair<String, String>, Int>()
+            val failed = mutableMapOf<Pair<String?, String>, Int>()
             val first = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
                 "41 00 00 30 00 01>", "41 20 00 00 00 01>", "41 40 00 02 00 00>", "41 4F 00")
             val timedOut = object : ObdTransport by first {
@@ -67,13 +67,13 @@ class ObdProbeTest {
             val readings = mutableMapOf<String, ObdPidReading>()
             val firstJob = launch {
                 try {
-                    ObdDashboardTelemetry.poll(timedOut, adapterVoltageEnabled = { false }, scaleReadFailures = failed) { }
+                    ObdDashboardTelemetry.poll(timedOut, adapterVoltageEnabled = { false }, optionalReadFailures = failed) { }
                 } catch (_: IOException) { }
             }
             advanceTimeBy(1_251)
             firstJob.join()
             val secondJob = launch {
-                ObdDashboardTelemetry.poll(second, adapterVoltageEnabled = { false }, scaleReadFailures = failed,
+                ObdDashboardTelemetry.poll(second, adapterVoltageEnabled = { false }, optionalReadFailures = failed,
                     onPid = { command, value -> readings[command] = value }) { }
             }
             try {
@@ -124,7 +124,7 @@ class ObdProbeTest {
             var accepting: String? = "recording"
             every { ObdDiagnosticRecording.acceptingSessionId } answers { accepting }
             every { ObdDiagnosticRecording.log(any(), any()) } returns Unit
-            val failed = mutableMapOf<Pair<String, String>, Int>()
+            val failed = mutableMapOf<Pair<String?, String>, Int>()
             val setup = arrayOf("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
                 "41 00 00 30 00 01>", "41 20 00 00 00 01>", "41 40 00 03 00 00>")
             fun droppedPort(): ObdTransport {
@@ -139,18 +139,18 @@ class ObdProbeTest {
             val reply = if (repeated) "41 50 32 00 00 00>" else "41 4F 00 00 00 28>"
             val reconnected = Port(*setup, reply, "41 0C 0F A0>", "41 0B 80>")
             val error = runCatching {
-                ObdDashboardTelemetry.poll(droppedPort(), scaleReadFailures = failed) { }
+                ObdDashboardTelemetry.poll(droppedPort(), optionalReadFailures = failed) { }
             }.exceptionOrNull()
             assertEquals("Bluetooth disconnected", error?.message)
             if (repeated) {
                 val secondError = runCatching {
-                    ObdDashboardTelemetry.poll(droppedPort(), scaleReadFailures = failed) { }
+                    ObdDashboardTelemetry.poll(droppedPort(), optionalReadFailures = failed) { }
                 }.exceptionOrNull()
                 assertEquals("Bluetooth disconnected", secondError?.cause?.message)
             }
             val expectedScale = if (repeated) "0150" else "014F"
             val job = launch {
-                ObdDashboardTelemetry.poll(reconnected, adapterVoltageEnabled = { false }, scaleReadFailures = failed,
+                ObdDashboardTelemetry.poll(reconnected, adapterVoltageEnabled = { false }, optionalReadFailures = failed,
                     onPid = { command, _ -> if (command == expectedScale) accepting = null }) { }
             }
             try {
@@ -1250,5 +1250,239 @@ class ObdProbeTest {
         )
         assertTrue(obdFallback.logLine.contains("speedSource=OBD"))
         assertTrue(obdFallback.logLine.contains("canStatus=DISABLED"))
+    }
+
+    @Test fun repeatedInvalidVoltageAndOilAreSkippedAfterThreeFailuresAndAtRvContinues() = runTest {
+        val port = Port(
+            "ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 01>", "41 20 00 00 00 01>", "41 40 40 00 00 10>",
+            "41 0C 0E 10>", "41 5C 00>",
+            "41 0C 0E 10>", "41 42 12>",
+            "41 0C 0E 10>", "41 5C 00>",
+            "41 0C 0E 10>", "41 42 1C>", "14.4V>",
+            "41 0C 0E 10>", "41 5C 00>",
+            "41 0C 0E 10>", "41 42 4C>",
+            "41 0C 0E 10>",
+            "41 0C 0E 10>",
+            "41 0C 0E 10>"
+        )
+        val readings = mutableListOf<ObdDashboardReading?>()
+        val poll = launch { ObdDashboardTelemetry.poll(port) { readings += it } }
+        try {
+            advanceTimeBy(2_001)
+            assertEquals(3, port.sent.count { it == "0142\r" })
+            assertEquals(3, port.sent.count { it == "015C\r" })
+            assertTrue(port.sent.count { it == "010C\r" } >= 8)
+            assertEquals(1, port.sent.count { it == "ATRV\r" })
+            assertEquals(14.4f, readings.last()?.adapterVoltage)
+            assertNull(readings.last()?.moduleVoltage)
+            assertNull(readings.last()?.oilC)
+        } finally {
+            poll.cancelAndJoin()
+        }
+    }
+
+    @Test fun page0160IsSkippedWhenNotRecording() = runTest {
+        val port = Port(
+            "ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 01>", "41 20 00 00 00 01>", "41 40 00 00 00 01>",
+            "41 0C 0E 10>", "14.4V>"
+        )
+        val poll = launch { ObdDashboardTelemetry.poll(port) {} }
+        try {
+            runCurrent()
+            assertTrue(port.sent.contains("010C\r"))
+            assertFalse(port.sent.contains("0160\r"))
+        } finally {
+            poll.cancelAndJoin()
+        }
+    }
+
+    @Test fun voltageProbeRecoversAfterTemporarySuppression() = runTest {
+        val setup = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+            "41 00 00 10 00 01>", "41 20 00 00 00 01>", "41 40 40 00 00 00>")
+        var voltageQueries = 0
+        val port = object : ObdTransport by setup {
+            override suspend fun read(): ByteArray = when (setup.sent.last()) {
+                "010C\r" -> "41 0C 0E 10>".toByteArray()
+                "0142\r" -> (if (++voltageQueries <= 3) "41 42 00>" else "41 42 36 B0>").toByteArray()
+                else -> setup.read()
+            }
+        }
+        var latest: ObdDashboardReading? = null
+        val job = launch {
+            ObdDashboardTelemetry.poll(port, adapterVoltageEnabled = { false },
+                clockMs = { testScheduler.currentTime }) { latest = it }
+        }
+        try {
+            advanceTimeBy(30_500)
+            assertEquals(3, voltageQueries)
+            assertNull(latest?.moduleVoltage)
+            advanceTimeBy(1)
+            assertEquals(4, voltageQueries)
+            assertEquals(14f, latest?.moduleVoltage)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun milDiagnosticsAreQueriedOnceAndPage0160IsProbedWhenAdvertised() = runTest {
+        mockkObject(ObdDiagnosticRecording)
+        val logged = mutableListOf<String>()
+        try {
+            every { ObdDiagnosticRecording.acceptingSessionId } returns "rec"
+            every { ObdDiagnosticRecording.log("rec", any()) } answers { logged += secondArg<String>() }
+            val port = Port(
+                "ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+                "41 00 80 10 00 01>", "41 20 80 00 00 01>", "41 40 00 00 00 01>", "41 60 00 00 00 00>",
+                "41 0C 0E 10>", "41 01 82 07 65 00>", "41 21 00 2D>",
+                "41 0C 0E 10>",
+                "41 0C 0E 10>"
+            )
+            val pids = mutableMapOf<String, ObdPidReading>()
+            val poll = launch {
+                ObdDashboardTelemetry.poll(port, adapterVoltageEnabled = { false },
+                    onPid = { cmd, reading -> pids[cmd] = reading }) {}
+            }
+            try {
+                advanceTimeBy(501)
+                assertEquals(1, port.sent.count { it == "0160\r" })
+                assertEquals(1, port.sent.count { it == "0101\r" })
+                assertEquals(1, port.sent.count { it == "0121\r" })
+                assertEquals(2, pids["0101"]?.value)
+                assertEquals(true, pids["0101"]?.milOn)
+                assertEquals(45, pids["0121"]?.value)
+                assertTrue(logged.any { it.contains("OBD_MIL milOn=true dtcCount=2") })
+                assertTrue(logged.any { it.contains("OBD_PID pid=0160") })
+                assertTrue(logged.any { it == "OBD_EXTENDED_SUPPORTED commands=none" })
+            } finally {
+                poll.cancelAndJoin()
+            }
+        } finally {
+            unmockkObject(ObdDiagnosticRecording)
+        }
+    }
+
+    @Test fun extendedCapabilityPageIsCapturedWhenRecordingStartsOnALiveLink() =
+        verifyExtendedCapabilityCapture(hasRpm = true)
+
+    @Test fun extendedCapabilityPageIsCapturedWithoutLocallyImplementedPids() =
+        verifyExtendedCapabilityCapture(hasRpm = false)
+
+    private fun verifyExtendedCapabilityCapture(hasRpm: Boolean) = runTest {
+        mockkObject(ObdDiagnosticRecording)
+        try {
+            var recording: String? = null
+            every { ObdDiagnosticRecording.acceptingSessionId } answers { recording }
+            val logged = mutableListOf<String>()
+            every { ObdDiagnosticRecording.log(any(), any()) } answers { logged += secondArg<String>() }
+            val initialMask = if (hasRpm) "41 00 00 10 00 01>" else "41 00 00 00 00 01>"
+            val replies = if (hasRpm) arrayOf("41 0C 0E 10>", "41 60 80 00 00 00>", "41 0C 0E 10>", "41 0C 0E 10>")
+                else arrayOf("41 60 80 00 00 00>")
+            val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+                initialMask, "41 20 00 00 00 01>", "41 40 00 00 00 01>", *replies)
+            val job = launch { ObdDashboardTelemetry.poll(port, adapterVoltageEnabled = { false }) {} }
+            try {
+                runCurrent()
+                assertFalse(port.sent.contains("0160\r"))
+                recording = "rec"
+                advanceTimeBy(501)
+                assertEquals(1, port.sent.count { it == "0160\r" })
+                assertTrue(logged.any { it == "OBD_EXTENDED_SUPPORTED commands=0161" })
+            } finally {
+                job.cancelAndJoin()
+            }
+        } finally {
+            unmockkObject(ObdDiagnosticRecording)
+        }
+    }
+
+    @Test fun milOnlyProfileRetriesAfterTheNextPowerCycle() = runTest {
+        val optionalFailures = mutableMapOf<Pair<String?, String>, Int>()
+        val setup = arrayOf("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "41 00 80 00 00 00>")
+        val timeout = Port(*setup, "41 01 82")
+        val sameCycle = Port(*setup)
+        val recovered = Port(*setup, "41 01 82 07 65 00>")
+        var failure: Throwable? = null
+        val failingJob = launch {
+            failure = runCatching { ObdDashboardTelemetry.poll(timeout, optionalReadFailures = optionalFailures) {} }.exceptionOrNull()
+        }
+        advanceTimeBy(1_251)
+        failingJob.join()
+        assertTrue(timeout.sent.contains("0101\r"))
+        assertNotNull(failure)
+        assertEquals(2, optionalFailures["power:0" to "0101"])
+        val skippedJob = launch {
+            ObdDashboardTelemetry.poll(sameCycle, optionalReadFailures = optionalFailures, powerRevision = 0) {}
+        }
+        runCurrent()
+        skippedJob.cancelAndJoin()
+        assertFalse(sameCycle.sent.contains("0101\r"))
+        var mil: ObdPidReading? = null
+        val job = launch {
+            ObdDashboardTelemetry.poll(recovered, optionalReadFailures = optionalFailures, powerRevision = 1,
+                onPid = { command, reading -> if (command == "0101") mil = reading }) {}
+        }
+        try {
+            runCurrent()
+            assertEquals(2, mil?.value)
+            assertEquals(true, mil?.milOn)
+            assertFalse(optionalFailures.containsKey("power:0" to "0101"))
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun recordingStartedDuringDiscoveryLogsLaterCapabilityPages() = runTest {
+        mockkObject(ObdDiagnosticRecording)
+        try {
+            var recording: String? = null
+            every { ObdDiagnosticRecording.acceptingSessionId } answers { recording }
+            val logged = mutableListOf<String>()
+            every { ObdDiagnosticRecording.log("rec", any()) } answers { logged += secondArg<String>() }
+            val delegate = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+                "41 00 00 10 00 01>", "41 20 00 00 00 01>", "41 40 00 00 00 00>", "41 0C 0E 10>")
+            val port = object : ObdTransport by delegate {
+                override suspend fun read(): ByteArray {
+                    if (delegate.sent.last() == "0100\r") recording = "rec"
+                    return delegate.read()
+                }
+            }
+            val job = launch { ObdDashboardTelemetry.poll(port, adapterVoltageEnabled = { false }) {} }
+            try {
+                runCurrent()
+                assertTrue(logged.any { it.startsWith("OBD_PID pid=0120 ") })
+                assertTrue(logged.any { it.startsWith("OBD_PID pid=0140 ") })
+            } finally {
+                job.cancelAndJoin()
+            }
+        } finally {
+            unmockkObject(ObdDiagnosticRecording)
+        }
+    }
+
+    @Test fun recordingOnlySpeedKeepsPollingWithoutDashboardPids() = runTest {
+        mockkObject(ObdDiagnosticRecording)
+        try {
+            every { ObdDiagnosticRecording.acceptingSessionId } returns "rec"
+            every { ObdDiagnosticRecording.log(any(), any()) } returns Unit
+            val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
+                "41 00 00 08 00 00>", "41 0D 40>", "41 0D 41>")
+            val values = mutableListOf<Number?>()
+            val job = launch {
+                ObdDashboardTelemetry.poll(port, onPid = { cmd, reading ->
+                    if (cmd == "010D") values += reading.value
+                }) {}
+            }
+            try {
+                advanceTimeBy(251)
+                assertEquals(listOf(64, 65), values)
+                assertTrue(job.isActive)
+            } finally {
+                job.cancelAndJoin()
+            }
+        } finally {
+            unmockkObject(ObdDiagnosticRecording)
+        }
     }
 }

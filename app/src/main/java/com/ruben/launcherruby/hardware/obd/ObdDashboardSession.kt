@@ -26,7 +26,8 @@ internal data class ObdPidReading(
     val receivedAtMs: Long,
     val latencyMs: Long,
     val intervalMs: Long?,
-    val status: ObdPidStatus
+    val status: ObdPidStatus,
+    val milOn: Boolean? = null
 )
 
 internal enum class ObdPidStatus { OK, NO_DATA, INVALID_RESPONSE }

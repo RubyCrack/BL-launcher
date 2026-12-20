@@ -265,6 +265,8 @@ internal class SettingsObdController(
                 ObdMode01Pid.SPEED.command -> activity.getString(R.string.settings_obd_speed_pid)
                 ObdMode01Pid.FUEL_RATE.command -> activity.getString(R.string.settings_obd_fuel_pid)
                 ObdMode01Pid.MAF.command -> activity.getString(R.string.settings_obd_maf_pid)
+                ObdMode01Pid.MIL_STATUS.command -> activity.getString(R.string.settings_obd_mil_status_pid)
+                ObdMode01Pid.MIL_DISTANCE.command -> activity.getString(R.string.settings_obd_mil_distance_pid)
                 else -> "PID $command"
             }
             if (sample == null) {
@@ -275,16 +277,20 @@ internal class SettingsObdController(
                 }
                 activity.getString(message, label)
             } else {
-                val scaleLimit = ObdMode01Pid.fromCommand(command)?.scaleLimit == true
+                val pid = ObdMode01Pid.fromCommand(command)
+                val scaleLimit = pid?.scaleLimit == true
+                val staticDiagnostic = scaleLimit || pid?.sessionOnce == true
                 val value = when (sample.status) {
-                    ObdPidStatus.OK -> if (scaleLimit && sample.value?.toInt() == 0) {
-                        activity.getString(R.string.settings_obd_pid_default_scale)
-                    } else "${sample.value} ${sample.unit}"
+                    ObdPidStatus.OK -> when {
+                        scaleLimit && sample.value?.toInt() == 0 -> activity.getString(R.string.settings_obd_pid_default_scale)
+                        sample.milOn != null -> "${if (sample.milOn) "MIL ON" else "MIL OFF"} · ${sample.value} ${sample.unit}"
+                        else -> "${sample.value} ${sample.unit}"
+                    }
                     ObdPidStatus.NO_DATA -> activity.getString(R.string.settings_obd_pid_no_data)
                     ObdPidStatus.INVALID_RESPONSE -> activity.getString(R.string.settings_obd_pid_invalid)
                 }
                 val age = (now - sample.receivedAtMs).coerceAtLeast(0)
-                val stale = if (!scaleLimit && sample.value != null && age > 5_000) " · " + activity.getString(R.string.settings_obd_pid_stale) else ""
+                val stale = if (!staticDiagnostic && sample.value != null && age > 5_000) " · " + activity.getString(R.string.settings_obd_pid_stale) else ""
                 activity.getString(R.string.settings_obd_pid_details, label, value, sample.latencyMs,
                     sample.intervalMs?.toString() ?: "—", age) + stale
             }

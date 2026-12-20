@@ -171,6 +171,25 @@ class ObdHexDecoderTest {
     }
 
     @Test
+    fun milStatusAndDistanceDecodePerSaeJ1979() {
+        assertEquals(0, ObdMode01Pid.MIL_STATUS.decode("41 01 00 07 65 00"))
+        assertEquals(false, ObdHexDecoder.decodeMilOn("41 01 00 07 65 00"))
+        assertEquals(0, ObdMode01Pid.MIL_STATUS.decode("41 01 80 07 65 00"))
+        assertEquals(true, ObdHexDecoder.decodeMilOn("41 01 80 07 65 00"))
+        assertEquals(2, ObdMode01Pid.MIL_STATUS.decode("41 01 82 07 65 00"))
+        assertEquals(true, ObdHexDecoder.decodeMilOn("41 01 82 07 65 00"))
+        // Multi-ECU aggregation: a clean secondary module must not mask an engine fault.
+        assertEquals(2, ObdMode01Pid.MIL_STATUS.decode("41 01 00 00 00 00\r41 01 82 07 65 00\r>"))
+        assertEquals(true, ObdHexDecoder.decodeMilOn("41 01 00 00 00 00\r41 01 82 07 65 00\r>"))
+        assertNull(ObdMode01Pid.MIL_STATUS.decode("41 01 82 07 65"))
+        assertNull(ObdHexDecoder.decodeMilOn("41 01 82 07 65"))
+        assertEquals(0x012C, ObdMode01Pid.MIL_DISTANCE.decode("41 21 01 2C"))
+        assertEquals(45, ObdMode01Pid.MIL_DISTANCE.decode("41 21 00 00\r41 21 00 2D\r>"))
+        assertEquals(65_535, ObdMode01Pid.MIL_DISTANCE.decode("41 21 FF FF"))
+        assertNull(ObdMode01Pid.MIL_DISTANCE.decode("41 21 01"))
+    }
+
+    @Test
     fun detectEcuFailureReasonExtractsTypedEnum() {
         assertEquals(EcuFailureReason.NO_DATA, ObdHexDecoder.detectEcuFailureReason("NO DATA"))
         assertEquals(EcuFailureReason.UNABLE_TO_CONNECT, ObdHexDecoder.detectEcuFailureReason("UNABLE TO CONNECT"))

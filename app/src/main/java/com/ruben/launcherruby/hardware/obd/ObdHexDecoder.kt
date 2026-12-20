@@ -34,10 +34,13 @@ internal enum class ObdMode01Pid(
     FUEL_RATE(0x5E, "L/h", 2, recordingOnly = true),
     MAF(0x10, "g/s", 2, recordingOnly = true),
     MAP_MAX(0x4F, "kPa", 4, recordingOnly = true),
-    MAF_MAX(0x50, "g/s", 4, recordingOnly = true);
+    MAF_MAX(0x50, "g/s", 4, recordingOnly = true),
+    MIL_STATUS(0x01, "DTC", 4),
+    MIL_DISTANCE(0x21, "km", 2);
 
     val command = "01" + id.toString(16).padStart(2, '0').uppercase(Locale.ROOT)
     val scaleLimit: Boolean get() = this == MAP_MAX || this == MAF_MAX
+    val sessionOnce: Boolean get() = this == MIL_STATUS || this == MIL_DISTANCE
 
     fun liveValue(value: Number?): Number? = when (this) {
         OIL -> value?.takeUnless { it.toInt() == -40 }
@@ -62,6 +65,14 @@ internal enum class ObdMode01Pid(
                 .distinct()
             return values.singleOrNull()
         }
+        if (this == MIL_STATUS) {
+            val frames = ObdHexDecoder.extractAllHexBytes(raw, id, byteCount).ifEmpty { return null }
+            return frames.sumOf { it[0] and 0x7F }
+        }
+        if (this == MIL_DISTANCE) {
+            val frames = ObdHexDecoder.extractAllHexBytes(raw, id, byteCount).ifEmpty { return null }
+            return frames.maxOf { (it[0] shl 8) or it[1] }
+        }
         val bytes = ObdHexDecoder.extractHexBytes(raw, id, byteCount) ?: return null
         fun scalar() = if (byteCount == 1) bytes[0] else (bytes[0] shl 8) or bytes[1]
         return when (this) {
@@ -72,7 +83,7 @@ internal enum class ObdMode01Pid(
             VOLTAGE -> scalar() / 1_000f
             FUEL_RATE -> scalar() / 20.0
             MAF -> scalar() / 100.0
-            MAP_MAX, MAF_MAX -> error("handled above")
+            MAP_MAX, MAF_MAX, MIL_STATUS, MIL_DISTANCE -> error("handled above")
         }
     }
 
@@ -96,6 +107,12 @@ internal object ObdHexDecoder {
         val match = VOLTAGE_REGEX.find(raw) ?: return null
         val value = match.groupValues[1].toFloatOrNull() ?: return null
         return if (value in 0.0f..30.0f) value else null
+    }
+
+    /** Aggregates MIL lamp status across all responding ECUs for Mode 01 PID 01. */
+    fun decodeMilOn(raw: String): Boolean? {
+        val frames = extractAllHexBytes(raw, 0x01, 4).ifEmpty { return null }
+        return frames.any { it[0] and 0x80 != 0 }
     }
 
     /**
@@ -123,7 +140,6 @@ internal object ObdHexDecoder {
                 val pciLength = frame[0]
                 if (frame.size < 1 + pciLength) return null
                 val pciDataBytes = pciLength - 2
-                if (pciDataBytes < expectedBytes) return null
                 payloadStart = 3
                 availableBytes = pciDataBytes
             }
