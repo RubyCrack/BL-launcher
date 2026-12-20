@@ -101,13 +101,10 @@ internal class SettingsHierarchyStyler(
             return
         }
         if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG) {
-            controls.applyManagedTextColor(
-                textView,
-                SettingsPalettePolicy.permissionStatusColor(
-                    profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME),
-                    textView.tag == SETTINGS_PERMISSION_GRANTED_TAG
-                )
-            )
+            val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            val color = SettingsPalettePolicy.permissionStatusColor(themeName, textView.tag == SETTINGS_PERMISSION_GRANTED_TAG)
+            controls.applyManagedTextColor(textView, color)
+            controls.applyPermissionStatusBackground(textView, themeName, color)
             return
         }
         if (textView.tag == TAG_DANGER_TEXT) {

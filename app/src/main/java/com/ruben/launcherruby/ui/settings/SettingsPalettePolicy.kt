@@ -53,10 +53,15 @@ object SettingsPalettePolicy {
         LIGHT.takeIf { themeName == "Light" }
 
     fun permissionStatusColor(themeName: String?, granted: Boolean): Int = when {
-        themeName == "Light" && granted -> 0xFF176B35.toInt()
-        themeName == "Light" -> 0xFFB3261E.toInt()
-        granted -> 0xFF2DAE5A.toInt()
-        else -> 0xFFE35A5A.toInt()
+        themeName == "Light" && granted -> 0xFF245F50.toInt()
+        themeName == "Light" -> 0xFF9B1C16.toInt()
+        granted -> 0xFF9DD9BE.toInt()
+        else -> 0xFFF27171.toInt()
+    }
+
+    fun permissionStatusBackgroundColor(themeName: String?, foreground: Int): Int {
+        val alpha = if (themeName == "Light") 24 else 32
+        return (alpha shl 24) or (foreground and 0x00FFFFFF)
     }
 
     fun dangerColor(themeName: String?): Int =

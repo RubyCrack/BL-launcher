@@ -3,15 +3,22 @@ package com.ruben.launcherruby.ui.settings
 import android.app.Application
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import com.ruben.launcherruby.R
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.appcompat.app.AppCompatActivity
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.TabGeneralPermisosBinding
+import com.ruben.launcherruby.ui.activities.HomeActivity
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +44,44 @@ class PermissionSettingsRouteRegressionTest {
         override fun startActivity(intent: Intent) {
             attempts += intent.action
             if (rejectAll || intent.action == blockedAction) throw ActivityNotFoundException("OEM screen absent")
+        }
+    }
+
+    @Test fun statusBadgesMeetTextContrastAcrossThemes() {
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        Robolectric.buildActivity(Host::class.java).setup().use { fixture ->
+            val host = fixture.get()
+            val profiles = ProfilePrefsManager(host)
+            val controller = SettingsPermissionsController(host, profiles)
+            val binding = TabGeneralPermisosBinding.inflate(host.layoutInflater)
+            val previousTheme = profiles.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+            try {
+                controller.bind(binding)
+                for (theme in ThemeManager.themeNames) {
+                    profiles.putString(Prefs.Key.UI_THEME, theme)
+                    SettingsUiStyler(host, profiles).applyLightThemeContrast(binding.root)
+                    val controls = SettingsControlStyler(host, profiles)
+                    val base = SettingsPalettePolicy.forTheme(theme)?.backgroundPrimary ?: Color.BLACK
+                    listOf(
+                        "pending" to (binding.rowAudio to binding.estadoAudio),
+                        "granted" to (binding.rowUbicacion to binding.estadoUbicacion)
+                    ).forEach { (state, pair) ->
+                        val (row, badge) = pair
+                        val rowColor = requireNotNull(controls.backgroundColor(row))
+                        val rowSurface = ColorUtils.compositeColors(rowColor, base)
+                        val chip = (badge.background as GradientDrawable).color!!.defaultColor
+                        val surface = ColorUtils.compositeColors(chip, rowSurface)
+                        assertTrue("$state permission contrast in $theme",
+                            ColorUtils.calculateContrast(badge.currentTextColor, surface) >= 4.5)
+                    }
+                }
+            } finally {
+                profiles.putString(Prefs.Key.UI_THEME, previousTheme)
+            }
         }
     }
 
@@ -93,6 +138,44 @@ class PermissionSettingsRouteRegressionTest {
             assertEquals(host.getString(R.string.settings_permission_granted), binding.estadoAudio.text)
             assertEquals(binding.estadoAudio.text, binding.estadoAudio.contentDescription)
             assertEquals(View.GONE, binding.btnAudio.visibility)
+        }
+    }
+
+    @Test fun launcherChoiceOpensAndroidSettingsAndRefreshesFromTheResolvedHome() {
+        Robolectric.buildActivity(Host::class.java).setup().use { fixture ->
+            val host = fixture.get()
+            val binding = TabGeneralPermisosBinding.inflate(host.layoutInflater)
+            val controller = SettingsPermissionsController(host, ProfilePrefsManager(host))
+            val home = ComponentName(host, HomeActivity::class.java)
+            host.packageManager.setComponentEnabledSetting(
+                home, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP
+            )
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_default_launcher_inactive), binding.estadoDefaultLauncher.text)
+
+            val row = binding.rowDefaultLauncher
+            val width = (200 * host.resources.displayMetrics.density).toInt()
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+            val title = row.getChildAt(0)
+            assertEquals(row.width - row.paddingStart - row.paddingEnd, title.width)
+            assertTrue(binding.btnDefaultLauncher.top >= binding.estadoDefaultLauncher.bottom)
+
+            binding.btnDefaultLauncher.performClick()
+            assertEquals(listOf(Settings.ACTION_HOME_SETTINGS), host.attempts)
+
+            host.blockedAction = Settings.ACTION_HOME_SETTINGS
+            host.attempts.clear()
+            binding.rowDefaultLauncher.performClick()
+            assertEquals(listOf(Settings.ACTION_HOME_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), host.attempts)
+
+            host.packageManager.setComponentEnabledSetting(
+                home, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP
+            )
+            controller.bind(binding)
+            assertEquals(host.getString(R.string.settings_default_launcher_active), binding.estadoDefaultLauncher.text)
+            assertEquals(View.VISIBLE, binding.btnDefaultLauncher.visibility)
         }
     }
 

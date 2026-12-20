@@ -227,6 +227,7 @@ class SettingsXmlHierarchyContractTest {
 
         assertControls(
             "tab_general_permisos.xml",
+            "rowDefaultLauncher", "estadoDefaultLauncher", "btnDefaultLauncher",
             "rowUsageAccess", "estadoUsageAccess", "btnUsageAccess",
             "rowUbicacion", "estadoUbicacion", "btnUbicacion",
             "rowAudio", "estadoAudio", "btnAudio",
@@ -239,12 +240,13 @@ class SettingsXmlHierarchyContractTest {
         )
         assertIdsAppearInOrder(
             "tab_general_permisos.xml",
-            "rowUsageAccess", "rowUbicacion", "rowAudio", "rowNotificaciones", "rowImagenes",
+            "rowDefaultLauncher", "rowUsageAccess", "rowUbicacion", "rowAudio", "rowNotificaciones", "rowImagenes",
             "rowBluetooth", "rowBattery", "rowOverlay", "btnGrantAllPermissions", "btnOpenNativeSettings"
         )
         assertTouchTargets(
             "tab_general_permisos.xml",
-            "rowUsageAccess", "btnUsageAccess", "rowUbicacion", "btnUbicacion", "rowAudio", "btnAudio",
+            "rowDefaultLauncher", "btnDefaultLauncher", "rowUsageAccess", "btnUsageAccess",
+            "rowUbicacion", "btnUbicacion", "rowAudio", "btnAudio",
             "rowNotificaciones", "btnNotificaciones", "rowImagenes", "btnImagenes", "rowBluetooth", "btnBluetooth",
             "rowBattery", "btnBattery", "rowOverlay", "btnOverlay"
         )
@@ -270,12 +272,13 @@ class SettingsXmlHierarchyContractTest {
         listOf("@string/settings_system_unused_apps", "@string/settings_system_android_settings", "@string/settings_system_exit", "@string/settings_system_reboot", "@string/settings_system_reset")
             .forEach { assertRowMargin("tab_general_exit.xml", it, "12dp") }
         assertAttribute("tab_general_exit.xml", "btnReset", "tag", "settings_danger_text")
+        assertModeBlockMargin("tab_general_permisos.xml", "@string/settings_default_launcher", "12dp")
         listOf("@string/settings_permission_usage_access", "@string/settings_permission_location", "@string/settings_permission_audio", "@string/settings_permission_notifications", "@string/settings_permission_images", "@string/settings_permission_bluetooth", "@string/settings_permission_battery", "@string/settings_permission_overlay")
             .forEach { assertRowMargin("tab_general_permisos.xml", it, "12dp") }
         assertRowMargin("tab_general_update.xml", "@string/settings_update_installed_placeholder", "16dp")
 
         listOf(
-            "btnUsageAccess", "btnUbicacion", "btnAudio", "btnNotificaciones",
+            "btnDefaultLauncher", "btnUsageAccess", "btnUbicacion", "btnAudio", "btnNotificaciones",
             "btnImagenes", "btnBluetooth", "btnBattery", "btnOverlay"
         ).forEach { assertAttribute("tab_general_permisos.xml", it, "background", "@drawable/bg_action_btn") }
         assertAttribute("tab_general_update.xml", "btnCheckUpdate", "background", "@drawable/bg_action_btn")

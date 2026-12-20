@@ -37,6 +37,7 @@
     <string name="settings_obd_pid_no_data">sin datos</string>
     <string name="settings_obd_pid_invalid">respuesta no válida</string>
     <string name="settings_obd_pid_stale">lectura antigua</string>
+    <string name="settings_obd_pid_default_scale">escala estándar</string>
     <string name="settings_obd_pid_details">%1$s · %2$s · latencia %3$d ms · intervalo %4$s ms · hace %5$d ms</string>
     <string name="settings_obd_live_voltage">%1$.1f V</string>
     <string name="settings_obd_live_load">%1$d%% carga</string>
@@ -398,6 +399,10 @@
     <string name="settings_update_status_initial">Pulsa COMPROBAR para buscar una versión.</string>
     <string name="settings_permissions_title">Permisos del sistema</string>
     <string name="settings_permissions_help">Revisa los permisos del launcher y abre los ajustes de Android para conceder los que falten.</string>
+    <string name="settings_default_launcher">Launcher principal</string>
+    <string name="settings_default_launcher_active">BL activo</string>
+    <string name="settings_default_launcher_inactive">No activo</string>
+    <string name="settings_default_launcher_choose">Elegir</string>
     <string name="settings_permission_usage_access">Acceso de uso</string>
     <string name="settings_permission_status_unknown" translatable="false">●</string>
     <string name="settings_permission_open">Abrir</string>

@@ -139,6 +139,8 @@
         <TextView
             android:id="@+id/btnObdC4Fap"
             style="@style/Widget.BL.Settings.ObdAction"
+            android:layout_width="match_parent"
+            android:layout_weight="0"
             android:fontFamily="@font/inter"
             android:text="@string/settings_obd_c4_fap" />
 

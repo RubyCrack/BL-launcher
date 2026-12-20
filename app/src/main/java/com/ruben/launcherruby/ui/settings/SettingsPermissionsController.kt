@@ -27,6 +27,7 @@ class SettingsPermissionsController(
     private val profilePrefs: ProfilePrefsManager
 ) {
     private val requestHistory = activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+    private val controlStyler = SettingsControlStyler(activity, profilePrefs)
 
     fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray): Boolean {
         if (requestCode !in REQ_LOCATION..REQ_ALL) return false
@@ -55,6 +56,19 @@ class SettingsPermissionsController(
     }
 
     fun bind(binding: TabGeneralPermisosBinding) {
+        val defaultHome = activity.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName == activity.packageName
+        applyStatus(
+            binding.estadoDefaultLauncher,
+            defaultHome,
+            if (defaultHome) R.string.settings_default_launcher_active else R.string.settings_default_launcher_inactive
+        )
+        val openHomeSettings = View.OnClickListener { openDefaultLauncherSettings() }
+        binding.rowDefaultLauncher.setOnClickListener(openHomeSettings)
+        binding.btnDefaultLauncher.setOnClickListener(openHomeSettings)
+
         configureSpecialPermissionRow(
             binding.rowUsageAccess,
             binding.estadoUsageAccess,
@@ -159,34 +173,40 @@ class SettingsPermissionsController(
     }
 
     private fun applyPermissionStatus(status: TextView, granted: Boolean, needsAndroid: Boolean = false) {
-        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        status.tag = if (granted) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG
         val label = when {
             granted -> R.string.settings_permission_granted
             needsAndroid -> R.string.settings_permission_android
             else -> R.string.settings_permission_pending
         }
+        applyStatus(status, granted, label)
+    }
+
+    private fun applyStatus(status: TextView, active: Boolean, label: Int) {
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        status.tag = if (active) SETTINGS_PERMISSION_GRANTED_TAG else SETTINGS_PERMISSION_PENDING_TAG
         status.setText(label)
-        status.setTextColor(SettingsPalettePolicy.permissionStatusColor(themeName, granted))
+        val color = SettingsPalettePolicy.permissionStatusColor(themeName, active)
+        status.setTextColor(color)
+        controlStyler.applyPermissionStatusBackground(status, themeName, color)
         status.contentDescription = activity.getString(label)
+    }
+
+    private fun openDefaultLauncherSettings() {
+        launchSettingsRoutes(
+            listOf(
+                Intent(Settings.ACTION_HOME_SETTINGS),
+                Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+        )
     }
 
     private fun requestMissingPermissions() {
         val missingPermissions = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.READ_MEDIA_IMAGES)
-            }
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
-                add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
+            addAll(bluetoothPermissions())
+            addAll(imagePermissions())
         }.filter {
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -318,7 +338,10 @@ class SettingsPermissionsController(
 
     private fun openPermissionSettings(primary: Intent) {
         val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
-        val routes = listOf(primary, details, Intent(Settings.ACTION_SETTINGS)).distinctBy { it.action }
+        launchSettingsRoutes(listOf(primary, details, Intent(Settings.ACTION_SETTINGS)).distinctBy { it.action })
+    }
+
+    private fun launchSettingsRoutes(routes: List<Intent>) {
         if (SettingsUsageAccessRoutePolicy.launch(routes, activity::startActivity) == null) {
             AlertUtils.show(activity, activity.getString(R.string.settings_permission_screen_unavailable))
         }

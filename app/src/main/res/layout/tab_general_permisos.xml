@@ -25,6 +25,35 @@
             android:text="@string/settings_permissions_help" />
 
         <LinearLayout
+            android:id="@+id/rowDefaultLauncher"
+            style="@style/Widget.BL.Settings.Row"
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical"
+            android:gravity="start"
+            android:minWidth="48dp"
+            android:clickable="true"
+            android:focusable="true">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="start"
+                android:text="@string/settings_default_launcher" android:textColor="#FFFFFF"
+                android:textSize="18sp" android:textStyle="bold" android:fontFamily="@font/inter"
+                android:includeFontPadding="false" />
+            <TextView android:id="@+id/estadoDefaultLauncher" android:layout_width="wrap_content"
+                android:minWidth="96dp" android:layout_marginTop="8dp"
+                android:layout_height="wrap_content" android:text="@string/settings_permission_status_unknown"
+                android:textSize="14sp" android:gravity="center" android:includeFontPadding="false"
+                android:fontFamily="@font/inter" />
+            <TextView android:id="@+id/btnDefaultLauncher" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:minWidth="48dp" android:minHeight="56dp"
+                android:layout_marginTop="8dp"
+                android:text="@string/settings_default_launcher_choose"
+                android:gravity="center" android:paddingHorizontal="20dp" android:paddingVertical="10dp"
+                android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="14sp"
+                android:fontFamily="@font/inter" android:background="@drawable/bg_action_btn"
+                android:includeFontPadding="false" android:clickable="true" android:focusable="true" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/rowUsageAccess"
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp"

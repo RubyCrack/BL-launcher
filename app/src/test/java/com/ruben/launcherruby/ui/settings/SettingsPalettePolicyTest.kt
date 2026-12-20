@@ -53,19 +53,19 @@ class SettingsPalettePolicyTest {
     @Test
     fun `permission status colors cover light and dark states`() {
         assertEquals(
-            0xFF176B35.toInt(),
+            0xFF245F50.toInt(),
             SettingsPalettePolicy.permissionStatusColor("Light", granted = true)
         )
         assertEquals(
-            0xFFB3261E.toInt(),
+            0xFF9B1C16.toInt(),
             SettingsPalettePolicy.permissionStatusColor("Light", granted = false)
         )
         assertEquals(
-            0xFF2DAE5A.toInt(),
+            0xFF9DD9BE.toInt(),
             SettingsPalettePolicy.permissionStatusColor("Dark", granted = true)
         )
         assertEquals(
-            0xFFE35A5A.toInt(),
+            0xFFF27171.toInt(),
             SettingsPalettePolicy.permissionStatusColor("Dark", granted = false)
         )
     }
@@ -75,14 +75,30 @@ class SettingsPalettePolicyTest {
         listOf("Sky Glass", "Rose Dusk", "Arctic Drive", "Emerald Night", "Midnight Drive", "Sport Red", "Cyber Purple", null)
             .forEach { theme ->
                 assertEquals(
-                    0xFF2DAE5A.toInt(),
+                    0xFF9DD9BE.toInt(),
                     SettingsPalettePolicy.permissionStatusColor(theme, granted = true)
                 )
                 assertEquals(
-                    0xFFE35A5A.toInt(),
+                    0xFFF27171.toInt(),
                     SettingsPalettePolicy.permissionStatusColor(theme, granted = false)
                 )
             }
+    }
+
+    @Test
+    fun `permission status background masks foreground alpha per theme`() {
+        assertEquals(
+            0x18245F50,
+            SettingsPalettePolicy.permissionStatusBackgroundColor("Light", 0xFF245F50.toInt())
+        )
+        assertEquals(
+            0x209DD9BE,
+            SettingsPalettePolicy.permissionStatusBackgroundColor("Dark", 0xFF9DD9BE.toInt())
+        )
+        assertEquals(
+            0x20F27171,
+            SettingsPalettePolicy.permissionStatusBackgroundColor(null, 0xFFF27171.toInt())
+        )
     }
 
     @Test

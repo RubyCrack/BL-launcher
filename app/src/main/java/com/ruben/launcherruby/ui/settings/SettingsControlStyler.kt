@@ -339,6 +339,17 @@ internal class SettingsControlStyler(
         }
     }
 
+    internal fun applyPermissionStatusBackground(textView: TextView, themeName: String?, color: Int) {
+        val drawable = (textView.background as? GradientDrawable)?.mutate() as? GradientDrawable
+            ?: GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                if (textView.typeface?.isBold != true) textView.setTypeface(textView.typeface, android.graphics.Typeface.BOLD)
+            }
+        if (textView.background !== drawable) textView.background = drawable
+        textView.setPadding(dp(12), dp(6), dp(12), dp(6))
+        drawable.setColor(SettingsPalettePolicy.permissionStatusBackgroundColor(themeName, color))
+    }
+
     private fun applyPressedFeedback(view: View) {
         if (!view.isClickable) return
         if (view !is ViewGroup) return

@@ -242,13 +242,14 @@ internal class SettingsObdController(
         val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null)
         if (saved != adapterLabelKey) {
             adapterLabelKey = saved
-            val transport = when (saved?.substringBefore('|')) {
-                ObdConnectionKind.CLASSIC.name -> activity.getString(R.string.settings_obd_transport_classic)
-                ObdConnectionKind.BLE.name -> activity.getString(R.string.settings_obd_transport_ble)
-                else -> null
+            val parsed = ObdDashboardTelemetry.parseAdapter(saved)
+            val transport = when (parsed?.first) {
+                ObdConnectionKind.CLASSIC -> activity.getString(R.string.settings_obd_transport_classic)
+                ObdConnectionKind.BLE -> activity.getString(R.string.settings_obd_transport_ble)
+                null -> null
             }
-            val name = if (transport == null || saved == null) null else runCatching {
-                discovery.adapter?.getRemoteDevice(saved.substringAfter('|'))?.name
+            val name = if (parsed == null) null else runCatching {
+                discovery.adapter?.getRemoteDevice(parsed.second)?.name
             }.getOrNull()?.takeIf(String::isNotBlank)
             adapterLabel = listOfNotNull(name, transport).joinToString(" · ").ifEmpty { null }
         }
@@ -260,34 +261,37 @@ internal class SettingsObdController(
             val sample = state.pids[command]
             val label = when (command) {
                 "ATRV" -> activity.getString(R.string.settings_obd_voltage_adapter)
-                "0142" -> activity.getString(R.string.settings_obd_voltage_ecu)
-                "010D" -> activity.getString(R.string.settings_obd_speed_pid)
-                "015E" -> activity.getString(R.string.settings_obd_fuel_pid)
-                "0110" -> activity.getString(R.string.settings_obd_maf_pid)
+                ObdMode01Pid.VOLTAGE.command -> activity.getString(R.string.settings_obd_voltage_ecu)
+                ObdMode01Pid.SPEED.command -> activity.getString(R.string.settings_obd_speed_pid)
+                ObdMode01Pid.FUEL_RATE.command -> activity.getString(R.string.settings_obd_fuel_pid)
+                ObdMode01Pid.MAF.command -> activity.getString(R.string.settings_obd_maf_pid)
                 else -> "PID $command"
             }
             if (sample == null) {
                 val message = when {
                     command !in state.awaitingPids -> R.string.settings_obd_pid_unsupported
-                    command in ObdDashboardTelemetry.RECORDING_PIDS && ObdDiagnosticRecording.sessionId == null -> R.string.settings_obd_pid_in_recording
+                    command in ObdDashboardTelemetry.RECORDING_PIDS && ObdDiagnosticRecording.acceptingSessionId == null -> R.string.settings_obd_pid_in_recording
                     else -> R.string.settings_obd_pid_waiting
                 }
                 activity.getString(message, label)
             } else {
+                val scaleLimit = ObdMode01Pid.fromCommand(command)?.scaleLimit == true
                 val value = when (sample.status) {
-                    ObdPidStatus.OK -> "${sample.value} ${sample.unit}"
+                    ObdPidStatus.OK -> if (scaleLimit && sample.value?.toInt() == 0) {
+                        activity.getString(R.string.settings_obd_pid_default_scale)
+                    } else "${sample.value} ${sample.unit}"
                     ObdPidStatus.NO_DATA -> activity.getString(R.string.settings_obd_pid_no_data)
                     ObdPidStatus.INVALID_RESPONSE -> activity.getString(R.string.settings_obd_pid_invalid)
                 }
                 val age = (now - sample.receivedAtMs).coerceAtLeast(0)
-                val stale = if (sample.value != null && age > 5_000) " · " + activity.getString(R.string.settings_obd_pid_stale) else ""
+                val stale = if (!scaleLimit && sample.value != null && age > 5_000) " · " + activity.getString(R.string.settings_obd_pid_stale) else ""
                 activity.getString(R.string.settings_obd_pid_details, label, value, sample.latencyMs,
                     sample.intervalMs?.toString() ?: "—", age) + stale
             }
         }
 
     private fun newTrace(operation: String): ObdTrace {
-        val recording = ObdDiagnosticRecording.sessionId
+        val recording = ObdDiagnosticRecording.acceptingSessionId
         val canToken = CanBusDiagnosticLogger.activeSessionToken.takeIf { CanBusDiagnosticLogger.isAcceptingEvents }
         return ObdTrace { event ->
             if (recording != null) ObdDiagnosticRecording.log(recording, "OBD_PROBE $event")
@@ -470,8 +474,7 @@ internal class SettingsObdController(
     private fun readFap() {
         val view = binding ?: return
         val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) ?: return
-        val selectedKind = ObdConnectionKind.entries.find { it.name == saved.substringBefore('|') } ?: return
-        val address = saved.substringAfter('|', "")
+        val (selectedKind, address) = ObdDashboardTelemetry.parseAdapter(saved) ?: return
         startOperation(view, allowReverse = false) { powerRevision ->
             if (!obdEnabled() || prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) != saved) return@startOperation
             view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_checking)

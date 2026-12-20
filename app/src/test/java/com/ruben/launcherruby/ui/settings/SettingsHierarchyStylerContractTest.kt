@@ -133,7 +133,8 @@ class SettingsHierarchyStylerContractTest {
             "textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))",
             "return",
             "if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG)",
-            "controls.applyManagedTextColor(textView, SettingsPalettePolicy.permissionStatusColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), textView.tag == SETTINGS_PERMISSION_GRANTED_TAG))",
+            "controls.applyManagedTextColor(textView, color)",
+            "controls.applyPermissionStatusBackground(textView, themeName, color)",
             "return",
             "if (textView.tag == TAG_DANGER_TEXT)",
             "controls.applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
@@ -178,7 +179,7 @@ class SettingsHierarchyStylerContractTest {
         assertOnlyMutations(
             body,
             "controls.applyManagedTextColor(",
-            "controls.applyManagedTextColor(textView, SettingsPalettePolicy.permissionStatusColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME), textView.tag == SETTINGS_PERMISSION_GRANTED_TAG))",
+            "controls.applyManagedTextColor(textView, color)",
             "controls.applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
             "controls.applyManagedTextColor(textView, Color.argb(alpha.coerceAtLeast(LIGHT_ALPHA_MIN), Color.red(base), Color.green(base), Color.blue(base)))",
             "controls.applyManagedTextColor(textView, Color.argb(alpha, 255, 255, 255))"
