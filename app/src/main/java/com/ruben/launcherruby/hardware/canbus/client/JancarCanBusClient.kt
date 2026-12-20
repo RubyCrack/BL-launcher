@@ -154,12 +154,10 @@ object JancarCanBusClient {
     private val hvacLogGate = ChangedOrHeartbeatGate(DEFAULT_CALLBACK_HEARTBEAT_MS)
     private val unsupportedLogGates = ConcurrentHashMap<String, ChangedOrHeartbeatGate>()
     private val dashboardDiagnostics = AtomicReference(DashboardDiagnosticData())
-    private val alarmResourceCache = ConcurrentHashMap<Int, String>()
-    @Volatile
-    private var cachedCanResources: android.content.res.Resources? = null
-    private val lastAlarmDiagnostic = AtomicReference<String?>(null)
+    private val alarmDecoder = JancarCanAlarmDecoder()
     @Volatile
     private var hvacSetpointCalibration = PsaHvacSetpointCalibration.from(JancarCanBoxConfig())
+    @Volatile
     private var appContext: Context? = null
     private var listenerGeneration = Long.MIN_VALUE
     private var canListener: IBinder? = null
@@ -183,8 +181,20 @@ object JancarCanBusClient {
                     val active = connectionController.activeConnection()
                     if (active != null && active.second == generation) {
                         data.enforceInterface(CAN_LISTENER_DESCRIPTOR)
-                        val counter = countCallback("ALARM")
-                        if (CanBusDiagnosticLogger.isAcceptingEvents) readAlarmList(data, counter)
+                        if (CanBusDiagnosticLogger.isAcceptingEvents) {
+                            val sessionToken = CanBusDiagnosticLogger.activeSessionToken
+                            alarmDecoder.decodeAndLog(
+                                parcel = data,
+                                counter = countCallback("ALARM"),
+                                appContext = { appContext },
+                                isStillCurrent = {
+                                    connectionController.activeConnection()?.second == generation &&
+                                        CanBusDiagnosticLogger.activeSessionToken == sessionToken &&
+                                        CanBusDiagnosticLogger.isAcceptingEvents
+                                },
+                                logDecodeError = ::logDecodeError
+                            )
+                        }
                     }
                 } else {
                     connectionController.runIfCurrent(generation) {
@@ -241,8 +251,8 @@ object JancarCanBusClient {
         connectionController.runIfCurrent(generation) {
             hvacSetpointCalibration = PsaHvacSetpointCalibration.from(config)
             _state.update { it.copy(fuelUnit = unit) }
+            CanBusDiagnosticLogger.log("FUEL_CONTRACT ${fuelContractLog(unit)}")
         }
-        CanBusDiagnosticLogger.log("FUEL_CONTRACT ${fuelContractLog(unit)}")
         registerListener(binder, generation)
         readInitialState(binder, generation)
     }
@@ -274,7 +284,7 @@ object JancarCanBusClient {
         steerLogGate.reset()
         radarLogGate.reset()
         hvacLogGate.reset()
-        lastAlarmDiagnostic.set(null)
+        alarmDecoder.reset()
         unsupportedLogGates.clear()
     }
 
@@ -488,7 +498,7 @@ object JancarCanBusClient {
 
         parcel.readFloat() // fuel: unavailable for this PSA profile
         parcel.readFloat() // fuel percentage: unavailable for this PSA profile
-        parcel.readFloat() // Average consumption is not used by the launcher.
+        val avgFuel = parcel.readFloat()
         val instFuel = parcel.readFloat()
         val coolant = parcel.readFloat()
         parcel.readFloat() // oil temperature: unavailable for this PSA profile
@@ -565,8 +575,8 @@ object JancarCanBusClient {
                             "sampleElapsedMs=$now sampleGapMs=${sampleDecision.sampleGapMs} " +
                             "callbacksSuppressed=${sampleDecision.callbacksSuppressed} " +
                             "speedKmh=${speed.asDiagnosticLogValue()} " +
-                            "instFuelSample=$instFuel " +
-                            com.ruben.launcherruby.hardware.canbus.diagnostics.fuelContinuityLog(observed, now)
+                            "instFuelSample=$instFuel avgFuelSample=$avgFuel " +
+                            fuelContinuityLog(observed, now)
                     )
                 }
             }
@@ -623,7 +633,7 @@ object JancarCanBusClient {
     }
 
     private fun Float.toTelemetryInt(): Int =
-        if (isFinite() && this > INVALID_TEMPERATURE_THRESHOLD) toInt() else UNKNOWN_INT
+        if (isKnownTelemetry()) toInt() else UNKNOWN_INT
 
     // El canbox AutoAI transmite ambient = (°C real + 40), con °C real clamp ∈ [-85,175]
     // ⇒ valor almacenado ∈ [-45,215]. Ref OEM: DashBoardInfo.setAmbientTemp() { ambientTemp = f + 40 }.
@@ -762,68 +772,6 @@ object JancarCanBusClient {
         }
     }
 
-    private fun readAlarmList(parcel: Parcel, counter: CanCallbackCounter) {
-        runCatching {
-            val groupCount = parcel.readRequiredInt()
-            require(isValidAlarmGroupCount(groupCount)) { "invalid group count=$groupCount" }
-            val groups = buildList(groupCount) {
-                repeat(groupCount) {
-                    val present = parcel.readRequiredInt()
-                    if (present != 0) add(parcel.readAlarmGroup())
-                }
-            }
-            val diagnostic = groups.toAlertLog().orEmpty()
-            counter.decoded()
-            if (lastAlarmDiagnostic.getAndSet(diagnostic) == diagnostic) return
-            val event = if (diagnostic.isBlank()) "state=clear" else diagnostic
-            CanBusDiagnosticLogger.log("PSA_ALERTS $event")
-        }.onFailure { error ->
-            counter.invalid()
-            logDecodeError("ALARM", error)
-        }
-    }
-
-    private fun Parcel.readAlarmGroup(): AlarmDiagnosticGroup {
-        val groupId = readRequiredInt()
-        val entryCount = readRequiredInt()
-        require(isValidAlarmEntryCount(entryCount)) {
-            "invalid entry count=$entryCount group=$groupId"
-        }
-        val entries = buildList(entryCount) {
-            repeat(entryCount) {
-                readRequiredString() // Parcelable class name
-                val fontType = readRequiredInt()
-                val resourceId = readRequiredInt()
-                val literal = readNullableString()
-                val text = literal?.takeIf { it.isNotBlank() }
-                    ?: resolveAlarmResource(resourceId)
-                add(AlarmDiagnosticEntry(title = fontType == ALARM_FONT_TITLE, text = text))
-            }
-        }
-        return AlarmDiagnosticGroup(groupId = groupId, entries = entries)
-    }
-
-    private fun resolveAlarmResource(resourceId: Int): String {
-        if (resourceId == 0) return "--"
-        alarmResourceCache[resourceId]?.let { return it }
-        val resolved = runCatching {
-            val resources = cachedCanResources ?: run {
-                val context = requireNotNull(appContext) { "application context unavailable" }
-                context.packageManager.getResourcesForApplication(CAN_PACKAGE).also {
-                    cachedCanResources = it
-                }
-            }
-            resources.getString(resourceId).replace('\n', ' ').replace('\r', ' ')
-        }.getOrNull()
-        if (resolved != null) {
-            if (alarmResourceCache.size < MAX_ALARM_RESOURCE_CACHE) {
-                alarmResourceCache.putIfAbsent(resourceId, resolved)
-            }
-            return resolved
-        }
-        return "0x${resourceId.toUInt().toString(16)}"
-    }
-
     private fun logDecodeError(source: String, error: Throwable) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val diagnostic = "${error.javaClass.simpleName}:${error.message}"
@@ -840,7 +788,6 @@ object JancarCanBusClient {
     private fun rawCanLoggingEnabled(): Boolean =
         android.util.Log.isLoggable("BBird_CanRaw", android.util.Log.DEBUG)
 
-    private const val CAN_PACKAGE = "com.can.activity"
     private const val CAN_UI_DESCRIPTOR = "com.autoai.canbus.ICanUI"
     private const val CAN_BUS_DESCRIPTOR = "com.autoai.canbus.ICanBus"
     private const val CAN_LISTENER_DESCRIPTOR = "com.autoai.canbus.ICanBusListener"
@@ -881,7 +828,6 @@ object JancarCanBusClient {
     private const val DOOR_SUNROOF = 1 shl 6
     private const val DOOR_ELECTRIC_TRUNK = 1 shl 7
 
-    private const val INVALID_TEMPERATURE_THRESHOLD = -500f
     private const val DASHBOARD_HEARTBEAT_MS = 10_000L
     private const val DEFAULT_CALLBACK_HEARTBEAT_MS = 30_000L
     private const val RAW_CALLBACK_HEARTBEAT_MS = 30_000L
@@ -907,7 +853,6 @@ object JancarCanBusClient {
     private const val HVAC_OUTSIDE_TEMP = 14
     private const val HVAC_FRONT_AIRFLOW_MODE = 2
     private const val HVAC_FRONT_FAN = 9
-    private const val ALARM_FONT_TITLE = 0
     private const val EXTERIOR_TEMP_MIN_C = -45
     private const val EXTERIOR_TEMP_MAX_C = 65
     private const val AMBIENT_TEMP_OFFSET_C = 40
@@ -920,15 +865,13 @@ object JancarCanBusClient {
     private const val HEX_MASK = 0x0F
     internal const val MAX_RANGE_KM = 2_000
     private const val DASHBOARD_MIN_PARCEL_BYTES = 72
-    private const val UNKNOWN_INT = Int.MIN_VALUE
-    private const val MAX_ALARM_RESOURCE_CACHE = 256
     private val HEX_CHARS = "0123456789ABCDEF".toCharArray()
 }
 
 private fun Parcel.readOptionalInt(): Int =
     if (dataAvail() >= Int.SIZE_BYTES) readInt() else Int.MIN_VALUE
 
-private fun Parcel.readRequiredInt(): Int {
+internal fun Parcel.readRequiredInt(): Int {
     require(dataAvail() >= Int.SIZE_BYTES) { "truncated int" }
     return readInt()
 }
@@ -938,19 +881,16 @@ private fun Parcel.readRequiredFloat(): Float {
     return readFloat()
 }
 
-private fun Parcel.readRequiredString(): String =
+internal fun Parcel.readRequiredString(): String =
     requireNotNull(readNullableString()) { "missing string" }
 
-private fun Parcel.readNullableString(): String? {
+internal fun Parcel.readNullableString(): String? {
     require(dataAvail() >= Int.SIZE_BYTES) { "truncated string" }
     return readString()
 }
 
 private fun Int.validNonNegativeOr(previous: Int): Int =
     if (this >= 0) this else previous
-
-private fun Int.knownOr(previous: Int): Int =
-    if (this == Int.MIN_VALUE) previous else this
 
 private fun IntArray.asRadarArray(start: Int): String =
     (start until start + 4).joinToString(prefix = "[", postfix = "]") { index ->

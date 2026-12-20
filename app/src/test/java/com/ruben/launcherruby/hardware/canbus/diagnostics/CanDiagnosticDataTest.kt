@@ -268,15 +268,34 @@ class CanDiagnosticDataTest {
                 groupId = 0,
                 entries = listOf(
                     AlarmDiagnosticEntry(title = true, text = "Avisos"),
-                    AlarmDiagnosticEntry(title = false, text = "Nivel de combustible bajo")
+                    AlarmDiagnosticEntry(title = false, text = "Nivel de combustible bajo"),
+                    AlarmDiagnosticEntry(title = false, text = " Nivel de combustible bajo "),
+                    AlarmDiagnosticEntry(title = false, text = "Fallo motor")
                 )
             )
         )
 
         val log = groups.toAlertLog()
 
-        assertEquals("group=warnings title=Avisos items=Nivel_de_combustible_bajo", log)
+        assertEquals("group=warnings title=Avisos items=Nivel_de_combustible_bajo+Fallo_motor", log)
         assertEquals(log, groups.toAlertLog())
+    }
+
+    @Test
+    fun `active PSA alarm groups deduplicate equivalent tokens and escape delimiters`() {
+        val groups = listOf(
+            AlarmDiagnosticGroup(
+                groupId = 0,
+                entries = listOf(
+                    AlarmDiagnosticEntry(title = true, text = "Avisos"),
+                    AlarmDiagnosticEntry(title = false, text = "Fallo  motor"),
+                    AlarmDiagnosticEntry(title = false, text = " Fallo motor "),
+                    AlarmDiagnosticEntry(title = false, text = "A+B=C|D")
+                )
+            )
+        )
+
+        assertEquals("group=warnings title=Avisos items=Fallo_motor+A_B_C_D", groups.toAlertLog())
     }
 
     @Test

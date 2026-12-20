@@ -177,10 +177,10 @@ internal data class AlarmDiagnosticGroup(
 
 internal fun List<AlarmDiagnosticGroup>.toAlertLog(): String? {
     val activeGroups = mapNotNull { group ->
-        val items = group.entries.filterNot { it.title }.map { it.text }.filter { it.isNotBlank() }
+        val items = group.entries.filterNot { it.title }.map { it.text.asToken() }.filter { it.isNotEmpty() }.distinct()
         if (items.isEmpty()) return@mapNotNull null
         val title = group.entries.firstOrNull { it.title }?.text.orEmpty().ifBlank { "--" }
-        "group=${group.groupName()} title=${title.asToken()} items=${items.joinToString("+") { it.asToken() }}"
+        "group=${group.groupName()} title=${title.asToken()} items=${items.joinToString("+")}"
     }
     return activeGroups.joinToString(" | ").ifBlank { null }
 }
@@ -201,14 +201,16 @@ private fun AlarmDiagnosticGroup.groupName(): String = when (groupId) {
     else -> groupId.toString()
 }
 
-private fun String.asToken(): String =
-    trim().replace(Regex("\\s+"), "_").replace('|', '_')
+private val WHITESPACE_REGEX = Regex("\\s+")
 
-private fun Int.knownOr(previous: Int): Int = if (this == UNKNOWN_INT) previous else this
+private fun String.asToken(): String =
+    trim().replace(WHITESPACE_REGEX, "_").replace('|', '_').replace('+', '_').replace('=', '_')
+
+internal fun Int.knownOr(previous: Int): Int = if (this == UNKNOWN_INT) previous else this
 
 private fun Float.knownOr(previous: Float): Float = if (isKnownTelemetry()) this else previous
 
-private fun Float.isKnownTelemetry(): Boolean = isFinite() && this > INVALID_FLOAT_SENTINEL
+internal fun Float.isKnownTelemetry(): Boolean = isFinite() && this > INVALID_FLOAT_SENTINEL
 
 private fun Float.toAmbientCelsius(): Float =
     if (isKnownTelemetry()) this - AMBIENT_OFFSET_C else UNKNOWN_FLOAT
