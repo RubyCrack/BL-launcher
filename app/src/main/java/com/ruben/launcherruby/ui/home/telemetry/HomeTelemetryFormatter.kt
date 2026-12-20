@@ -88,4 +88,12 @@ object HomeTelemetryFormatter {
         val speed = state.canSpeed.takeIf(::isKnownTelemetry)?.let { "$it km/h" } ?: "s/d"
         return "CANBus · Vel $speed · RPM $rpm"
     }
+
+    internal fun resolveBatteryVoltage(
+        primary: Float,
+        secondary: Float?,
+        adapter: Float?
+    ): Float? = primary.takeIf { it in 6f..32f }
+        ?: secondary?.takeIf { it in 6f..32f }
+        ?: adapter?.takeIf { it in 6f..32f }
 }

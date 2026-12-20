@@ -316,7 +316,8 @@ class HomeClassicDashboardController(
         val displayState = ObdLiveState(state.stage, state.reading)
         if (obdState == displayState) return
         obdState = displayState
-        if (minimal) {
+        if (minimal && showObd) {
+            renderBattery()
             renderObdStatus()
             renderQuickStatus()
         }
@@ -329,8 +330,12 @@ class HomeClassicDashboardController(
     private fun renderBattery() {
         val panel = minimalLayout.fap ?: return
         val context = binding.root.context
-        val value = batteryVoltage.takeIf { it in 6f..32f }
-            ?.let { context.getString(R.string.classic_battery_value, it) }
+        val effectiveVoltage = HomeTelemetryFormatter.resolveBatteryVoltage(
+            primary = batteryVoltage,
+            secondary = obdState.reading?.moduleVoltage,
+            adapter = obdState.reading?.adapterVoltage
+        )
+        val value = effectiveVoltage?.let { context.getString(R.string.classic_battery_value, it) }
         panel.txtClassicBattery.setTextIfChanged(value ?: context.getString(R.string.classic_reading_unavailable))
     }
 
@@ -526,7 +531,7 @@ class HomeClassicDashboardController(
         if (!started) return
         resumed = true
         syncObdActive()
-        if (minimal && showObd) startFapUpdates()
+        startFapUpdates()
     }
 
     override fun pause() {

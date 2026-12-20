@@ -38,12 +38,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class HomeClassicMinimalTest {
-    @Test fun minimalSpeedShowsGpsValuesAndRestoresGauge() {
+    private inline fun withController(
+        block: (ContextThemeWrapper, ActivityHomeBinding, HomeClassicDashboardController) -> Unit
+    ) {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
         val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
         val scope = CoroutineScope(SupervisorJob())
         val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
         try {
+            block(context, binding, controller)
+        } finally {
+            controller.destroy()
+            scope.cancel()
+        }
+    }
+
+    @Test fun minimalSpeedShowsGpsValuesAndRestoresGauge() = withController { _, binding, controller ->
             controller.setMinimal(true)
             assertEquals(View.GONE, binding.classicSpeedometer.visibility)
             assertEquals(View.VISIBLE, binding.minimalSpeedGroup.visibility)
@@ -59,17 +69,8 @@ class HomeClassicMinimalTest {
             controller.setMinimal(false)
             assertEquals(View.VISIBLE, binding.classicSpeedometer.visibility)
             assertEquals(View.GONE, binding.minimalSpeedGroup.visibility)
-        } finally {
-            controller.destroy()
-            scope.cancel()
-        }
     }
-    @Test fun minimalPlacesDrivingInformationAboveMusicAndRestoresNormal() {
-        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
-        val scope = CoroutineScope(SupervisorJob())
-        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
-        try {
+    @Test fun minimalPlacesDrivingInformationAboveMusicAndRestoresNormal() = withController { context, binding, controller ->
             for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720)) {
                 controller.setMinimal(false)
                 HomeGraphicsQualityStyler.apply(binding.root, "classic", "standard", Color.RED,
@@ -125,18 +126,9 @@ class HomeClassicMinimalTest {
                 assertEquals(normalMusic, listOf(binding.classicMusicCard.left, binding.classicMusicCard.top,
                     binding.classicMusicCard.right, binding.classicMusicCard.bottom))
             }
-        } finally {
-            controller.destroy()
-            scope.cancel()
-        }
     }
 
-    @Test fun fapSnapshotAndThemeForegroundAreReadable() {
-        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
-        val scope = CoroutineScope(SupervisorJob())
-        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
-        try {
+    @Test fun fapSnapshotAndThemeForegroundAreReadable() = withController { context, binding, controller ->
             controller.renderTelemetry(TelemetryUiState(batteryVoltage = 12.5f), 0)
             controller.setMinimal(true)
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("12"))
@@ -171,18 +163,9 @@ class HomeClassicMinimalTest {
                 assertTrue(ColorUtils.calculateContrast(binding.root.findViewById<TextView>(R.id.txtClassicCoolant).currentTextColor, visibleBg) >= 4.5)
                 assertTrue(ColorUtils.calculateContrast(binding.txtClockMap.currentTextColor, background) >= 4.5)
             }
-        } finally {
-            controller.destroy()
-            scope.cancel()
-        }
     }
 
-    @Test fun climateShowsTheDriverSetpointOnlyInMinimalAndClearsItOnPause() {
-        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
-        val scope = CoroutineScope(SupervisorJob())
-        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
-        try {
+    @Test fun climateShowsTheDriverSetpointOnlyInMinimalAndClearsItOnPause() = withController { context, binding, controller ->
             controller.renderTelemetry(TelemetryUiState(driverHvacSetpoint = HvacSetpoint(celsius = 21f)), 0)
             assertEquals(View.GONE, binding.classicWeatherCard.classicWeatherHvac.visibility)
             controller.setMinimal(true)
@@ -204,18 +187,9 @@ class HomeClassicMinimalTest {
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("12"))
             assertEquals("21 °C", binding.classicWeatherCard.txtClassicHvac.text.toString())
             assertEquals("89 °C", binding.root.findViewById<TextView>(R.id.txtClassicCoolant).text.toString())
-        } finally {
-            controller.destroy()
-            scope.cancel()
-        }
     }
 
-    @Test fun minimalWithoutObdMovesVolumeVerticalAndExpandsMusicAndSafeRoute() {
-        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
-        val scope = CoroutineScope(SupervisorJob())
-        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
-        try {
+    @Test fun minimalWithoutObdMovesVolumeVerticalAndExpandsMusicAndSafeRoute() = withController { context, binding, controller ->
             for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720)) {
                 controller.setMinimal(enabled = true, showObd = false)
                 layoutAt(binding.root, context.resources.displayMetrics.density, width, height)
@@ -250,18 +224,9 @@ class HomeClassicMinimalTest {
                 assertEquals(View.GONE, binding.txtKmh.visibility)
                 controller.setSpeedVisible(true)
             }
-        } finally {
-            controller.destroy()
-            scope.cancel()
-        }
     }
 
-    @Test fun lightMinimalWeatherBadgeIsReadableAndVerticalVolumeIgnoresCancel() {
-        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val binding = ActivityHomeBinding.inflate(LayoutInflater.from(context))
-        val scope = CoroutineScope(SupervisorJob())
-        val controller = HomeClassicDashboardController(context, scope, binding, HomeViews()) {}
-        try {
+    @Test fun lightMinimalWeatherBadgeIsReadableAndVerticalVolumeIgnoresCancel() = withController { context, binding, controller ->
             controller.setMinimal(enabled = true, showObd = false)
             controller.setMinimalSurfaceTone(true)
             HomeGraphicsQualityStyler.apply(binding.root, "classic", "minimal", Color.BLUE,
@@ -278,7 +243,6 @@ class HomeClassicMinimalTest {
             val coolant = binding.root.findViewById<TextView>(R.id.txtClassicCoolant)
             val routeBg = ColorUtils.compositeColors(binding.classicSafeRouteCard.cardBackgroundColor.defaultColor, Color.WHITE)
             assertTrue(ColorUtils.calculateContrast(coolant.currentTextColor, routeBg) >= 4.5)
-            controller.setMinimal(enabled = true, showObd = false)
 
             val slider = VerticalVolumeSliderView(context)
             slider.layout(0, 0, 60, 200)
@@ -297,10 +261,36 @@ class HomeClassicMinimalTest {
             assertEquals(beforeCancel, slider.progress)
             assertFalse(clicked)
             assertEquals(null to true, events.last())
-        } finally {
-            controller.destroy()
-            scope.cancel()
-        }
+    }
+
+    @Test fun batteryFallsBackToObdModuleAndAdapterVoltageAndResetsOnPause() = withController { context, binding, controller ->
+            controller.setMinimal(true)
+            val battery = binding.root.findViewById<TextView>(R.id.txtClassicBattery)
+            controller.onObdState(
+                ObdLiveState(
+                    stage = ObdLiveStage.LIVE,
+                    reading = ObdDashboardReading(moduleVoltage = 13.8f, adapterVoltage = 14.4f)
+                )
+            )
+            assertTrue(battery.text.contains("13"))
+            controller.onObdState(
+                ObdLiveState(
+                    stage = ObdLiveStage.LIVE,
+                    reading = ObdDashboardReading(adapterVoltage = 14.4f)
+                )
+            )
+            assertTrue(battery.text.contains("14"))
+            controller.onObdState(ObdLiveState.unavailable)
+            assertEquals(context.getString(R.string.classic_reading_unavailable), battery.text.toString())
+            controller.onObdState(
+                ObdLiveState(
+                    stage = ObdLiveStage.LIVE,
+                    reading = ObdDashboardReading(adapterVoltage = 14.4f)
+                )
+            )
+            assertTrue(battery.text.contains("14"))
+            controller.pause()
+            assertEquals(context.getString(R.string.classic_reading_unavailable), battery.text.toString())
     }
 
     private fun layoutAt(root: View, density: Float, width: Int, height: Int) {
