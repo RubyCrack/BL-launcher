@@ -133,6 +133,7 @@
         android:orientation="vertical"
         android:background="@drawable/bg_settings_card"
         android:paddingHorizontal="16dp"
+        android:paddingTop="12dp"
         android:paddingBottom="8dp"
         android:layout_marginBottom="12dp">
 
@@ -149,6 +150,7 @@
             style="@style/Text.BL.Settings.Help"
             android:fontFamily="@font/inter"
             android:accessibilityLiveRegion="polite"
+            android:layout_marginTop="8dp"
             android:layout_marginBottom="4dp"
             android:visibility="visible" />
     </LinearLayout>

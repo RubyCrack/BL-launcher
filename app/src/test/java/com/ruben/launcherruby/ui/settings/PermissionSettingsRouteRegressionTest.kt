@@ -122,6 +122,12 @@ class PermissionSettingsRouteRegressionTest {
             binding.btnAudio.performClick()
             assertEquals(listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS), host.attempts)
             host.attempts.clear()
+            shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
             binding.btnGrantAllPermissions.performClick()
             assertEquals(listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS), host.attempts)
         }
@@ -176,6 +182,38 @@ class PermissionSettingsRouteRegressionTest {
             controller.bind(binding)
             assertEquals(host.getString(R.string.settings_default_launcher_active), binding.estadoDefaultLauncher.text)
             assertEquals(View.VISIBLE, binding.btnDefaultLauncher.visibility)
+        }
+    }
+
+    @Test fun grantAllRequestsCoarseLocationAndPromptablePermissionsDespitePermanentDenial() {
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
+        Robolectric.buildActivity(Host::class.java).setup().use { fixture ->
+            val host = fixture.get()
+            val binding = TabGeneralPermisosBinding.inflate(host.layoutInflater)
+            val profiles = ProfilePrefsManager(host)
+            val controller = SettingsPermissionsController(host, profiles)
+            controller.onRequestPermissionsResult(
+                2002, arrayOf(Manifest.permission.RECORD_AUDIO), intArrayOf(PackageManager.PERMISSION_DENIED)
+            )
+            host.rationale = false
+            controller.bind(binding)
+
+            binding.btnGrantAllPermissions.performClick()
+
+            val request = shadowOf(host).lastRequestedPermission
+            assertNotNull(request)
+            assertEquals(2005, request.requestCode)
+            val requested = request.requestedPermissions.toList()
+            assertTrue(Manifest.permission.ACCESS_FINE_LOCATION in requested)
+            assertTrue(Manifest.permission.ACCESS_COARSE_LOCATION in requested)
+            assertFalse(Manifest.permission.RECORD_AUDIO in requested)
+            assertTrue(host.attempts.isEmpty())
         }
     }
 

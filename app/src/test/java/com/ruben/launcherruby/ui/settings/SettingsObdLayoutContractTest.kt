@@ -58,6 +58,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsObdLayoutContractTest {
+    private fun runAll(vararg steps: () -> Unit) {
+        var firstFailure: Throwable? = null
+        for (step in steps) {
+            runCatching(step).onFailure { if (firstFailure == null) firstFailure = it }
+        }
+        firstFailure?.let { throw it }
+    }
+
     @Test fun scaleLimitsAreNotMarkedStaleButLiveReadingsAre() {
         val owner = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val activity = owner.get()
@@ -124,9 +132,14 @@ class SettingsObdLayoutContractTest {
         Dispatchers.setMain(testDispatcher)
         var owner: org.robolectric.android.controller.ActivityController<MapSettingsTestActivity>? = null
         var controller: SettingsObdController? = null
+        var prefs: android.content.SharedPreferences? = null
+        val vehicleField = com.ruben.launcherruby.core.safety.DrivingActionSignals::class.java
+            .getDeclaredField("vehicle").apply { isAccessible = true }
+        val originalVehicle = vehicleField.get(com.ruben.launcherruby.core.safety.DrivingActionSignals)
         try {
             val fixture = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().also { owner = it }
             val activity = fixture.get()
+            prefs = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
             var exported = ""
             val obdController = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, { exported = it }, testDispatcher)
                 .also { controller = it }
@@ -155,8 +168,14 @@ class SettingsObdLayoutContractTest {
             assertEquals(priorSnapshot, exported)
             assertFalse(exported.contains("BLE scan error"))
         } finally {
-            controller?.pause(); owner?.pause()?.stop()?.destroy()
-            runCurrent(); Dispatchers.resetMain()
+            runAll(
+                { controller?.pause() },
+                { owner?.pause()?.stop()?.destroy() },
+                { runCurrent() },
+                { prefs?.edit()?.remove(Prefs.Key.OBD_ENABLED)?.commit() },
+                { vehicleField.set(com.ruben.launcherruby.core.safety.DrivingActionSignals, originalVehicle) },
+                { Dispatchers.resetMain() }
+            )
         }
     }
 
@@ -194,8 +213,12 @@ class SettingsObdLayoutContractTest {
             assertTrue(trace.snapshot().contains("ERROR IOException: probe failure"))
             assertEquals(activity.getString(R.string.settings_obd_failed), view.obdStatus.text.toString())
         } finally {
-            controller?.pause(); owner?.pause()?.stop()?.destroy()
-            runCurrent(); Dispatchers.resetMain()
+            runAll(
+                { controller?.pause() },
+                { owner?.pause()?.stop()?.destroy() },
+                { runCurrent() },
+                { Dispatchers.resetMain() }
+            )
         }
     }
 
@@ -225,12 +248,15 @@ class SettingsObdLayoutContractTest {
         var owner: org.robolectric.android.controller.ActivityController<MapSettingsTestActivity>? = null
         var controller: SettingsObdController? = null
         var profiles: ProfilePrefsManager? = null
-        @Suppress("UNCHECKED_CAST")
-        val power = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
-            isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
-        }
-        val original = power.value
+        var power: MutableStateFlow<McuState>? = null
+        var original: McuState? = null
         try {
+            @Suppress("UNCHECKED_CAST")
+            val stateFlow = JancarMcuEventMonitor::class.java.getDeclaredField("_state").run {
+                isAccessible = true; get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+            }
+            power = stateFlow
+            original = stateFlow.value
             val fixture = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup().also { owner = it }
             val activity = fixture.get()
             val mgr = ProfilePrefsManager(activity).also { profiles = it }
@@ -241,7 +267,7 @@ class SettingsObdLayoutContractTest {
             val previousTrace = ObdTrace().apply { event("previous session") }
             val traceField = obdController.javaClass.getDeclaredField("trace").apply { isAccessible = true }
             traceField.set(obdController, previousTrace)
-            power.value = McuState(powerAwake = false)
+            stateFlow.value = McuState(powerAwake = false)
             val before = binding.obdStatus.text.toString()
             val connect = obdController.javaClass.getDeclaredMethod("connect", ObdDevice::class.java, ObdConnectionKind::class.java)
                 .apply { isAccessible = true }
@@ -250,16 +276,21 @@ class SettingsObdLayoutContractTest {
             runCurrent()
             assertEquals(before, binding.obdStatus.text.toString())
             assertSame(previousTrace, traceField.get(obdController))
-            power.value = McuState(powerAwake = true)
+            stateFlow.value = McuState(powerAwake = true)
             obdController.javaClass.getDeclaredField("scope").apply { isAccessible = true }.set(obdController, null)
             connect.invoke(obdController, device, ObdConnectionKind.BLE)
             runCurrent()
             assertEquals(before, binding.obdStatus.text.toString())
             assertSame(previousTrace, traceField.get(obdController))
         } finally {
-            power.value = original
-            controller?.pause(); profiles?.remove(Prefs.Key.OBD_ENABLED)
-            owner?.pause()?.stop()?.destroy(); runCurrent(); Dispatchers.resetMain()
+            runAll(
+                { if (power != null && original != null) power!!.value = original!! },
+                { controller?.pause() },
+                { profiles?.remove(Prefs.Key.OBD_ENABLED) },
+                { owner?.pause()?.stop()?.destroy() },
+                { runCurrent() },
+                { Dispatchers.resetMain() }
+            )
         }
     }
 
@@ -294,8 +325,13 @@ class SettingsObdLayoutContractTest {
             assertFalse(binding.btnObdDisconnect.isEnabled)
             assertEquals(0, binding.obdDevices.childCount)
         } finally {
-            controller?.pause(); profiles?.remove(Prefs.Key.OBD_ENABLED)
-            activityOwner?.pause()?.stop()?.destroy(); runCurrent(); Dispatchers.resetMain()
+            runAll(
+                { controller?.pause() },
+                { profiles?.remove(Prefs.Key.OBD_ENABLED) },
+                { activityOwner?.pause()?.stop()?.destroy() },
+                { runCurrent() },
+                { Dispatchers.resetMain() }
+            )
         }
     }
 
@@ -321,11 +357,12 @@ class SettingsObdLayoutContractTest {
         val context = ContextThemeWrapper(app.createConfigurationContext(config), R.style.Theme_LauncherRuby)
         val profiles = ProfilePrefsManager(context)
         val previous = profiles.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        var currentHost: SettingsTabHostController? = null
         try {
             for (theme in ThemeManager.themeNames) {
                 profiles.putString(Prefs.Key.UI_THEME, theme)
                 val styler = SettingsUiStyler(context, profiles)
-                val host = SettingsTabHostController(context, profiles, styler)
+                val host = SettingsTabHostController(context, profiles, styler).also { currentHost = it }
                 val parent = FrameLayout(context)
                 lateinit var binding: TabConnectionsObdBinding
                 host.show(parent, "obd", R.layout.tab_connections_obd, onShow = {
@@ -354,15 +391,26 @@ class SettingsObdLayoutContractTest {
                     assertTrue("Clipped label $theme: ${button.text}",
                         button.layout.getLineBottom(button.lineCount - 1) <= button.height - button.compoundPaddingTop - button.compoundPaddingBottom)
                 }
-                assertTrue("btnObdC4Fap must span card width in $theme", binding.btnObdC4Fap.width >= (200 * density).toInt())
+                val card = binding.btnObdC4Fap.parent as View
+                assertEquals(
+                    "btnObdC4Fap must span card width in $theme",
+                    card.width - card.paddingLeft - card.paddingRight,
+                    binding.btnObdC4Fap.width
+                )
                 assertTrue(binding.btnObdBle.isSelected)
                 val controls = SettingsControlStyler(context, profiles)
                 val surface = controls.backgroundColor(binding.btnObdSearch)!!
                 val background = ColorUtils.compositeColors(surface, SettingsPalettePolicy.forTheme(theme)?.backgroundPrimary ?: android.graphics.Color.BLACK)
                 assertTrue("Action contrast $theme", ColorUtils.calculateContrast(binding.btnObdSearch.currentTextColor, background) >= 4.5)
                 host.clear()
+                currentHost = null
             }
-        } finally { profiles.putString(Prefs.Key.UI_THEME, previous) }
+        } finally {
+            runAll(
+                { currentHost?.clear() },
+                { profiles.putString(Prefs.Key.UI_THEME, previous) }
+            )
+        }
     }
 
     @Test fun rememberedAdapterShowsFreshValuesOnReturnAndClearsThemOnLoss() = runTest {
@@ -466,15 +514,19 @@ class SettingsObdLayoutContractTest {
             assertEquals(activity.getString(R.string.settings_obd_c4_fap_ready), view.obdC4FapReading.text.toString())
             assertEquals(View.GONE, view.obdLiveReading.visibility)
         } finally {
-            controller?.pause()
-            owner?.pause()?.stop()?.destroy()
-            runCurrent()
-            if (mocked) unmockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor)
-            prefs?.let {
-                ObdDashboardTelemetry.forget(it)
-                it.edit().remove(Prefs.Key.OBD_ENABLED).apply()
-            }
-            Dispatchers.resetMain()
+            runAll(
+                { controller?.pause() },
+                { owner?.pause()?.stop()?.destroy() },
+                { runCurrent() },
+                { if (mocked) unmockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor) },
+                {
+                    prefs?.let {
+                        ObdDashboardTelemetry.forget(it)
+                        it.edit().remove(Prefs.Key.OBD_ENABLED).apply()
+                    }
+                },
+                { Dispatchers.resetMain() }
+            )
         }
     }
 
@@ -514,9 +566,13 @@ class SettingsObdLayoutContractTest {
             assertTrue(fresh.isCancelled)
             assertFalse(binding.btnObdSearch.hasOnClickListeners())
         } finally {
-            controller?.pause(); host?.clear()
-            activityOwner?.takeIf { !it.get().isDestroyed }?.pause()?.stop()?.destroy()
-            Dispatchers.resetMain()
+            runAll(
+                { controller?.pause() },
+                { host?.clear() },
+                { activityOwner?.takeIf { !it.get().isDestroyed }?.pause()?.stop()?.destroy() },
+                { runCurrent() },
+                { Dispatchers.resetMain() }
+            )
         }
     }
     @Test fun formatProbeResultRendersLiveMetricsAndOfflineDetailAccurately() {

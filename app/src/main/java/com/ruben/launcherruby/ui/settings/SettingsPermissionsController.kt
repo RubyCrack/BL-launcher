@@ -80,7 +80,7 @@ class SettingsPermissionsController(
             binding.rowUbicacion,
             binding.estadoUbicacion,
             binding.btnUbicacion,
-            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            locationPermissions(),
             REQ_LOCATION
         )
         configureRuntimePermissionRow(
@@ -201,31 +201,36 @@ class SettingsPermissionsController(
         )
     }
 
+    private fun locationPermissions(): List<String> =
+        listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
     private fun requestMissingPermissions() {
-        val missingPermissions = buildList {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-            add(Manifest.permission.RECORD_AUDIO)
-            addAll(bluetoothPermissions())
-            addAll(imagePermissions())
-        }.filter {
-            ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
-        }
-
-        if (missingPermissions.isNotEmpty()) {
-            requestRuntimePermissions(missingPermissions, REQ_ALL)
-        } else {
+        val missing = (locationPermissions() +
+            Manifest.permission.RECORD_AUDIO +
+            bluetoothPermissions() +
+            imagePermissions())
+            .filterNot(::isGranted)
+        if (missing.isEmpty()) {
             AlertUtils.show(activity, "Permisos básicos ya concedidos")
+            return
+        }
+        val promptable = missing.filterNot { requiresAndroidSettings(listOf(it)) }
+        if (promptable.isNotEmpty()) {
+            activity.requestPermissions(promptable.toTypedArray(), REQ_ALL)
+        } else {
+            openNativeSettings()
         }
     }
 
-    private fun imagePermissions(): List<String> = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> listOf(Manifest.permission.READ_MEDIA_IMAGES)
-        Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2 -> buildList {
-            add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    private fun imagePermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.READ_MEDIA_IMAGES)
+        } else {
+            buildList {
+                add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
         }
-        else -> emptyList()
-    }
 
     private fun bluetoothPermissions(): List<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
