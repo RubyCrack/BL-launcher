@@ -166,6 +166,9 @@ class ObdHexDecoderTest {
         // Multi-ECU identical values succeed; conflicting values fail closed.
         assertEquals(400, ObdMode01Pid.MAP_MAX.decode("41 4F 00 00 00 28\r41 4F 01 02 03 28\r>"))
         assertNull(ObdMode01Pid.MAP_MAX.decode("41 4F 00 00 00 00\r41 4F 00 00 00 28\r>"))
+        assertNull(ObdMode01Pid.MAP_MAX.decode("006\r0: 41 4F 00 00 00 28\r006\r0: 41 4F 00 00 00 32\r>"))
+        assertNull(ObdMode01Pid.MAP_MAX.decode("41 4F 00 00\r41 4F 00 00 00 28\r>"))
+        assertNull(ObdMode01Pid.MAP_MAX.decode("CAN ERROR\r41 4F 00 00 00 28\r>"))
         assertEquals(500, ObdMode01Pid.MAF_MAX.decode("41 50 32 00 00 00\r41 50 32 01 02 03\r>"))
         assertNull(ObdMode01Pid.MAF_MAX.decode("41 50 00 00 00 00\r41 50 32 00 00 00\r>"))
     }

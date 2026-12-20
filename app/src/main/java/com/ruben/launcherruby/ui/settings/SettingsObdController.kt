@@ -175,7 +175,7 @@ internal class SettingsObdController(
     private fun obdEnabled(): Boolean = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
 
     private fun setOperationActive(view: TabConnectionsObdBinding, active: Boolean) {
-        val shouldRead = !active && obdEnabled() && prefs.contains(Prefs.Key.OBD_DASHBOARD_ADAPTER)
+        val shouldRead = !active && ObdDashboardTelemetry.hasConfiguredAdapter(prefs)
         view.obdProgress.visibility = if (active) View.VISIBLE else View.GONE
         if (active) view.obdStatus.visibility = View.VISIBLE
         view.btnObdDisconnect.isEnabled = active || shouldRead
@@ -240,8 +240,8 @@ internal class SettingsObdController(
     @android.annotation.SuppressLint("MissingPermission")
     private fun selectedAdapterLabel(): String? {
         val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null)
-        if (saved != adapterLabelKey) {
-            adapterLabelKey = saved
+        val cacheKey = saved?.let { "$it|${java.util.Locale.getDefault().toLanguageTag()}" }
+        if (cacheKey != adapterLabelKey) {
             val parsed = ObdDashboardTelemetry.parseAdapter(saved)
             val transport = when (parsed?.first) {
                 ObdConnectionKind.CLASSIC -> activity.getString(R.string.settings_obd_transport_classic)
@@ -252,6 +252,7 @@ internal class SettingsObdController(
                 discovery.adapter?.getRemoteDevice(parsed.second)?.name
             }.getOrNull()?.takeIf(String::isNotBlank)
             adapterLabel = listOfNotNull(name, transport).joinToString(" · ").ifEmpty { null }
+            adapterLabelKey = if (parsed == null || name != null) cacheKey else null
         }
         return adapterLabel
     }

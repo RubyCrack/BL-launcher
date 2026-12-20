@@ -101,17 +101,16 @@ internal object ObdDashboardTelemetry {
         }
     }
 
-    fun hasConfiguredAdapter(prefs: SharedPreferences): Boolean = !configuredAdapter(prefs).isNullOrBlank()
+    fun hasConfiguredAdapter(prefs: SharedPreferences): Boolean = parseAdapter(configuredAdapter(prefs)) != null
 
     // Pure-Kotlin equivalent of BluetoothAdapter.checkBluetoothAddress so JVM unit tests work without Android stubs.
-    private val BLUETOOTH_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+    private val BLUETOOTH_ADDRESS = Regex("[0-9A-F]{2}(?::[0-9A-F]{2}){5}")
 
     internal fun parseAdapter(saved: String?): Pair<ObdConnectionKind, String>? {
-        if (saved.isNullOrBlank()) return null
-        val separator = saved.indexOf('|')
-        if (separator <= 0) return null
-        val kind = ObdConnectionKind.entries.find { it.name == saved.substring(0, separator) } ?: return null
-        val address = saved.substring(separator + 1)
+        val text = saved ?: return null
+        val separator = text.indexOf('|').takeIf { it > 0 } ?: return null
+        val kind = ObdConnectionKind.entries.find { it.name == text.substring(0, separator) } ?: return null
+        val address = text.substring(separator + 1)
         return if (BLUETOOTH_ADDRESS.matches(address)) kind to address else null
     }
 
@@ -131,6 +130,7 @@ internal object ObdDashboardTelemetry {
 
     @Synchronized
     fun remember(prefs: SharedPreferences, kind: ObdConnectionKind, address: String) {
+        require(BLUETOOTH_ADDRESS.matches(address)) { "invalid OBD Bluetooth address" }
         val selected = "$kind|$address"
         if (prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) != selected) {
             liveSession?.fap?.clear()

@@ -60,7 +60,23 @@ internal enum class ObdMode01Pid(
 
     fun decode(raw: String): Number? {
         if (scaleLimit) {
-            val values = ObdHexDecoder.extractAllHexBytes(raw, id, byteCount)
+            val failure = ObdHexDecoder.detectEcuFailureReason(raw)
+            if (failure == EcuFailureReason.NO_DATA ||
+                failure == EcuFailureReason.UNABLE_TO_CONNECT ||
+                failure == EcuFailureReason.BUS_INIT_ERROR ||
+                failure == EcuFailureReason.CAN_ERROR ||
+                failure == EcuFailureReason.NEGATIVE_RESPONSE
+            ) {
+                return null
+            }
+            val frames = ObdHexDecoder.parseFrames(raw)
+            val payloads = ArrayList<List<Int>>(frames.size)
+            for (frame in frames) {
+                val payload = ObdHexDecoder.extractFramePayload(frame, id, byteCount)
+                if (payload != null) payloads += payload
+                else if (ObdHexDecoder.isPositiveHeader(frame, id)) return null
+            }
+            val values = payloads
                 .map { bytes -> if (this == MAP_MAX) bytes[3] * 10 else bytes[0] * 10 }
                 .distinct()
             return values.singleOrNull()
@@ -121,12 +137,16 @@ internal object ObdHexDecoder {
      * has sufficient payload bytes without crossing into other ECU frames.
      */
     fun extractHexBytes(raw: String, pid: Int, expectedBytes: Int): List<Int>? =
-        extractAllHexBytes(raw, pid, expectedBytes).firstOrNull()
+        parseFrames(raw).firstNotNullOfOrNull { frame -> extractFramePayload(frame, pid, expectedBytes) }
 
     fun extractAllHexBytes(raw: String, pid: Int, expectedBytes: Int): List<List<Int>> =
         parseFrames(raw).mapNotNull { frame -> extractFramePayload(frame, pid, expectedBytes) }
 
-    private fun extractFramePayload(frame: List<Int>, identifier: Int, expectedBytes: Int, service: Int = 0x41): List<Int>? {
+    internal fun isPositiveHeader(frame: List<Int>, identifier: Int, service: Int = 0x41): Boolean =
+        (frame.size >= 2 && frame[0] == service && frame[1] == identifier) ||
+            (frame.size >= 3 && frame[0] in 1..7 && frame[1] == service && frame[2] == identifier)
+
+    internal fun extractFramePayload(frame: List<Int>, identifier: Int, expectedBytes: Int, service: Int = 0x41): List<Int>? {
         val payloadStart: Int
         val availableBytes: Int
 
@@ -196,12 +216,16 @@ internal object ObdHexDecoder {
         val frames = mutableListOf<List<Int>>()
         var currentIsoTp: MutableList<Int>? = null
         var expectedIsoTpSeq = -1
+        var declaredIsoTpLength: Int? = null
 
         for (line in raw.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
             val colonIdx = trimmed.indexOf(':')
             val isIsoTp = colonIdx in 1..2 && trimmed.substring(0, colonIdx).all {
+                it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F'
+            }
+            val isIsoTpLength = trimmed.length == 3 && trimmed.all {
                 it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F'
             }
 
@@ -212,6 +236,7 @@ internal object ObdHexDecoder {
                 if (lineBytes == null) {
                     currentIsoTp = null
                     expectedIsoTpSeq = -1
+                    declaredIsoTpLength = null
                     continue
                 }
                 if (seqNum == 0) {
@@ -225,7 +250,15 @@ internal object ObdHexDecoder {
                     // Missing sequence lines or orphan frame: reject incomplete sequence
                     currentIsoTp = null
                     expectedIsoTpSeq = -1
+                    declaredIsoTpLength = null
                 }
+            } else if (isIsoTpLength) {
+                if (currentIsoTp != null && declaredIsoTpLength != null && currentIsoTp.size >= declaredIsoTpLength) {
+                    frames += currentIsoTp
+                }
+                currentIsoTp = null
+                expectedIsoTpSeq = -1
+                declaredIsoTpLength = trimmed.toInt(16)
             } else {
                 val single = parseHexLine(trimmed)
                 if (single != null || trimmed == ">") {
@@ -234,6 +267,7 @@ internal object ObdHexDecoder {
                 }
                 currentIsoTp = null
                 expectedIsoTpSeq = -1
+                declaredIsoTpLength = null
             }
         }
         currentIsoTp?.let { frames += it }

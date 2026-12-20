@@ -28,23 +28,6 @@ import org.junit.Test
 class ObdProbeTest {
     @Test fun scaleResponseTimeoutIsSkippedAfterReconnect() = verifyScaleTimeout(writeStalls = false)
 
-    @Test fun parseAdapterValidatesTransportAndUppercaseMac() {
-        assertEquals(
-            ObdConnectionKind.BLE to "AA:BB:CC:DD:EE:FF",
-            ObdDashboardTelemetry.parseAdapter("BLE|AA:BB:CC:DD:EE:FF")
-        )
-        assertEquals(
-            ObdConnectionKind.CLASSIC to "00:11:22:33:44:55",
-            ObdDashboardTelemetry.parseAdapter("CLASSIC|00:11:22:33:44:55")
-        )
-        assertNull(ObdDashboardTelemetry.parseAdapter("BLE|aa:bb:cc:dd:ee:ff"))
-        assertNull(ObdDashboardTelemetry.parseAdapter("BLE|not-a-mac"))
-        assertNull(ObdDashboardTelemetry.parseAdapter("USB|AA:BB:CC:DD:EE:FF"))
-        assertNull(ObdDashboardTelemetry.parseAdapter("BLE"))
-        assertNull(ObdDashboardTelemetry.parseAdapter(""))
-        assertNull(ObdDashboardTelemetry.parseAdapter(null))
-    }
-
     @Test fun scaleWriteTimeoutIsSkippedAfterReconnect() = verifyScaleTimeout(writeStalls = true)
 
     private fun verifyScaleTimeout(writeStalls: Boolean) = runTest {
@@ -70,8 +53,12 @@ class ObdProbeTest {
                     ObdDashboardTelemetry.poll(timedOut, adapterVoltageEnabled = { false }, optionalReadFailures = failed) { }
                 } catch (_: IOException) { }
             }
-            advanceTimeBy(1_251)
-            firstJob.join()
+            try {
+                advanceTimeBy(1_251)
+                firstJob.join()
+            } finally {
+                firstJob.cancelAndJoin()
+            }
             val secondJob = launch {
                 ObdDashboardTelemetry.poll(second, adapterVoltageEnabled = { false }, optionalReadFailures = failed,
                     onPid = { command, value -> readings[command] = value }) { }
@@ -87,6 +74,27 @@ class ObdProbeTest {
         } finally {
             unmockkObject(ObdDiagnosticRecording)
         }
+    }
+
+    @Test fun parseAdapterValidatesTransportAndUppercaseMac() {
+        assertEquals(
+            ObdConnectionKind.BLE to "AA:BB:CC:DD:EE:FF",
+            ObdDashboardTelemetry.parseAdapter("BLE|AA:BB:CC:DD:EE:FF")
+        )
+        assertEquals(
+            ObdConnectionKind.CLASSIC to "00:11:22:33:44:55",
+            ObdDashboardTelemetry.parseAdapter("CLASSIC|00:11:22:33:44:55")
+        )
+        assertNull(ObdDashboardTelemetry.parseAdapter("BLE|aa:bb:cc:dd:ee:ff"))
+        assertNull(ObdDashboardTelemetry.parseAdapter("BLE|not-a-mac"))
+        assertNull(ObdDashboardTelemetry.parseAdapter("USB|AA:BB:CC:DD:EE:FF"))
+        assertNull(ObdDashboardTelemetry.parseAdapter("BLE"))
+        assertNull(ObdDashboardTelemetry.parseAdapter(""))
+        assertNull(ObdDashboardTelemetry.parseAdapter(null))
+        assertNull(ObdDashboardTelemetry.parseAdapter("BLE|AA:BB:CC:DD:EE:FF|extra"))
+        assertNull(ObdDashboardTelemetry.parseAdapter("BLE|AA:BB:CC:DD:EE:FF\n"))
+        assertNull(ObdDashboardTelemetry.parseAdapter("|AA:BB:CC:DD:EE:FF"))
+        assertNull(ObdDashboardTelemetry.parseAdapter(" BLE|AA:BB:CC:DD:EE:FF"))
     }
 
     @Test fun stoppingDuringSpeedSkipsTheNextRecordingOnlyRequest() = runTest {
@@ -354,10 +362,13 @@ class ObdProbeTest {
         val retry = launch {
             ObdDashboardTelemetry.poll(second, { enabled }, { enabled = false }) { readings += it }
         }
-        runCurrent()
-        assertEquals(1_000, readings.last()?.rpm)
-        assertFalse(second.sent.contains("ATRV\r"))
-        retry.cancelAndJoin()
+        try {
+            runCurrent()
+            assertEquals(1_000, readings.last()?.rpm)
+            assertFalse(second.sent.contains("ATRV\r"))
+        } finally {
+            retry.cancelAndJoin()
+        }
     }
 
     private fun rpmPort(reply: String) = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
