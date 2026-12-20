@@ -241,6 +241,7 @@ class MusicManager(
             },
             onPlaybackChanged = { controller ->
                 if (nativeSourceCoordinator.automaticPlaybackBlocked()) pauseStandardSession(controller)
+                controller?.let(::rememberConfirmedNativeSession)
                 invalidatePerfilCache()
                 autoResumeController.evaluate(autoResumeSession(controller))
                 requestUpdate()
@@ -687,6 +688,14 @@ class MusicManager(
             if (selectionProfileId == preferredPackageProfileId && resolved != paquetePreferido) {
                 paquetePreferido = resolved
             }
+        }
+    }
+
+    private fun rememberConfirmedNativeSession(controller: MediaController) {
+        when (fuenteNativa(controller.packageName)) {
+            MediaSourceResolver.Source.NATIVE_RADIO, MediaSourceResolver.Source.NATIVE_BLUETOOTH ->
+                rememberActiveSession(controller)
+            else -> Unit
         }
     }
 

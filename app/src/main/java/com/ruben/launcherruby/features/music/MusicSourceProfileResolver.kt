@@ -100,6 +100,12 @@ internal class MusicSourceProfileResolver {
         val persistent = if (source == MediaSourceResolver.Source.NATIVE_RADIO) {
             preferredPackage.takeIf { preferredPackageIsNativeRadio }
                 ?: preferredNativeRadioPackage()
+        } else if (JancarAppCatalog.isOemProxySourcePackage(controllerPackage)) {
+            controllerPackage.takeIf {
+                source == MediaSourceResolver.Source.NATIVE_BLUETOOTH &&
+                    JancarAppCatalog.isNativeBluetoothSourcePackage(controllerPackage) &&
+                    preferredPackage?.let(::isStandardSessionPackage) != true
+            }
         } else {
             controllerPackage
         }

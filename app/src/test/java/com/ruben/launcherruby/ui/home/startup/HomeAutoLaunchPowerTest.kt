@@ -41,7 +41,13 @@ class HomeAutoLaunchPowerTest {
 
     @Test fun conflatedOffOnRetiresTheOldSessionAndRetriesThroughStartupReadiness() = runTest {
         Fixture(false, testScheduler).use { f ->
+            val executed = HomeAutoLaunchController::class.java
+                .getDeclaredField("autoLaunchExecutedProfiles")
+                .apply { isAccessible = true }
+                .get(null) as MutableSet<String>
+            executed.add("DEFAULT")
             f.publish(McuState(powerRevision = 1))
+            assertTrue(executed.isEmpty())
             assertTrue(f.launch.isCancelled)
             assertTrue(f.returnJob.isCancelled)
             assertNull(f.field("selectionTarget"))
@@ -81,8 +87,54 @@ class HomeAutoLaunchPowerTest {
         }
     }
 
-    private class Fixture(countdown: Boolean, val scheduler: TestCoroutineScheduler) : AutoCloseable {
-        val power = MutableStateFlow(McuState())
+    @Test fun controllerCreationOnNewPowerRevisionClearsExecutedProfilesAndHandlesNullBootId() = runTest {
+        @Suppress("UNCHECKED_CAST")
+        val executed = HomeAutoLaunchController::class.java
+            .getDeclaredField("autoLaunchExecutedProfiles")
+            .apply { isAccessible = true }
+            .get(null) as MutableSet<String>
+        val revField = HomeAutoLaunchController::class.java
+            .getDeclaredField("autoLaunchPowerRevision")
+            .apply { isAccessible = true }
+        val prevRev = revField.get(null)
+        try {
+            executed.add("DEFAULT")
+            Fixture(false, testScheduler, initialState = McuState(powerRevision = 42L)).use {
+                assertTrue(executed.isEmpty())
+            }
+            Fixture(false, testScheduler, initialState = McuState(powerRevision = 0L)).use { f ->
+                HomeAutoLaunchController::class.java
+                    .getDeclaredField("bootIdActual\$delegate")
+                    .apply { isAccessible = true }
+                    .set(f.controller, lazyOf<String?>(null))
+                assertEquals(false, f.call("yaLanzadoEnEsteArranque"))
+            }
+        } finally {
+            executed.clear()
+            revField.set(null, prevRev)
+        }
+    }
+
+    @Test fun persistedBootGuardSurvivesProcessRestartUntilAnObservedWake() = runTest {
+        Fixture(false, testScheduler).use { f ->
+            HomeAutoLaunchController::class.java
+                .getDeclaredField("bootIdActual\$delegate")
+                .apply { isAccessible = true }
+                .set(f.controller, lazyOf("same-kernel-boot"))
+            f.profiles.putString(com.ruben.launcherruby.core.prefs.Prefs.Key.AUTO_LAUNCH_BOOT_ID, "same-kernel-boot")
+            assertEquals(true, f.call("yaLanzadoEnEsteArranque"))
+            f.publish(McuState(powerAwake = false, powerRevision = 1))
+            f.publish(McuState(powerRevision = 1))
+            assertEquals(false, f.call("yaLanzadoEnEsteArranque"))
+        }
+    }
+
+    private class Fixture(
+        countdown: Boolean,
+        val scheduler: TestCoroutineScheduler,
+        initialState: McuState = McuState()
+    ) : AutoCloseable {
+        val power = MutableStateFlow(initialState)
         val launch = Job()
         val returnJob = Job()
         var overlayStops = 0
@@ -95,9 +147,10 @@ class HomeAutoLaunchPowerTest {
             Dispatchers.setMain(StandardTestDispatcher(scheduler))
             Robolectric.buildActivity(AppCompatActivity::class.java).create()
         }
+        val profiles = ProfilePrefsManager(activityFixture.get())
         val controller: HomeAutoLaunchController = HomeAutoLaunchController(
             appContext = activityFixture.get().applicationContext,
-            profilePrefs = ProfilePrefsManager(activityFixture.get()),
+            profilePrefs = profiles,
             lifecycleScope = activityFixture.get().lifecycleScope,
             isActivityUnavailable = { false },
             isPackagePlaybackActive = { false },
@@ -119,8 +172,9 @@ class HomeAutoLaunchPowerTest {
             power.value = state
             scheduler.runCurrent()
         }
-        fun hostAvailable() = controller.javaClass.getDeclaredMethod("hostAvailable")
-            .apply { isAccessible = true }.invoke(controller) as Boolean
+        fun hostAvailable() = call("hostAvailable") as Boolean
+        fun call(name: String): Any? = controller.javaClass.getDeclaredMethod(name)
+            .apply { isAccessible = true }.invoke(controller)
         fun field(name: String): Any? = controller.javaClass.getDeclaredField(name)
             .apply { isAccessible = true }.get(controller)
         override fun close() {

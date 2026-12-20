@@ -179,6 +179,21 @@ class MusicSourceProfileResolverTest {
     }
 
     @Test
+    fun `confirmed bluetooth can replace FM but preserves the preferred music app`() {
+        val bluetooth = "com.jancar.bluetooth"
+        fun preferredAfter(source: MediaSourceResolver.Source, previous: String?) =
+            resolver.resolvePackages(bluetooth, source, previous, preferredNativeRadioPackage = { null }).persistentPackage
+
+        assertEquals(bluetooth, preferredAfter(MediaSourceResolver.Source.NATIVE_BLUETOOTH, "com.jancar.radio"))
+        assertNull(preferredAfter(MediaSourceResolver.Source.NATIVE_BLUETOOTH, "com.spotify.music"))
+        assertNull(preferredAfter(MediaSourceResolver.Source.STANDARD, null))
+        assertNull(resolver.resolvePackages("com.jancar.services", MediaSourceResolver.Source.NATIVE_BLUETOOTH,
+            "com.jancar.radio", preferredNativeRadioPackage = { null }).persistentPackage)
+        assertEquals("com.jancar.music", resolver.resolvePackages("com.jancar.music",
+            MediaSourceResolver.Source.NATIVE_BLUETOOTH, "com.jancar.radio", preferredNativeRadioPackage = { null }).persistentPackage)
+    }
+
+    @Test
     fun `installed radio fallback stays lazy when preferred package is already valid`() {
         var fallbackLookups = 0
 

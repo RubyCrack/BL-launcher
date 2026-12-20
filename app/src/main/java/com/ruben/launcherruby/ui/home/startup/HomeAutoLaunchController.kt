@@ -117,6 +117,10 @@ class HomeAutoLaunchController(
         }
     )
 
+    init {
+        syncPowerRevision(observedPowerState.powerRevision)
+    }
+
     private val powerObserver = lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
         powerState.collect(::onPowerStateChanged)
     }
@@ -138,6 +142,7 @@ class HomeAutoLaunchController(
         val previous = observedPowerState
         observedPowerState = state
         val changedSession = state.powerRevision != previous.powerRevision
+        if (changedSession) syncPowerRevision(state.powerRevision)
         if (!state.powerAwake || changedSession) onHomeResumed()
         if (state.powerAwake && (!previous.powerAwake || changedSession)) schedulePostStartup()
     }
@@ -145,7 +150,7 @@ class HomeAutoLaunchController(
     fun schedulePostStartup() {
         if (!hostAvailable() || !isStartupUiReady()) return
         val activeProfile = profilePrefs.activeProfile
-        if (activeProfile in autoLaunchExecutedProfiles || yaLanzadoEnEsteArranque()) return
+        if (hasExecutedInRevision(activeProfile, observedPowerState.powerRevision) || yaLanzadoEnEsteArranque()) return
         if (launchJob?.isActive == true || !autoLaunchEnabled()) return
         launchDelayPending = true
         launchJob = lifecycleScope.launch {
@@ -230,13 +235,17 @@ class HomeAutoLaunchController(
 
     private fun isCurrent(plan: Plan): Boolean = autoLaunchEnabled() && readPlan() == plan
 
-    private fun yaLanzadoEnEsteArranque(): Boolean = AutoLaunchBootGuard.yaEjecutadoEnEsteArranque(
-        storedBootId = profilePrefs.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID),
-        currentBootId = bootIdActual
-    )
+    private fun yaLanzadoEnEsteArranque(): Boolean =
+        observedPowerState.powerRevision == 0L && AutoLaunchBootGuard.yaEjecutadoEnEsteArranque(
+            storedBootId = profilePrefs.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID),
+            currentBootId = bootIdActual
+        )
 
     private fun marcarLanzadoEnEsteArranque(activeProfile: String) {
-        if (!autoLaunchExecutedProfiles.add(activeProfile)) return
+        val revision = observedPowerState.powerRevision
+        if (!markExecutedInRevision(activeProfile, revision)) return
+        // Only persist the boot-level guard for the initial revision so later wakes do not poison rev 0.
+        if (revision != 0L) return
         val bootId = bootIdActual ?: return
         // Enter the protected write before Home can cancel its lifecycle scope.
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -285,7 +294,6 @@ class HomeAutoLaunchController(
     private fun scheduleReturnAfterDelay(delayMs: Long, target: AutoLaunchTarget, reason: String, plan: Plan? = null) {
         if (!hostAvailable() || overlayReturnController.isManual) return
         cancelPendingReturn()
-        returnJob?.cancel()
         returnJob = lifecycleScope.launch {
             CanBusDiagnosticLogger.log("AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs")
             delay(delayMs)
@@ -341,7 +349,27 @@ class HomeAutoLaunchController(
 
     private companion object {
         private const val AUTO_LAUNCH_INITIAL_DELAY_MS = 4_500L
-        private val autoLaunchExecutedProfiles: MutableSet<String> =
-            java.util.concurrent.ConcurrentHashMap.newKeySet()
+        private val autoLaunchExecutedProfiles: MutableSet<String> = mutableSetOf()
+        private var autoLaunchPowerRevision: Long? = null
+
+        @Synchronized
+        private fun syncPowerRevision(revision: Long) {
+            if (autoLaunchPowerRevision != revision) {
+                autoLaunchExecutedProfiles.clear()
+                autoLaunchPowerRevision = revision
+            }
+        }
+
+        @Synchronized
+        private fun hasExecutedInRevision(profile: String, revision: Long): Boolean {
+            syncPowerRevision(revision)
+            return profile in autoLaunchExecutedProfiles
+        }
+
+        @Synchronized
+        private fun markExecutedInRevision(profile: String, revision: Long): Boolean {
+            syncPowerRevision(revision)
+            return autoLaunchExecutedProfiles.add(profile)
+        }
     }
 }
