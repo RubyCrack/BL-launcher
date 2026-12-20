@@ -33,6 +33,26 @@ class EventTimestampTest(unittest.TestCase):
         self.assertEqual(3_723_004, trips[0][0])
         self.assertEqual(777, samples[0][0])
 
+    def test_gap_summary_counts_only_intervals_within_each_session(self):
+        import contextlib
+        import io
+
+        lines = []
+        for start_ms, gap_ms, low_speed in [(1000, 4100, 20), (30_000, 5200, 30)]:
+            lines.append("+0ms SESSION_START")
+            for offset, speed, fuel in [(0, 40, "5.0"), (2000, low_speed, "--"),
+                                        (4000, 45, "5.5"), (4000 + gap_ms, 50, "6.0")]:
+                fields = f"sampleElapsedMs={start_ms + offset} speedKmh={speed}"
+                lines.append(f"+{offset}ms PSA_TRIP_SAMPLE {fields} instFuelSample={fuel}")
+                lines.append(f"+{offset}ms GPS_SAMPLE {fields}")
+        trips, samples, gps, *_ = self.events(*lines)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            fuel_telemetry.summarize(trips, samples, gps, 1000)
+        self.assertIn("Fuel sample gaps >3000 ms: 2; max: 5200 ms", output.getvalue())
+        self.assertIn("GPS gaps >3000 ms: 2; max: 5200 ms", output.getvalue())
+        self.assertIn("Nonnegative instFuelSample: 6; range 5.0..6.0", output.getvalue())
+
     def test_compact_samples_inherit_contract_without_inventing_gear_or_average(self):
         trips, samples, *_ = self.events(
             "12:00:00.000 +1ms queueDelayMs=0 FUEL_CONTRACT fuelUnit=L/100km fuelValidation=unvalidated",
@@ -54,6 +74,43 @@ class EventTimestampTest(unittest.TestCase):
         )
         self.assertEqual("0.0", samples[0][1]["avgFuelSample"])
         self.assertEqual("L/100km", samples[0][1]["fuelUnit"])
+
+    def test_oem_average_report_keeps_zeros_separate_from_positive_and_invalid_values(self):
+        import contextlib
+        import io
+
+        trips, samples, gps, *_ = self.events(
+            "+1000ms PSA_TRIP_SAMPLE avgFuelSample=0.0",
+            "+2000ms PSA_TRIP_SAMPLE avgFuelSample=5.8",
+            "+3000ms PSA_TRIP_SAMPLE avgFuelSample=6.2",
+            "+4000ms PSA_TRIP_SAMPLE avgFuelSample=-0.1",
+            "+5000ms PSA_TRIP_SAMPLE avgFuelSample=NaN",
+            "+6000ms PSA_TRIP_SAMPLE instFuelSample=4.8",
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            fuel_telemetry.summarize(trips, samples, gps, 1000)
+        self.assertIn("OEM average fuel (unvalidated): samples=5 zero=1 invalid=2", output.getvalue())
+        self.assertIn("Positive OEM average fuel: 2; range 5.8..6.2", output.getvalue())
+
+    def test_oem_average_falls_back_to_trip_state_per_session(self):
+        import contextlib
+        import io
+
+        trips, samples, gps, *_ = self.events(
+            "+0ms SESSION_START",
+            "+1000ms PSA_TRIP avgFuel=12.0 instFuel=4.8",
+            "+2000ms PSA_TRIP_SAMPLE avgFuelSample=5.8 instFuelSample=5.2",
+            "+0ms SESSION_START",
+            "+1000ms PSA_TRIP avgFuel=7.1",
+            "+2000ms PSA_TRIP_SAMPLE instFuelSample=6.4",
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            fuel_telemetry.summarize(trips, samples, gps, 1000)
+        self.assertIn("OEM average fuel (unvalidated): samples=2 zero=0 invalid=0", output.getvalue())
+        self.assertIn("Positive OEM average fuel: 2; range 5.8..7.1", output.getvalue())
+        self.assertIn("Fuel observations used for pairing: 2 PSA_TRIP_SAMPLE, 0 trip state fallback", output.getvalue())
 
     def test_queue_footer_confirms_drops_without_double_counting_backpressure(self):
         *_, dropped = self.events(
@@ -189,6 +246,100 @@ class EstimatedConsumptionTest(unittest.TestCase):
 
 
 class ObdComparisonTest(unittest.TestCase):
+    def test_matched_totals_exclude_speed_crossing_the_threshold_at_a_boundary(self):
+        samples = [(at, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for at in (1000, 2000)]
+        channels = {"010D": [(1000, 40), (1700, 40), (2300, 10)],
+                    "015E": [(1000, 3), (2000, 3)]}
+        _, distance, _, _, coverage = fuel_telemetry.compare_obd(samples, channels, 1000)
+        self.assertEqual((0, []), (distance, coverage))
+
+    def test_matched_totals_use_speed_samples_between_can_readings(self):
+        samples = [(at, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for at in (1000, 3000)]
+        channels = {"010D": [(1000, 60), (2000, 100), (3000, 60)],
+                    "015E": [(1000, 4.8), (2000, 8), (3000, 4.8)]}
+        _, distance, can_liters, obd_liters, _ = fuel_telemetry.compare_obd(samples, channels, 1000)
+        self.assertAlmostEqual(160 / 3600, distance)
+        self.assertAlmostEqual(8, 100 * can_liters / distance)
+        self.assertAlmostEqual(8, 100 * obd_liters / distance)
+
+    def test_obd_average_uses_fuel_from_the_same_connection(self):
+        channels = {"010D": [(1000, 60), (1500, 60)],
+                    "015E": [(990, 9), (1100, 3), (1500, 3)],
+                    "discontinuity": [(995, None)]}
+        distance, liters, covered_ms = fuel_telemetry.obd_average(channels, 1000)
+        self.assertEqual(500, covered_ms)
+        self.assertAlmostEqual(5, 100 * liters / distance)
+
+    def test_obd_fuel_integral_is_independent_of_speed_sample_frequency(self):
+        channels = {"010D": [(0, 60), (2000, 60)], "015E": [(0, 0), (2000, 10)]}
+        whole = fuel_telemetry.obd_average(channels, 1000)
+        self.assertAlmostEqual(whole[1], 10 / 3600)
+        for at in (500, 1000, 1500):
+            channels["010D"] = [(0, 60), (at, 60), (2000, 60)]
+            split = fuel_telemetry.obd_average(channels, 1000)
+            self.assertAlmostEqual(whole[0], split[0])
+            self.assertAlmostEqual(whole[1], split[1])
+
+    def test_comparison_does_not_bridge_low_speed_between_can_samples(self):
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in (1000, 3000)]
+        channels = {"010D": [(1000, 60), (2000, 20), (3000, 60)],
+                    "015E": [(1000, 3), (2000, 3), (3000, 3)]}
+        pairs, distance, _, _, coverage = fuel_telemetry.compare_obd(can, channels, 1000)
+        self.assertEqual(len(pairs), 2)
+        self.assertEqual((distance, coverage), (0, []))
+
+    def test_intermediate_fuel_samples_contribute_to_both_averages(self):
+        channels = {"010D": [(0, 60), (4000, 60)],
+                    "015E": [(0, 1), (2000, 9), (4000, 1)]}
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in (0, 4000)]
+        _, distance, _, matched_liters, _ = fuel_telemetry.compare_obd(can, channels, 2000)
+        obd_distance, obd_liters, _ = fuel_telemetry.obd_average(channels, 2000)
+        self.assertAlmostEqual(100 * matched_liters / distance, 100 / 12)
+        self.assertAlmostEqual(100 * obd_liters / obd_distance, 100 / 12)
+
+    def test_instant_comparison_requires_speed_above_30(self):
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in (1000, 2000, 3000)]
+        channels = {"010D": [(1000, 0), (2000, 30), (3000, 31)],
+                    "015E": [(t, 3.0) for t in (1000, 2000, 3000)]}
+        pairs, distance, _, _, coverage = fuel_telemetry.compare_obd(can, channels, 500)
+        self.assertEqual([3000], [pair[0] for pair in pairs])
+        self.assertEqual((0, []), (distance, coverage))
+
+    def test_obd_average_includes_idle_and_breaks_on_failures_or_disconnect(self):
+        channels = {"010D": [(1000, 0), (2000, 0), (3000, 60), (4000, 60), (5000, 60)],
+                    "015E": [(1000, 3), (2000, 3), (3000, 3), (4000, None), (5000, 3)]}
+        distance, liters, covered = fuel_telemetry.obd_average(channels, 1000)
+        self.assertAlmostEqual(distance, 30 / 3600)
+        self.assertAlmostEqual(liters, 6 / 3600)
+        self.assertEqual(covered, 2000)
+        channels["discontinuity"] = [(1500, None)]
+        distance, liters, covered = fuel_telemetry.obd_average(channels, 1000)
+        self.assertAlmostEqual(distance, 30 / 3600)
+        self.assertAlmostEqual(liters, 3 / 3600)
+        self.assertEqual(covered, 1000)
+        channels["backpressure_dropped"] = [(0, 1)]
+        self.assertEqual((0, 0, 0), fuel_telemetry.obd_average(channels, 1000))
+
+    def test_cli_reports_paired_difference_and_independent_average(self):
+        with tempfile.TemporaryDirectory() as directory:
+            can_path = pathlib.Path(directory, "can.txt")
+            obd_path = pathlib.Path(directory, "obd.txt")
+            identity = "diagnosticSessionId=abc startedAtElapsedMs=1\n"
+            can_path.write_text(identity +
+                "12:00:00.001 +1ms FUEL_CONTRACT fuelUnit=L/100km\n" +
+                "".join(f"12:00:0{t}.000 +{t * 1000}ms PSA_TRIP_SAMPLE sampleElapsedMs={t * 1000} instFuelSample=6\n"
+                        for t in range(1, 5)), encoding="utf-8")
+            obd_path.write_text(identity + "".join(
+                f"OBD_PID pid=010D sampleElapsedMs={t * 1000} status=ok value={speed} unit=km/h\n"
+                f"OBD_PID pid=015E sampleElapsedMs={t * 1000} status=ok value=3 unit=L/h\n"
+                for t, speed in enumerate((0, 0, 60, 60), 1)), encoding="utf-8")
+            output = subprocess.run([sys.executable, str(MODULE), str(can_path), "--obd-log", str(obd_path)],
+                                    capture_output=True, check=True, text=True).stdout
+        self.assertIn("CAN vs OBD instant: 2 pairs, mean absolute difference=1.00", output)
+        self.assertIn("Mean signed difference (OBD minus CAN)=-1.00", output)
+        self.assertIn("OBD-only average: 10.00 L/100km", output)
+        self.assertIn("includes covered idle, excludes gaps", output)
+
     def test_comparison_uses_shared_distance_and_excludes_explicit_failure(self):
         times = [1000, 2000, 3000, 4000, 5000]
         can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in times]
@@ -335,18 +486,245 @@ class ObdComparisonTest(unittest.TestCase):
         import io
         can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
                (2000, {"fuelUnit": "L/100km", "instFuelSample": "8"})]
-        channels = {"010D": [(1000, 50.0), (2000, 50.0)], "015E": [(1000, 3.0), (2000, 3.0)]}
+        channels = {"010D": [(1000, 25.0), (2000, 25.0)], "015E": [(1000, 2.0), (2000, 2.0)]}
         display = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
-                   (2000, {"epoch": "1", "distanceKm": "10.0138889", "fuelLiters": "0.5011111"})]
+                   (2000, {"epoch": "1", "distanceKm": "10.0069444", "fuelLiters": "0.5005556"})]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             fuel_telemetry.compare_launcher_interval(can, channels, display, 500)
-        self.assertIn("Capture window averages:", out.getvalue())
+        self.assertIn("Capture window averages: launcher delta=8.00, CAN=8.00, OBD=8.00", out.getvalue())
 
         out_bad = io.StringIO()
         with contextlib.redirect_stdout(out_bad):
             fuel_telemetry.compare_launcher_interval(can, channels, display[:1], 500)
         self.assertIn("unavailable", out_bad.getvalue())
+
+    def test_compare_launcher_interval_handles_idle_stop_and_rejects_bad_epoch_or_drop(self):
+        import contextlib
+        import io
+        can = [(t, {"fuelUnit": "L/100km", "instFuelSample": "8"}) for t in (1000, 2000, 3000)]
+        channels = {"010D": [(1000, 0.0), (2000, 36.0), (3000, 36.0)],
+                    "015E": [(1000, 1.0), (2000, 3.0), (3000, 3.0)]}
+        display = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                   (3000, {"epoch": "1", "distanceKm": "10.015", "fuelLiters": "0.5015"})]
+        out_idle = io.StringIO()
+        with contextlib.redirect_stdout(out_idle):
+            fuel_telemetry.compare_launcher_interval(can, channels, display, 500)
+        self.assertIn("Capture window averages: launcher delta=10.00, CAN=unavailable (includes idle), OBD=", out_idle.getvalue())
+
+        missing_epoch = [(1000, {"distanceKm": "10.0", "fuelLiters": "0.5"}),
+                         (3000, {"distanceKm": "10.015", "fuelLiters": "0.5015"})]
+        out_epoch = io.StringIO()
+        with contextlib.redirect_stdout(out_epoch):
+            fuel_telemetry.compare_launcher_interval(can, channels, missing_epoch, 500)
+        self.assertIn("missing epoch", out_epoch.getvalue())
+
+        placeholder_epoch = [(1000, {"epoch": "--", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                             (3000, {"epoch": "--", "distanceKm": "10.015", "fuelLiters": "0.5015"})]
+        out_placeholder = io.StringIO()
+        with contextlib.redirect_stdout(out_placeholder):
+            fuel_telemetry.compare_launcher_interval(can, channels, placeholder_epoch, 500)
+        self.assertIn("missing epoch", out_placeholder.getvalue())
+
+        negative_fuel = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.6"}),
+                         (3000, {"epoch": "1", "distanceKm": "10.015", "fuelLiters": "0.5"})]
+        out_neg = io.StringIO()
+        with contextlib.redirect_stdout(out_neg):
+            fuel_telemetry.compare_launcher_interval(can, channels, negative_fuel, 500)
+        self.assertIn("negative fuel delta", out_neg.getvalue())
+
+        intermediate_drop = [
+            (1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+            (2000, {"epoch": "1", "distanceKm": "9.9", "fuelLiters": "0.5"}),
+            (3000, {"epoch": "1", "distanceKm": "10.015", "fuelLiters": "0.5015"}),
+        ]
+        out_drop = io.StringIO()
+        with contextlib.redirect_stdout(out_drop):
+            fuel_telemetry.compare_launcher_interval(can, channels, intermediate_drop, 500)
+        self.assertIn("non-monotonic", out_drop.getvalue())
+
+        boundary_gap = {**channels, "discontinuity": [(1000, None)]}
+        out_disc = io.StringIO()
+        with contextlib.redirect_stdout(out_disc):
+            fuel_telemetry.compare_launcher_interval(can, boundary_gap, display, 500)
+        self.assertIn("unavailable", out_disc.getvalue())
+
+    def test_channel_continuous_rejects_failed_sample_and_zero_delta_gap(self):
+        self.assertFalse(fuel_telemetry.channel_continuous(
+            [(900, 3.0), (1500, None), (2100, 3.0)], [900, 1500, 2100], 900, 2100, 1000, 2000, 500, lambda v: v is not None
+        ))
+        self.assertFalse(fuel_telemetry.channel_continuous(
+            [(1000, 3.0), (2000, 3.0)], [1000, 2000], 1000, 2000, 1000, 2000, 0, lambda v: v is not None
+        ))
+        self.assertTrue(fuel_telemetry.channel_continuous(
+            [(1000, 3.0), (1500, 3.0), (2000, 3.0)], [1000, 1500, 2000], 1000, 2000, 1000, 2000, 500, lambda v: v is not None
+        ))
+
+    def test_malformed_counts_and_maf_scale_limit_warning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            can_path = pathlib.Path(directory, "can.txt")
+            obd_path = pathlib.Path(directory, "obd.txt")
+            identity = "diagnosticSessionId=abc startedAtElapsedMs=1\n"
+            can_path.write_text(
+                identity +
+                "+1000ms PSA_TRIP_SAMPLE sampleElapsedMs=bad instFuelSample=5\n"
+                "+2000ms PSA_TRIP_SAMPLE sampleElapsedMs=2000 callbacksSuppressed=-- instFuelSample=5\n",
+                encoding="utf-8",
+            )
+            obd_path.write_text(
+                identity +
+                "LOGGER_QUEUE dropped=3\n"
+                "OBD_PID pid=010D sampleElapsedMs=-100 status=ok value=60 unit=km/h\n"
+                "OBD_PID pid=0150 sampleElapsedMs=1000 status=ok value=500 unit=g/s\n"
+                "OBD_PID pid=0110 sampleElapsedMs=2000 status=ok value=10 unit=g/s\n",
+                encoding="utf-8",
+            )
+            trips, samples, gps, *_ = fuel_telemetry.read_events(can_path)
+            self.assertEqual([2000], [t for t, _ in samples])
+            channels, _, _, _ = fuel_telemetry.read_obd(obd_path)
+            self.assertEqual([], channels.get("010D", []))
+            self.assertEqual([(0, 3)], channels["backpressure_dropped"])
+            output = subprocess.run(
+                [sys.executable, str(MODULE), str(can_path), "--obd-log", str(obd_path),
+                 "--maf-air-fuel-ratio", "14.7", "--fuel-density-g-l", "835"],
+                capture_output=True, check=True, text=True,
+            ).stdout
+        self.assertIn("WARNING: PID 0150 reported positive MAF scale limit (500 g/s)", output)
+
+    def test_boundary_zero_speed_marks_can_liters_incomplete_and_fails_closed(self):
+        import contextlib
+        import io
+        can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "100.0"}),
+               (2000, {"fuelUnit": "L/100km", "instFuelSample": "8.0"})]
+        channels = {"010D": [(900, 0.0), (1100, 36.0), (2000, 36.0)],
+                    "015E": [(1000, 1.0), (2000, 3.0)]}
+        _, distance, can_liters, _, coverage = fuel_telemetry.compare_obd(can, channels, 500, minimum_speed=0, include_idle=True)
+        self.assertGreater(distance, 0)
+        self.assertIsNone(can_liters)
+        self.assertEqual([(1000, 2000)], coverage)
+
+        display = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                   (2000, {"epoch": "1", "distanceKm": "10.01", "fuelLiters": "0.501"})]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fuel_telemetry.compare_launcher_interval(can, channels, display, 500)
+        self.assertIn("CAN=unavailable (includes idle)", out.getvalue())
+
+        # Equal display timestamps and multi-session CAN splice must be rejected.
+        equal_display = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                         (1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                         (2000, {"epoch": "1", "distanceKm": "10.01", "fuelLiters": "0.501"})]
+        out_eq = io.StringIO()
+        with contextlib.redirect_stdout(out_eq):
+            fuel_telemetry.compare_launcher_interval(can, channels, equal_display, 500)
+        self.assertIn("unavailable", out_eq.getvalue())
+
+        spliced = [(1000, {"_session": 1, "fuelUnit": "L/100km", "instFuelSample": "8"}),
+                   (2000, {"_session": 1, "fuelUnit": "L/100km", "instFuelSample": "8"}),
+                   (2000, {"_session": 2, "fuelUnit": "L/100km", "instFuelSample": "8"}),
+                   (3000, {"_session": 2, "fuelUnit": "L/100km", "instFuelSample": "8"})]
+        channels3 = {"010D": [(1000, 36.0), (2000, 36.0), (3000, 36.0)],
+                     "015E": [(1000, 3.0), (2000, 3.0), (3000, 3.0)]}
+        display3 = [(1000, {"epoch": "1", "distanceKm": "10.0", "fuelLiters": "0.5"}),
+                    (3000, {"epoch": "1", "distanceKm": "10.02", "fuelLiters": "0.502"})]
+        out_splice = io.StringIO()
+        with contextlib.redirect_stdout(out_splice):
+            fuel_telemetry.compare_launcher_interval(spliced, channels3, display3, 500)
+        self.assertIn("incomplete CAN/OBD coverage", out_splice.getvalue())
+
+        boundary_dup_bad = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "-0.1"}),
+                            (1000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
+                            (2000, {"fuelUnit": "L/100km", "instFuelSample": "8"})]
+        out_dup = io.StringIO()
+        with contextlib.redirect_stdout(out_dup):
+            fuel_telemetry.compare_launcher_interval(boundary_dup_bad, channels3, display, 500)
+        self.assertIn("incomplete CAN/OBD coverage", out_dup.getvalue())
+
+    def test_duplicate_timestamps_fail_closed_across_readers(self):
+        self.assertIsNone(fuel_telemetry.nearest_sample([(1000, 3.0), (1000, None)], [1000, 1000], 1000, 500))
+        self.assertIsNone(fuel_telemetry.nearest_sample([(1000, 3.0), (1000, 4.0)], [1000, 1000], 1000, 500))
+        self.assertEqual((0.0, 0.0, 0), fuel_telemetry.obd_average(
+            {"010D": [(1000, None), (1000, 60.0), (2000, 60.0)],
+             "015E": [(1000, 3.0), (2000, 3.0)]}, 1000
+        ))
+        can_dup = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
+                   (2000, {"fuelUnit": "L/100km", "instFuelSample": "8"}),
+                   (2000, {"fuelUnit": "L/100km", "instFuelSample": "12"}),
+                   (3000, {"fuelUnit": "L/100km", "instFuelSample": "8"})]
+        ch = {"010D": [(1000, 60.0), (2000, 60.0), (3000, 60.0)],
+              "015E": [(1000, 3.0), (2000, 3.0), (3000, 3.0)]}
+        pairs, _, _, _, coverage = fuel_telemetry.compare_obd(can_dup, ch, 500)
+        self.assertEqual([1000, 3000], [p[0] for p in pairs])
+        self.assertEqual([], coverage)
+
+        # estimated_consumption skips intervals touching speed == 0 and conflicting duplicates.
+        est_pairs = [
+            (1000, {"_session": 0, "_source": "PSA_TRIP_SAMPLE", "fuelUnit": "L/100km", "instFuelSample": "8"}, (1000, 0.0, {"_session": 0})),
+            (2000, {"_session": 0, "_source": "PSA_TRIP_SAMPLE", "fuelUnit": "L/100km", "instFuelSample": "8"}, (2000, 60.0, {"_session": 0})),
+        ]
+        self.assertEqual([], fuel_telemetry.estimated_consumption(est_pairs))
+
+    def test_fuel_rate_from_maf_guards_zero_and_subnormal_overflow(self):
+        channels = {"0110": [(1000, 10.0)]}
+        self.assertEqual(([], None), fuel_telemetry.fuel_rate_from_maf(channels, 0, 835))
+        self.assertEqual(([], None), fuel_telemetry.fuel_rate_from_maf(channels, -14.7, -835.0))
+        self.assertEqual(([], None), fuel_telemetry.fuel_rate_from_maf(channels, 1e-160, 1e-160))
+        rates, basis = fuel_telemetry.fuel_rate_from_maf({"0110": [(1000, 1e308)]}, 1.0, 1.0)
+        self.assertIsNotNone(basis)
+        self.assertEqual([(1000, None)], rates)
+
+    def test_round4_adversarial_edge_cases(self):
+        # Huge digit string and bool must return None without raising.
+        self.assertIsNone(fuel_telemetry.nonnegative_int("9" * 5000))
+        self.assertFalse(fuel_telemetry.is_nonnegative_finite(int("9" * 4000)))
+        self.assertIsNone(fuel_telemetry.number(10**400))
+        self.assertIsNone(fuel_telemetry.number(True))
+        import contextlib
+        import io
+        out_huge = io.StringIO()
+        with contextlib.redirect_stdout(out_huge):
+            fuel_telemetry.compare_launcher_interval(
+                [(int("9" * 4000), {"fuelUnit": "L/100km", "instFuelSample": "8"})],
+                {"010D": [(1000, 36.0)], "015E": [(1000, 2.0)]},
+                [(1000, {"epoch": "1", "distanceKm": "1.0", "fuelLiters": "0.1"}),
+                 (2000, {"epoch": "1", "distanceKm": "2.0", "fuelLiters": "0.2"})],
+                500,
+            )
+        self.assertIn("non-finite timestamp", out_huge.getvalue())
+        # Conflicting duplicate interior/bracket samples fail closed.
+        self.assertFalse(fuel_telemetry.channel_continuous(
+            [(1000, 3.0), (1500, 2.0), (1500, 8.0), (2000, 3.0)],
+            [1000, 1500, 1500, 2000], 1000, 2000, 1000, 2000, 500, fuel_telemetry.is_nonnegative_finite,
+        ))
+        can = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8.0"}),
+               (2000, {"fuelUnit": "L/100km", "instFuelSample": "8.0"})]
+        ch_zero_bracket = {"010D": [(899, 0.0), (1099, 62.0), (2000, 62.0)],
+                           "015E": [(1000, 3.0), (2000, 3.0)]}
+        _, distance, can_liters, _, coverage = fuel_telemetry.compare_obd(can, ch_zero_bracket, 500, include_idle=False)
+        self.assertEqual((0.0, 0.0, []), (distance, can_liters, coverage))
+        # Identical duplicate CAN timestamps emit a single instant pair.
+        dup_same = [(1000, {"fuelUnit": "L/100km", "instFuelSample": "8.0"}),
+                    (1000, {"fuelUnit": "L/100km", "instFuelSample": "8.0"})]
+        pairs, *_ = fuel_telemetry.compare_obd(dup_same, {"010D": [(1000, 60.0)], "015E": [(1000, 3.0)]}, 500)
+        self.assertEqual(1, len(pairs))
+        # Missing/skipped 0150 emits unverified MAF scale warning.
+        with tempfile.TemporaryDirectory() as directory:
+            can_path = pathlib.Path(directory, "can.txt")
+            obd_path = pathlib.Path(directory, "obd.txt")
+            identity = "diagnosticSessionId=abc startedAtElapsedMs=1\n"
+            can_path.write_text(identity + "+1000ms PSA_TRIP_SAMPLE sampleElapsedMs=1000 instFuelSample=5\n", encoding="utf-8")
+            obd_path.write_text(
+                identity +
+                "OBD_SCALE_LIMIT_SKIPPED pid=0150 reason=previous_failure\n"
+                "OBD_PID pid=0110 sampleElapsedMs=1000 status=ok value=10 unit=g/s\n",
+                encoding="utf-8",
+            )
+            output = subprocess.run(
+                [sys.executable, str(MODULE), str(can_path), "--obd-log", str(obd_path),
+                 "--maf-air-fuel-ratio", "14.7", "--fuel-density-g-l", "835"],
+                capture_output=True, check=True, text=True,
+            ).stdout
+        self.assertIn("WARNING: PID 0150 MAF scale limit is missing, failed, or skipped", output)
 
     def test_summarize_obd_without_speed_samples_does_not_raise_keyerror(self):
         import contextlib
