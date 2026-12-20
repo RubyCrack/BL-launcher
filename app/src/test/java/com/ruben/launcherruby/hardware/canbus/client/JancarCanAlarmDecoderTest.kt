@@ -41,60 +41,81 @@ class JancarCanAlarmDecoderTest {
         return parcel
     }
 
+    private fun decode(
+        decoder: JancarCanAlarmDecoder,
+        parcel: Parcel,
+        counter: CanCallbackCounter = CanCallbackCounter(),
+        appContext: android.content.Context? = null,
+        isStillCurrent: () -> Boolean = { true },
+        logDecodeError: (Throwable) -> Unit = {},
+        sessionToken: Long? = null
+    ) {
+        try {
+            decoder.decodeAndLog(
+                parcel = parcel,
+                counter = counter,
+                appContext = appContext,
+                isStillCurrent = isStillCurrent,
+                logDecodeError = logDecodeError,
+                sessionToken = sessionToken
+            )
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     @Test
     fun localeChangeInvalidatesCachedAlarmStrings() {
         val original = Locale.getDefault()
         val alerts = mutableListOf<String>()
+        val tokens = mutableListOf<Long?>()
         var loadCount = 0
         val esRes = mockk<Resources> { every { getString(42) } returns "Fallo motor" }
         val enRes = mockk<Resources> { every { getString(42) } returns "Engine fault" }
         val decoder = JancarCanAlarmDecoder(
             loadResources = { if (loadCount++ == 0) esRes else enRes },
-            emitAlert = { alerts += it }
+            emitAlert = { event, token -> alerts += event; tokens += token }
         )
         val app = RuntimeEnvironment.getApplication()
         try {
             Locale.setDefault(Locale.forLanguageTag("es-ES"))
-            alarmParcel(42).let { p ->
-                try { decoder.decodeAndLog(p, CanCallbackCounter(), { app }, { true }, { _, _ -> }) } finally { p.recycle() }
-            }
+            decode(decoder, alarmParcel(42), appContext = app, sessionToken = 7L)
             // Same locale reuses cache and deduplicates identical diagnostic.
-            alarmParcel(42).let { p ->
-                try { decoder.decodeAndLog(p, CanCallbackCounter(), { app }, { true }, { _, _ -> }) } finally { p.recycle() }
-            }
+            decode(decoder, alarmParcel(42), appContext = app, sessionToken = 7L)
             assertEquals(1, loadCount)
             assertEquals(listOf("PSA_ALERTS group=warnings title=Avisos items=Fallo_motor"), alerts)
+            assertEquals(listOf(7L), tokens)
 
             // Locale swap invalidates cached resources and emits localized string.
             Locale.setDefault(Locale.US)
-            alarmParcel(42).let { p ->
-                try { decoder.decodeAndLog(p, CanCallbackCounter(), { app }, { true }, { _, _ -> }) } finally { p.recycle() }
-            }
+            decode(decoder, alarmParcel(42), appContext = app, sessionToken = 8L)
             assertEquals(2, loadCount)
             assertEquals("PSA_ALERTS group=warnings title=Avisos items=Engine_fault", alerts.last())
+            assertEquals(8L, tokens.last())
         } finally {
             Locale.setDefault(original)
         }
     }
 
     @Test
-    fun staleCallbackDoesNotEmitOrUpdateLastDiagnosticAndClearEmitsStateClear() {
+    fun staleCallbackCountsOutcomesWithoutEmittingAndClearEmitsStateClear() {
         val alerts = mutableListOf<String>()
-        val decoder = JancarCanAlarmDecoder(emitAlert = { alerts += it })
-        alarmParcel(0, literal = "Aviso stale").let { p ->
-            try { decoder.decodeAndLog(p, CanCallbackCounter(), { null }, { false }, { _, _ -> }) } finally { p.recycle() }
-        }
-        assertTrue(alerts.isEmpty())
+        val errors = mutableListOf<Throwable>()
+        val counter = CanCallbackCounter()
+        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts += event })
 
-        alarmParcel(0, literal = "Aviso vivo").let { p ->
-            try { decoder.decodeAndLog(p, CanCallbackCounter(), { null }, { true }, { _, _ -> }) } finally { p.recycle() }
-        }
-        alarmParcel(0, literal = "Aviso vivo").let { p ->
-            try { decoder.decodeAndLog(p, CanCallbackCounter(), { null }, { true }, { _, _ -> }) } finally { p.recycle() }
-        }
-        alarmParcel(0, includeGroup = false).let { p ->
-            try { decoder.decodeAndLog(p, CanCallbackCounter(), { null }, { true }, { _, _ -> }) } finally { p.recycle() }
-        }
+        decode(decoder, alarmParcel(0, literal = "Aviso stale"), counter = counter, isStillCurrent = { false }, logDecodeError = { errors += it })
+        assertTrue(alerts.isEmpty())
+        assertEquals(1, counter.snapshot().decoded)
+
+        val invalidParcel = Parcel.obtain().apply { writeInt(999); setDataPosition(0) }
+        decode(decoder, invalidParcel, counter = counter, isStillCurrent = { false }, logDecodeError = { errors += it })
+        assertTrue(errors.isEmpty())
+        assertEquals(1, counter.snapshot().invalid)
+
+        decode(decoder, alarmParcel(0, literal = "Aviso vivo"), counter = counter)
+        decode(decoder, alarmParcel(0, literal = "Aviso vivo"), counter = counter)
+        decode(decoder, alarmParcel(0, includeGroup = false), counter = counter)
         assertEquals(
             listOf(
                 "PSA_ALERTS group=warnings title=Avisos items=Aviso_vivo",
@@ -102,5 +123,65 @@ class JancarCanAlarmDecoderTest {
             ),
             alerts
         )
+        assertEquals(4, counter.snapshot().decoded)
+        assertEquals(1, counter.snapshot().invalid)
+    }
+
+    @Test
+    fun resetAllowsIdenticalAlarmToEmitAgain() {
+        val alerts = mutableListOf<String>()
+        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts += event })
+        decode(decoder, alarmParcel(0, literal = "Aviso repetido"))
+        decode(decoder, alarmParcel(0, literal = "Aviso repetido"))
+        decoder.reset()
+        decode(decoder, alarmParcel(0, literal = "Aviso repetido"))
+        assertEquals(
+            listOf(
+                "PSA_ALERTS group=warnings title=Avisos items=Aviso_repetido",
+                "PSA_ALERTS group=warnings title=Avisos items=Aviso_repetido"
+            ),
+            alerts
+        )
+    }
+
+    @Test
+    fun zeroResourceWithBlankLiteralFormatsAsDoubleDash() {
+        val alerts = mutableListOf<String>()
+        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts += event })
+        decode(decoder, alarmParcel(0, literal = "   "))
+        assertEquals(listOf("PSA_ALERTS group=warnings title=Avisos items=--"), alerts)
+    }
+
+    @Test
+    fun loadResourcesFailureFallsBackToHexResourceId() {
+        val alerts = mutableListOf<String>()
+        val decoder = JancarCanAlarmDecoder(
+            loadResources = { error("package missing") },
+            emitAlert = { event, _ -> alerts += event }
+        )
+        decode(decoder, alarmParcel(0x2A), appContext = RuntimeEnvironment.getApplication())
+        assertEquals(listOf("PSA_ALERTS group=warnings title=Avisos items=0x2a"), alerts)
+    }
+
+    @Test
+    fun truncatedStringParcelIncrementsInvalidAndLogsDecodeError() {
+        val errors = mutableListOf<Throwable>()
+        val counter = CanCallbackCounter()
+        val parcel = Parcel.obtain().apply {
+            writeInt(1)
+            writeInt(1)
+            writeInt(0)
+            writeInt(1)
+            writeString("Entry")
+            writeInt(1)
+            writeInt(0)
+            setDataPosition(0)
+        }
+        val decoder = JancarCanAlarmDecoder(emitAlert = { _, _ -> })
+        decode(decoder, parcel, counter = counter, logDecodeError = { errors += it })
+        assertEquals(1, counter.snapshot().invalid)
+        assertEquals(0, counter.snapshot().decoded)
+        assertEquals(1, errors.size)
+        assertTrue(errors.single() is IllegalArgumentException)
     }
 }

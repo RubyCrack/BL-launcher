@@ -374,7 +374,7 @@ object CanBusDiagnosticLogger {
 
     fun log(event: String) = log(event, expectedToken = null)
 
-    private fun log(event: String, expectedToken: Long?) {
+    internal fun log(event: String, expectedToken: Long?) {
         val admittedAtMs = SystemClock.elapsedRealtime()
         sessionAdmission.log(event, expectedToken) { token, admittedEvent, droppedEvents ->
             if (droppedEvents > 0L) {

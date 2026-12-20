@@ -186,13 +186,14 @@ object JancarCanBusClient {
                             alarmDecoder.decodeAndLog(
                                 parcel = data,
                                 counter = countCallback("ALARM"),
-                                appContext = { appContext },
+                                appContext = appContext,
                                 isStillCurrent = {
                                     connectionController.activeConnection()?.second == generation &&
                                         CanBusDiagnosticLogger.activeSessionToken == sessionToken &&
                                         CanBusDiagnosticLogger.isAcceptingEvents
                                 },
-                                logDecodeError = ::logDecodeError
+                                logDecodeError = { error -> logDecodeError("ALARM", error, sessionToken) },
+                                sessionToken = sessionToken
                             )
                         }
                     }
@@ -772,7 +773,7 @@ object JancarCanBusClient {
         }
     }
 
-    private fun logDecodeError(source: String, error: Throwable) {
+    private fun logDecodeError(source: String, error: Throwable, expectedToken: Long? = null) {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val diagnostic = "${error.javaClass.simpleName}:${error.message}"
         val decision = unsupportedLogGates.getOrPut("${source}_DECODE_ERROR") {
@@ -780,7 +781,8 @@ object JancarCanBusClient {
         }.evaluate(diagnostic, SystemClock.elapsedRealtime(), rawCanLoggingEnabled())
         if (decision.shouldLog) {
             CanBusDiagnosticLogger.log(
-                "PSA_${source}_DECODE_ERROR $diagnostic suppressed=${decision.suppressed}"
+                "PSA_${source}_DECODE_ERROR $diagnostic suppressed=${decision.suppressed}",
+                expectedToken
             )
         }
     }

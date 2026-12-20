@@ -11,32 +11,34 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.isValidAlarmEntryCount
 import com.ruben.launcherruby.hardware.canbus.diagnostics.isValidAlarmGroupCount
 import com.ruben.launcherruby.hardware.canbus.diagnostics.toAlertLog
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicReference
 
 /** Decodes PSA alarm parcels and resolves localized OEM strings with locale-aware caching. */
 internal class JancarCanAlarmDecoder(
     private val loadResources: (Context) -> Resources = { ctx ->
         ctx.packageManager.getResourcesForApplication(CAN_PACKAGE)
     },
-    private val emitAlert: (String) -> Unit = CanBusDiagnosticLogger::log
+    private val emitAlert: (String, Long?) -> Unit = { event, token ->
+        CanBusDiagnosticLogger.log(event, token)
+    }
 ) {
     private val cacheLock = Any()
-    private val resourceCache = ConcurrentHashMap<Int, String>()
-    private val lastDiagnostic = AtomicReference<String?>(null)
-    @Volatile private var cachedResources: Resources? = null
-    @Volatile private var cachedLocaleTag: String? = null
+    private val diagnosticLock = Any()
+    private val resourceCache = HashMap<Int, String>()
+    private var lastDiagnostic: String? = null
+    private var cachedResources: Resources? = null
+    private var cachedLocaleTag: String? = null
 
     fun reset() {
-        lastDiagnostic.set(null)
+        synchronized(diagnosticLock) { lastDiagnostic = null }
     }
 
     fun decodeAndLog(
         parcel: Parcel,
         counter: CanCallbackCounter,
-        appContext: () -> Context?,
+        appContext: Context?,
         isStillCurrent: () -> Boolean,
-        logDecodeError: (String, Throwable) -> Unit
+        logDecodeError: (Throwable) -> Unit,
+        sessionToken: Long? = null
     ) {
         runCatching {
             val groupCount = parcel.readRequiredInt()
@@ -48,19 +50,21 @@ internal class JancarCanAlarmDecoder(
                 }
             }
             val diagnostic = groups.toAlertLog().orEmpty()
-            if (!isStillCurrent()) return
             counter.decoded()
-            if (lastDiagnostic.getAndSet(diagnostic) == diagnostic) return
             val event = if (diagnostic.isBlank()) "state=clear" else diagnostic
-            emitAlert("PSA_ALERTS $event")
+            synchronized(diagnosticLock) {
+                if (!isStillCurrent()) return
+                if (lastDiagnostic == diagnostic) return
+                lastDiagnostic = diagnostic
+                emitAlert("PSA_ALERTS $event", sessionToken)
+            }
         }.onFailure { error ->
-            if (!isStillCurrent()) return
             counter.invalid()
-            logDecodeError("ALARM", error)
+            if (isStillCurrent()) logDecodeError(error)
         }
     }
 
-    private fun Parcel.readAlarmGroup(appContext: () -> Context?): AlarmDiagnosticGroup {
+    private fun Parcel.readAlarmGroup(appContext: Context?): AlarmDiagnosticGroup {
         val groupId = readRequiredInt()
         val entryCount = readRequiredInt()
         require(isValidAlarmEntryCount(entryCount)) {
@@ -80,40 +84,42 @@ internal class JancarCanAlarmDecoder(
         return AlarmDiagnosticGroup(groupId = groupId, entries = entries)
     }
 
-    private fun resolveAlarmResource(resourceId: Int, appContext: () -> Context?): String {
+    private fun resolveAlarmResource(resourceId: Int, appContext: Context?): String {
         if (resourceId == 0) return "--"
-        val currentLocale = Locale.getDefault().toLanguageTag()
-        synchronized(cacheLock) {
-            if (cachedLocaleTag != currentLocale) {
+        val (currentLocale, existingResources) = synchronized(cacheLock) {
+            val locale = Locale.getDefault().toLanguageTag()
+            if (cachedLocaleTag != locale) {
                 cachedResources = null
                 resourceCache.clear()
-                cachedLocaleTag = currentLocale
+                cachedLocaleTag = locale
             }
+            resourceCache[resourceId]?.let { return it }
+            locale to cachedResources
         }
-        resourceCache[resourceId]?.let { return it }
+        var loadedResources: Resources? = null
         val resolved = runCatching {
-            val resources = synchronized(cacheLock) {
+            val resources = existingResources ?: run {
+                val context = requireNotNull(appContext) { "application context unavailable" }
+                loadResources(context).also { loadedResources = it }
+            }
+            resources.getString(resourceId).replace('\n', ' ').replace('\r', ' ')
+        }.getOrNull()
+        synchronized(cacheLock) {
+            if (Locale.getDefault().toLanguageTag() == currentLocale) {
                 if (cachedLocaleTag != currentLocale) {
                     cachedResources = null
                     resourceCache.clear()
                     cachedLocaleTag = currentLocale
                 }
-                cachedResources ?: run {
-                    val context = requireNotNull(appContext()) { "application context unavailable" }
-                    loadResources(context).also { cachedResources = it }
+                if (cachedResources == null && loadedResources != null) {
+                    cachedResources = loadedResources
                 }
-            }
-            resources.getString(resourceId).replace('\n', ' ').replace('\r', ' ')
-        }.getOrNull()
-        if (resolved != null) {
-            synchronized(cacheLock) {
-                if (cachedLocaleTag == currentLocale && resourceCache.size < MAX_ALARM_RESOURCE_CACHE) {
+                if (resolved != null && resourceCache.size < MAX_ALARM_RESOURCE_CACHE) {
                     resourceCache.putIfAbsent(resourceId, resolved)
                 }
             }
-            return resolved
         }
-        return "0x${resourceId.toUInt().toString(16)}"
+        return resolved ?: "0x${resourceId.toUInt().toString(16)}"
     }
 
     private companion object {

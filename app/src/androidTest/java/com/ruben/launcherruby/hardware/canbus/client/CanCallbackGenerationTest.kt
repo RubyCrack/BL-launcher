@@ -52,8 +52,15 @@ class CanCallbackGenerationTest {
             }
         }
         val token = installBinder(controller, service)
+        val powerRevision = field(controller, "powerRevision") as Long
         val reader = thread {
-            method(client, "readInitialState", IBinder::class.java, Long::class.javaPrimitiveType!!).invoke(client, service, token)
+            method(
+                client,
+                "readInitialState",
+                IBinder::class.java,
+                Long::class.javaPrimitiveType!!,
+                Long::class.javaPrimitiveType!!
+            ).invoke(client, service, token, powerRevision)
         }
         try {
             assertTrue(entered.await(3, TimeUnit.SECONDS))
