@@ -811,7 +811,8 @@ def main():
     parser.add_argument("log", type=pathlib.Path, help="CAN diagnostic log to inspect")
     parser.add_argument("--obd-log", type=pathlib.Path, help="OBD diagnostic log from the same recording")
     parser.add_argument("--max-delta-ms", type=int, default=1000,
-                        help="maximum sample age and pairing offset in ms; 0 permits exact pairs only and disables OBD integration")
+                        help="maximum pairing offset in ms. OBD interpolation can use brackets up to twice this gap. "
+                             "0 permits exact pairs only and disables OBD integration")
     parser.add_argument("--maf-air-fuel-ratio", type=float, help="mass ratio calibrated for the standard PID 0110 scale")
     parser.add_argument("--fuel-density-g-l", type=float, help="calibrated fuel density in g/L for a MAF estimate")
     args = parser.parse_args()

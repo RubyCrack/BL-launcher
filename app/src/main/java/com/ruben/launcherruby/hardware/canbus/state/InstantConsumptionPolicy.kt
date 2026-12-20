@@ -32,8 +32,10 @@ internal object InstantConsumptionPolicy {
     const val UNKNOWN_UNIT = "unknown"
 
     fun unitFor(config: JancarCanBoxConfig): String = if (
-        config.isPsaC4LRaise20102012() &&
-        config.protocol == "睿志诚_标致雪铁龙车系_串口通信协议_拆V2.08.016.pdf"
+        config.psaRaiseProfileFromSelection || (
+            config.isPsaC4LRaise20102012() &&
+                config.protocol == "睿志诚_标致雪铁龙车系_串口通信协议_拆V2.08.016.pdf"
+        )
     ) LITERS_PER_100_KM else UNKNOWN_UNIT
 
     fun resolve(
@@ -47,9 +49,10 @@ internal object InstantConsumptionPolicy {
             can.fuelUnit != LITERS_PER_100_KM -> ConsumptionAvailability.UNKNOWN_UNIT
             else -> sampleStatus(can.instantFuelSample, can.lastFuelSampleAtMs, nowMs)
         }
-        val reading = if (canStatus == ConsumptionAvailability.AVAILABLE)
-            InstantConsumptionReading(can.instantFuelSample, ConsumptionSource.RAISE_PSA)
-        else null
+        val reading = if (canStatus == ConsumptionAvailability.AVAILABLE) {
+            val normalized = if (can.instantFuelSample == 0f) 0f else can.instantFuelSample
+            InstantConsumptionReading(normalized, ConsumptionSource.RAISE_PSA)
+        } else null
         return InstantConsumptionResolution(reading, canStatus)
     }
 

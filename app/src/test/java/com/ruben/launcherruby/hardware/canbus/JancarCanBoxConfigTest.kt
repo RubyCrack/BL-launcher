@@ -45,6 +45,7 @@ class JancarCanBoxConfigTest {
                 "canboxId=--",
                 "carCode=123",
                 "subId=--",
+                "psaRaiseProfileFromSelection=false",
                 "error=--"
             ),
             config.toDiagnosticLines()
@@ -144,19 +145,21 @@ class JancarCanBoxConfigTest {
 
         assertEquals(19f, PsaHvacSetpointCalibration.from(config).resolve(21f, 0, 14f, 32f).celsius, 0f)
         assertEquals(JancarCanBoxConfigReader.ERROR_NO_ROWS, config.error)
-        assertEquals(InstantConsumptionPolicy.UNKNOWN_UNIT, InstantConsumptionPolicy.unitFor(config))
+        assertEquals(InstantConsumptionPolicy.LITERS_PER_100_KM, InstantConsumptionPolicy.unitFor(config))
 
         for ((changedKey, value) in ids) {
             val otherIds = ids + (changedKey to (value + 1))
             val otherConfig = JancarCanBoxConfigReader.read(context, otherIds::get)
             val setpoint = PsaHvacSetpointCalibration.from(otherConfig).resolve(21f, 0, 14f, 32f)
             assertEquals(changedKey, 21f, setpoint.celsius, 0f)
+            assertEquals(changedKey, InstantConsumptionPolicy.UNKNOWN_UNIT, InstantConsumptionPolicy.unitFor(otherConfig))
         }
 
         every { resolver.query(any(), null, null, null, null) } returns
             configCursor(brand = "Citroen", model = "C4L", year = "2013~2018", canbox = "Raise")
         val providerConfig = JancarCanBoxConfigReader.read(context, ids::get)
         assertEquals(21f, PsaHvacSetpointCalibration.from(providerConfig).resolve(21f, 0, 14f, 32f).celsius, 0f)
+        assertEquals(InstantConsumptionPolicy.UNKNOWN_UNIT, InstantConsumptionPolicy.unitFor(providerConfig))
     }
 
     private fun mockContext(resolver: ContentResolver): Context = mockk {

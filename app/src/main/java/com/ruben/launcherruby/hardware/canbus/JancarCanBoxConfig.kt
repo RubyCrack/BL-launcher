@@ -21,7 +21,7 @@ data class JancarCanBoxConfig(
     val carCode: String = "",
     val subId: String = "",
     val error: String = "",
-    internal val psaHvacProfileFromSelection: Boolean = false
+    internal val psaRaiseProfileFromSelection: Boolean = false
 ) {
     fun isPsaC4LRaise20102012(): Boolean =
         brand.equals("Citroen", ignoreCase = true) &&
@@ -40,6 +40,7 @@ data class JancarCanBoxConfig(
         "canboxId=${canboxId.diagnosticValue()}",
         "carCode=${carCode.diagnosticValue()}",
         "subId=${subId.diagnosticValue()}",
+        "psaRaiseProfileFromSelection=$psaRaiseProfileFromSelection",
         "error=${error.diagnosticValue()}"
     )
 
@@ -94,7 +95,7 @@ object JancarCanBoxConfigReader {
             source = "provider:unavailable",
             error = error,
             // CAN 4025 omits this profile from the provider database while it remains selectable.
-            psaHvacProfileFromSelection = ids.series == 13 && ids.model == 5 &&
+            psaRaiseProfileFromSelection = ids.series == 13 && ids.model == 5 &&
                 ids.year == 1 && ids.config == 1 && ids.box == 1
         )
     }

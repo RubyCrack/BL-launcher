@@ -113,7 +113,7 @@ internal class PsaHvacSetpointCalibration private constructor(
 
     companion object {
         fun from(config: JancarCanBoxConfig): PsaHvacSetpointCalibration {
-            val calibrated = config.isPsaC4LRaise20102012() || config.psaHvacProfileFromSelection
+            val calibrated = config.isPsaC4LRaise20102012() || config.psaRaiseProfileFromSelection
             return PsaHvacSetpointCalibration(if (calibrated) PSA_RAISE_SETPOINT_OFFSET_C else 0f)
         }
     }

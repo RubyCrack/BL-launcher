@@ -57,6 +57,11 @@ class InstantConsumptionPolicyTest {
         assertEquals(ConsumptionValidation.UNVALIDATED, result.reading.validation)
     }
     @Test fun canReadingPreservesDecoderValueAndMeasuredZeroWithoutSpeed() {
+        assertEquals(0f, resolve(native = can(-0.0f)).reading!!.litersPer100Km, 0f)
+        assertEquals(
+            java.lang.Float.floatToRawIntBits(0f),
+            java.lang.Float.floatToRawIntBits(resolve(native = can(-0.0f)).reading!!.litersPer100Km)
+        )
         for (fuel in listOf(6f, 16.6f, 0f, 6553.4f)) {
             val result = resolve(native = can(fuel))
             assertEquals(fuel, result.reading!!.litersPer100Km, 0f)
@@ -68,6 +73,7 @@ class InstantConsumptionPolicyTest {
         val profile = JancarCanBoxConfig(brand = "Citroen", model = "C4L", year = "2010~2012",
             canbox = "Raise", protocol = "睿志诚_标致雪铁龙车系_串口通信协议_拆V2.08.016.pdf")
         assertEquals("L/100km", InstantConsumptionPolicy.unitFor(profile))
+        assertEquals("L/100km", InstantConsumptionPolicy.unitFor(JancarCanBoxConfig(psaRaiseProfileFromSelection = true)))
         for (config in listOf(JancarCanBoxConfig(), profile.copy(canbox = "Hiworld"),
             profile.copy(model = "C4"), profile.copy(year = "2013"),
             profile.copy(brand = "Ford"), profile.copy(protocol = ""))) {
