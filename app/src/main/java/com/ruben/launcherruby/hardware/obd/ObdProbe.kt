@@ -144,11 +144,7 @@ internal object ObdProbe {
                 val identity = exchange(port, trace, "ATZ").lineSequence().map(String::trim).firstOrNull {
                     it.length <= 160 && identityPattern.matches(it)
                 } ?: throw ObdIdentityException()
-                for (command in setupCommands) {
-                    if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
-                        throw IOException("ELM rejected $command")
-                    }
-                }
+                sendSetup(port, trace, setupCommands)
                 return block(identity)
             } finally {
                 port.close()
@@ -165,9 +161,10 @@ internal object ObdProbe {
         var ecuConnected = false
         var failureReason: EcuFailureReason? = null
 
-        suspend fun <T : Any> readPid(command: String, decode: (String) -> T?): T? {
-            val raw = exchange(port, trace, command, 3_000)
-            return decode(raw).also {
+        suspend fun readPid(mask: Int, pid: ObdMode01Pid): Number? {
+            if (!ObdHexDecoder.isPidSupported(mask, pid.id)) return null
+            val raw = exchange(port, trace, pid.command, 3_000)
+            return pid.decode(raw).also {
                 if (it == null && (failureReason == null || failureReason == EcuFailureReason.UNKNOWN)) {
                     failureReason = ObdHexDecoder.detectEcuFailureReason(raw)
                 }
@@ -185,10 +182,10 @@ internal object ObdProbe {
             }
 
             if (mask != null) {
-                if (ObdHexDecoder.isPidSupported(mask, 0x0C)) metrics = metrics.copy(rpm = readPid("010C", ObdHexDecoder::decodeRpm))
-                if (ObdHexDecoder.isPidSupported(mask, 0x05)) metrics = metrics.copy(coolantTempC = readPid("0105", ObdHexDecoder::decodeCoolant))
-                if (ObdHexDecoder.isPidSupported(mask, 0x0D)) metrics = metrics.copy(speedKmh = readPid("010D", ObdHexDecoder::decodeSpeed))
-                if (ObdHexDecoder.isPidSupported(mask, 0x04)) metrics = metrics.copy(engineLoadPercent = readPid("0104", ObdHexDecoder::decodeEngineLoad))
+                metrics = metrics.copy(rpm = readPid(mask, ObdMode01Pid.RPM)?.toInt())
+                metrics = metrics.copy(coolantTempC = readPid(mask, ObdMode01Pid.COOLANT)?.toInt())
+                metrics = metrics.copy(speedKmh = readPid(mask, ObdMode01Pid.SPEED)?.toInt())
+                metrics = metrics.copy(engineLoadPercent = readPid(mask, ObdMode01Pid.LOAD)?.toFloat())
             }
 
             val voltage = ObdHexDecoder.parseVoltage(exchange(port, trace, "ATRV", 3_000))
@@ -229,11 +226,7 @@ internal object ObdProbe {
         onReading(result)
         // The session owner closes an unsynchronized stream before retrying.
         if (changedAdapterSettings) {
-            for (command in listOf("ATD") + setupCommands) {
-                if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
-                    throw IOException("ELM rejected $command after FAP read")
-                }
-            }
+            sendSetup(port, trace, listOf("ATD") + setupCommands, " after FAP read")
             val readiness = exchange(port, trace, "0100")
             if (ObdHexDecoder.supportedPidMask(readiness) == null) {
                 throw IOException("ECU unavailable after restoring adapter settings")
@@ -260,11 +253,22 @@ internal object ObdProbe {
         return reading
     }
 
+    private suspend fun sendSetup(
+        port: ObdTransport, trace: ObdTrace?, commands: List<String>, errorSuffix: String = ""
+    ) {
+        for (command in commands) {
+            if (exchange(port, trace, command).lineSequence().none { it.trim().equals("OK", ignoreCase = true) }) {
+                throw IOException("ELM rejected $command$errorSuffix")
+            }
+        }
+    }
+
     internal suspend fun exchange(
         port: ObdTransport, trace: ObdTrace?, command: String, timeoutMs: Long = 5_000,
         onPartialReply: ((String) -> Unit)? = null
     ): String {
         var sent = false
+        var completed = false
         val reply = StringBuilder()
         try {
             return withTimeout(timeoutMs) {
@@ -285,6 +289,7 @@ internal object ObdProbe {
                     trace?.record("RX", bytes, if (prompt < 0) length else length + 1)
                     reply.append(String(bytes, 0, length, Charsets.US_ASCII))
                 } while (prompt < 0)
+                completed = true
                 reply.toString()
             }
         } catch (timeout: TimeoutCancellationException) {
@@ -293,7 +298,7 @@ internal object ObdProbe {
             trace?.event("TX_TIMEOUT command=$command")
             throw ObdWriteTimeoutException(command, timeout)
         } finally {
-            onPartialReply?.invoke(reply.toString())
+            if (!completed) onPartialReply?.invoke(reply.toString())
         }
     }
 }

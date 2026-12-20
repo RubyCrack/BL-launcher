@@ -35,6 +35,8 @@ internal object ObdDiagnosticRecording {
 
     @Volatile var sessionId: String? = null
         private set
+    val acceptingSessionId: String?
+        get() = synchronized(lock) { sessionId.takeIf { admission.isAccepting } }
     private var demand: Job? = null
 
     // Only the writer executor touches the file resources.
@@ -107,13 +109,18 @@ internal object ObdDiagnosticRecording {
                                 }
                                 if (DiagnosticSource.CAN in session.sources) {
                                     launch(DispatcherProvider.io) {
-                                        ObdFuelComparisonCapture(app, session.id).record { states.value.pids["010D"] }
+                                        ObdFuelComparisonCapture(app, session.id).record {
+                                            states.value.pids[ObdMode01Pid.SPEED.command]
+                                        }
                                     }
                                 }
                                 states.map { it.stage }
                                     .distinctUntilChanged()
                                     .collect { stage ->
-                                        log(session.id, "OBD_STATE stage=$stage sampleElapsedMs=${SystemClock.elapsedRealtime()}")
+                                        // READING_FAP is logged synchronously at transition time in readAutomaticFap().
+                                        if (stage != ObdLiveStage.READING_FAP) {
+                                            log(session.id, "OBD_STATE stage=$stage sampleElapsedMs=${SystemClock.elapsedRealtime()}")
+                                        }
                                     }
                             }
                         } else if (failedOwnSession && sessionId == session.id) {

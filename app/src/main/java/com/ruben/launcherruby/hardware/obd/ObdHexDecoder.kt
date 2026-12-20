@@ -15,6 +15,73 @@ internal enum class EcuFailureReason {
     UNKNOWN
 }
 
+internal enum class ObdMode01Pid(
+    val id: Int,
+    val unit: String,
+    private val byteCount: Int = 1,
+    val recordingOnly: Boolean = false
+) {
+    RPM(0x0C, "rpm", 2),
+    MAP(0x0B, "kPa"),
+    COOLANT(0x05, "C"),
+    INTAKE(0x0F, "C"),
+    OIL(0x5C, "C"),
+    LOAD(0x04, "%"),
+    THROTTLE(0x11, "%"),
+    BAROMETRIC(0x33, "kPa"),
+    VOLTAGE(0x42, "V", 2),
+    SPEED(0x0D, "km/h", recordingOnly = true),
+    FUEL_RATE(0x5E, "L/h", 2, recordingOnly = true),
+    MAF(0x10, "g/s", 2, recordingOnly = true),
+    MAP_MAX(0x4F, "kPa", 4, recordingOnly = true),
+    MAF_MAX(0x50, "g/s", 4, recordingOnly = true);
+
+    val command = "01" + id.toString(16).padStart(2, '0').uppercase(Locale.ROOT)
+    val scaleLimit: Boolean get() = this == MAP_MAX || this == MAF_MAX
+
+    fun liveValue(value: Number?): Number? = when (this) {
+        OIL -> value?.takeUnless { it.toInt() == -40 }
+        VOLTAGE -> value?.takeIf { it.toFloat() in 0f..30f }
+        else -> value
+    }
+
+    fun variableScale(standard: Number?, maximum: Number?): Double? {
+        val value = standard?.toDouble() ?: return null
+        val limit = maximum?.toDouble()?.takeIf { it > 0 } ?: return null
+        return when (this) {
+            MAP -> value * limit / 255.0
+            MAF -> value * 100.0 * limit / 65535.0
+            else -> null
+        }
+    }
+
+    fun decode(raw: String): Number? {
+        if (scaleLimit) {
+            val values = ObdHexDecoder.extractAllHexBytes(raw, id, byteCount)
+                .map { bytes -> if (this == MAP_MAX) bytes[3] * 10 else bytes[0] * 10 }
+                .distinct()
+            return values.singleOrNull()
+        }
+        val bytes = ObdHexDecoder.extractHexBytes(raw, id, byteCount) ?: return null
+        fun scalar() = if (byteCount == 1) bytes[0] else (bytes[0] shl 8) or bytes[1]
+        return when (this) {
+            RPM -> scalar() / 4f
+            COOLANT, INTAKE, OIL -> scalar() - 40
+            LOAD, THROTTLE -> scalar() * 100f / 255f
+            MAP, BAROMETRIC, SPEED -> scalar()
+            VOLTAGE -> scalar() / 1_000f
+            FUEL_RATE -> scalar() / 20.0
+            MAF -> scalar() / 100.0
+            MAP_MAX, MAF_MAX -> error("handled above")
+        }
+    }
+
+    companion object {
+        private val byCommand = entries.associateBy { it.command }
+        fun fromCommand(command: String): ObdMode01Pid? = byCommand[command]
+    }
+}
+
 /**
  * Pure decoder for ELM327 / OBD-II Mode 01 diagnostic frames.
  * Decodes standard SAE J1979 PIDs from a completed adapter reply.
@@ -36,19 +103,11 @@ internal object ObdHexDecoder {
      * Validates frame integrity: checks byte alignment and ensures the frame
      * has sufficient payload bytes without crossing into other ECU frames.
      */
-    fun extractHexBytes(raw: String, pidHex: String, expectedBytes: Int): List<Int>? {
-        val pidInt = pidHex.toIntOrNull(16) ?: return null
-        return extractHexBytes(raw, pidInt, expectedBytes)
-    }
+    fun extractHexBytes(raw: String, pid: Int, expectedBytes: Int): List<Int>? =
+        extractAllHexBytes(raw, pid, expectedBytes).firstOrNull()
 
-    fun extractHexBytes(raw: String, pid: Int, expectedBytes: Int): List<Int>? {
-        val frames = parseFrames(raw)
-        for (frame in frames) {
-            val payload = extractFramePayload(frame, pid, expectedBytes)
-            if (payload != null) return payload
-        }
-        return null
-    }
+    fun extractAllHexBytes(raw: String, pid: Int, expectedBytes: Int): List<List<Int>> =
+        parseFrames(raw).mapNotNull { frame -> extractFramePayload(frame, pid, expectedBytes) }
 
     private fun extractFramePayload(frame: List<Int>, identifier: Int, expectedBytes: Int, service: Int = 0x41): List<Int>? {
         val payloadStart: Int
@@ -91,30 +150,6 @@ internal object ObdHexDecoder {
 
     fun isPidSupported(mask: Int?, pid: Int): Boolean =
         mask != null && pid in 1..32 && (mask and (1 shl (32 - pid))) != 0
-
-    fun decodeRpm(raw: String): Int? {
-        val bytes = extractHexBytes(raw, 0x0C, 2) ?: return null
-        val rpm = ((bytes[0] shl 8) or bytes[1]) / 4
-        return rpm
-    }
-
-    fun decodeCoolant(raw: String): Int? {
-        val bytes = extractHexBytes(raw, 0x05, 1) ?: return null
-        val degC = bytes[0] - 40
-        return degC
-    }
-
-    fun decodeSpeed(raw: String): Int? {
-        val bytes = extractHexBytes(raw, 0x0D, 1) ?: return null
-        val kmh = bytes[0]
-        return kmh
-    }
-
-    fun decodeEngineLoad(raw: String): Float? {
-        val bytes = extractHexBytes(raw, 0x04, 1) ?: return null
-        val load = (bytes[0] * 100.0f) / 255.0f
-        return load
-    }
 
     fun detectEcuFailureReason(raw: String): EcuFailureReason {
         val upper = raw.uppercase(Locale.US)
@@ -164,7 +199,7 @@ internal object ObdHexDecoder {
                     continue
                 }
                 if (seqNum == 0) {
-                    currentIsoTp?.let { if (it.isNotEmpty()) frames += it }
+                    currentIsoTp?.let { frames += it }
                     currentIsoTp = lineBytes.toMutableList()
                     expectedIsoTpSeq = 1
                 } else if (currentIsoTp != null && seqNum == expectedIsoTpSeq) {
@@ -176,17 +211,16 @@ internal object ObdHexDecoder {
                     expectedIsoTpSeq = -1
                 }
             } else {
-                currentIsoTp?.let { if (it.isNotEmpty()) frames += it }
+                val single = parseHexLine(trimmed)
+                if (single != null || trimmed == ">") {
+                    currentIsoTp?.let { frames += it }
+                    single?.let { frames += it }
+                }
                 currentIsoTp = null
                 expectedIsoTpSeq = -1
-
-                val lineBytes = parseHexLine(trimmed)
-                if (lineBytes != null && lineBytes.isNotEmpty()) {
-                    frames += lineBytes
-                }
             }
         }
-        currentIsoTp?.let { if (it.isNotEmpty()) frames += it }
+        currentIsoTp?.let { frames += it }
         return frames
     }
 
