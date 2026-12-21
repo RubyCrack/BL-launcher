@@ -3,6 +3,8 @@ package com.ruben.launcherruby.ui.home.startup
 import android.app.Application
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.ruben.launcherruby.core.events.DispatcherProvider
+import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +16,7 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,11 +124,26 @@ class HomeAutoLaunchPowerTest {
                 .getDeclaredField("bootIdActual\$delegate")
                 .apply { isAccessible = true }
                 .set(f.controller, lazyOf("same-kernel-boot"))
-            f.profiles.putString(com.ruben.launcherruby.core.prefs.Prefs.Key.AUTO_LAUNCH_BOOT_ID, "same-kernel-boot")
+            f.profiles.putString(Prefs.Key.AUTO_LAUNCH_BOOT_ID, "same-kernel-boot")
             assertEquals(true, f.call("yaLanzadoEnEsteArranque"))
             f.publish(McuState(powerAwake = false, powerRevision = 1))
             f.publish(McuState(powerRevision = 1))
             assertEquals(false, f.call("yaLanzadoEnEsteArranque"))
+        }
+    }
+
+    @Test fun firstSuccessfulWakePersistsTheStableBootId() = runTest {
+        Fixture(false, testScheduler, initialState = McuState(powerRevision = 1L)).use { f ->
+            HomeAutoLaunchController::class.java
+                .getDeclaredField("bootIdActual\$delegate").apply { isAccessible = true }
+                .set(f.controller, lazyOf("wake-kernel-boot"))
+            f.profiles.putString(Prefs.Key.AUTO_LAUNCH_BOOT_ID, "previous-kernel-boot")
+            HomeAutoLaunchController::class.java
+                .getDeclaredMethod("marcarLanzadoEnEsteArranque", String::class.java).apply { isAccessible = true }
+                .invoke(f.controller, f.profiles.activeProfile)
+            withContext(DispatcherProvider.storage) {
+                assertEquals("wake-kernel-boot", f.profiles.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID))
+            }
         }
     }
 

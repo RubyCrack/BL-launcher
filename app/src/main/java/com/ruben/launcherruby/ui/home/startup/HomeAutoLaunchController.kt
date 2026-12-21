@@ -244,14 +244,13 @@ class HomeAutoLaunchController(
     private fun marcarLanzadoEnEsteArranque(activeProfile: String) {
         val revision = observedPowerState.powerRevision
         if (!markExecutedInRevision(activeProfile, revision)) return
-        // Only persist the boot-level guard for the initial revision so later wakes do not poison rev 0.
-        if (revision != 0L) return
         val bootId = bootIdActual ?: return
         // Enter the protected write before Home can cancel its lifecycle scope.
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable + DispatcherProvider.storage) {
                 val persisted = runCatching {
-                    profilePrefs.putStringSync(Prefs.Key.AUTO_LAUNCH_BOOT_ID, bootId, activeProfile)
+                    profilePrefs.getNullableString(Prefs.Key.AUTO_LAUNCH_BOOT_ID, activeProfile) == bootId ||
+                        profilePrefs.putStringSync(Prefs.Key.AUTO_LAUNCH_BOOT_ID, bootId, activeProfile)
                 }.getOrDefault(false)
                 if (!persisted) {
                     CanBusDiagnosticLogger.log("AUTO_LAUNCH_BOOT_MARK_FAILURE profile=$activeProfile")
