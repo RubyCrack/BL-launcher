@@ -1,5 +1,8 @@
 package com.ruben.launcherruby.hardware.obd
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 internal data class C4FapReading(
     val regenerationActive: Boolean,
     val distanceSinceRegenerationKm: Int,
@@ -38,14 +41,27 @@ internal object C4FapProbe {
     private val setup = listOf(
         "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1", "ATFCSH6A8", "ATFCSD300000", "ATFCSM1"
     )
-    suspend fun read(exchange: suspend (String) -> String): C4FapResult {
+    suspend fun read(probeUds: Boolean = false, exchange: suspend (String) -> String): C4FapResult {
         val protocol = exchange("ATDPN").trim()
         if (protocol != "6" && !protocol.equals("A6", ignoreCase = true)) return C4FapResult.Unavailable
         for (command in setup) {
             if (!exchange(command).trim().equals("OK", ignoreCase = true)) return C4FapResult.Unavailable
         }
 
-        val identity = decodeRecord(exchange("21FE"), 0xFE, 24) ?: return C4FapResult.Unavailable
+        val rawIdentity = exchange("21FE")
+        val identity = decodeRecord(rawIdentity, 0xFE, 24) ?: run {
+            if (probeUds && isKwpNegativeResponse(rawIdentity, 0x21)) {
+                for (command in UDS_IDENTITY_COMMANDS) {
+                    try {
+                        exchange(command)
+                    } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        break
+                    }
+                }
+            }
+            return C4FapResult.Unavailable
+        }
         if (identity[4] != 0x03) return C4FapResult.Unavailable
         if (identity.unsigned(22, 3) !in b7SoftwareReferences) return C4FapResult.Unvalidated
 
@@ -79,6 +95,14 @@ internal object C4FapProbe {
         return frame.drop(2)
     }
 
+    private fun isKwpNegativeResponse(raw: String, service: Int): Boolean =
+        ObdHexDecoder.parseFrames(raw).any { frame ->
+            val payload = ObdHexDecoder.extractFramePayload(frame, service, 1, service = 0x7F)
+            payload != null && payload[0] != 0x78
+        }
+
     private fun List<Int>.unsigned(firstByte: Int, size: Int): Int =
         subList(firstByte - 1, firstByte - 1 + size).fold(0) { value, byte -> (value shl 8) or byte }
+
+    private val UDS_IDENTITY_COMMANDS = listOf("22F180", "22F187", "22F194")
 }

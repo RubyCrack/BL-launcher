@@ -197,6 +197,12 @@ class ObdHexDecoderTest {
     }
 
     @Test
+    fun fuelRailPressureDecodesKpaPerSaeJ1979() {
+        assertEquals(28_000, ObdMode01Pid.FUEL_RAIL_PRESSURE.decode("41 23 0A F0>"))
+        assertNull(ObdMode01Pid.FUEL_RAIL_PRESSURE.decode("41 23 0A"))
+    }
+
+    @Test
     fun detectEcuFailureReasonExtractsTypedEnum() {
         assertEquals(EcuFailureReason.NO_DATA, ObdHexDecoder.detectEcuFailureReason("NO DATA"))
         assertEquals(EcuFailureReason.UNABLE_TO_CONNECT, ObdHexDecoder.detectEcuFailureReason("UNABLE TO CONNECT"))

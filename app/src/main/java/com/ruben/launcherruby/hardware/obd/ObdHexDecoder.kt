@@ -30,8 +30,9 @@ internal enum class ObdMode01Pid(
     THROTTLE(0x11, "%"),
     BAROMETRIC(0x33, "kPa"),
     VOLTAGE(0x42, "V", 2),
-    SPEED(0x0D, "km/h", recordingOnly = true),
+    SPEED(0x0D, "km/h"),
     FUEL_RATE(0x5E, "L/h", 2, recordingOnly = true),
+    FUEL_RAIL_PRESSURE(0x23, "kPa", 2),
     MAF(0x10, "g/s", 2),
     MAP_MAX(0x4F, "kPa", 4, recordingOnly = true),
     MAF_MAX(0x50, "g/s", 4, recordingOnly = true),
@@ -102,6 +103,7 @@ internal enum class ObdMode01Pid(
             MAP, BAROMETRIC, SPEED -> scalar()
             VOLTAGE -> scalar() / 1_000f
             FUEL_RATE -> scalar() / 20.0
+            FUEL_RAIL_PRESSURE -> scalar() * 10
             MAF -> scalar() / 100.0
             MAP_MAX, MAF_MAX, MIL_STATUS, MIL_DISTANCE -> error("handled above")
         }

@@ -219,9 +219,9 @@ internal object ObdProbe {
         onReading: (C4FapResult) -> Unit = {}
     ): C4FapResult = withTimeout(6_000L) {
         var changedAdapterSettings = false
-        val result = C4FapProbe.read { command ->
+        val result = C4FapProbe.read(probeUds = false) { command ->
             if (command != "ATDPN") changedAdapterSettings = true
-            exchange(port, trace, command, 2_000)
+            exchange(port, trace, command, 2_000L)
         }
         onReading(result)
         // The session owner closes an unsynchronized stream before retrying.
@@ -238,7 +238,9 @@ internal object ObdProbe {
     private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapResult {
         val reading = try {
             withTimeout(6_000L) {
-                C4FapProbe.read { command -> exchange(port, trace, command, 2_000) }
+                C4FapProbe.read(probeUds = true) { command ->
+                    exchange(port, trace, command, if (command.startsWith("22")) 750L else 2_000L)
+                }
             }
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
