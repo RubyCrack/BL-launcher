@@ -74,7 +74,7 @@ class JancarCanAlarmDecoderTest {
         val enRes = mockk<Resources> { every { getString(42) } returns "Engine fault" }
         val decoder = JancarCanAlarmDecoder(
             loadResources = { if (loadCount++ == 0) esRes else enRes },
-            emitAlert = { event, token -> alerts += event; tokens += token }
+            emitAlert = { event, token -> alerts += event; tokens.add(token) }
         )
         val app = RuntimeEnvironment.getApplication()
         try {
@@ -98,11 +98,29 @@ class JancarCanAlarmDecoderTest {
     }
 
     @Test
+    fun identicalAlarmIsLoggedOncePerRecordingToken() {
+        val tokens = mutableListOf<Long?>()
+        val decoder = JancarCanAlarmDecoder(emitAlert = { _, token -> tokens.add(token) })
+        for (token in listOf(7L, 7L, 8L, 8L)) {
+            decode(decoder, alarmParcel(0, literal = "Aviso"), sessionToken = token)
+        }
+        assertEquals(listOf(7L, 8L), tokens)
+    }
+
+    @Test
+    fun rejectedAlarmCanBeLoggedWhenTheQueueHasCapacity() {
+        var submissions = 0
+        val decoder = JancarCanAlarmDecoder(emitAlert = { _, _ -> ++submissions > 1 })
+        repeat(3) { decode(decoder, alarmParcel(0, literal = "Aviso"), sessionToken = 7L) }
+        assertEquals(2, submissions)
+    }
+
+    @Test
     fun staleCallbackCountsOutcomesWithoutEmittingAndClearEmitsStateClear() {
         val alerts = mutableListOf<String>()
         val errors = mutableListOf<Throwable>()
         val counter = CanCallbackCounter()
-        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts += event })
+        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts.add(event) })
 
         decode(decoder, alarmParcel(0, literal = "Aviso stale"), counter = counter, isStillCurrent = { false }, logDecodeError = { errors += it })
         assertTrue(alerts.isEmpty())
@@ -128,26 +146,9 @@ class JancarCanAlarmDecoderTest {
     }
 
     @Test
-    fun resetAllowsIdenticalAlarmToEmitAgain() {
-        val alerts = mutableListOf<String>()
-        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts += event })
-        decode(decoder, alarmParcel(0, literal = "Aviso repetido"))
-        decode(decoder, alarmParcel(0, literal = "Aviso repetido"))
-        decoder.reset()
-        decode(decoder, alarmParcel(0, literal = "Aviso repetido"))
-        assertEquals(
-            listOf(
-                "PSA_ALERTS group=warnings title=Avisos items=Aviso_repetido",
-                "PSA_ALERTS group=warnings title=Avisos items=Aviso_repetido"
-            ),
-            alerts
-        )
-    }
-
-    @Test
     fun zeroResourceWithBlankLiteralFormatsAsDoubleDash() {
         val alerts = mutableListOf<String>()
-        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts += event })
+        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts.add(event) })
         decode(decoder, alarmParcel(0, literal = "   "))
         assertEquals(listOf("PSA_ALERTS group=warnings title=Avisos items=--"), alerts)
     }
@@ -157,7 +158,7 @@ class JancarCanAlarmDecoderTest {
         val alerts = mutableListOf<String>()
         val decoder = JancarCanAlarmDecoder(
             loadResources = { error("package missing") },
-            emitAlert = { event, _ -> alerts += event }
+            emitAlert = { event, _ -> alerts.add(event) }
         )
         decode(decoder, alarmParcel(0x2A), appContext = RuntimeEnvironment.getApplication())
         assertEquals(listOf("PSA_ALERTS group=warnings title=Avisos items=0x2a"), alerts)
@@ -177,7 +178,7 @@ class JancarCanAlarmDecoderTest {
             writeInt(0)
             setDataPosition(0)
         }
-        val decoder = JancarCanAlarmDecoder(emitAlert = { _, _ -> })
+        val decoder = JancarCanAlarmDecoder(emitAlert = { _, _ -> true })
         decode(decoder, parcel, counter = counter, logDecodeError = { errors += it })
         assertEquals(1, counter.snapshot().invalid)
         assertEquals(0, counter.snapshot().decoded)

@@ -285,7 +285,6 @@ object JancarCanBusClient {
         steerLogGate.reset()
         radarLogGate.reset()
         hvacLogGate.reset()
-        alarmDecoder.reset()
         unsupportedLogGates.clear()
     }
 

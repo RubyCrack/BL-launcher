@@ -372,11 +372,13 @@ object CanBusDiagnosticLogger {
         result: DiagnosticExportResult
     ): String = if (locallyFinalized) result.message else "Cierre local incompleto; ${result.message}"
 
-    fun log(event: String) = log(event, expectedToken = null)
+    fun log(event: String) {
+        log(event, expectedToken = null)
+    }
 
-    internal fun log(event: String, expectedToken: Long?) {
+    internal fun log(event: String, expectedToken: Long?): Boolean {
         val admittedAtMs = SystemClock.elapsedRealtime()
-        sessionAdmission.log(event, expectedToken) { token, admittedEvent, droppedEvents ->
+        return sessionAdmission.log(event, expectedToken) { token, admittedEvent, droppedEvents ->
             if (droppedEvents > 0L) {
                 writeLine(token, "LOGGER_BACKPRESSURE dropped=$droppedEvents")
             }

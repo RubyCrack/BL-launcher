@@ -17,20 +17,16 @@ internal class JancarCanAlarmDecoder(
     private val loadResources: (Context) -> Resources = { ctx ->
         ctx.packageManager.getResourcesForApplication(CAN_PACKAGE)
     },
-    private val emitAlert: (String, Long?) -> Unit = { event, token ->
+    private val emitAlert: (String, Long?) -> Boolean = { event, token ->
         CanBusDiagnosticLogger.log(event, token)
     }
 ) {
     private val cacheLock = Any()
     private val diagnosticLock = Any()
     private val resourceCache = HashMap<Int, String>()
-    private var lastDiagnostic: String? = null
+    private var lastDiagnostic: Pair<Long?, String>? = null
     private var cachedResources: Resources? = null
     private var cachedLocaleTag: String? = null
-
-    fun reset() {
-        synchronized(diagnosticLock) { lastDiagnostic = null }
-    }
 
     fun decodeAndLog(
         parcel: Parcel,
@@ -54,9 +50,9 @@ internal class JancarCanAlarmDecoder(
             val event = if (diagnostic.isBlank()) "state=clear" else diagnostic
             synchronized(diagnosticLock) {
                 if (!isStillCurrent()) return
-                if (lastDiagnostic == diagnostic) return
-                lastDiagnostic = diagnostic
-                emitAlert("PSA_ALERTS $event", sessionToken)
+                val current = sessionToken to diagnostic
+                if (lastDiagnostic == current) return
+                if (emitAlert("PSA_ALERTS $event", sessionToken)) lastDiagnostic = current
             }
         }.onFailure { error ->
             counter.invalid()
