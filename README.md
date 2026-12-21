@@ -28,6 +28,9 @@
 
 El sistema sustituye las interfaces genéricas de fábrica por un entorno unificado con gestión multiusuario, instrumentación reactiva con cadencia visual acotada (30 FPS), cartografía vectorial estabilizada, avisos de cinemómetros sin mapa activo, telemetría del vehículo y actualizador OTA integrado.
 
+> [!NOTE]
+> **Perfil de vehículo específico en OBD y CAN:** el panel OBD de **Clásico Minimalista** y el perfil de consumo CAN están calibrados específicamente para un **Citroën C4 II (B7, 2010–2018) HDi** de 5 marchas, utilizando el protocolo CAN **Raise PSA** (`睿志诚_标致雪铁龙车系_串口通信协议_拆V2.08.016.pdf`). Por ejemplo, en Classic OBD se sustituye la posición de mariposa (`0111`, propia de motores gasolina y fija al 100 % en este diésel) por la presión de rail (`0123`), la marcha estimada (`ObdGearEstimator`) usa las relaciones medidas de esta caja de 5 velocidades y la sonda FAP apunta a ECUs PSA/C4 II (B7). En otros vehículos las lecturas estándar OBD-II siguen funcionando, pero la marcha estimada, la sonda FAP y la selección de métricas del panel Classic pueden no coincidir.
+
 ---
 
 ## Pilares de Arquitectura e Ingeniería
@@ -172,7 +175,7 @@ El diseño de la interfaz adopta los principios de claridad y baja distracción 
 | **Bus CAN Nativo** | **Soportado** | Decodificador CAN compatible con emisión estructurada. |
 | **Servicios de Cartografía** | **Soportado** | Google Maps SDK con soporte de estilos vectoriales personalizados diurnos/nocturnos. |
 | **Posicionamiento GNSS** | **Nativo** | Fusión sensorial satelital con auto-recuperación de proveedores y filtro EMA. |
-| **Telemetría OBD-II directa** | **Opcional** | Conexión directa con adaptadores ELM327 (Bluetooth Classic / BLE) sin depender de Torque, incluyendo sonda FAP para Citroën C4 II. |
+| **Telemetría OBD-II directa** | **Opcional** | Conexión directa con adaptadores ELM327 (Bluetooth Classic / BLE) sin depender de Torque. El panel Classic OBD (`0123` presión de rail en lugar de `0111` mariposa, marcha estimada de 5 velocidades y sonda FAP) está calibrado específicamente para **Citroën C4 II (B7, 2010–2018) HDi** con protocolo CAN **Raise PSA**. |
 | **Navegación Flotante (Freeform)** | **Opcional** | Ventana flotante integrada para Waze / Google Maps en modo Card conservando el dock y los paneles laterales. |
 
 ---
