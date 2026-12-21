@@ -33,6 +33,17 @@ class InstantConsumptionPolicyTest {
         assertTrue(result.toDiagnosticLog().contains("consumptionValidation=unvalidated"))
         assertNull(resolve(canEnabled = false).reading)
     }
+
+    @Test fun dashboardRequiresSpeedStrictlyAboveThirty() {
+        val raw = resolve()
+        for (speed in listOf(null, 0.0, 29.9, 30.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            val display = InstantConsumptionPolicy.forDisplay(raw, speed)
+            assertNull(display.reading)
+            assertEquals(ConsumptionAvailability.AVAILABLE, display.canStatus)
+        }
+        assertEquals(raw, InstantConsumptionPolicy.forDisplay(raw, 30.1))
+        assertNull(InstantConsumptionPolicy.forDisplay(resolve(can(-0.1f)), 50.0).reading)
+    }
     @Test fun unavailableReasonsAndSourceRestrictionsAreExplicit() {
         val cases = listOf(
             can().copy(connected = false) to ConsumptionAvailability.DISCONNECTED,

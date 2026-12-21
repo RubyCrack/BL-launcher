@@ -144,13 +144,17 @@ class CarTelemetryManager(
     private var averageSampleJob: Job? = null
     private val averageLogGate = ChangedOrHeartbeatGate(5_000L)
 
-    fun sampleAverageConsumption(nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long) {
-        val resolution = synchronized(stateLock) {
+    fun sampleAverageConsumption(
+        nowMs: Long,
+        gpsSpeedKmh: Double?,
+        gpsAtMs: Long,
+        obdSpeedKmh: Double? = null
+    ) {
+        synchronized(stateLock) {
             if (powerSuspended) return
             if (averageSampleJob?.isActive == true) return
             val instant = resolveInstantConsumptionLocked(nowMs)
-            val speed = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
-                ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
+            val speed = resolvedFuelSpeedLocked(nowMs, gpsSpeedKmh, gpsAtMs, obdSpeedKmh)
             val epoch = averageHistory.sampleEpoch
             val obdSession = com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording.sessionId
             averageSampleJob = scope.launch(DispatcherProvider.io) {
@@ -161,19 +165,32 @@ class CarTelemetryManager(
                     )
                 }
             }
-            return@synchronized instant
         }
-        logConsumptionResolutionIfNeeded(resolution, nowMs)
     }
 
     private val consumptionLogGate = ChangedOrHeartbeatGate(10_000L)
 
-    /** Direct Raise PSA units, still pending physical validation. */
-    fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionResolution {
-        val result = synchronized(stateLock) { resolveInstantConsumptionLocked(nowMs) }
-        logConsumptionResolutionIfNeeded(result, nowMs)
-        return result
+    /** Resolves the latest Raise PSA reading for consumers that need the raw sample. */
+    fun resolvedInstantConsumption(nowMs: Long): InstantConsumptionResolution =
+        synchronized(stateLock) { resolveInstantConsumptionLocked(nowMs) }
+
+    internal fun displayedInstantConsumption(
+        nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long, obdSpeedKmh: Double?
+    ): InstantConsumptionResolution {
+        val (raw, display) = synchronized(stateLock) {
+            val raw = resolveInstantConsumptionLocked(nowMs)
+            val speed = resolvedFuelSpeedLocked(nowMs, gpsSpeedKmh, gpsAtMs, obdSpeedKmh)
+            raw to InstantConsumptionPolicy.forDisplay(raw, speed)
+        }
+        logConsumptionResolutionIfNeeded(raw, display, nowMs)
+        return display
     }
+
+    private fun resolvedFuelSpeedLocked(
+        nowMs: Long, gpsSpeedKmh: Double?, gpsAtMs: Long, obdSpeedKmh: Double?
+    ): Double? = resolvedTripSpeedSnapshot(nowMs)?.speedKmh?.toDouble()
+        ?: obdSpeedKmh
+        ?: gpsSpeedKmh?.takeIf { gpsAtMs > 0 && nowMs - gpsAtMs in 0..2_000L }
 
     private fun resolveInstantConsumptionLocked(nowMs: Long): InstantConsumptionResolution {
         refreshTelemetrySourceIfStale()
@@ -189,12 +206,17 @@ class CarTelemetryManager(
         )
     }
 
-    private fun logConsumptionResolutionIfNeeded(result: InstantConsumptionResolution, nowMs: Long) {
+    private fun logConsumptionResolutionIfNeeded(
+        raw: InstantConsumptionResolution,
+        display: InstantConsumptionResolution,
+        nowMs: Long
+    ) {
         if (CanBusDiagnosticLogger.isAcceptingEvents) {
-            val signature = result.toDiagnosticLog()
+            val filtered = raw.reading != null && display.reading == null
+            val signature = "${raw.toDiagnosticLog()} displayFiltered=$filtered"
             val decision = consumptionLogGate.evaluate("${CanBusDiagnosticLogger.activeSessionToken} $signature", nowMs)
             if (decision.shouldLog) CanBusDiagnosticLogger.log(
-                "CONSUMPTION_RESOLUTION $signature displayConsumption=${result.reading?.litersPer100Km ?: "--"} " +
+                "CONSUMPTION_RESOLUTION $signature displayConsumption=${display.reading?.litersPer100Km ?: "--"} " +
                     "consumptionUnit=L/100km suppressed=${decision.suppressed}"
             )
         } else consumptionLogGate.reset()

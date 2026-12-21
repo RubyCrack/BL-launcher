@@ -51,6 +51,7 @@ class EventTimestampTest(unittest.TestCase):
             fuel_telemetry.summarize(trips, samples, gps, 1000)
         self.assertIn("Fuel sample gaps >3000 ms: 2; max: 5200 ms", output.getvalue())
         self.assertIn("GPS gaps >3000 ms: 2; max: 5200 ms", output.getvalue())
+        self.assertIn("Pairs with GPS >30 km/h: 6", output.getvalue())
         self.assertIn("Nonnegative instFuelSample: 6; range 5.0..6.0", output.getvalue())
 
     def test_compact_samples_inherit_contract_without_inventing_gear_or_average(self):
@@ -225,7 +226,7 @@ class EstimatedConsumptionTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             fuel_telemetry.summarize(trips, samples, gps, 100, summaries, loss)
         self.assertIn("Pairs within 100 ms: 1", output.getvalue())
-        self.assertIn("Pairs with GPS >=30 km/h: 1", output.getvalue())
+        self.assertIn("Pairs with GPS >30 km/h: 1", output.getvalue())
 
     def test_session_marker_resets_contract_and_prevents_cross_session_pairing(self):
         import contextlib

@@ -185,4 +185,31 @@ class JancarCanAlarmDecoderTest {
         assertEquals(1, errors.size)
         assertTrue(errors.single() is IllegalArgumentException)
     }
+
+    @Test
+    fun nullParcelableEntryIsSkippedWithoutDroppingValidEntries() {
+        val alerts = mutableListOf<String>()
+        val counter = CanCallbackCounter()
+        val parcel = Parcel.obtain().apply {
+            writeInt(1)
+            writeInt(1)
+            writeInt(0)
+            writeInt(3)
+            writeString(null)
+            writeString("Entry")
+            writeInt(0)
+            writeInt(0)
+            writeString("Avisos")
+            writeString("Entry")
+            writeInt(1)
+            writeInt(0)
+            writeString("Fallo FAP")
+            setDataPosition(0)
+        }
+        val decoder = JancarCanAlarmDecoder(emitAlert = { event, _ -> alerts.add(event) })
+        decode(decoder, parcel, counter = counter)
+        assertEquals(1, counter.snapshot().decoded)
+        assertEquals(0, counter.snapshot().invalid)
+        assertEquals(listOf("PSA_ALERTS group=warnings title=Avisos items=Fallo_FAP"), alerts)
+    }
 }

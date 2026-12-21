@@ -30,6 +30,12 @@ data class InstantConsumptionResolution(
 internal object InstantConsumptionPolicy {
     const val LITERS_PER_100_KM = "L/100km"
     const val UNKNOWN_UNIT = "unknown"
+    private const val MIN_DISPLAY_SPEED_KMH = 30
+
+    fun forDisplay(result: InstantConsumptionResolution, speedKmh: Double?): InstantConsumptionResolution =
+        if (result.reading == null || (speedKmh != null && speedKmh.isFinite() && speedKmh > MIN_DISPLAY_SPEED_KMH)) {
+            result
+        } else result.copy(reading = null)
 
     fun unitFor(config: JancarCanBoxConfig): String = if (
         config.psaRaiseProfileFromSelection || (

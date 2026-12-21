@@ -68,7 +68,7 @@ internal class JancarCanAlarmDecoder(
         }
         val entries = buildList(entryCount) {
             repeat(entryCount) {
-                readRequiredString() // Parcelable class name
+                readNullableString() ?: return@repeat // Null Parcelable slot in OEM alarm parcel.
                 val fontType = readRequiredInt()
                 val resourceId = readRequiredInt()
                 val literal = readNullableString()

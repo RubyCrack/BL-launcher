@@ -293,7 +293,7 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
         except ValueError:
             pass
 
-    moving = [row for row in paired if row[2][1] >= 30.0]
+    moving = [row for row in paired if row[2][1] > 30.0]
     suppressed = reported_count(trips, "suppressed")
     reports_suppressed = any("suppressed" in fields for _, fields in trips)
     source_counts = collections.Counter(fields.get("_source", "PSA_TRIP") for _, fields in trips)
@@ -359,7 +359,7 @@ def summarize(trips, fuel_samples, gps, max_delta_ms, gps_rate_summaries=0, loss
         print(f"Gear counts: {dict(collections.Counter(fields.get('gear', '--') for _, fields in trips))}")
     else:
         print("Gear: not recorded")
-    print(f"Pairs with GPS >=30 km/h: {len(moving)}")
+    print(f"Pairs with GPS >30 km/h: {len(moving)}")
     print(f"  instFuelSample=-0.1: {sum(row[1].get('instFuelSample') == '-0.1' for row in moving)}")
     if source_counts["PSA_TRIP"] and not fuel_samples:
         print(f"  decoded gear=P: {sum(row[1].get('gear') == 'P' for row in moving)}")

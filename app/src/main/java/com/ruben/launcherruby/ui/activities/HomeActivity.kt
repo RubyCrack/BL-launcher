@@ -58,6 +58,7 @@ import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
 import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
@@ -438,20 +439,24 @@ class HomeActivity : AppCompatActivity() {
                     telemetryCoordinator.checkThermalHealth(showTemperature)
                 }
                 override fun updateClassic(nowMillis: Long) {
-                    val gps = telemetryCoordinator.speedSnapshot
-                    viewModel.carManager.sampleAverageConsumption(nowMillis, gps.speedKmh?.toDouble(), gps.lastFixAtMs)
-                    val reading = viewModel.carManager.resolvedInstantConsumption(nowMillis)
-                    dashboardCoordinator.classicDashboard?.renderVehicleReadings(viewModel.carManager.state.value.rangeKm, reading.reading,
-                        viewModel.carManager.averageConsumption)
+                    val dashboard = dashboardCoordinator.classicDashboard ?: return
+                    val car = viewModel.carManager
+                    dashboard.renderVehicleReadings(car.state.value.rangeKm, updateFuel(nowMillis), car.averageConsumption)
                 }
                 override fun shouldUpdateCard(): Boolean = dashboardCoordinator.isCardFreeformActive
                 override fun updateCard(nowMillis: Long) {
                     val card = dashboardCoordinator.cardDashboard ?: return
                     if (!card.isWazeFuelPanelVisible) return
-                    val gps = telemetryCoordinator.speedSnapshot
                     val car = viewModel.carManager
-                    car.sampleAverageConsumption(nowMillis, gps.speedKmh?.toDouble(), gps.lastFixAtMs)
-                    card.renderVehicleReadings(car.state.value.rangeKm, car.resolvedInstantConsumption(nowMillis).reading, car.averageConsumption)
+                    card.renderVehicleReadings(car.state.value.rangeKm, updateFuel(nowMillis), car.averageConsumption)
+                }
+                private fun updateFuel(nowMs: Long): InstantConsumptionReading? {
+                    val car = viewModel.carManager
+                    val gps = telemetryCoordinator.speedSnapshot
+                    val gpsSpeed = gps.speedKmh?.toDouble()
+                    val obdSpeed = ObdDashboardTelemetry.freshSpeedKmh(prefs, nowMs)
+                    car.sampleAverageConsumption(nowMs, gpsSpeed, gps.lastFixAtMs, obdSpeed)
+                    return car.displayedInstantConsumption(nowMs, gpsSpeed, gps.lastFixAtMs, obdSpeed).reading
                 }
                 override fun updatePerformanceTrip(nowMillis: Long) {
                     val speed = viewModel.carManager.resolvedTripSpeedSnapshot(nowMillis)
