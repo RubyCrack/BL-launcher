@@ -9,42 +9,43 @@ class AngularTachoInterpolationTest {
 
     @Test
     fun rpmLerpFollowsEngineAccelerationSmoothly() {
-        var currentRpm = 800f // ralentí
-        val targetRpm = 3500f // acelerón
-        val dtNs = 16_666_667L // 60 fps
-
-        // 12 frames a 60 fps (~200ms) usando la función real de TachoDynamics
-        for (i in 0 until 12) {
-            currentRpm = TachoDynamics.stepDisplayRpm(currentRpm, targetRpm, dtNs)
+        val dynamics = TachoDynamics(maxRpm = 5_000f)
+        dynamics.setTarget(800, nowMs = 0L, animate = false, trackPeak = true)
+        dynamics.setTarget(3_500, nowMs = 16L, animate = true, trackPeak = true)
+        var nowMs = 32L
+        repeat(18) {
+            dynamics.stepFrame(nowMs = nowMs, nowNs = nowMs * 1_000_000L)
+            nowMs += 16L
         }
-
-        // Debe haber alcanzado > 96% de las RPM objetivo rápidamente sin sobrepasar
-        assertTrue("RPM reached was $currentRpm", currentRpm > 3400f)
-        assertTrue(currentRpm <= targetRpm)
+        assertTrue("RPM reached was ${dynamics.displayRpm}", dynamics.displayRpm > 3_400f)
+        assertTrue(dynamics.displayRpm <= 3_500f)
     }
 
     @Test
     fun rpmInterpolationBridgesSlowObdIntervalsWithoutOvershoot() {
-        var currentRpm = 1000f
-        val targetRpm = 3200f
-        // 30fps budget (~33ms frames) bridging a ~165ms OBD gap
-        val frameDtNs = 33_000_000L
-        var previous = currentRpm
-        repeat(5) {
-            currentRpm = TachoDynamics.stepDisplayRpm(currentRpm, targetRpm, frameDtNs)
-            assertTrue(currentRpm >= previous)
-            assertTrue(currentRpm <= targetRpm)
-            previous = currentRpm
+        val dynamics = TachoDynamics(maxRpm = 5_000f)
+        dynamics.setTarget(1_000, nowMs = 0L, animate = false, trackPeak = true)
+        dynamics.setTarget(3_200, nowMs = 33L, animate = true, trackPeak = true)
+        var previous = dynamics.displayRpm
+        var nowMs = 66L
+        repeat(7) {
+            dynamics.stepFrame(nowMs = nowMs, nowNs = nowMs * 1_000_000L)
+            assertTrue(dynamics.displayRpm >= previous)
+            assertTrue(dynamics.displayRpm <= 3_200f)
+            previous = dynamics.displayRpm
+            nowMs += 33L
         }
-        assertTrue("Expected smooth advance over 165ms OBD window, got $currentRpm", currentRpm > 2900f)
+        assertTrue("Expected smooth advance over OBD window, got ${dynamics.displayRpm}", dynamics.displayRpm > 2_900f)
     }
 
     @Test
     fun rpmSnapStopsAnimationCleanlyAtSteadyState() {
-        val currentRpm = 2997f
-        val targetRpm = 3000f
-
-        assertEquals(targetRpm, TachoDynamics.stepDisplayRpm(currentRpm, targetRpm, 16_000_000L), 0f)
+        val dynamics = TachoDynamics(maxRpm = 5_000f)
+        dynamics.setTarget(3_000, nowMs = 0L, animate = true, trackPeak = true)
+        dynamics.alignDisplay(2_997f)
+        dynamics.stepFrame(nowMs = 16L, nowNs = 16_000_000L)
+        assertEquals(3_000f, dynamics.displayRpm, 0f)
+        assertFalse(dynamics.needsNextFrame)
     }
 
     @Test

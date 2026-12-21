@@ -689,10 +689,13 @@
     <string name="classic_quick_load_pct">%1$d%%</string>
     <string name="classic_obd_intake">Admisión</string>
     <string name="classic_obd_throttle">Acelerador</string>
+    <string name="classic_obd_fuel_rail">Raíl</string>
     <string name="classic_obd_barometric">Barométrica</string>
     <string name="classic_obd_maf">MAF</string>
     <string name="classic_obd_intake_value">%1$d °C</string>
     <string name="classic_obd_throttle_value">%1$d%%</string>
+    <string name="classic_obd_fuel_rail_value">%1$d bar</string>
+    <string name="classic_obd_gear_value">%1$sª</string>
     <string name="classic_obd_barometric_value">%1$d kPa</string>
     <string name="classic_obd_maf_value">%1$.1f g/s</string>
     <string name="classic_obd_page_fap">Página 1 de 2: FAP y batería</string>

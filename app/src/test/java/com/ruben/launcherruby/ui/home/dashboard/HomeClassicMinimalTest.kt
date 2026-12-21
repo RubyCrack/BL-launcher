@@ -352,16 +352,33 @@ class HomeClassicMinimalTest {
                 ObdLiveState(
                     stage = ObdLiveStage.LIVE,
                     reading = ObdDashboardReading(
-                        rpm = 1_800,
+                        rpm = 1_850,
+                        speedKmh = 50,
                         intakeC = 32,
-                        throttlePercent = 18.6f,
+                        fuelRailKpa = 28_000,
                         barometricKpa = 101,
                         mafGps = 14.3
                     )
                 )
             )
+            // Distinct (rpm, speed) pairs confirm 3rd gear after 2 samples without slow-PID double counting.
+            controller.onObdState(
+                ObdLiveState(
+                    stage = ObdLiveStage.LIVE,
+                    reading = ObdDashboardReading(
+                        rpm = 1_860,
+                        speedKmh = 50,
+                        intakeC = 32,
+                        fuelRailKpa = 28_000,
+                        barometricKpa = 101,
+                        mafGps = 14.4
+                    )
+                )
+            )
             assertEquals(0, pages.displayedChild)
-            assertEquals("1800 rpm", binding.txtClassicObdRpm.text.toString())
+            assertEquals("1860 rpm", binding.txtClassicObdRpm.text.toString())
+            assertEquals("3ª", binding.txtClassicObdGear.text.toString())
+            assertEquals("50 km/h", binding.txtClassicObdSpeed.text.toString())
             val density = context.resources.displayMetrics.density
             layoutAt(binding.root, density, 800, 480)
             assertTrue(dots.height >= (48 * density).toInt())
@@ -369,9 +386,17 @@ class HomeClassicMinimalTest {
             dots.performClick()
             assertEquals(1, pages.displayedChild)
             assertEquals("32 °C", binding.root.findViewById<TextView>(R.id.txtClassicIntake).text.toString())
-            assertEquals("19%", binding.root.findViewById<TextView>(R.id.txtClassicThrottle).text.toString())
+            assertEquals("280 bar", binding.root.findViewById<TextView>(R.id.txtClassicThrottle).text.toString())
             assertEquals("101 kPa", binding.root.findViewById<TextView>(R.id.txtClassicBarometric).text.toString())
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicMaf).text.toString().contains("g/s"))
+
+            controller.onObdState(
+                ObdLiveState(
+                    stage = ObdLiveStage.LIVE,
+                    reading = ObdDashboardReading(rpm = 750, speedKmh = 0)
+                )
+            )
+            assertEquals(unavailable, binding.txtClassicObdGear.text.toString())
 
             val left = pages.left + pages.width * 0.15f
             val right = pages.left + pages.width * 0.85f
@@ -389,10 +414,72 @@ class HomeClassicMinimalTest {
             controller.pause()
             assertEquals(0, pages.displayedChild)
             assertEquals(unavailable, binding.txtClassicObdRpm.text.toString())
+            assertEquals(unavailable, binding.txtClassicObdGear.text.toString())
             assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicIntake).text.toString())
             assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicThrottle).text.toString())
             assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicBarometric).text.toString())
             assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicMaf).text.toString())
+    }
+
+    @Test
+    @Config(qualifiers = "land-hdpi")
+    fun compactPhysicalRadioKeepsAlbumAndTransportTargetsUsable() = withController { context, binding, controller ->
+        binding.btnPlayPause.visibility = View.GONE
+        binding.radioWaveView.visibility = View.VISIBLE
+        controller.setMinimal(true)
+        layoutAt(binding.root, 1f, 800, 480)
+
+        val album = binding.cardAlbum
+        val wave = binding.radioWaveView
+        val minTarget = (48 * context.resources.displayMetrics.density).toInt()
+        assertTrue("Album collapsed to ${album.height}px", album.height >= minTarget)
+        // 800x480px land-hdpi leaves ~84dp usable height; 48dp buttons + 30dp icon may collapse the wave.
+        if (wave.width > 0 && wave.height > 0) {
+            assertTrue(wave.left >= album.right)
+            assertTrue(wave.bottom <= binding.controlsLayout.top)
+        }
+        assertTrue(binding.btnPrev.height >= minTarget)
+        assertTrue(binding.btnNext.height >= minTarget)
+
+        binding.btnPlayPause.visibility = View.VISIBLE
+        binding.radioWaveView.visibility = View.GONE
+        layoutAt(binding.root, 1f, 800, 480)
+        assertTrue("Music album collapsed to ${album.height}px", album.height >= minTarget)
+        assertTrue(binding.btnPlayPause.height >= minTarget)
+    }
+
+    @Test fun compactNonPanoramicRadioInlineWaveKeepsControlsClearOfAlbum() = withController { context, binding, _ ->
+        val density = context.resources.displayMetrics.density
+        binding.btnPlayPause.visibility = View.GONE
+        binding.btnShuffle.visibility = View.GONE
+        binding.btnRepeat.visibility = View.GONE
+        binding.radioWaveView.visibility = View.VISIBLE
+        layoutAt(binding.musicWidget, density, 260, 110)
+        assertTrue(
+            "Expected controls right of album: controls=${binding.controlsLayout.left} album=${binding.cardAlbum.right}",
+            binding.controlsLayout.left >= binding.cardAlbum.right
+        )
+    }
+
+    @Test fun classicMinimalPlacesRadioWaveBesideAlbumAndRestoresNormalBelow() = withController { context, binding, controller ->
+            val density = context.resources.displayMetrics.density
+            val album = binding.cardAlbum
+            val wave = binding.radioWaveView
+            binding.btnPlayPause.visibility = View.GONE
+            wave.visibility = View.VISIBLE
+
+            controller.setMinimal(enabled = true, showObd = true)
+            layoutAt(binding.root, density, 800, 480)
+            assertTrue("Expected wave right of album at 800x480: wave=${wave.left} album=${album.right}", wave.left >= album.right)
+            assertTrue("Expected wave height > 16dp at 800x480: ${wave.height}", wave.height > (16 * density).toInt())
+
+            layoutAt(binding.root, density, 1280, 720)
+            assertTrue("Expected wave right of album at 1280x720: wave=${wave.left} album=${album.right}", wave.left >= album.right)
+            assertTrue("Expected wave height >= 32dp at 1280x720: ${wave.height}", wave.height >= (32 * density).toInt())
+
+            controller.setMinimal(enabled = false)
+            layoutAt(binding.root, density, 1280, 720)
+            assertTrue("Expected wave below album in normal Classic: wave=${wave.top} album=${album.bottom}", wave.top >= album.bottom)
     }
 
     private fun layoutAt(root: View, density: Float, width: Int, height: Int) {

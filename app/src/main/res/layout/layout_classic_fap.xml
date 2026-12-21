@@ -114,7 +114,7 @@
                         <TextView
                             android:id="@+id/txtClassicThrottleLabel"
                             style="@style/ClassicDiagnosticLabel"
-                            android:text="@string/classic_obd_throttle" />
+                            android:text="@string/classic_obd_fuel_rail" />
                         <TextView
                             android:id="@+id/txtClassicThrottle"
                             style="@style/ClassicDiagnosticValue"

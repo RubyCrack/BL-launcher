@@ -105,4 +105,47 @@ class TachoDynamicsTest {
         assertFalse(dynamics.needsNextFrame)
         assertEquals(0L, dynamics.peakWakeAtMs)
     }
+
+    @Test
+    fun gearShiftDecelerationGlidesContinuouslyWithoutOvershootOrEarlySnap() {
+        val dynamics = TachoDynamics(maxRpm = 5_000f)
+        dynamics.setTarget(2_800, nowMs = 0L, animate = false, trackPeak = true)
+        assertTrue(dynamics.setTarget(1_900, nowMs = 100L, animate = true, trackPeak = true))
+
+        var timeMs = 116L
+        var prev = dynamics.displayRpm
+        repeat(9) { // ~144ms
+            dynamics.stepFrame(nowMs = timeMs, nowNs = timeMs * 1_000_000L)
+            assertTrue("Expected monotonic drop: ${dynamics.displayRpm} <= $prev", dynamics.displayRpm <= prev)
+            assertTrue("Expected no undershoot below 1900: ${dynamics.displayRpm}", dynamics.displayRpm >= 1_900f)
+            prev = dynamics.displayRpm
+            timeMs += 16L
+        }
+        assertTrue("Expected needle still gliding at ~150ms, got ${dynamics.displayRpm}", dynamics.displayRpm > 1_950f)
+
+        assertTrue(dynamics.setTarget(1_400, nowMs = timeMs, animate = true, trackPeak = true))
+        repeat(180) { // includes peak-hold + decay from 2800 -> 1400
+            dynamics.stepFrame(nowMs = timeMs, nowNs = timeMs * 1_000_000L)
+            assertTrue("Expected no undershoot below 1400: ${dynamics.displayRpm}", dynamics.displayRpm >= 1_400f)
+            timeMs += 16L
+        }
+        assertEquals(1_400f, dynamics.displayRpm, 0f)
+        assertFalse(dynamics.needsNextFrame)
+    }
+
+    @Test
+    fun returningTargetLimitsTheNeedleEvenWhenItIsAlreadyAccelerating() {
+        val dynamics = TachoDynamics(maxRpm = 5_000f)
+        dynamics.setTarget(1_000, nowMs = 0L, animate = false, trackPeak = true)
+        dynamics.setTarget(3_000, nowMs = 100L, animate = true, trackPeak = true)
+        dynamics.stepFrame(nowMs = 116L, nowNs = 116_000_000L)
+
+        dynamics.setTarget(1_200, nowMs = 132L, animate = true, trackPeak = true)
+        for (frame in 0..15) {
+            val timeMs = 132L + 16L * frame
+            dynamics.stepFrame(nowMs = timeMs, nowNs = timeMs * 1_000_000L)
+            assertTrue(dynamics.displayRpm <= 1_200f)
+        }
+        assertEquals(1_200f, dynamics.displayRpm, 0f)
+    }
 }

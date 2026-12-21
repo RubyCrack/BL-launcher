@@ -459,9 +459,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val lightMinimalSurface = normalizedQuality == "minimal" && ThemeManager.isLightColor(themeColors.primary)
         val isDynamicArtworkAccent = artworkColor != null
         perfDashboard?.setLightSurface(lightMinimalSurface)
-        classicDashboard?.setMinimalSurfaceTone(
-            classicMinimal && ThemeManager.isLightColor(themeColors.primary)
-        )
+        classicDashboard?.setMinimalSurfaceTone(classicMinimal && lightMinimalSurface)
         classicDashboard?.applyThemeColors(
             primary = if (isDynamicArtworkAccent) {
                 androidx.core.graphics.ColorUtils.blendARGB(android.graphics.Color.BLACK, surfaceAccent, 0.04f)
@@ -673,11 +671,10 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun aplicarWowModeEfectos() {
         val style = profilePrefs.dashboardStyle(dashboardActual ?: Prefs.Default.DASHBOARD_TIPO)
-        val cardMinimal = dashboardActual == "card" && style == "minimal"
-        val performanceMinimal = dashboardActual == "performance" && style == "minimal"
-        val neon = prefsCache.neonGlowOn && !cardMinimal && !performanceMinimal
-        val thermal = prefsCache.thermalGlowOn
-        val metal = prefsCache.metalGlowOn && !performanceMinimal
+        val isMinimal = style == "minimal"
+        val neon = prefsCache.neonGlowOn && !isMinimal
+        val thermal = prefsCache.thermalGlowOn && !isMinimal
+        val metal = prefsCache.metalGlowOn && !isMinimal
 
         views.tachoViewCard?.isNeonGlowEnabled = neon
         classicDashboard?.binding?.classicObdTacho?.isNeonGlowEnabled = neon

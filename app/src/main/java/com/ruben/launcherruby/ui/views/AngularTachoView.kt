@@ -71,6 +71,7 @@ class AngularTachoView @JvmOverloads constructor(
     private var rpmDisplay = 0f
     private var rpmPeak    = 0f
     private var thermalLevel = ThermalLevel.NORMAL
+    private var minFrameIntervalMs = 0L
     private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
     private val frameScheduler = ViewFrameScheduler(this, frameIntervalMs, ::canRender)
 
@@ -84,6 +85,7 @@ class AngularTachoView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
+            if (value && !lightSurface && glowShaderWhite == null) rebuildSurfaceShaders()
             if (canRender()) frameScheduler.request()
         }
 
@@ -329,21 +331,33 @@ class AngularTachoView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setMinFrameIntervalMs(intervalMs: Long) {
+        val clamped = intervalMs.coerceAtLeast(0L)
+        if (minFrameIntervalMs == clamped) return
+        minFrameIntervalMs = clamped
+        applyFrameInterval(glowChanged = false)
+    }
+
+    private fun effectiveFrameIntervalMs(): Long? =
+        ThermalRenderBudget.intervalMs(thermalLevel)?.let { maxOf(it, minFrameIntervalMs) }
+
     fun setThermalLevel(level: ThermalLevel) {
-        val interval = ThermalRenderBudget.intervalMs(level)
         val glowChanged = (thermalLevel == ThermalLevel.NORMAL) != (level == ThermalLevel.NORMAL)
         thermalLevel = level
-        if (frameIntervalMs == interval) return
-        frameIntervalMs = interval
-        if (interval == null) {
-            frameScheduler.cancel()
-            frameScheduler.updateInterval(null)
-            if (!syncMotionVisibility() && canRender()) frameScheduler.request()
-        } else {
-            frameScheduler.updateInterval(interval)
-            val requested = syncMotionVisibility()
-            if (!requested && glowChanged && canRender()) frameScheduler.request()
+        applyFrameInterval(glowChanged)
+    }
+
+    private fun applyFrameInterval(glowChanged: Boolean) {
+        val interval = effectiveFrameIntervalMs()
+        if (frameIntervalMs == interval) {
+            if (glowChanged && canRender()) frameScheduler.request()
+            return
         }
+        frameIntervalMs = interval
+        if (interval == null) frameScheduler.cancel()
+        frameScheduler.updateInterval(interval)
+        val requested = syncMotionVisibility()
+        if (!requested && (interval == null || glowChanged) && canRender()) frameScheduler.request()
     }
 
     private fun canRender(): Boolean =
@@ -621,7 +635,7 @@ class AngularTachoView @JvmOverloads constructor(
         }
         if (glowRadius <= 0f || gradEndX <= gradStartX) return
 
-        if (lightSurface) {
+        if (lightSurface || !isNeonGlowEnabled) {
             glowShaderWhite = null
             glowShaderYellow = null
             glowShaderRed = null
@@ -673,7 +687,7 @@ class AngularTachoView @JvmOverloads constructor(
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
         val fillLen = totalLen * (rpmDisplay / MAX_RPM).coerceIn(0f, 1f)
-        if (lastFillLen >= 0f && abs(fillLen - lastFillLen) < 0.5f && fillLen != 0f && fillLen != totalLen) {
+        if (lastFillLen >= 0f && abs(fillLen - lastFillLen) < 2f && fillLen != 0f && fillLen != totalLen) {
             fillPathDirty = false
             return
         }

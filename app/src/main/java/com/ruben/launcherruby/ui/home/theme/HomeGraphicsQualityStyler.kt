@@ -179,18 +179,25 @@ internal object HomeGraphicsQualityStyler {
         val standardCardBg = ContextCompat.getColor(root.context, R.color.classic_card)
         val standardSpeedBg = ContextCompat.getColor(root.context, R.color.classic_card_alt)
         val enhancedCardBg = ColorUtils.blendARGB(CLASSIC_CARD_ENHANCED_BASE, accentColor, 0.07f)
-        val minimalCardBg = if (isLightMinimal) {
-            withAlpha(
-                if (ColorUtils.calculateLuminance(minimalBackground) > 0.9) {
-                    ColorUtils.blendARGB(minimalBackground, Color.BLACK, 0.04f)
-                } else Color.WHITE,
-                0xCC
-            )
-        } else {
-            withAlpha(ColorUtils.blendARGB(minimalBackground, Color.WHITE, 0.04f), 0xB8)
-        }
+        // Pre-blend card surfaces opaque over minimalBackground so PowerVR TBDR avoids alpha-blended overdraw.
+        val minimalCardBg = ColorUtils.compositeColors(
+            if (isLightMinimal) {
+                withAlpha(
+                    if (ColorUtils.calculateLuminance(minimalBackground) > 0.9) {
+                        ColorUtils.blendARGB(minimalBackground, Color.BLACK, 0.04f)
+                    } else Color.WHITE,
+                    0xCC
+                )
+            } else {
+                withAlpha(ColorUtils.blendARGB(minimalBackground, Color.WHITE, 0.04f), 0xB8)
+            },
+            minimalBackground
+        )
         val minimalMusicCardBg = if (isLightMinimal) {
-            withAlpha(ColorUtils.blendARGB(0xFF1B2230.toInt(), accentColor, 0.06f), 0xE6)
+            ColorUtils.compositeColors(
+                withAlpha(ColorUtils.blendARGB(0xFF1B2230.toInt(), accentColor, 0.06f), 0xE6),
+                minimalBackground
+            )
         } else {
             minimalCardBg
         }
@@ -591,7 +598,7 @@ internal object HomeGraphicsQualityStyler {
     )
 
     private val CLASSIC_PRIMARY_TEXTS = intArrayOf(
-        R.id.txtMinimalSpeed, R.id.txtClassicObdSpeed, R.id.txtClassicObdRpm, R.id.txtWeatherTemperature, R.id.txtClassicHvac,
+        R.id.txtMinimalSpeed, R.id.txtClassicObdSpeed, R.id.txtClassicObdGear, R.id.txtClassicObdRpm, R.id.txtWeatherTemperature, R.id.txtClassicHvac,
         R.id.txtBluetoothTitle, R.id.txtWifiTitle, R.id.txtGpsTitle,
         R.id.txtClassicRange, R.id.txtClassicConsumption, R.id.txtClassicAverage,
         R.id.txtClassicFapDistance, R.id.txtClassicBattery, R.id.txtClassicFapSoot,

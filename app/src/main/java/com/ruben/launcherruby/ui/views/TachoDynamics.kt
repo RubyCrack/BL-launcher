@@ -11,8 +11,9 @@ import kotlin.math.exp
 internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX.toFloat()) {
     companion object {
         const val SNAP_THRESHOLD = 4f
-        private const val LERP_TAU_SEC = 0.058f
-        private const val MIN_ALPHA = 0.08f
+        private const val VELOCITY_SNAP_THRESHOLD = 40f
+        private const val OMEGA_UP = 26f
+        private const val OMEGA_DOWN = 9.5f
         private const val MAX_DT_SEC = 0.064f
         const val PEAK_HOLD_MS = 1_100L
         const val PEAK_DECAY_RPM_PER_SEC = 1_150f
@@ -20,15 +21,6 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
 
         private fun clampDtSec(dtNs: Long): Float =
             (dtNs / 1_000_000_000f).coerceIn(0.001f, MAX_DT_SEC)
-
-        fun stepDisplayRpm(current: Float, target: Float, dtNs: Long): Float {
-            val diff = target - current
-            if (abs(diff) <= SNAP_THRESHOLD) return target
-            val dtSec = clampDtSec(dtNs)
-            val alpha = (1f - exp(-dtSec / LERP_TAU_SEC)).coerceAtLeast(MIN_ALPHA)
-            val next = current + diff * alpha
-            return if (abs(target - next) <= SNAP_THRESHOLD) target else next
-        }
 
         fun stepPeakRpm(
             currentPeak: Float,
@@ -51,6 +43,7 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         private set
     var peakRpm: Float = 0f
         private set
+    private var rpmVelocity: Float = 0f
     private var realRpm = 0f
     private var sweepTarget = false
     private var peakHoldStartMs: Long = 0L
@@ -78,6 +71,7 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
 
         if (!animate) {
             displayRpm = clamped
+            rpmVelocity = 0f
             peakRpm = if (trackPeak) clamped else minOf(peakRpm, clamped)
             lastFrameTimeNs = 0L
             needsNextFrame = false
@@ -102,6 +96,7 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         val prevPeak = peakRpm
         if (displayRpm != targetRpm) displayRpm = targetRpm
         if (peakRpm > targetRpm) peakRpm = targetRpm
+        rpmVelocity = 0f
         displayChanged = displayRpm != prevDisplay
         peakChanged = peakRpm != prevPeak
         if (!displayChanged && !peakChanged) return false
@@ -122,8 +117,22 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
 
         val prevDisplay = displayRpm
         val prevPeak = peakRpm
-        val nextDisplay = stepDisplayRpm(prevDisplay, targetRpm, dtNs)
-        val displayActive = nextDisplay != targetRpm
+        val dtSec = clampDtSec(dtNs)
+        val omega = if (targetRpm >= prevDisplay) OMEGA_UP else OMEGA_DOWN
+        val offset = prevDisplay - targetRpm
+        if (offset * rpmVelocity > 0f) rpmVelocity = 0f
+        val decay = exp(-omega * dtSec)
+        val temp = (rpmVelocity + omega * offset) * dtSec
+        val rawNextVelocity = (rpmVelocity - omega * temp) * decay
+        val unclampedDisplay = targetRpm + (offset + temp) * decay
+        val rawNextDisplay = unclampedDisplay.coerceIn(minOf(prevDisplay, targetRpm), maxOf(prevDisplay, targetRpm))
+        val hitBound = rawNextDisplay != unclampedDisplay
+        val boundedVelocity = if (hitBound) 0f else rawNextVelocity
+        val settled = abs(targetRpm - rawNextDisplay) <= SNAP_THRESHOLD &&
+            abs(boundedVelocity) <= VELOCITY_SNAP_THRESHOLD
+        val nextDisplay = if (settled) targetRpm else rawNextDisplay
+        rpmVelocity = if (settled) 0f else boundedVelocity
+        val displayActive = !settled
         val holdElapsedMs = (nowMs - peakHoldStartMs).coerceAtLeast(0L)
         val nextPeak = if (prevPeak > nextDisplay && prevPeak > PEAK_MIN_RPM) {
             stepPeakRpm(prevPeak, nextDisplay, holdElapsedMs, dtNs)
@@ -144,6 +153,7 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
 
     fun alignDisplay(rpm: Float) {
         displayRpm = rpm.coerceIn(0f, maxRpm)
+        rpmVelocity = 0f
     }
 
     fun reset() {
@@ -151,6 +161,7 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         sweepTarget = false
         displayRpm = targetRpm
         peakRpm = targetRpm
+        rpmVelocity = 0f
         peakHoldStartMs = 0L
         lastFrameTimeNs = 0L
         displayChanged = true

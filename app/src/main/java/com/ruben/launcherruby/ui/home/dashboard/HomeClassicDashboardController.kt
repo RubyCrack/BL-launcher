@@ -73,6 +73,10 @@ class HomeClassicDashboardController(
     private var obdState = ObdLiveState.unavailable
     private var obdPage = 0
     private var obdPagerBound = false
+    private val gearEstimator = com.ruben.launcherruby.hardware.obd.ObdGearEstimator()
+    private var lastGearInput: Pair<Int?, Int?>? = null
+    private var lastGearRpmMs: Long? = null
+    private var lastGearSpeedMs: Long? = null
     private val _obdActiveState = MutableStateFlow(false)
     internal val obdActiveState: StateFlow<Boolean> = _obdActiveState.asStateFlow()
     private val hvacNumberFormat by lazy { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
@@ -95,7 +99,7 @@ class HomeClassicDashboardController(
         }
         if (vehicleRpm != state.rpm) {
             vehicleRpm = state.rpm
-            if (minimal && showObd) renderObdRpm()
+            if (minimal && showObd && obdState.reading?.rpm == null) renderObdRpm()
         }
     }
 
@@ -127,7 +131,12 @@ class HomeClassicDashboardController(
         driverHvacSetpoint = null
         coolantTemp = CarTelemetryManager.UNKNOWN_INT
         obdState = ObdLiveState.unavailable
+        gearEstimator.reset()
+        lastGearInput = null
+        lastGearRpmMs = null
+        lastGearSpeedMs = null
         if (minimal) {
+            if (showObd) renderSpeed(speedSource.speedKmh)
             renderBattery()
             renderHvac()
             renderObdStatus()
@@ -292,7 +301,8 @@ class HomeClassicDashboardController(
 
     fun renderSpeed(speedKmh: Int?) {
         if (minimal) {
-            val speed = HomeTelemetryFormatter.formatSpeed(speedKmh, inKm)
+            val displaySpeed = if (showObd) obdState.reading?.speedKmh ?: speedKmh else speedKmh
+            val speed = HomeTelemetryFormatter.formatSpeed(displaySpeed, inKm)
             if (showObd) {
                 binding.txtClassicObdSpeed.setTextIfChanged(
                     binding.root.context.getString(R.string.classic_obd_speed_value, speed, HomeTelemetryFormatter.speedUnit(inKm))
@@ -305,7 +315,12 @@ class HomeClassicDashboardController(
         if (minimal == enabled && (!enabled || this.showObd == showObd)) return
         minimal = enabled
         this.showObd = showObd
-        if (enabled && showObd) binding.classicObdTacho.allowStartupCalibration = false
+        if (enabled && showObd) {
+            binding.classicObdTacho.allowStartupCalibration = false
+            binding.classicObdTacho.setMinFrameIntervalMs(50L)
+        } else {
+            binding.classicObdTacho.setMinFrameIntervalMs(0L)
+        }
         minimalLayout.apply(enabled, showObd, speedVisible)
         if (enabled) {
             if (showObd) {
@@ -318,6 +333,10 @@ class HomeClassicDashboardController(
                 renderFap(fapReading)
             } else {
                 obdState = ObdLiveState.unavailable
+                gearEstimator.reset()
+                lastGearInput = null
+                lastGearRpmMs = null
+                lastGearSpeedMs = null
             }
             renderHvac()
             if (resumed && showObd) startFapUpdates() else stopFapUpdates()
@@ -325,6 +344,10 @@ class HomeClassicDashboardController(
             lightMinimalSurface = false
             binding.classicObdTacho.setLightSurface(false)
             obdState = ObdLiveState.unavailable
+            gearEstimator.reset()
+            lastGearInput = null
+            lastGearRpmMs = null
+            lastGearSpeedMs = null
             stopFapUpdates()
         }
         syncObdActive()
@@ -345,14 +368,31 @@ class HomeClassicDashboardController(
     internal fun onObdState(state: ObdLiveState) {
         // PID timestamps and raw diagnostics are displayed in Connections, not on this dashboard.
         val displayState = ObdLiveState(state.stage, state.reading)
-        if (obdState == displayState) return
+        val rpmMs = state.pids["010C"]?.receivedAtMs
+        val speedMs = state.pids["010D"]?.receivedAtMs
+        val hasObdTimestamps = rpmMs != null || speedMs != null
+        val newGearSample = if (hasObdTimestamps) {
+            rpmMs != lastGearRpmMs || speedMs != lastGearSpeedMs
+        } else {
+            obdState.reading?.rpm != state.reading?.rpm || obdState.reading?.speedKmh != state.reading?.speedKmh
+        }
+        if (obdState == displayState && !newGearSample) return
+        val speedChanged = obdState.reading?.speedKmh != state.reading?.speedKmh
         obdState = displayState
         if (minimal && showObd) {
+            if (speedChanged) renderSpeed(speedSource.speedKmh)
             renderBattery()
             renderObdStatus()
             renderQuickStatus()
             renderMotorMetrics()
-            renderObdRpm()
+            renderObdRpm(forceGearSample = newGearSample)
+            if (hasObdTimestamps) {
+                lastGearRpmMs = rpmMs
+                lastGearSpeedMs = speedMs
+            } else {
+                lastGearRpmMs = null
+                lastGearSpeedMs = null
+            }
         }
     }
 
@@ -426,14 +466,30 @@ class HomeClassicDashboardController(
         )
     }
 
-    private fun renderObdRpm() {
+    private fun renderObdRpm(forceGearSample: Boolean = false) {
         if (!minimal || !showObd) return
-        val rpm = obdState.reading?.rpm ?: vehicleRpm.takeIf { it > 0 }
+        val reading = obdState.reading
+        val rpm = reading?.rpm ?: vehicleRpm.takeIf { it > 0 }
         binding.classicObdTacho.setRpm(rpm ?: 0)
         val context = binding.root.context
-        val label = rpm?.let { context.getString(R.string.classic_obd_rpm_value, it) }
-            ?: context.getString(R.string.classic_reading_unavailable)
+        val unavailable = context.getString(R.string.classic_reading_unavailable)
+        val label = rpm?.let { context.getString(R.string.classic_obd_rpm_value, it) } ?: unavailable
         binding.txtClassicObdRpm.setTextIfChanged(label)
+        renderObdGear(forceGearSample)
+    }
+
+    private fun renderObdGear(forceGearSample: Boolean = false) {
+        val reading = obdState.reading
+        val rpm = reading?.rpm
+        val speed = reading?.speedKmh
+        val input = rpm to speed
+        if (!forceGearSample && input == lastGearInput) return
+        lastGearInput = input
+        val context = binding.root.context
+        val unavailable = context.getString(R.string.classic_reading_unavailable)
+        val gear = gearEstimator.estimate(rpm, speed)
+        val gearLabel = gear?.let { context.getString(R.string.classic_obd_gear_value, it) } ?: unavailable
+        binding.txtClassicObdGear.setTextIfChanged(gearLabel)
     }
 
     private fun renderMotorMetrics() {
@@ -442,14 +498,14 @@ class HomeClassicDashboardController(
         val unavailable = context.getString(R.string.classic_reading_unavailable)
         val reading = obdState.reading
         val intake = reading?.intakeC?.takeIf { it in -40..160 }
-        val throttle = reading?.throttlePercent?.takeIf(Float::isFinite)?.roundToInt()?.coerceIn(0, 100)
+        val railBar = reading?.fuelRailKpa?.takeIf { it in 1..300_000 }?.let { (it / 100.0).roundToInt() }
         val baro = reading?.barometricKpa?.takeIf { it > 0 }
         val maf = reading?.mafGps?.takeIf { it.isFinite() && it >= 0.0 }
         panel.txtClassicIntake.setTextIfChanged(
             intake?.let { context.getString(R.string.classic_obd_intake_value, it) } ?: unavailable
         )
         panel.txtClassicThrottle.setTextIfChanged(
-            throttle?.let { context.getString(R.string.classic_obd_throttle_value, it) } ?: unavailable
+            railBar?.let { context.getString(R.string.classic_obd_fuel_rail_value, it) } ?: unavailable
         )
         panel.txtClassicBarometric.setTextIfChanged(
             baro?.let { context.getString(R.string.classic_obd_barometric_value, it) } ?: unavailable
