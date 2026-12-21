@@ -81,14 +81,21 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         val topSpace=(contentHeight-controlParams.height-targetBottomMargin).coerceAtLeast(1)
         // The wave needs 16dp below the album plus its two 6dp margins.
         val waveVisible=wave.visibility==VISIBLE
-        val fullHeightAlbum=panoramic && !waveVisible
+        val fullHeightAlbumSize=minOf(contentHeight, dp(164)).coerceAtLeast(1)
+        val ringTimesFlanking=panoramic && ringActive && (contentWidth-fullHeightAlbumSize-dp(12))>=dp(420)
+        val laneHeight=if(radio) 0
+            else if(seek.visibility==VISIBLE) dp(if(compactTransport) 24 else if(panoramic || compact) 44 else 48)
+            else if(ringTimesFlanking) dp(36)
+            else if(time.visibility==VISIBLE) time.lineHeight else 0
+        val minRadioRight=dp(if(compactTransport) 120 else 264)
+        val waveInline=waveVisible && (panoramic || compactTransport) &&
+            (ringTimesFlanking || (radio && contentWidth-fullHeightAlbumSize>=minRadioRight))
+        val fullHeightAlbum=waveInline || (panoramic && !waveVisible)
         val albumSize=if(fullHeightAlbum) {
-            minOf(contentHeight, dp(164)).coerceAtLeast(1)
+            fullHeightAlbumSize
         } else {
             minOf(dp(if(roomy) 124 else 112),(topSpace-if(waveVisible) dp(28) else 0).coerceAtLeast(1))
         }
-        val availableRight=contentWidth-albumSize-dp(12)
-        val ringTimesFlanking=panoramic && ringActive && availableRight>=dp(420)
         val targetMaxWidth=dp(if(ringTimesFlanking) 256 else if(ringActive && panoramic) 320 else 260)
         val targetControlMargin=dp(if(ringTimesFlanking) 48 else 6)
         if(controlParams.matchConstraintMaxWidth!=targetMaxWidth ||
@@ -105,17 +112,17 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         if(time.textSize!=timeSize || total.textSize!=timeSize) {
             time.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); total.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); changed=true
         }
+        val reservedForWave=if(waveInline) dp(32) else 0
         val barHeight=dp(if(compactTransport) 6 else if(panoramic) 18 else 14)
-        for(bar in listOf(lineProgress, blockProgress)) {
-            val lp=bar.layoutParams as android.widget.FrameLayout.LayoutParams
-            val targetTop=if(compactTransport || panoramic) 0 else dp(6)
-            if(lp.height!=barHeight || lp.topMargin!=targetTop) {
-                lp.height=barHeight; lp.topMargin=targetTop; bar.layoutParams=lp; changed=true
-            }
+        val barTop=if(compactTransport || panoramic) 0 else dp(6)
+        val lineLp=lineProgress.layoutParams as android.widget.FrameLayout.LayoutParams
+        if(lineLp.height!=barHeight || lineLp.topMargin!=barTop) {
+            lineLp.height=barHeight; lineLp.topMargin=barTop; lineProgress.layoutParams=lineLp; changed=true
         }
-        val laneHeight=if(seek.visibility==VISIBLE) dp(if(compactTransport) 24 else if(panoramic || compact) 44 else 48)
-            else if(ringTimesFlanking) dp(36)
-            else if(time.visibility==VISIBLE) time.lineHeight else 0
+        val blockLp=blockProgress.layoutParams as android.widget.FrameLayout.LayoutParams
+        if(blockLp.height!=barHeight || blockLp.topMargin!=barTop) {
+            blockLp.height=barHeight; blockLp.topMargin=barTop; blockProgress.layoutParams=blockLp; changed=true
+        }
         val baseTitleSize=if(compact) 18f*resources.displayMetrics.scaledDensity else if(roomy) 32f*resources.displayMetrics.scaledDensity else titleSize
         val currentSize=title.textSize
         val estimatedLineHeight=if(currentSize>0f && title.lineHeight>0) {
@@ -123,8 +130,8 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         } else {
             title.lineHeight.toFloat()
         }
-        val targetTitleSize=if(compact && seek.visibility==VISIBLE && estimatedLineHeight+laneHeight>topSpace) {
-            val budget=(topSpace-laneHeight).coerceAtLeast(1)
+        val targetTitleSize=if(compact && seek.visibility==VISIBLE && estimatedLineHeight+laneHeight+reservedForWave>topSpace) {
+            val budget=(topSpace-laneHeight-reservedForWave).coerceAtLeast(1)
             (baseTitleSize*((budget-1).coerceAtLeast(1).toFloat()/estimatedLineHeight.coerceAtLeast(1f))).coerceAtLeast(13f*resources.displayMetrics.density)
         } else {
             baseTitleSize
@@ -132,10 +139,10 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         if(kotlin.math.abs(currentSize-targetTitleSize)>0.5f) {
             title.setTextSize(TypedValue.COMPLEX_UNIT_PX,targetTitleSize); changed=true
         }
-        for((view,size) in listOf(artist to if(roomy) 22f else 18f,next to if(roomy) 18f else 16f)) {
-            val target=size*resources.displayMetrics.scaledDensity
-            if(view.textSize!=target) { view.setTextSize(TypedValue.COMPLEX_UNIT_PX,target); changed=true }
-        }
+        val artistSize=(if(roomy) 22f else 18f)*resources.displayMetrics.scaledDensity
+        if(artist.textSize!=artistSize) { artist.setTextSize(TypedValue.COMPLEX_UNIT_PX,artistSize); changed=true }
+        val nextSize=(if(roomy) 18f else 16f)*resources.displayMetrics.scaledDensity
+        if(next.textSize!=nextSize) { next.setTextSize(TypedValue.COMPLEX_UNIT_PX,nextSize); changed=true }
         fun show(view: View, visible: Boolean) {
             val target=if(visible) VISIBLE else GONE
             if(view.visibility!=target) { view.visibility=target; changed=true }
@@ -205,14 +212,13 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
             timeline.layoutParams=laneParams; changed=true
         }
         val timeGravity=if(ringTimesFlanking) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.BOTTOM
-        for((tv, horiz) in listOf(time to android.view.Gravity.START, total to android.view.Gravity.END)) {
-            val lp=tv.layoutParams as android.widget.FrameLayout.LayoutParams
-            val targetGravity=timeGravity or horiz
-            if(lp.gravity!=targetGravity) {
-                lp.gravity=targetGravity; tv.layoutParams=lp; changed=true
-            }
-        }
-        val metadataSpace=topSpace-(if(ringTimesFlanking) 0 else laneHeight+gap+bottomGap)
+        val timeTargetGravity=timeGravity or android.view.Gravity.START
+        val timeLp=time.layoutParams as android.widget.FrameLayout.LayoutParams
+        if(timeLp.gravity!=timeTargetGravity) { timeLp.gravity=timeTargetGravity; time.layoutParams=timeLp; changed=true }
+        val totalTargetGravity=timeGravity or android.view.Gravity.END
+        val totalLp=total.layoutParams as android.widget.FrameLayout.LayoutParams
+        if(totalLp.gravity!=totalTargetGravity) { totalLp.gravity=totalTargetGravity; total.layoutParams=totalLp; changed=true }
+        val metadataSpace=topSpace-(if(ringTimesFlanking) 0 else laneHeight+gap+bottomGap)-reservedForWave
         val showArtist=artist.text.isNotBlank() && metadataSpace>=title.lineHeight+dp(3)+artist.lineHeight
         show(artist,showArtist)
         show(nextSlot,next.visibility==VISIBLE && metadataSpace>=title.lineHeight+(if(showArtist) dp(3)+artist.lineHeight else 0)+dp(2)+next.lineHeight)
@@ -224,9 +230,10 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         }
         val shuffle=modes.first()
         val shuffleParams=shuffle.layoutParams as LayoutParams
-        val targetShuffleStart=if(panoramic) LayoutParams.UNSET else LayoutParams.PARENT_ID
-        val targetShuffleAfter=if(panoramic) R.id.cardAlbum else LayoutParams.UNSET
-        val targetShuffleMargin=if(panoramic) dp(12) else 0
+        val anchorAfterAlbum=panoramic || waveInline
+        val targetShuffleStart=if(anchorAfterAlbum) LayoutParams.UNSET else LayoutParams.PARENT_ID
+        val targetShuffleAfter=if(anchorAfterAlbum) R.id.cardAlbum else LayoutParams.UNSET
+        val targetShuffleMargin=if(anchorAfterAlbum) dp(12) else 0
         if(shuffleParams.startToStart!=targetShuffleStart || shuffleParams.startToEnd!=targetShuffleAfter ||
             shuffleParams.marginStart!=targetShuffleMargin) {
             shuffleParams.startToStart=targetShuffleStart
@@ -237,6 +244,22 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         if(albumParams.width!=albumSize || albumParams.height!=albumSize) {
             albumParams.width=albumSize; albumParams.height=albumSize
             album.layoutParams=albumParams; changed=true
+        }
+        val waveParams=wave.layoutParams as LayoutParams
+        val waveStartToStart=if(waveInline) LayoutParams.UNSET else LayoutParams.PARENT_ID
+        val waveStartToEnd=if(waveInline) R.id.cardAlbum else LayoutParams.UNSET
+        val waveTopToBottom=if(waveInline) R.id.classicMusicMetadataBottom else R.id.cardAlbum
+        val waveMarginStart=if(waveInline) dp(12) else 0
+        val waveMarginV=if(waveInline) dp(2) else dp(6)
+        if(waveParams.startToStart!=waveStartToStart || waveParams.startToEnd!=waveStartToEnd ||
+            waveParams.endToEnd!=LayoutParams.PARENT_ID || waveParams.topToBottom!=waveTopToBottom ||
+            waveParams.bottomToTop!=R.id.controlsLayout || waveParams.marginStart!=waveMarginStart ||
+            waveParams.topMargin!=waveMarginV || waveParams.bottomMargin!=waveMarginV) {
+            waveParams.startToStart=waveStartToStart; waveParams.startToEnd=waveStartToEnd
+            waveParams.endToEnd=LayoutParams.PARENT_ID; waveParams.topToBottom=waveTopToBottom
+            waveParams.bottomToTop=R.id.controlsLayout; waveParams.marginStart=waveMarginStart
+            waveParams.topMargin=waveMarginV; waveParams.bottomMargin=waveMarginV
+            wave.layoutParams=waveParams; changed=true
         }
         if(changed) super.onMeasure(widthMeasureSpec,heightMeasureSpec)
     }

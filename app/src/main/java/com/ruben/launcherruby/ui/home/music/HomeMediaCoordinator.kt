@@ -483,6 +483,10 @@ internal class HomeMediaCoordinator {
             state.reproduciendo,
             state.radioSeeking
         )
+        if (views.musicBackdropProfile == HomeMusicBackdropProfile.CLASSIC) {
+            val targetAlpha = if (esRadio) 1f else CLASSIC_MUSIC_BG_ALPHA
+            views.musicAnimatedBackground?.let { bg -> if (bg.alpha != targetAlpha) bg.alpha = targetAlpha }
+        }
     }
 
     fun onMusicStateChanged(state: MusicManager.MusicState) {
@@ -631,6 +635,7 @@ internal class HomeMediaCoordinator {
     }
 
     private companion object {
+        const val CLASSIC_MUSIC_BG_ALPHA = 0.72f
         const val MUSIC_DIAGNOSTIC_HEARTBEAT_MS = 60_000L
     }
 }

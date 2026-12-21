@@ -39,7 +39,7 @@ class HomeMusicPanelRenderingTest {
         panel.layout(0, 0, 640, 160)
 
         assertTrue("Radio wave height: ${wave.height}", wave.height >= 16)
-        assertTrue(wave.top >= panel.findViewById<View>(R.id.cardAlbum).bottom)
+        assertTrue(wave.left >= panel.findViewById<View>(R.id.cardAlbum).right)
         assertTrue(wave.bottom <= panel.findViewById<View>(R.id.controlsLayout).top)
     }
 

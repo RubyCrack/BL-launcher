@@ -112,7 +112,6 @@ class RadioWaveView @JvmOverloads constructor(
         private const val THERMAL_TOP_COLOR = 0xFFFF4500.toInt()
         private const val THERMAL_MID_COLOR = 0xFFFFA500.toInt()
         private val THERMAL_SHADER_POSITIONS = floatArrayOf(0f, 0.4f, 1f)
-        private val NORMAL_SHADER_POSITIONS = floatArrayOf(0f, 0.85f, 1f)
         private const val TAG = "RadioWaveView"
     }
 
@@ -124,7 +123,6 @@ class RadioWaveView @JvmOverloads constructor(
         alpha = 255
     }
     private val rect = RectF()
-    private val hsvTemp = FloatArray(3)
     private val shaderColors = IntArray(3)
 
     private var barW    = 0f
@@ -138,9 +136,9 @@ class RadioWaveView @JvmOverloads constructor(
     private val smoothedAmps = FloatArray(BAR_COUNT) { 0.08f }
 
     private var phase        = 0f
-    private var lastDrawTime = 0L
+    @Volatile private var lastDrawTime = 0L
     private var lastSimFrameTime = 0L
-    private var frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS
+    @Volatile private var frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS
 
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
     private var lastSmoothTimeMs = 0L
@@ -172,14 +170,17 @@ class RadioWaveView @JvmOverloads constructor(
         if (mode != Mode.SIMULATED || !isRenderingVisible()) return@Runnable
         val now = SystemClock.uptimeMillis()
         val elapsed = if (lastSimFrameTime == 0L) frameIntervalMs else now - lastSimFrameTime
-        if (elapsed >= frameIntervalMs) {
+        val nextDelay = if (elapsed >= frameIntervalMs) {
             lastSimFrameTime = now
             val phaseElapsed = elapsed.coerceAtMost(100L)
             phase = advanceSimulatedPhase(phase, phaseElapsed)
             recalcAmpTable()
             invalidate()
+            frameIntervalMs
+        } else {
+            (frameIntervalMs - elapsed).coerceAtLeast(1L)
         }
-        postDelayed(simRunnable, frameIntervalMs)
+        postOnAnimationDelayed(simRunnable, nextDelay)
     }
 
     // Double-buffer FFT
@@ -195,6 +196,11 @@ class RadioWaveView @JvmOverloads constructor(
     private val fftFrameCount = AtomicInteger()
     private val energyFrameCount = AtomicInteger()
     private val captureStopPending = AtomicBoolean()
+    private val pendingAudioWake = AtomicBoolean()
+    private val audioWakeRunnable = Runnable {
+        pendingAudioWake.set(false)
+        if (mode == Mode.VISUALIZER && captureVisible && isRenderingVisible()) invalidate()
+    }
     private val captureStopRunnable = Runnable {
         captureStopPending.set(false)
         detener()
@@ -266,28 +272,25 @@ class RadioWaveView @JvmOverloads constructor(
         val h = height.toFloat()
         if (h <= 0f) return
 
-        val positions = if (isThermalGlowEnabled) {
+        if (isThermalGlowEnabled) {
             shaderColors[0] = THERMAL_TOP_COLOR
             shaderColors[1] = THERMAL_MID_COLOR
             shaderColors[2] = baseColor
-            THERMAL_SHADER_POSITIONS
+            paint.shader = LinearGradient(0f, 0f, 0f, h, shaderColors, THERMAL_SHADER_POSITIONS, Shader.TileMode.CLAMP)
+            paint.alpha = 255
         } else {
-            Color.colorToHSV(baseColor, hsvTemp)
-            hsvTemp[2] = (hsvTemp[2] * 1.2f).coerceAtMost(1f)
-            shaderColors[0] = Color.HSVToColor(255, hsvTemp)
-
-            hsvTemp[1] = (hsvTemp[1] * 1.1f).coerceAtMost(1f)
-            hsvTemp[2] = (hsvTemp[2] * 0.7f).coerceAtLeast(0.2f)
-            shaderColors[1] = Color.HSVToColor(210, hsvTemp)
-            shaderColors[2] = Color.argb(100, 0, 0, 0)
-            NORMAL_SHADER_POSITIONS
+            paint.shader = null
+            paint.color = baseColor
         }
-        paint.shader = LinearGradient(0f, 0f, 0f, h, shaderColors, positions, Shader.TileMode.CLAMP)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w <= 0 || h <= 0) return
+        if (w <= 0 || h <= 0) {
+            barW = 0f
+            if (oldw > 0 && oldh > 0) syncRenderingVisibility()
+            return
+        }
 
         val totalGap = w * GAP_RATIO
         barW    = (w - totalGap) / BAR_COUNT
@@ -297,6 +300,7 @@ class RadioWaveView @JvmOverloads constructor(
         halfH   = h / 2f
 
         updateShader()
+        if (oldw <= 0 || oldh <= 0) syncRenderingVisibility()
     }
 
     fun iniciarConVisualizer(audioSessionId: Int) {
@@ -356,7 +360,20 @@ class RadioWaveView @JvmOverloads constructor(
                         fftFrameCount.incrementAndGet()
                         if (energyFilter.analyze(dest, s / 1000)) {
                             energyFrameCount.incrementAndGet()
-                            if (captureVisible) postInvalidate()
+                            if (captureVisible) {
+                                val elapsed = SystemClock.uptimeMillis() - lastDrawTime
+                                val interval = frameIntervalMs
+                                if (elapsed >= interval) {
+                                    postInvalidate()
+                                } else if (pendingAudioWake.compareAndSet(false, true)) {
+                                    if (!postDelayed(audioWakeRunnable, (interval - elapsed).coerceAtLeast(1L))) {
+                                        pendingAudioWake.set(false)
+                                    } else if (!captureVisible || visualizer !== vis) {
+                                        removeCallbacks(audioWakeRunnable)
+                                        pendingAudioWake.set(false)
+                                    }
+                                }
+                            }
                         }
                     }
                 },
@@ -601,7 +618,7 @@ class RadioWaveView @JvmOverloads constructor(
     private fun isRenderingVisible(): Boolean =
         android.animation.ValueAnimator.areAnimatorsEnabled() &&
             com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake &&
-            isAttachedToWindow && windowVisibility == VISIBLE && isShown
+            width > 0 && height > 0 && isAttachedToWindow && windowVisibility == VISIBLE && isShown
 
     private fun registerAnimatorScaleObserver() {
         if (animatorScaleObserverRegistered || animatorScaleChangeListener == null) return
@@ -638,6 +655,8 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     private fun cancelPendingVisualizerFrame() {
+        removeCallbacks(audioWakeRunnable)
+        pendingAudioWake.set(false)
         if (!pendingVisualizerFrame) return
         removeCallbacks(visualizerFrameRunnable)
         pendingVisualizerFrame = false

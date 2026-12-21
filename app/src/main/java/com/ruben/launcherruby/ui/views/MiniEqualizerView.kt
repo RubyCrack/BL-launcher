@@ -99,7 +99,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         frameScheduled = true
         val delay = if (interval == MusicFrameCadence.FOREGROUND_INTERVAL_MS) MusicFrameCadence.delayMs(interval)
             else interval
-        postDelayed(frameRunnable, delay)
+        postOnAnimationDelayed(frameRunnable, delay)
     }
 
     init {
