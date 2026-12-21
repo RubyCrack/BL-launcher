@@ -32,7 +32,7 @@ internal enum class ObdMode01Pid(
     VOLTAGE(0x42, "V", 2),
     SPEED(0x0D, "km/h", recordingOnly = true),
     FUEL_RATE(0x5E, "L/h", 2, recordingOnly = true),
-    MAF(0x10, "g/s", 2, recordingOnly = true),
+    MAF(0x10, "g/s", 2),
     MAP_MAX(0x4F, "kPa", 4, recordingOnly = true),
     MAF_MAX(0x50, "g/s", 4, recordingOnly = true),
     MIL_STATUS(0x01, "DTC", 4),
@@ -69,7 +69,11 @@ internal enum class ObdMode01Pid(
             ) {
                 return null
             }
-            val frames = ObdHexDecoder.parseFrames(raw)
+            var incompleteReply = false
+            val frames = ObdHexDecoder.parseFrames(raw) { frame ->
+                if (ObdHexDecoder.isPositiveHeader(frame, id)) incompleteReply = true
+            }
+            if (incompleteReply) return null
             val payloads = ArrayList<List<Int>>(frames.size)
             for (frame in frames) {
                 val payload = ObdHexDecoder.extractFramePayload(frame, id, byteCount)
@@ -212,11 +216,19 @@ internal object ObdHexDecoder {
      * Parses a raw ELM327 response into discrete frames, preserving frame boundaries.
      * Groups ISO-TP multi-frame lines (0:, 1:, ...) together into a single assembled frame.
      */
-    fun parseFrames(raw: String): List<List<Int>> {
+    fun parseFrames(raw: String, onIncompleteFrame: (List<Int>) -> Unit = {}): List<List<Int>> {
         val frames = mutableListOf<List<Int>>()
         var currentIsoTp: MutableList<Int>? = null
         var expectedIsoTpSeq = -1
         var declaredIsoTpLength: Int? = null
+        fun finishIndexedFrame() {
+            val payload = currentIsoTp ?: return
+            val length = declaredIsoTpLength
+            if (length == null) frames += payload
+            else if (length > 0 && payload.size >= length) frames += payload.take(length)
+            else onIncompleteFrame(payload)
+            declaredIsoTpLength = null
+        }
 
         for (line in raw.lineSequence()) {
             val trimmed = line.trim()
@@ -234,13 +246,14 @@ internal object ObdHexDecoder {
                 val payloadStr = trimmed.substring(colonIdx + 1)
                 val lineBytes = parseHexLine(payloadStr)
                 if (lineBytes == null) {
+                    currentIsoTp?.let(onIncompleteFrame)
                     currentIsoTp = null
                     expectedIsoTpSeq = -1
                     declaredIsoTpLength = null
                     continue
                 }
                 if (seqNum == 0) {
-                    currentIsoTp?.let { frames += it }
+                    finishIndexedFrame()
                     currentIsoTp = lineBytes.toMutableList()
                     expectedIsoTpSeq = 1
                 } else if (currentIsoTp != null && seqNum == expectedIsoTpSeq) {
@@ -248,29 +261,28 @@ internal object ObdHexDecoder {
                     expectedIsoTpSeq = (expectedIsoTpSeq + 1) and 0x0F
                 } else {
                     // Missing sequence lines or orphan frame: reject incomplete sequence
+                    currentIsoTp?.let(onIncompleteFrame)
                     currentIsoTp = null
                     expectedIsoTpSeq = -1
                     declaredIsoTpLength = null
                 }
             } else if (isIsoTpLength) {
-                if (currentIsoTp != null && declaredIsoTpLength != null && currentIsoTp.size >= declaredIsoTpLength) {
-                    frames += currentIsoTp
-                }
+                finishIndexedFrame()
                 currentIsoTp = null
                 expectedIsoTpSeq = -1
                 declaredIsoTpLength = trimmed.toInt(16)
             } else {
                 val single = parseHexLine(trimmed)
                 if (single != null || trimmed == ">") {
-                    currentIsoTp?.let { frames += it }
+                    finishIndexedFrame()
                     single?.let { frames += it }
-                }
+                } else currentIsoTp?.let(onIncompleteFrame)
                 currentIsoTp = null
                 expectedIsoTpSeq = -1
                 declaredIsoTpLength = null
             }
         }
-        currentIsoTp?.let { frames += it }
+        finishIndexedFrame()
         return frames
     }
 
