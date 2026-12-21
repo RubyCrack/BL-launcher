@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,9 +67,12 @@ class HomeClassicDashboardController(
     private var fapJob: Job? = null
     private var fapReading: C4FapReading? = null
     private var batteryVoltage = Float.NaN
+    private var vehicleRpm = 0
     private var driverHvacSetpoint: HvacSetpoint? = null
     private var coolantTemp = CarTelemetryManager.UNKNOWN_INT
     private var obdState = ObdLiveState.unavailable
+    private var obdPage = 0
+    private var obdPagerBound = false
     private val _obdActiveState = MutableStateFlow(false)
     internal val obdActiveState: StateFlow<Boolean> = _obdActiveState.asStateFlow()
     private val hvacNumberFormat by lazy { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
@@ -86,6 +92,10 @@ class HomeClassicDashboardController(
         if (coolantTemp != state.coolantTemp) {
             coolantTemp = state.coolantTemp
             if (minimal) renderQuickStatus()
+        }
+        if (vehicleRpm != state.rpm) {
+            vehicleRpm = state.rpm
+            if (minimal && showObd) renderObdRpm()
         }
     }
 
@@ -113,6 +123,7 @@ class HomeClassicDashboardController(
 
     private fun resetMinimalReadings() {
         batteryVoltage = Float.NaN
+        vehicleRpm = 0
         driverHvacSetpoint = null
         coolantTemp = CarTelemetryManager.UNKNOWN_INT
         obdState = ObdLiveState.unavailable
@@ -121,6 +132,8 @@ class HomeClassicDashboardController(
             renderHvac()
             renderObdStatus()
             renderQuickStatus()
+            renderMotorMetrics()
+            if (showObd) renderObdRpm()
         }
     }
 
@@ -135,7 +148,9 @@ class HomeClassicDashboardController(
     private var lastConsumption: InstantConsumptionReading? = null
     private var lastAverage: com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionReading? = null
 
-    override fun renderSweep(rpm: Int, speed: Int?) {}
+    override fun renderSweep(rpm: Int, speed: Int?) {
+        if (minimal && showObd) binding.classicObdTacho.renderSweep(rpm)
+    }
 
     private val navigator = ClassicSettingsNavigator.from(context)
     private val volumeController = HomeMediaVolumeController(
@@ -276,38 +291,54 @@ class HomeClassicDashboardController(
     }
 
     fun renderSpeed(speedKmh: Int?) {
-        if (minimal) binding.txtMinimalSpeed.setTextIfChanged(HomeTelemetryFormatter.formatSpeed(speedKmh, inKm))
-        else binding.classicSpeedometer.setSpeed(speedKmh)
+        if (minimal) {
+            val speed = HomeTelemetryFormatter.formatSpeed(speedKmh, inKm)
+            if (showObd) {
+                binding.txtClassicObdSpeed.setTextIfChanged(
+                    binding.root.context.getString(R.string.classic_obd_speed_value, speed, HomeTelemetryFormatter.speedUnit(inKm))
+                )
+            } else binding.txtMinimalSpeed.setTextIfChanged(speed)
+        } else binding.classicSpeedometer.setSpeed(speedKmh)
     }
 
     fun setMinimal(enabled: Boolean, showObd: Boolean = true) {
         if (minimal == enabled && (!enabled || this.showObd == showObd)) return
         minimal = enabled
         this.showObd = showObd
+        if (enabled && showObd) binding.classicObdTacho.allowStartupCalibration = false
         minimalLayout.apply(enabled, showObd, speedVisible)
         if (enabled) {
             if (showObd) {
+                minimalLayout.fap?.let(::bindObdPager)
                 renderBattery()
                 renderObdStatus()
                 renderQuickStatus()
+                renderMotorMetrics()
+                renderObdRpm()
                 renderFap(fapReading)
+            } else {
+                obdState = ObdLiveState.unavailable
             }
             renderHvac()
             if (resumed && showObd) startFapUpdates() else stopFapUpdates()
         } else {
             lightMinimalSurface = false
+            binding.classicObdTacho.setLightSurface(false)
             obdState = ObdLiveState.unavailable
             stopFapUpdates()
         }
         syncObdActive()
         renderWeatherSourceBadge()
         binding.classicSpeedometer.setMotionActive(started && !enabled)
+        binding.classicObdTacho.setMotionActive(started && enabled && showObd)
         renderSpeed(speedSource.speedKmh)
     }
 
     internal fun setMinimalSurfaceTone(lightMinimal: Boolean) {
-        if (lightMinimalSurface == lightMinimal) return
+        if (!minimal || lightMinimalSurface == lightMinimal) return
         lightMinimalSurface = lightMinimal
+        binding.classicObdTacho.setLightSurface(lightMinimal)
+        minimalLayout.fap?.let(::updateObdPageDots)
         renderWeatherSourceBadge()
     }
 
@@ -320,7 +351,112 @@ class HomeClassicDashboardController(
             renderBattery()
             renderObdStatus()
             renderQuickStatus()
+            renderMotorMetrics()
+            renderObdRpm()
         }
+    }
+
+    private fun bindObdPager(panel: com.ruben.launcherruby.databinding.LayoutClassicFapBinding) {
+        if (obdPagerBound) {
+            setObdPage(obdPage)
+            return
+        }
+        obdPagerBound = true
+        val touchSlop = ViewConfiguration.get(panel.root.context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var swiped = false
+        panel.classicObdPageDots.setOnClickListener {
+            setObdPage(if (obdPage == 0) 1 else 0)
+        }
+        panel.classicFapReading.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    swiped = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!swiped) {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.2f) {
+                            setObdPage(if (dx < 0f) 1 else 0)
+                            swiped = true
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!swiped) view.performClick()
+                    true
+                }
+                else -> false
+            }
+        }
+        setObdPage(obdPage)
+    }
+
+    internal fun setObdPage(index: Int) {
+        val panel = minimalLayout.fap ?: return
+        obdPage = index.coerceIn(0, 1)
+        if (panel.classicObdPages.displayedChild != obdPage) {
+            panel.classicObdPages.displayedChild = obdPage
+        }
+        updateObdPageDots(panel)
+    }
+
+    private fun updateObdPageDots(panel: com.ruben.launcherruby.databinding.LayoutClassicFapBinding) {
+        val density = panel.root.resources.displayMetrics.density
+        val activeColor = if (lightMinimalSurface) 0xFF14181F.toInt() else 0xFFFFFFFF.toInt()
+        val inactiveColor = if (lightMinimalSurface) 0x5514181F else 0x55FFFFFF
+        listOf(panel.dotClassicObdPage0, panel.dotClassicObdPage1).forEachIndexed { idx, dot ->
+            val active = idx == obdPage
+            dot.layoutParams = dot.layoutParams.apply {
+                width = ((if (active) 14f else 6f) * density + 0.5f).toInt()
+            }
+            dot.background = GradientDrawable().apply {
+                setColor(if (active) activeColor else inactiveColor)
+                cornerRadius = 999f * density
+            }
+        }
+        panel.classicObdPageDots.contentDescription = panel.root.context.getString(
+            if (obdPage == 0) R.string.classic_obd_page_fap else R.string.classic_obd_page_motor
+        )
+    }
+
+    private fun renderObdRpm() {
+        if (!minimal || !showObd) return
+        val rpm = obdState.reading?.rpm ?: vehicleRpm.takeIf { it > 0 }
+        binding.classicObdTacho.setRpm(rpm ?: 0)
+        val context = binding.root.context
+        val label = rpm?.let { context.getString(R.string.classic_obd_rpm_value, it) }
+            ?: context.getString(R.string.classic_reading_unavailable)
+        binding.txtClassicObdRpm.setTextIfChanged(label)
+    }
+
+    private fun renderMotorMetrics() {
+        val panel = minimalLayout.fap ?: return
+        val context = binding.root.context
+        val unavailable = context.getString(R.string.classic_reading_unavailable)
+        val reading = obdState.reading
+        val intake = reading?.intakeC?.takeIf { it in -40..160 }
+        val throttle = reading?.throttlePercent?.takeIf(Float::isFinite)?.roundToInt()?.coerceIn(0, 100)
+        val baro = reading?.barometricKpa?.takeIf { it > 0 }
+        val maf = reading?.mafGps?.takeIf { it.isFinite() && it >= 0.0 }
+        panel.txtClassicIntake.setTextIfChanged(
+            intake?.let { context.getString(R.string.classic_obd_intake_value, it) } ?: unavailable
+        )
+        panel.txtClassicThrottle.setTextIfChanged(
+            throttle?.let { context.getString(R.string.classic_obd_throttle_value, it) } ?: unavailable
+        )
+        panel.txtClassicBarometric.setTextIfChanged(
+            baro?.let { context.getString(R.string.classic_obd_barometric_value, it) } ?: unavailable
+        )
+        panel.txtClassicMaf.setTextIfChanged(
+            maf?.let { context.getString(R.string.classic_obd_maf_value, it) } ?: unavailable
+        )
     }
 
     private fun syncObdActive() {
@@ -414,12 +550,13 @@ class HomeClassicDashboardController(
 
     fun setThermalLevel(level: ThermalLevel) {
         binding.classicSpeedometer.setThermalLevel(level)
+        binding.classicObdTacho.setThermalLevel(level)
     }
 
     fun setSpeedVisible(visible: Boolean) {
         speedVisible = visible
         if (minimal) {
-            minimalLayout.applySpeedVisibility(minimal = true, speedVisible = visible)
+            minimalLayout.applySpeedVisibility(minimal = true, speedVisible = visible, showObd = showObd)
         } else {
             binding.classicSpeedCard.visibility = if (visible) View.VISIBLE else View.INVISIBLE
             binding.txtKmh.visibility = if (visible) View.VISIBLE else View.GONE
@@ -522,6 +659,7 @@ class HomeClassicDashboardController(
         }
         started = true
         binding.classicSpeedometer.setMotionActive(!minimal)
+        binding.classicObdTacho.setMotionActive(minimal && showObd)
         volumeController.start()
         connectivityController.start()
     }
@@ -537,11 +675,13 @@ class HomeClassicDashboardController(
     override fun pause() {
         started = false
         resumed = false
+        if (minimal && showObd) setObdPage(0)
         syncObdActive()
         resetMinimalReadings()
         stopFapUpdates()
         onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
+        binding.classicObdTacho.setMotionActive(false)
         volumeController.stop()
         connectivityController.stop()
     }
@@ -554,6 +694,9 @@ class HomeClassicDashboardController(
             ::stopFapUpdates,
             { onGpsStatus(HomeGpsStatus.INACTIVE) },
             { binding.classicSpeedometer.setMotionActive(false) },
+            { binding.classicObdTacho.setMotionActive(false) },
+            { minimalLayout.fap?.classicObdPageDots?.setOnClickListener(null) },
+            { minimalLayout.fap?.classicFapReading?.setOnTouchListener(null) },
             { weather.root.setOnClickListener(null) },
             { binding.rowBluetooth.setOnClickListener(null) },
             { binding.rowWifi.setOnClickListener(null) },

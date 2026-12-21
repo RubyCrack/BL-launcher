@@ -13,16 +13,19 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         const val SNAP_THRESHOLD = 4f
         private const val LERP_TAU_SEC = 0.058f
         private const val MIN_ALPHA = 0.08f
-        private const val MAX_ALPHA = 0.72f
+        private const val MAX_DT_SEC = 0.064f
         const val PEAK_HOLD_MS = 1_100L
         const val PEAK_DECAY_RPM_PER_SEC = 1_150f
         const val PEAK_MIN_RPM = 100f
 
+        private fun clampDtSec(dtNs: Long): Float =
+            (dtNs / 1_000_000_000f).coerceIn(0.001f, MAX_DT_SEC)
+
         fun stepDisplayRpm(current: Float, target: Float, dtNs: Long): Float {
             val diff = target - current
             if (abs(diff) <= SNAP_THRESHOLD) return target
-            val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
-            val alpha = (1f - exp(-dtSec / LERP_TAU_SEC)).coerceIn(MIN_ALPHA, MAX_ALPHA)
+            val dtSec = clampDtSec(dtNs)
+            val alpha = (1f - exp(-dtSec / LERP_TAU_SEC)).coerceAtLeast(MIN_ALPHA)
             val next = current + diff * alpha
             return if (abs(target - next) <= SNAP_THRESHOLD) target else next
         }
@@ -35,10 +38,10 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         ): Float {
             if (displayRpm >= currentPeak) return displayRpm
             if (holdElapsedMs < PEAK_HOLD_MS) return currentPeak
-            val dtSec = (dtNs / 1_000_000_000f).coerceIn(0.001f, 0.064f)
+            val dtSec = clampDtSec(dtNs)
             val next = currentPeak - PEAK_DECAY_RPM_PER_SEC * dtSec
             val clamped = maxOf(displayRpm, next)
-            return if (clamped <= PEAK_MIN_RPM && displayRpm <= PEAK_MIN_RPM) 0f else clamped
+            return if (clamped <= PEAK_MIN_RPM) 0f else clamped
         }
     }
 
@@ -70,30 +73,25 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         }
         val prevDisplay = displayRpm
         val prevPeak = peakRpm
-        val wasAtPeak = trackPeak && realRpm >= peakRpm && peakRpm > PEAK_MIN_RPM
         targetRpm = clamped
         sweepTarget = !trackPeak
-        if (trackPeak) realRpm = clamped
-
-        if (trackPeak) {
-            if (clamped >= peakRpm) {
-                peakRpm = clamped
-                peakHoldStartMs = nowMs
-            } else if (!animate) {
-                peakRpm = clamped
-            } else if (wasAtPeak) {
-                peakHoldStartMs = nowMs
-            }
-        } else if (!animate && peakRpm > clamped) {
-            peakRpm = clamped
-        } else if (animate && peakRpm > PEAK_MIN_RPM) {
-            peakHoldStartMs = nowMs
-        }
 
         if (!animate) {
             displayRpm = clamped
+            peakRpm = if (trackPeak) clamped else minOf(peakRpm, clamped)
             lastFrameTimeNs = 0L
+            needsNextFrame = false
+            peakWakeAtMs = 0L
+        } else if (trackPeak) {
+            if (clamped >= peakRpm || (realRpm >= peakRpm && peakRpm > PEAK_MIN_RPM)) {
+                peakHoldStartMs = nowMs
+            }
+            if (clamped >= peakRpm) peakRpm = clamped
+        } else if (peakRpm > PEAK_MIN_RPM) {
+            peakHoldStartMs = nowMs
         }
+        if (trackPeak) realRpm = clamped
+
         displayChanged = displayRpm != prevDisplay
         peakChanged = peakRpm != prevPeak
         return true
@@ -114,8 +112,12 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
     }
 
     fun stepFrame(nowMs: Long, nowNs: Long) {
-        val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L
-        else (nowNs - lastFrameTimeNs).coerceAtMost(64_000_000L)
+        if (lastFrameTimeNs != 0L && nowNs <= lastFrameTimeNs) {
+            displayChanged = false
+            peakChanged = false
+            return
+        }
+        val dtNs = if (lastFrameTimeNs == 0L) 16_000_000L else nowNs - lastFrameTimeNs
         lastFrameTimeNs = nowNs
 
         val prevDisplay = displayRpm
@@ -128,18 +130,15 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         } else {
             prevPeak
         }
-        val peakDecaying = nextPeak > nextDisplay && nextPeak > PEAK_MIN_RPM && holdElapsedMs >= PEAK_HOLD_MS
+        val peakAboveDisplay = nextPeak > nextDisplay && nextPeak > PEAK_MIN_RPM
+        val peakDecaying = peakAboveDisplay && holdElapsedMs >= PEAK_HOLD_MS
 
         displayRpm = nextDisplay
         peakRpm = nextPeak
         displayChanged = nextDisplay != prevDisplay
         peakChanged = nextPeak != prevPeak
         needsNextFrame = displayActive || peakDecaying
-        peakWakeAtMs = if (!needsNextFrame && nextPeak > nextDisplay && nextPeak > PEAK_MIN_RPM && holdElapsedMs < PEAK_HOLD_MS) {
-            peakHoldStartMs + PEAK_HOLD_MS
-        } else {
-            0L
-        }
+        peakWakeAtMs = if (!needsNextFrame && peakAboveDisplay) peakHoldStartMs + PEAK_HOLD_MS else 0L
         if (!needsNextFrame) lastFrameTimeNs = 0L
     }
 
@@ -152,6 +151,7 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
         sweepTarget = false
         displayRpm = targetRpm
         peakRpm = targetRpm
+        peakHoldStartMs = 0L
         lastFrameTimeNs = 0L
         displayChanged = true
         peakChanged = true

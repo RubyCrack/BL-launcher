@@ -155,6 +155,7 @@ internal object HomeGraphicsQualityStyler {
         root.findViewById<View>(R.id.classicVehicleDivider)?.setBackgroundColor(dividerColor)
         root.findViewById<View>(R.id.classicQuickStatusDivider)?.setBackgroundColor(dividerColor)
         root.findViewById<SafeRouteView>(R.id.safeRouteViewClassic)?.setLightSurface(isLightMinimal)
+        root.findViewById<com.ruben.launcherruby.ui.views.AngularTachoView>(R.id.classicObdTacho)?.setLightSurface(isLightMinimal)
         clock?.setTextColor(
             if (minimal) minimalText else if (enhanced && artworkAccentApplied) decorativeAccent else accentColor
         )
@@ -590,11 +591,12 @@ internal object HomeGraphicsQualityStyler {
     )
 
     private val CLASSIC_PRIMARY_TEXTS = intArrayOf(
-        R.id.txtMinimalSpeed, R.id.txtWeatherTemperature, R.id.txtClassicHvac,
+        R.id.txtMinimalSpeed, R.id.txtClassicObdSpeed, R.id.txtClassicObdRpm, R.id.txtWeatherTemperature, R.id.txtClassicHvac,
         R.id.txtBluetoothTitle, R.id.txtWifiTitle, R.id.txtGpsTitle,
         R.id.txtClassicRange, R.id.txtClassicConsumption, R.id.txtClassicAverage,
         R.id.txtClassicFapDistance, R.id.txtClassicBattery, R.id.txtClassicFapSoot,
-        R.id.txtClassicFapPressure, R.id.txtClassicCoolant, R.id.txtClassicTurbo, R.id.txtClassicLoad
+        R.id.txtClassicFapPressure, R.id.txtClassicCoolant, R.id.txtClassicTurbo, R.id.txtClassicLoad,
+        R.id.txtClassicIntake, R.id.txtClassicThrottle, R.id.txtClassicBarometric, R.id.txtClassicMaf
     )
 
     private val CLASSIC_SECONDARY_TEXTS = intArrayOf(
@@ -603,7 +605,9 @@ internal object HomeGraphicsQualityStyler {
         R.id.txtClassicAverageLabel, R.id.txtClassicRangeLabel, R.id.txtClassicConsumptionLabel,
         R.id.txtClassicHvacLabel, R.id.txtClassicObdStatus, R.id.txtClassicFapTitle,
         R.id.txtClassicBatteryLabel, R.id.txtClassicFapSootLabel, R.id.txtClassicFapPressureLabel,
-        R.id.txtClassicCoolantLabel, R.id.txtClassicTurboLabel, R.id.txtClassicLoadLabel
+        R.id.txtClassicCoolantLabel, R.id.txtClassicTurboLabel, R.id.txtClassicLoadLabel,
+        R.id.txtClassicIntakeLabel, R.id.txtClassicThrottleLabel,
+        R.id.txtClassicBarometricLabel, R.id.txtClassicMafLabel
     )
 
     private val CLASSIC_GLASS_OVERLAYS = intArrayOf(

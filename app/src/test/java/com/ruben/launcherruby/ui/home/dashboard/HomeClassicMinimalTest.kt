@@ -53,9 +53,10 @@ class HomeClassicMinimalTest {
         }
     }
 
-    @Test fun minimalSpeedShowsGpsValuesAndRestoresGauge() = withController { _, binding, controller ->
-            controller.setMinimal(true)
+    @Test fun minimalSpeedAndTachoHaveIndependentVisibility() = withController { context, binding, controller ->
+            controller.setMinimal(enabled = true, showObd = false)
             assertEquals(View.GONE, binding.classicSpeedometer.visibility)
+            assertEquals(View.GONE, binding.classicObdTachoGroup.visibility)
             assertEquals(View.VISIBLE, binding.minimalSpeedGroup.visibility)
             assertEquals("--", binding.txtMinimalSpeed.text.toString())
             controller.onGpsSpeed(0)
@@ -66,9 +67,28 @@ class HomeClassicMinimalTest {
             assertEquals("mph", binding.txtMinimalUnit.text.toString())
             controller.onGpsSpeed(null)
             assertEquals("--", binding.txtMinimalSpeed.text.toString())
+
+            controller.setMinimal(enabled = true, showObd = true)
+            assertEquals(View.GONE, binding.classicSpeedometer.visibility)
+            assertEquals(View.GONE, binding.minimalSpeedGroup.visibility)
+            assertEquals(View.VISIBLE, binding.classicObdTachoGroup.visibility)
+            controller.onGpsSpeed(50)
+            assertEquals("31 mph", binding.txtClassicObdSpeed.text.toString())
+            controller.onObdState(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 2_150)))
+            assertEquals("2150 rpm", binding.txtClassicObdRpm.text.toString())
+            controller.onObdState(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 0)))
+            assertEquals("0 rpm", binding.txtClassicObdRpm.text.toString())
+            controller.onObdState(ObdLiveState.unavailable)
+            assertEquals(context.getString(R.string.classic_reading_unavailable), binding.txtClassicObdRpm.text.toString())
+            controller.setSpeedVisible(false)
+            assertEquals(View.VISIBLE, binding.classicSpeedCard.visibility)
+            assertEquals(View.GONE, binding.txtClassicObdSpeed.visibility)
+            assertEquals(View.VISIBLE, binding.classicObdTachoGroup.visibility)
+
             controller.setMinimal(false)
             assertEquals(View.VISIBLE, binding.classicSpeedometer.visibility)
             assertEquals(View.GONE, binding.minimalSpeedGroup.visibility)
+            assertEquals(View.GONE, binding.classicObdTachoGroup.visibility)
     }
     @Test fun minimalPlacesDrivingInformationAboveMusicAndRestoresNormal() = withController { context, binding, controller ->
             for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720)) {
@@ -107,8 +127,8 @@ class HomeClassicMinimalTest {
                 assertContained(weather, binding.classicWeatherCard.txtWeatherDescription)
                 assertContained(weather, binding.classicWeatherCard.txtClassicHvac)
                 assertTrue(binding.classicWeatherCard.classicWeatherOutside.right <= binding.classicWeatherCard.classicWeatherHvac.left)
-                assertContained(speed, binding.txtMinimalSpeed)
-                assertContained(speed, binding.txtMinimalUnit)
+                assertContained(speed, binding.classicObdTachoGroup)
+                assertContained(speed, binding.txtClassicObdRpm)
                 assertContained(volume, binding.classicVolumeCard.classicVolumeSeek)
                 assertContained(connectivity, binding.root.findViewById<TextView>(R.id.txtClassicBattery))
                 assertContained(connectivity, binding.root.findViewById<TextView>(R.id.txtClassicFapPressure))
@@ -126,6 +146,30 @@ class HomeClassicMinimalTest {
                 assertEquals(normalMusic, listOf(binding.classicMusicCard.left, binding.classicMusicCard.top,
                     binding.classicMusicCard.right, binding.classicMusicCard.bottom))
             }
+    }
+
+    @Test
+    @Config(qualifiers = "land-hdpi")
+    fun compactPhysicalViewportKeepsFapValuesAndTachometerLabelsSeparate() = withController { context, binding, controller ->
+        controller.setMinimal(true)
+        controller.onGpsSpeed(120)
+        controller.onObdState(ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 2_500)))
+        controller.renderFap(C4FapReading(false, 123, 0, 1.5, 24, 0, 0, 1_700_000_000_000))
+        layoutAt(binding.root, 1f, 800, 480)
+
+        val numbers = binding.txtClassicObdSpeed.parent as View
+        assertTrue(binding.classicObdTacho.height > 0)
+        assertTrue(binding.classicObdTacho.bottom <= numbers.top)
+        val minValueHeightPx = (12f * context.resources.displayMetrics.scaledDensity).toInt()
+        for (reading in listOf(binding.txtClassicObdSpeed, binding.txtClassicObdRpm,
+            binding.root.findViewById<TextView>(R.id.txtClassicFapDistance),
+            binding.root.findViewById<TextView>(R.id.txtClassicFapPressure))) {
+            // Robolectric uses a fixed ~35px stub line metric and skips autoSize, so guard against collapsed height (< 12sp).
+            assertTrue("Reading is collapsed: ${reading.text} ${reading.width}x${reading.height} < $minValueHeightPx",
+                reading.layout != null && reading.height >= minValueHeightPx)
+        }
+        val dots = binding.root.findViewById<View>(R.id.classicObdPageDots)
+        assertTrue(dots.height >= (48 * context.resources.displayMetrics.density).toInt())
     }
 
     @Test fun fapSnapshotAndThemeForegroundAreReadable() = withController { context, binding, controller ->
@@ -160,7 +204,11 @@ class HomeClassicMinimalTest {
                 assertTrue(speedCardBg != Color.TRANSPARENT)
                 val visibleBg = ColorUtils.compositeColors(speedCardBg, background)
                 assertTrue(ColorUtils.calculateContrast(binding.txtMinimalSpeed.currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.txtClassicObdSpeed.currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.txtClassicObdRpm.currentTextColor, visibleBg) >= 4.5)
                 assertTrue(ColorUtils.calculateContrast(binding.root.findViewById<TextView>(R.id.txtClassicCoolant).currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.root.findViewById<TextView>(R.id.txtClassicIntake).currentTextColor, visibleBg) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(binding.root.findViewById<TextView>(R.id.txtClassicMaf).currentTextColor, visibleBg) >= 4.5)
                 assertTrue(ColorUtils.calculateContrast(binding.txtClockMap.currentTextColor, background) >= 4.5)
             }
     }
@@ -291,6 +339,60 @@ class HomeClassicMinimalTest {
             assertTrue(battery.text.contains("14"))
             controller.pause()
             assertEquals(context.getString(R.string.classic_reading_unavailable), battery.text.toString())
+    }
+
+    @Test fun classicObdMotorPageSwitchesByDotTapAndSwipeAndResetsOnPause() = withController { context, binding, controller ->
+            controller.setMinimal(enabled = true, showObd = true)
+            val pages = binding.root.findViewById<android.widget.ViewFlipper>(R.id.classicObdPages)
+            val dots = binding.root.findViewById<View>(R.id.classicObdPageDots)
+            val panel = binding.root.findViewById<View>(R.id.classicFapReading)
+            val unavailable = context.getString(R.string.classic_reading_unavailable)
+
+            controller.onObdState(
+                ObdLiveState(
+                    stage = ObdLiveStage.LIVE,
+                    reading = ObdDashboardReading(
+                        rpm = 1_800,
+                        intakeC = 32,
+                        throttlePercent = 18.6f,
+                        barometricKpa = 101,
+                        mafGps = 14.3
+                    )
+                )
+            )
+            assertEquals(0, pages.displayedChild)
+            assertEquals("1800 rpm", binding.txtClassicObdRpm.text.toString())
+            val density = context.resources.displayMetrics.density
+            layoutAt(binding.root, density, 800, 480)
+            assertTrue(dots.height >= (48 * density).toInt())
+
+            dots.performClick()
+            assertEquals(1, pages.displayedChild)
+            assertEquals("32 °C", binding.root.findViewById<TextView>(R.id.txtClassicIntake).text.toString())
+            assertEquals("19%", binding.root.findViewById<TextView>(R.id.txtClassicThrottle).text.toString())
+            assertEquals("101 kPa", binding.root.findViewById<TextView>(R.id.txtClassicBarometric).text.toString())
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicMaf).text.toString().contains("g/s"))
+
+            val left = pages.left + pages.width * 0.15f
+            val right = pages.left + pages.width * 0.85f
+            val y = pages.top + pages.height / 2f
+            panel.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, left, y, 0))
+            panel.dispatchTouchEvent(MotionEvent.obtain(0, 10, MotionEvent.ACTION_MOVE, right, y, 0))
+            panel.dispatchTouchEvent(MotionEvent.obtain(0, 20, MotionEvent.ACTION_UP, right, y, 0))
+            assertEquals(0, pages.displayedChild)
+
+            panel.dispatchTouchEvent(MotionEvent.obtain(100, 100, MotionEvent.ACTION_DOWN, right, y, 0))
+            panel.dispatchTouchEvent(MotionEvent.obtain(100, 110, MotionEvent.ACTION_MOVE, left, y, 0))
+            panel.dispatchTouchEvent(MotionEvent.obtain(100, 120, MotionEvent.ACTION_UP, left, y, 0))
+            assertEquals(1, pages.displayedChild)
+
+            controller.pause()
+            assertEquals(0, pages.displayedChild)
+            assertEquals(unavailable, binding.txtClassicObdRpm.text.toString())
+            assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicIntake).text.toString())
+            assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicThrottle).text.toString())
+            assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicBarometric).text.toString())
+            assertEquals(unavailable, binding.root.findViewById<TextView>(R.id.txtClassicMaf).text.toString())
     }
 
     private fun layoutAt(root: View, density: Float, width: Int, height: Int) {

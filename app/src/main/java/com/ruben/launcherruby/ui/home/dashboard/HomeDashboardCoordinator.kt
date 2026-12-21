@@ -680,6 +680,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         val metal = prefsCache.metalGlowOn && !performanceMinimal
 
         views.tachoViewCard?.isNeonGlowEnabled = neon
+        classicDashboard?.binding?.classicObdTacho?.isNeonGlowEnabled = neon
         views.radioWaveView?.setThermalGlow(thermal)
 
         perfDashboard?.applyVisualEffects(neon = neon, metal = metal)

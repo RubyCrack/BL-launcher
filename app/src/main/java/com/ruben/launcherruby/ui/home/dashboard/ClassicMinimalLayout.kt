@@ -80,7 +80,7 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
             volumeContent.setPaddingRelative(volumePaddingStart, volumePaddingTop, volumePaddingEnd, volumePaddingBottom)
             applyWeatherLayout(false)
             applyClockLayout(false)
-            applySpeedVisibility(minimal = false, speedVisible = speedVisible)
+            applySpeedVisibility(minimal = false, speedVisible = speedVisible, showObd = false)
             volume.txtMediaVolume.visibility = volumeLabelVisibility
             listOf(volume.btnVolumeDown to (volumeDownSize to volumeDownPadding), volume.btnVolumeUp to (volumeUpSize to volumeUpPadding)).forEach { (button, saved) ->
                 val (size, pad) = saved
@@ -92,10 +92,11 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
         volumeContent.setPaddingRelative(dp(6), if (showObd) volumePaddingTop else dp(8),
             dp(6), if (showObd) volumePaddingBottom else dp(8))
         setVerticalVolume(!showObd)
-        connectivityContent.setPaddingRelative(connectivityContent.paddingStart, dp(4), connectivityContent.paddingEnd, dp(4))
+        val connectivityPadV = if (showObd) 0 else dp(4)
+        connectivityContent.setPaddingRelative(connectivityContent.paddingStart, connectivityPadV, connectivityContent.paddingEnd, connectivityPadV)
         applyWeatherLayout(true)
         applyClockLayout(true)
-        applySpeedVisibility(minimal = true, speedVisible = speedVisible)
+        applySpeedVisibility(minimal = true, speedVisible = speedVisible, showObd = showObd)
         volume.txtMediaVolume.visibility = View.GONE
         listOf(volume.btnVolumeDown, volume.btnVolumeUp).forEach { button ->
             button.layoutParams = button.layoutParams.apply { width = dp(48); height = dp(48) }
@@ -104,10 +105,13 @@ internal class ClassicMinimalLayout(private val binding: ActivityHomeBinding) {
         }
     }
 
-    fun applySpeedVisibility(minimal: Boolean, speedVisible: Boolean) {
-        binding.classicSpeedCard.visibility = if (speedVisible) View.VISIBLE else View.INVISIBLE
+    fun applySpeedVisibility(minimal: Boolean, speedVisible: Boolean, showObd: Boolean = false) {
+        val showObdTacho = minimal && showObd
+        binding.classicSpeedCard.visibility = if (speedVisible || showObdTacho) View.VISIBLE else View.INVISIBLE
         binding.classicSpeedometer.visibility = if (minimal) View.GONE else View.VISIBLE
-        binding.minimalSpeedGroup.visibility = if (minimal) View.VISIBLE else View.GONE
+        binding.classicObdTachoGroup.visibility = if (showObdTacho) View.VISIBLE else View.GONE
+        binding.txtClassicObdSpeed.visibility = if (showObdTacho && speedVisible) View.VISIBLE else View.GONE
+        binding.minimalSpeedGroup.visibility = if (minimal && !showObd) View.VISIBLE else View.GONE
         binding.txtClassicSpeed.visibility = if (minimal) View.GONE else View.VISIBLE
         binding.txtKmh.visibility = if (speedVisible && !minimal) View.VISIBLE else View.GONE
         binding.classicSpeedThemeBackground.visibility = if (minimal) View.GONE else View.VISIBLE
