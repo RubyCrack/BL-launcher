@@ -293,12 +293,11 @@ class HomeMusicProgressController(
         showPendingSeek(targetMs, state.duracion)
         seekJob = scope.launch(DispatcherProvider.mainImmediate) {
             val sent = seekTo(targetMs, state)
-            if (!isActive || isActivityGone()) return@launch
+            if (!isActive) return@launch
+            if (!sent) resetPendingSeek()
+            if (isActivityGone()) return@launch
             if (sent) onSent()
-            else {
-                resetPendingSeek()
-                actualizarBarrasProgreso(currentState() ?: state)
-            }
+            else actualizarBarrasProgreso(currentState() ?: state)
         }
     }
 
@@ -365,10 +364,13 @@ class HomeMusicProgressController(
         return if (s < 10) "$m:0$s" else "$m:$s"
     }
 
-    /** Cancela el avance y limpia el flag de arrastre (onStop/onDestroy). */
-    fun detener() {
+    internal fun pausePresentation() {
         stopTicker()
         cancelGesture()
+    }
+
+    fun detener() {
+        pausePresentation()
         playbackIdentity = null
         renderedPositionMs = -1L
         resetPendingSeek()

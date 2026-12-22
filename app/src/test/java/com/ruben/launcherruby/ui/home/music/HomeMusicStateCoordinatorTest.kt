@@ -94,7 +94,7 @@ class HomeMusicStateCoordinatorTest {
         assertEquals(10L, coordinator.lastTimestampMs)
     }
 
-    @Test fun positionSamplesSkipStaticPresentationButKeepCurrentStateTimingAndIconRetry() {
+    @Test fun positionSamplesOnlyUpdateTimingAndIconRetry() {
         val events = mutableListOf<String>()
         val coordinator = HomeMusicStateCoordinator(output(events))
         val playing = state.copy(playbackStatus = PlaybackStatus.PLAYING, playbackSpeed = 1f)
@@ -102,7 +102,7 @@ class HomeMusicStateCoordinatorTest {
         events.clear()
         val moved = playing.copy(posicion = 500L, positionUpdatedAtMs = 200L)
         coordinator.onMusicStateChanged(moved, 200L, true)
-        assertEquals(listOf("icon", "progress", "vinyl"), events)
+        assertEquals(listOf("icon", "progress"), events)
         assertSame(moved, coordinator.currentState)
         assertEquals(200L, coordinator.lastTimestampMs)
     }
@@ -115,7 +115,7 @@ class HomeMusicStateCoordinatorTest {
             override fun load(packageName: String, onLoaded: (Boolean) -> Unit) { loads++; finish = onLoaded }
             override fun cancelPending() = Unit
             override fun renderDefault() = Unit
-        }, {})
+        }, {}, nowMs = { 0L })
         val coordinator = HomeMusicStateCoordinator(output(mutableListOf()).copy(
             updateAppIcon = { icon.render(it.paqueteApp) }
         ))
@@ -123,7 +123,7 @@ class HomeMusicStateCoordinatorTest {
         coordinator.onMusicStateChanged(first, 100L, true)
         finish!!(false)
         coordinator.onMusicStateChanged(first.copy(posicion = 1_000L), 200L, true)
-        assertEquals(2, loads)
+        assertEquals(1, loads)
     }
 
     @Test fun returningFromSettingsReplaysPresentationWithoutMovingPositionAnchor() {

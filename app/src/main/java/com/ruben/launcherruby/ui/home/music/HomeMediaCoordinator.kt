@@ -2,10 +2,6 @@ package com.ruben.launcherruby.ui.home.music
 
 import android.Manifest
 import android.animation.ValueAnimator
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -20,6 +16,7 @@ import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.common.AnimatorScaleMonitor
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.MusicUiState
 import com.ruben.launcherruby.ui.views.MiniEqualizerView
@@ -65,7 +62,9 @@ internal class HomeMediaCoordinator {
     private val resources get() = host.resources
     private val musicManager get() = host.viewModel.musicManager
     var hostResumed = false
+        private set
     var visibleFreeformMusic = false
+        private set
     private var musicObserver: Job? = null
     private var artworkObserver: Job? = null
     private var callbackManager: MusicManager? = null
@@ -112,7 +111,7 @@ internal class HomeMediaCoordinator {
     fun observeMusic(scope: CoroutineScope) {
         if (musicObserver?.isActive == true) return
         val state = musicManager.state
-        musicObserver = scope.launch { state.collectLatest { if (!detached) onMusicStateChanged(it) } }
+        musicObserver = scope.launch { state.collectLatest { if (presentationVisible()) onMusicStateChanged(it) } }
     }
 
     fun observeArtwork(scope: CoroutineScope) {
@@ -120,9 +119,32 @@ internal class HomeMediaCoordinator {
         val state = musicManager.artworkPublicationFlow
         artworkObserver = scope.launch {
             state.collectLatest { publication ->
-                if (detached) return@collectLatest
+                if (!presentationVisible()) return@collectLatest
                 albumArtController.onMusicPublication(publication)
             }
+        }
+    }
+
+    private fun presentationVisible() = !detached && (hostResumed || visibleFreeformMusic)
+
+    fun setPresentationVisibility(hostResumed: Boolean, visibleFreeformMusic: Boolean) {
+        val wasVisible = presentationVisible()
+        this.hostResumed = hostResumed
+        this.visibleFreeformMusic = visibleFreeformMusic
+        if (detached) return
+        val isVisible = presentationVisible()
+        if (isVisible && !wasVisible) {
+            musicAppIconControllerRef?.resumePresentation(musicManager.state.value.paqueteApp)
+            if (musicObserver != null) {
+                val state = musicManager.state.value
+                val previous = musicStateCoordinatorRef?.currentState
+                onMusicStateChanged(state)
+                if (previous == state) syncProgressIfBound(state)
+            }
+            albumArtControllerRef?.onMusicPublication(musicManager.artworkPublicationFlow.value)
+        } else if (!isVisible && wasVisible) {
+            musicProgressControllerRef?.pausePresentation()
+            musicAppIconControllerRef?.pausePresentation()
         }
     }
 
@@ -249,7 +271,7 @@ internal class HomeMediaCoordinator {
             progressStyle = { prefsCache.musicProgressStyle },
             currentState = { musicStateCoordinator.currentState },
             lastTimestamp = { musicStateCoordinator.lastTimestampMs },
-            isActivityGone = { isHostGone() || !JancarMcuEventMonitor.state.value.powerAwake }
+            isActivityGone = { isHostGone() || !presentationVisible() || !JancarMcuEventMonitor.state.value.powerAwake }
         ).also { musicProgressControllerRef = it }
 
     val musicModeControlsController: HomeMusicModeControlsController
@@ -265,7 +287,10 @@ internal class HomeMediaCoordinator {
                 albumArtController.reaplicarFondoMusicalActual()
             },
             currentTheme = { profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME) }
-        ).also { musicAppIconControllerRef = it }
+        ).also {
+            if (!presentationVisible()) it.pausePresentation()
+            musicAppIconControllerRef = it
+        }
 
     val nativeRadioPresentationController: HomeNativeRadioPresentationController
         get() = nativeRadioPresentationControllerRef ?: HomeNativeRadioPresentationController(
@@ -386,28 +411,15 @@ internal class HomeMediaCoordinator {
         return !mcu.reverseActive && mcu.powerAwake
     }
 
-    private val refreshAnimatorScale = Runnable {
-        if (detached || (!hostResumed && !visibleFreeformMusic) || !JancarMcuEventMonitor.state.value.powerAwake) {
-            return@Runnable
-        }
+    private fun refreshAnimatorScale() {
+        if (!presentationVisible() || !JancarMcuEventMonitor.state.value.powerAwake) return
         output?.updateAnimatedBackground?.invoke()
         vinylControllerRef?.onMotionPolicyChanged()
         albumArtControllerRef?.reevaluateBackdropTransition()
         updateMiniEqualizerMotion()
     }
 
-    private val animatorScaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            if (detached || (!hostResumed && !visibleFreeformMusic) || !JancarMcuEventMonitor.state.value.powerAwake) {
-                return
-            }
-            val decor = activity?.window?.decorView ?: return
-            decor.removeCallbacks(refreshAnimatorScale)
-            refreshAnimatorScale.run()
-            // The framework applies its own scale update asynchronously.
-            decor.postDelayed(refreshAnimatorScale, 500L)
-        }
-    }
+    private val animatorScaleListener: (Boolean) -> Unit = { refreshAnimatorScale() }
 
     private var observingAnimatorScale = false
 
@@ -419,17 +431,14 @@ internal class HomeMediaCoordinator {
 
     fun startAnimatorScaleObserver() {
         if (detached || observingAnimatorScale) return
-        val resolver = activity?.contentResolver ?: return
-        resolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animatorScaleObserver
-        )
+        val host = activity ?: return
+        AnimatorScaleMonitor.addListener(host, animatorScaleListener)
         observingAnimatorScale = true
     }
 
     fun stopAnimatorScaleObserver() {
-        activity?.window?.decorView?.removeCallbacks(refreshAnimatorScale)
         if (!observingAnimatorScale) return
-        activity?.contentResolver?.unregisterContentObserver(animatorScaleObserver)
+        AnimatorScaleMonitor.removeListener(animatorScaleListener)
         observingAnimatorScale = false
     }
 

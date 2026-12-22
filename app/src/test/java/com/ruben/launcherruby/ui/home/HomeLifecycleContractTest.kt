@@ -13,15 +13,17 @@ class HomeLifecycleContractTest {
 
     @Test
     fun onStop_releasesInvisibleWorkBeforeSuper() {
+        val method = homeMethod("protected void onStop();")
         JavapBytecode.assertInOrder(
-            homeMethod("protected void onStop();"),
+            method,
+            JavapBytecode.invocation("HomeMediaCoordinator.setPresentationVisibility:"),
             JavapBytecode.invocation("HomeStagedStartupController.onStopped:"),
-            JavapBytecode.invocation("HomeMusicProgressController.detener:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.unregisterTelemetry:"),
             JavapBytecode.invocation("MapManager.detener:"),
             JavapBytecode.invocation("HomeMusicTextController.onStop:"),
             JavapBytecode.invocation("AppCompatActivity.onStop:")
         )
+        assertFalse(method.contains("HomeMusicProgressController.detener:"))
     }
 
     @Test

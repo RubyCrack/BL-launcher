@@ -61,7 +61,7 @@ class HomeMusicProgressAccessibilityContractTest {
         views.musicProgressRing!!.layout(0, 0, 300, 100)
         controller = HomeMusicProgressController(
             views, owner.lifecycleScope, { "ring" }, { state },
-            { SystemClock.elapsedRealtime() }, { false },
+            { SystemClock.elapsedRealtime() }, { owner.lifecycle.currentState != Lifecycle.State.RESUMED },
             seekTo = { position, expected ->
                 assertEquals(state, expected)
                 seeks += position
@@ -234,6 +234,21 @@ class HomeMusicProgressAccessibilityContractTest {
         assertEquals(listOf(6_000L), completedSeeks)
     }
 
+    @Test fun hidingHomeDoesNotCancelACommittedSeek() {
+        val reply = CompletableDeferred<Boolean>()
+        seekReply = reply
+        assertTrue(ViewCompat.performAccessibilityAction(views.musicProgressRing!!,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(6_000L), seeks)
+
+        controller.pausePresentation()
+        owner.lifecycle.currentState = Lifecycle.State.CREATED
+        reply.complete(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(6_000L), completedSeeks)
+    }
+
     @Test fun accessibilityReturnsWhileSeekIsPendingAndRejectedSendRestoresPosition() {
         val ring = views.musicProgressRing!!
         val reply = CompletableDeferred<Boolean>()
@@ -245,6 +260,28 @@ class HomeMusicProgressAccessibilityContractTest {
         assertEquals(listOf(6_000L), seeks)
         reply.complete(false)
         shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1_000, ring.progress)
+    }
+
+    @Test fun seekRejectedWhileHomeIsHiddenRestoresReportedPositionOnReturn() {
+        val ring = views.musicProgressRing!!
+        val reply = CompletableDeferred<Boolean>()
+        seekReply = reply
+        val main = shadowOf(Looper.getMainLooper())
+        assertTrue(ViewCompat.performAccessibilityAction(ring,
+            AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD, null))
+        main.idle()
+        assertEquals(listOf(6_000L), seeks)
+        assertEquals(6_000, ring.progress)
+
+        controller.pausePresentation()
+        owner.lifecycle.currentState = Lifecycle.State.CREATED
+        reply.complete(false)
+        main.idle()
+        assertEquals(6_000, ring.progress)
+
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        controller.actualizarProgreso(state)
         assertEquals(1_000, ring.progress)
     }
 

@@ -55,7 +55,7 @@ class HomeTelemetrySpeedContractTest {
             assertTrue("Missing original state collection $kind", observer.contains("state.collectLatest"))
         }
         assertTrue(media.contains("musicTextController.setNextTrack(it.nextTrack)"))
-        assertTrue(media.contains("if (!detached) onMusicStateChanged(it)"))
+        assertTrue(media.contains("if (presentationVisible()) onMusicStateChanged(it)"))
         assertTrue(media.contains("albumArtController.onMusicPublication(publication)"))
         val observeTelemetry = telemetry.substringAfter("fun observeTelemetry(scope: CoroutineScope)")
             .substringBefore("fun observeMcu")

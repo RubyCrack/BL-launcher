@@ -12,6 +12,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,25 +84,28 @@ class HomeMusicAppIconPortResilienceTest {
         val handler = CoroutineExceptionHandler { _, error -> uncaught += error }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + handler)
         var defaultCallbacks = 0
+        val defaultRendered = CompletableDeferred<Unit>()
+        val controller = HomeMusicAppIconController(scope, context, views) {
+            defaultCallbacks++
+            defaultRendered.complete(Unit)
+        }
         try {
-            val controller = HomeMusicAppIconController(scope, context, views) { defaultCallbacks++ }
             controller.render(pkg)
-            withTimeout(5_000L) {
-                scope.coroutineContext.job.children.toList().forEach { it.join() }
-            }
+            withTimeout(5_000L) { defaultRendered.await() }
             // onDefaultIconRendered runs only when onLoaded(false) resets state after exception.
             assertEquals(1, defaultCallbacks)
             assertTrue(uncaught.isEmpty())
-
+            val previousChildren = scope.coroutineContext.job.children.toSet()
             every { AppIconCache.load(any(), any<String>()) } throws CancellationException("cancelled")
-            controller.render(pkg)
-            val loadJob = scope.coroutineContext.job.children.single()
+            controller.render("com.example.cancelled")
+            val loadJob = (scope.coroutineContext.job.children.toSet() - previousChildren).single()
             withTimeout(5_000L) { loadJob.join() }
             assertTrue(loadJob.isCancelled)
             // Cancellation must not fall back to onLoaded(false) or hit uncaught handler.
             assertEquals(1, defaultCallbacks)
             assertTrue(uncaught.isEmpty())
         } finally {
+            controller.onDestroy()
             scope.cancel()
         }
     }

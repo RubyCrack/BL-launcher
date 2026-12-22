@@ -56,15 +56,15 @@ internal class HomeMusicStateCoordinator(
         if (presentationChanged || allowRadioWave != lastRadioWaveAllowed) {
             if (allowRadioWave) output.manageRadioWave(state) else output.hideRadioWave()
         }
-        // The icon owner deduplicates packages and retries failed loads on later states.
-        if (presentationChanged || timingChanged) output.updateAppIcon(state)
-        if (presentationChanged || timingChanged) output.updateProgress(state)
+        // The icon owner deduplicates packages and throttles retries on failed loads.
+        if (presentationChanged || timingChanged) {
+            output.updateAppIcon(state)
+            output.updateProgress(state)
+        }
         if (presentationChanged) {
             output.updateAnimatedBackground()
             output.updateModes(state)
-        }
-        if (presentationChanged || timingChanged) output.updateVinyl(state)
-        if (presentationChanged) {
+            output.updateVinyl(state)
             output.updateCruisePanel(state)
             output.recordControlsLayout(state)
         }

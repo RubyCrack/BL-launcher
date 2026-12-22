@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.home.music
 import android.widget.TextView
 import android.view.View
 import com.ruben.launcherruby.features.music.queue.NextTrack
+import com.ruben.launcherruby.ui.home.dashboard.setTextIfChanged
 
 internal class HomeMusicTextController(
     private val state: HomeMusicTextState = HomeMusicTextState()
@@ -45,8 +46,12 @@ internal class HomeMusicTextController(
     private fun applyNextText() {
         val ready = (titleView == null || titleView?.text?.toString() == state.currentTitle) &&
             (subtitleView == null || subtitleView?.text?.toString() == state.currentSubtitle)
-        nextView?.text = if (ready) nextText.orEmpty() else ""
-        nextView?.visibility = if (ready && nextText != null) View.VISIBLE else View.GONE
+        nextView?.let { view ->
+            val text = if (ready) nextText.orEmpty() else ""
+            val visibility = if (ready && nextText != null) View.VISIBLE else View.GONE
+            view.setTextIfChanged(text)
+            if (view.visibility != visibility) view.visibility = visibility
+        }
     }
 
     fun onStop() {
@@ -122,7 +127,6 @@ internal class HomeMusicTextController(
             .translationX(OUTGOING_TRANSLATION_X)
             .alpha(0f)
             .setDuration(OUTGOING_DURATION_MS)
-            .withLayer()
             .withEndAction {
                 if (!isCurrent(update.generation)) return@withEndAction
                 applyText(view, update.text)
@@ -131,7 +135,6 @@ internal class HomeMusicTextController(
                     .translationX(0f)
                     .alpha(1f)
                     .setDuration(INCOMING_DURATION_MS)
-                    .withLayer()
                     .start()
             }
             .start()

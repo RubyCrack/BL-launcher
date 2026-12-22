@@ -548,11 +548,6 @@ class HomeActivity : AppCompatActivity() {
                 launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
                 launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
                 launch { com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.status.collectLatest { onRecordingStatusChanged(it) } }
-                dashboardCoordinator.perfDashboard?.let { performance ->
-                    launch {
-                        ObdDashboardTelemetry.live(applicationContext).fap.readings.collect(performance::onC4FapReading)
-                    }
-                }
             }
         }
         obdObserverJob?.cancel()
@@ -560,8 +555,18 @@ class HomeActivity : AppCompatActivity() {
             homeScope.launch(DispatcherProvider.mainImmediate) {
                 performance.obdActiveState.collectLatest { active ->
                     if (active) {
-                        ObdDashboardTelemetry.live(applicationContext).states.collect {
-                            performance.onObdReading(it.reading, it.stage == ObdLiveStage.READING_FAP)
+                        val telemetry = ObdDashboardTelemetry.live(applicationContext)
+                        coroutineScope {
+                            launch {
+                                telemetry.fap.readings.collect { reading ->
+                                    if (performance.obdActiveState.value) performance.onC4FapReading(reading)
+                                }
+                            }
+                            launch {
+                                telemetry.states.collect {
+                                    performance.onObdReading(it.reading, it.stage == ObdLiveStage.READING_FAP)
+                                }
+                            }
                         }
                     } else {
                         performance.onObdReading(null)
@@ -731,13 +736,12 @@ class HomeActivity : AppCompatActivity() {
             }
             if (result == HomeResumeResult.RESUMED) {
                 (application as BlackBirdApplication).retryDeferredClientsAfterOutage()
-                mediaCoordinator.visibleFreeformMusic = false
-                mediaCoordinator.hostResumed = true
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, true)
                 val powerAwake = JancarMcuEventMonitor.state.value.powerAwake
                 views.tachoViewCard?.setMotionActive(powerAwake)
                 views.activeSafeRouteView?.setMotionActive(powerAwake)
                 startupTasks.refreshPreferenceSnapshot()
+                mediaCoordinator.setPresentationVisibility(hostResumed = true, visibleFreeformMusic = false)
                 mediaCoordinator.startAnimatorScaleObserver()
                 mediaCoordinator.updateMiniEqualizerMotion()
                 mediaCoordinator.radioWaveController.onResume()
@@ -753,8 +757,7 @@ class HomeActivity : AppCompatActivity() {
                 )
                 restoreCardFreeformIfReady()
             } else {
-                mediaCoordinator.hostResumed = false
-                mediaCoordinator.visibleFreeformMusic = false
+                mediaCoordinator.setPresentationVisibility(hostResumed = false, visibleFreeformMusic = false)
                 mediaCoordinator.stopAnimatorScaleObserver()
                 mediaCoordinator.updateMiniEqualizerMotion()
                 DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
@@ -793,9 +796,8 @@ class HomeActivity : AppCompatActivity() {
         dashboardCoordinator.freeformController.cancelPendingRestore()
         val keepVisibleCardMusic = dashboardCoordinator.isCardFreeformActive &&
             dashboardCoordinator.hasFreeformTapExclusion
-        mediaCoordinator.visibleFreeformMusic = keepVisibleCardMusic
         if (!keepVisibleCardMusic) mediaCoordinator.pauseLibrary()
-        mediaCoordinator.hostResumed = false
+        mediaCoordinator.setPresentationVisibility(hostResumed = false, visibleFreeformMusic = keepVisibleCardMusic)
         dashboardCoordinator.cancelDecorativeTransitions()
         mediaCoordinator.updateMiniEqualizerMotion()
         DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
@@ -831,7 +833,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
-        mediaCoordinator.visibleFreeformMusic = false
+        mediaCoordinator.setPresentationVisibility(hostResumed = false, visibleFreeformMusic = false)
         mediaCoordinator.stopAnimatorScaleObserver()
         mediaCoordinator.updateMiniEqualizerMotion()
         mediaCoordinator.radioWaveController.detener()
@@ -843,7 +845,6 @@ class HomeActivity : AppCompatActivity() {
         musicManager.onHomeForegroundChanged(false)
         mediaCoordinator.albumArtController.onPause()
         startupTasks.stages.onStopped()
-        mediaCoordinator.musicProgressController.detener()
         telemetryCoordinator.stopSensors()
         telemetryCoordinator.unregisterTelemetry()
         mapPresentationController.pauseTransientWork()
