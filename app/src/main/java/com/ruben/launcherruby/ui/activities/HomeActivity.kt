@@ -291,7 +291,6 @@ class HomeActivity : AppCompatActivity() {
                     mediaCoordinator.resumeVinylIfBound()
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
-                    mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
                 } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && mediaCoordinator.hostResumed) {
                     // Same gate as onResume(): a DEFERRED resume must not restart dashboard motion.
                     views.tachoViewCard?.setMotionActive(true)
@@ -303,7 +302,6 @@ class HomeActivity : AppCompatActivity() {
                     mediaCoordinator.resumeVinylIfBound()
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
-                    mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)
                     restoreCardFreeformIfReady()
                 }
             },

@@ -61,21 +61,38 @@ class HomeRadioWaveIntegrationContractTest {
     }
 
     @Test
-    fun powerOnWhileVisibleStartedFreeformRestoresCardMusicWithoutDashboardMotion() {
+    fun powerOnReevaluatesRadioOnceInResumedHomeAndVisibleStartedFreeform() {
         val source = File("src/main/java/com/ruben/launcherruby/ui/activities/HomeActivity.kt").readText()
         val powerChanged = source.substringAfter("onPowerChanged = { awake ->")
-            .substringBefore("onMapSafetyStateChanged =")
+            .substringBefore("onReverseChanged =")
         val startedBranch = powerChanged.substringAfter("lifecycle.currentState == Lifecycle.State.STARTED\n                ) {")
             .substringBefore("} else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)")
+        val resumedBranch = powerChanged.substringAfter("Lifecycle.State.RESUMED) && mediaCoordinator.hostResumed) {")
 
+        assertTrue(powerChanged.substringBefore("} else if (").contains("mediaCoordinator.hideRadioWaveIfBound()"))
         assertTrue(powerChanged.contains("dashboardCoordinator.isCardFreeformActive &&"))
         assertTrue(powerChanged.contains("dashboardCoordinator.hasFreeformTapExclusion &&"))
         assertTrue(startedBranch.contains("mediaCoordinator.resumeVinylIfBound()"))
         assertTrue(startedBranch.contains("mediaCoordinator.resumeArtworkIfBound()"))
         assertTrue(startedBranch.contains("mediaCoordinator.syncProgressIfBound(musicManager.state.value)"))
-        assertTrue(startedBranch.contains("mediaCoordinator.radioWaveController.gestionar(musicManager.state.value)"))
+        for (branch in listOf(startedBranch, resumedBranch)) {
+            assertEquals(1, branch.lineSequence().count { it.trim() == "dashboardCoordinator.themeMotionController.applyMotionPreference()" })
+            assertFalse(branch.contains("radioWaveController.gestionar("))
+        }
         assertFalse(startedBranch.contains("activeDashboard"))
         assertFalse(startedBranch.contains(".resume()"))
+    }
+
+    @Test
+    fun reverseEntryHidesImmediatelyAndForwardReevaluatesRadioOnce() {
+        val source = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt").readText()
+        val reverse = source.substringAfter("internal fun aplicarEstadoMarchaAtras(")
+            .substringBefore("\n    }")
+        val forward = reverse.substringAfter("} else {")
+
+        assertTrue(reverse.substringBefore("} else {").contains("output?.hideWave?.invoke()"))
+        assertEquals(1, forward.lineSequence().count { it.trim() == "themeMotionController.applyMotionPreference()" })
+        assertFalse(forward.contains("output?.manageWave"))
     }
 
     @Test

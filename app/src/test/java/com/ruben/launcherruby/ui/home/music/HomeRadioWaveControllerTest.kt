@@ -433,6 +433,25 @@ class HomeRadioWaveControllerTest {
     }
 
     @Test
+    fun powerCleanupReleasesCaptureAndOneWakeRefreshRestartsTheSameFmSession() {
+        val port = FakePort().apply {
+            nativeRadioSourceActive = true
+            waveMode = "reactive"
+            permissionGranted = true
+        }
+        val controller = HomeRadioWaveController(port) { port.environment }
+        controller.onResume()
+        assertTrue(port.started)
+        port.events.clear()
+
+        controller.ocultar()
+        assertFalse(port.started)
+        controller.gestionar(port.currentState)
+
+        assertEquals(listOf("stop", "hide", "show", "start:visualizer:7"), port.events)
+    }
+
+    @Test
     fun pausedReactiveCallbackCannotReadSessionOrRequestPermission() {
         for (permissionGranted in listOf(false, true)) {
             val port = FakePort().apply { currentState = playingState() }

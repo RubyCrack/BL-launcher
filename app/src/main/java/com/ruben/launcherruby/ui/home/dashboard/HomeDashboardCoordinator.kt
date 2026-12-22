@@ -700,9 +700,6 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
             host.mapManager?.pausar()
         } else {
             themeMotionController.applyMotionPreference()
-            if (isStartupMotionAllowed()) {
-                output?.manageWave?.invoke()
-            }
             if (
                 JancarMcuEventMonitor.state.value.powerAwake &&
                 output?.hostResumed?.invoke() == true &&
