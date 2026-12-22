@@ -39,6 +39,8 @@ versionCode: 64
 - **Iconos de música:** el plazo de reintento empieza en el momento real del fallo. Los reintentos visuales se aplazan mientras Home está oculto.
 - **FFT en silencio:** las amplitudes de las barras se calculan cuando la captura supera el filtro de energía, evitando trabajo innecesario en silencio.
 - **Animaciones y gráficos:** se comparte la observación de la escala de animación, se reutilizan shaders y se reducen actualizaciones redundantes de texto, vinilo y fondo. Se evita invalidar el ecualizador oculto.
+- **Efectos visuales:** Canvas aplica modo e intensidad juntos, el mini ecualizador actualiza sus barras a la cadencia programada y los indicadores de Performance omiten el halo metálico en WARM y HOT. Minimalista deshabilita el control de colores cálidos conservando la preferencia.
+- **Recuperación de radio:** se eliminan reevaluaciones duplicadas al salir de marcha atrás y despertar por ACC en Home y Card Freeform. Se conserva la liberación explícita de captura al apagar.
 
 ---
 
@@ -70,8 +72,11 @@ versionCode: 64
 
 - `3c2b16fb` — `fix(home): preserve media operations across visibility changes`
 - `8ce160d7` — `perf(home): streamline graphics and restore valid FAP readings`
+- `23979cbf` — `perf(home): streamline visual effects and thermal rendering`
+- `0cafdbf9` — `fix(home): deduplicate radio recovery after reverse and ACC wake`
 
 ### Verificación
+- **Cambios de efectos y radio:** 557 pruebas JVM y 26 instrumentadas de efectos superadas. La recuperación de radio se verificó con 114 pruebas dirigidas, incluido el cableado de Home y Card Freeform. La validación en radio física con ACC y audio real sigue pendiente.
 - **Python:** `43/43` OK (`test_analyze_fuel_telemetry.py`).
 - **Suite Android completa:** 3.613 pruebas unitarias de debug sin fallos. La validación en radio física con ACC y audio real sigue pendiente.
 - **Android:** `testDebugUnitTest` verde en `hardware.canbus.*`, `hardware.obd.*`, `ui.home.dashboard.*`, `ui.home.music.*`, `ui.home.theme.*` y `ui.views.*` (`ObdProbeTest` y `HomeClassicMinimalTest` re-ejecutados tras el ajuste de regresión: `BUILD SUCCESSFUL`).
