@@ -134,6 +134,7 @@ class RadioWaveView @JvmOverloads constructor(
     private var phase        = 0f
     @Volatile private var lastDrawTime = 0L
     private var lastSimFrameTime = 0L
+    private var simulatedFrameScheduled = false
     @Volatile private var frameIntervalMs = DEFAULT_FRAME_INTERVAL_MS
 
     // FIX-SMOOTH-DT (v5.2): timestamp para dt frame-rate independent.
@@ -154,7 +155,10 @@ class RadioWaveView @JvmOverloads constructor(
     private var isThermalGlowEnabled = true
 
     private val simRunnable: Runnable = Runnable {
-        if (mode != Mode.SIMULATED || !isRenderingVisible()) return@Runnable
+        if (mode != Mode.SIMULATED || !isRenderingVisible()) {
+            simulatedFrameScheduled = false
+            return@Runnable
+        }
         val now = SystemClock.uptimeMillis()
         val elapsed = if (lastSimFrameTime == 0L) frameIntervalMs else now - lastSimFrameTime
         val nextDelay = if (elapsed >= frameIntervalMs) {
@@ -224,11 +228,10 @@ class RadioWaveView @JvmOverloads constructor(
         if (frameIntervalMs == coerced) return
         frameIntervalMs = coerced
         lastDrawTime = 0L
-        lastSimFrameTime = 0L
         cancelPendingVisualizerFrame()
         if (mode == Mode.SIMULATED && isRenderingVisible()) {
-            removeCallbacks(simRunnable)
-            post(simRunnable)
+            detenerAnimadorSimulado()
+            scheduleSimulatedFrame()
         } else if (mode == Mode.VISUALIZER && isRenderingVisible()) {
             invalidate()
         }
@@ -388,7 +391,6 @@ class RadioWaveView @JvmOverloads constructor(
         detenerAnimadorSimulado()
         mode             = Mode.SIMULATED
         lastSmoothTimeMs = 0L
-        lastSimFrameTime = 0L
         visibility       = VISIBLE
 
         syncRenderingVisibility()
@@ -434,10 +436,11 @@ class RadioWaveView @JvmOverloads constructor(
         captureVisible = visible
         when (mode) {
             Mode.SIMULATED  -> {
-                removeCallbacks(simRunnable)
-                if (visible) {
-                    lastSimFrameTime = 0L
-                    post(simRunnable)
+                if (!visible) {
+                    detenerAnimadorSimulado()
+                } else if (!simulatedFrameScheduled) {
+                    lastSmoothTimeMs = 0L
+                    scheduleSimulatedFrame()
                 }
             }
             Mode.VISUALIZER -> {
@@ -470,12 +473,11 @@ class RadioWaveView @JvmOverloads constructor(
                 if (!visible) {
                     removeCallbacks(captureSummaryRunnable)
                     cancelPendingVisualizerFrame()
+                } else {
+                    lastSmoothTimeMs = 0L
                 }
             }
             Mode.STOPPED    -> Unit
-        }
-        if (visible) {
-            lastSmoothTimeMs = 0L
         }
     }
 
@@ -617,8 +619,17 @@ class RadioWaveView @JvmOverloads constructor(
         pendingVisualizerFrame = false
     }
 
+    private fun scheduleSimulatedFrame() {
+        lastSimFrameTime = 0L
+        simulatedFrameScheduled = true
+        postOnAnimation(simRunnable)
+    }
+
     private fun detenerAnimadorSimulado() {
-        removeCallbacks(simRunnable)
+        if (simulatedFrameScheduled) {
+            simulatedFrameScheduled = false
+            removeCallbacks(simRunnable)
+        }
     }
 
     private fun releaseVisualizer() {

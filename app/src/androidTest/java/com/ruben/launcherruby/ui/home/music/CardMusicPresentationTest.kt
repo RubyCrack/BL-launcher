@@ -410,7 +410,8 @@ class CardMusicPresentationTest {
             instrumentation.runOnMainSync { gradient=AnimatedGradientView(activity); activity.setContentView(gradient); gradient.setStaticPresentation(true) }
             instrumentation.waitForIdleSync()
             instrumentation.runOnMainSync {
-                gradient.reanudarAnimador(); gradient.setCanvasMode(true)
+                gradient.configureCanvas(enabled = true, intensity = "medium")
+                gradient.reanudarAnimador()
                 val active=gradient.javaClass.getDeclaredField("animadorActivo").apply { isAccessible=true }
                 assertFalse(active.getBoolean(gradient))
                 gradient.setStaticPresentation(false)

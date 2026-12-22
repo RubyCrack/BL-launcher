@@ -59,14 +59,13 @@ class AnimatedGradientRuntimeTest {
         onMain {
             view.viewTreeObserver.addOnDrawListener { draws += SystemClock.uptimeMillis() }
             view.setMusicPanelPresentation(true)
-            view.setCanvasMode(true)
+            view.configureCanvas(enabled = true, intensity = "medium")
             view.reanudarAnimador()
         }
         repeat(80) { index ->
             onMain {
                 view.setColores(0xff120000.toInt() + index, 0xff000010.toInt() + index)
-                view.setCanvasIntensity(if (index % 2 == 0) "high" else "soft")
-                view.setCanvasMode(index % 3 != 0)
+                view.configureCanvas(enabled = index % 3 != 0, intensity = if (index % 2 == 0) "high" else "soft")
             }
             SystemClock.sleep(12L)
         }
@@ -122,7 +121,7 @@ class AnimatedGradientRuntimeTest {
             parent.addView(view, FrameLayout.LayoutParams(320, 180))
             view.setStaticPresentation(true)
             view.reanudarAnimador()
-            view.setCanvasMode(true)
+            view.configureCanvas(enabled = true, intensity = "medium")
             assertFalse(field(view, "animadorActivo") as Boolean)
         }
     }

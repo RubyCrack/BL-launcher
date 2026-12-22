@@ -8,6 +8,8 @@ import java.util.function.ObjLongConsumer
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.view.View
 import android.widget.FrameLayout
 import com.ruben.launcherruby.core.thermal.ThermalLevel
@@ -32,6 +34,38 @@ class PerformanceThermalBudgetTest {
             assertEquals(50L, interval(view))
             thermal(view, ThermalLevel.NORMAL)
             assertEquals(33L, interval(view))
+        }
+    }
+
+    @Test fun warmAndHotSkipOnlyTheMetalHaloAndRestoreTheUsersChoiceWhenCool() = withInstruments { _, gauge ->
+        val bitmap = Bitmap.createBitmap(300, 250, Bitmap.Config.ARGB_8888)
+        var pathDraws = 0
+        val canvas = object : Canvas(bitmap) {
+            override fun drawPath(path: Path, paint: Paint) {
+                pathDraws++
+                super.drawPath(path, paint)
+            }
+        }
+        fun pathsDrawn(): Int {
+            pathDraws = 0
+            gauge.draw(canvas)
+            return pathDraws
+        }
+        try {
+            assertEquals(4, pathsDrawn())
+            for (level in listOf(ThermalLevel.WARM, ThermalLevel.HOT)) {
+                gauge.setThermalLevel(level)
+                assertTrue(gauge.isMetalGlowEnabled)
+                assertEquals(2, pathsDrawn())
+            }
+            gauge.setThermalLevel(ThermalLevel.NORMAL)
+            assertEquals(4, pathsDrawn())
+            gauge.setThermalLevel(ThermalLevel.WARM)
+            gauge.isMetalGlowEnabled = false
+            gauge.setThermalLevel(ThermalLevel.NORMAL)
+            assertEquals(2, pathsDrawn())
+        } finally {
+            bitmap.recycle()
         }
     }
 

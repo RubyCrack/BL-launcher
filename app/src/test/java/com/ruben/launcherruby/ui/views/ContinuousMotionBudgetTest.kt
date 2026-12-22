@@ -2,6 +2,9 @@ package com.ruben.launcherruby.ui.views
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import org.junit.Assert.*
@@ -9,8 +12,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowVisualizer
+import java.util.concurrent.TimeUnit.MILLISECONDS
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class)
@@ -29,7 +34,7 @@ class ContinuousMotionBudgetTest {
             wave.layout(0, 0, 320, 120)
             wave.iniciarConVisualizer(0)
             val visualizer = field(wave, "visualizer") as android.media.audiofx.Visualizer
-            val shadow = org.robolectric.Shadows.shadowOf(visualizer)
+            val shadow = shadowOf(visualizer)
             shadow.triggerDataCapture()
             shadow.triggerDataCapture()
             assertEquals(2, (field(wave, "fftFrameCount") as java.util.concurrent.atomic.AtomicInteger).get())
@@ -48,13 +53,39 @@ class ContinuousMotionBudgetTest {
             shadow.triggerDataCapture()
             shadow.triggerDataCapture()
             assertEquals(count, (field(wave, "fftFrameCount") as java.util.concurrent.atomic.AtomicInteger).get())
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idle()
             assertNull(field(wave, "visualizer"))
             assertNull(field(wave, "fftAmps"))
         } finally {
             host.pause().stop().destroy()
             scale.invoke(null, 1f)
             io.mockk.unmockkStatic(android.media.audiofx.Visualizer::class)
+        }
+    }
+
+    @Test fun repeatedSimulatedStartKeepsTheScheduledFrame() {
+        val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        val wave = RadioWaveView(host.get())
+        val looper = shadowOf(Looper.getMainLooper())
+        try {
+            host.get().setContentView(wave)
+            host.visible()
+            showWindow(wave)
+            wave.layout(0, 0, 240, 80)
+            wave.setFrameIntervalMs(100L)
+            wave.iniciar()
+            looper.idleFor(32, MILLISECONDS)
+            val firstFrame = field(wave, "lastSimFrameTime") as Long
+            assertTrue(firstFrame > 0L)
+
+            wave.iniciar()
+            looper.idleFor(32, MILLISECONDS)
+            assertEquals(firstFrame, field(wave, "lastSimFrameTime"))
+
+            looper.idleFor(125, MILLISECONDS)
+            assertNotEquals(firstFrame, field(wave, "lastSimFrameTime"))
+        } finally {
+            host.pause().stop().destroy()
         }
     }
 
@@ -75,6 +106,32 @@ class ContinuousMotionBudgetTest {
             assertFalse(canAnimate(view))
             assertFalse(field(view, "frameScheduled") as Boolean)
         } finally { host.pause().stop().destroy() }
+    }
+
+    @Test fun incidentalEqualizerDrawsDoNotAdvanceTheAnimation() {
+        val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
+        try {
+            val view = MiniEqualizerView(host.get())
+            host.get().setContentView(view)
+            host.visible()
+            showWindow(view)
+            view.layout(0, 0, bitmap.width, bitmap.height)
+            view.setAnimationBudget(50L)
+            view.setPlaying(true)
+            val heights = field(view, "currentHeights") as FloatArray
+            val initial = heights.copyOf()
+            val canvas = Canvas(bitmap)
+            repeat(3) { view.draw(canvas) }
+            assertArrayEquals(initial, heights, 0f)
+            assertTrue(field(view, "frameScheduled") as Boolean)
+
+            shadowOf(Looper.getMainLooper()).idleFor(100, MILLISECONDS)
+            assertFalse(initial.contentEquals(heights))
+        } finally {
+            bitmap.recycle()
+            host.pause().stop().destroy()
+        }
     }
 
     @Test fun disabledSystemMotionKeepsAllContinuousViewsStatic() {

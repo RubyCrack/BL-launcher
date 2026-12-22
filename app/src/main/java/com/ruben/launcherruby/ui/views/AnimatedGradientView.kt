@@ -61,23 +61,27 @@ class AnimatedGradientView @JvmOverloads constructor(
     private var cachedStaticShader: Shader? = null
     private var cachedAnimatedShader: Shader? = null
 
-    private lateinit var gradientColors: IntArray
-    private val staticGradientColors = IntArray(2)
-    private val gradientPositions = floatArrayOf(0f, 0.65f, 1f)
-    private var animadorActivo  = false
+    private val gradientColors = IntArray(3)
+    private val staticGradientColors = intArrayOf(colorPrincipal, colorFondo)
+    private val gradientPositions = floatArrayOf(0f, NORMAL_MID_STOP, 1f)
+    private var animadorActivo = false
     internal val isAnimating: Boolean get() = animadorActivo
     internal var onAnimationChanged: (() -> Unit)? = null
-    private var canvasMode = false
+    private var canvasProfile: CanvasProfile? = null
     private var musicPanelPresentation = false
     private var staticPresentation = false
-    private var canvasPulse = 0f
-    private var canvasThrottleMs = 66L
-    private var canvasDurationMs = 12_000L
-    private var canvasMidStop = 0.32f
-    private var canvasDimFactor = 0.55f
-    private var canvasAmpBase = 0.72f
-    private var canvasAmpRange = 0.28f
-    private var canvasIntensity = "medium"
+
+    private enum class CanvasProfile(
+        val intervalMs: Long,
+        val durationMs: Long,
+        val middleStop: Float,
+        val dimFactor: Float,
+        val baseAmplitude: Float,
+    ) {
+        SOFT(90L, 16_000L, 0.44f, 0.42f, 0.84f),
+        MEDIUM(66L, 12_000L, 0.32f, 0.55f, 0.72f),
+        HIGH(50L, 9_000L, 0.24f, 0.68f, 0.62f),
+    }
 
     private val animRunnable: Runnable = Runnable {
         if (!animadorActivo) return@Runnable
@@ -88,7 +92,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
 
         val ahora = android.os.SystemClock.uptimeMillis()
-        val durationMs = if (canvasMode) canvasDurationMs else NORMAL_DURACION_MS
+        val durationMs = canvasProfile?.durationMs ?: NORMAL_DURACION_MS
         // dt = 0 en el primer tick tras (re)anudar → no se "salta" el tiempo de pausa.
         val dt = if (ultimoTickMs == 0L) 0L else ahora - ultimoTickMs
         ultimoTickMs = ahora
@@ -98,11 +102,6 @@ class AnimatedGradientView @JvmOverloads constructor(
 
         if (nuevaIndice != indiceTabla) {
             indiceTabla = nuevaIndice
-            canvasPulse = if (canvasMode) {
-                (sinTable[nuevaIndice] + 1f) * 0.5f
-            } else {
-                0f
-            }
             matrizSucia = true
         }
         if (matrizSucia) invalidate()
@@ -119,14 +118,6 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-
-        gradientColors = intArrayOf(
-            colorPrincipal,
-            colorFondo,
-            ThemeManager.dimColor(colorFondo, 0.2f)
-        )
-        staticGradientColors[0] = colorPrincipal
-        staticGradientColors[1] = colorFondo
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -157,7 +148,6 @@ class AnimatedGradientView @JvmOverloads constructor(
         if (musicPanelPresentation == enabled) return
         musicPanelPresentation = enabled
         cachedAnimatedShader = null
-        updateMiddleStop()
         if (animadorActivo) buildShader()
     }
 
@@ -191,64 +181,24 @@ class AnimatedGradientView @JvmOverloads constructor(
         colorFondo = fondo
         staticGradientColors[0] = colorPrincipal
         staticGradientColors[1] = colorFondo
-        gradientColors[0] = colorPrincipal
-        gradientColors[1] = colorFondo
-        gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)
         invalidateShaders()
         buildShader()
         invalidateStaticPresentation()
     }
 
-    fun setCanvasMode(enabled: Boolean) {
-        if (canvasMode == enabled) return
-        canvasMode = enabled
-        cachedAnimatedShader = null
-        updateMiddleStop()
-        canvasPulse = 0f
-        gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
-        actualizarOscilacion()
-        if (animadorActivo) buildShader()
-    }
-
-    fun setCanvasIntensity(mode: String) {
-        val normalized = when {
-            mode.equals("soft", ignoreCase = true) -> "soft"
-            mode.equals("high", ignoreCase = true) -> "high"
-            else -> "medium"
+    /** Applies mode and intensity together so a preference update builds at most one shader. */
+    internal fun configureCanvas(enabled: Boolean, intensity: String) {
+        val profile = when {
+            !enabled -> null
+            intensity.equals("soft", ignoreCase = true) -> CanvasProfile.SOFT
+            intensity.equals("high", ignoreCase = true) -> CanvasProfile.HIGH
+            else -> CanvasProfile.MEDIUM
         }
-        if (normalized == canvasIntensity) return
-        canvasIntensity = normalized
-        when (normalized) {
-            "soft" -> {
-                canvasThrottleMs = 90L
-                canvasDurationMs = 16_000L
-                canvasMidStop = 0.44f
-                canvasDimFactor = 0.42f
-                canvasAmpBase = 0.84f
-                canvasAmpRange = 0.16f
-            }
-            "high" -> {
-                canvasThrottleMs = 50L
-                canvasDurationMs = 9_000L
-                canvasMidStop = 0.24f
-                canvasDimFactor = 0.68f
-                canvasAmpBase = 0.62f
-                canvasAmpRange = 0.38f
-            }
-            else -> {
-                canvasThrottleMs = 66L
-                canvasDurationMs = 12_000L
-                canvasMidStop = 0.32f
-                canvasDimFactor = 0.55f
-                canvasAmpBase = 0.72f
-                canvasAmpRange = 0.28f
-            }
-        }
-        if (!canvasMode) return
+        if (canvasProfile == profile) return
+        val modeChanged = (canvasProfile == null) != (profile == null)
+        canvasProfile = profile
         cachedAnimatedShader = null
-        updateMiddleStop()
-        gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
-        actualizarOscilacion()
+        if (modeChanged) actualizarOscilacion()
         if (animadorActivo) buildShader()
     }
 
@@ -320,13 +270,17 @@ class AnimatedGradientView @JvmOverloads constructor(
             if (staticPresentation || !animadorActivo) {
                 shaderMatrix.reset()
             } else {
-                val amp = if (canvasMode) canvasAmpBase + canvasPulse * canvasAmpRange else 1f
+                val sinPhase = sinTable[indiceTabla]
+                val profile = canvasProfile
+                val amp = if (profile == null) 1f else {
+                    profile.baseAmplitude + (sinPhase + 1f) * 0.5f * (1f - profile.baseAmplitude)
+                }
                 if (musicPanelPresentation) {
-                    val angle = sinTable[indiceTabla] * if (canvasMode) 4.5f * amp else 2.5f
+                    val angle = sinPhase * if (profile != null) 4.5f * amp else 2.5f
                     shaderMatrix.setRotate(angle, cx0, cy0)
                 } else {
                     val cx = cx0 + cosTable[indiceTabla] * oscX * amp
-                    val cy = cy0 + sinTable[indiceTabla] * oscY * amp
+                    val cy = cy0 + sinPhase * oscY * amp
                     shaderMatrix.setTranslate(cx, cy)
                 }
             }
@@ -372,8 +326,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     }
 
     private fun animationIntervalMs(): Long = AnimatedGradientAnimationPolicy.frameIntervalMs(
-        canvasMode = canvasMode,
-        canvasIntervalMs = canvasThrottleMs,
+        canvasMode = canvasProfile != null,
+        canvasIntervalMs = canvasProfile?.intervalMs ?: 0L,
         musicPanelPresentation = musicPanelPresentation
     )
 
@@ -388,22 +342,8 @@ class AnimatedGradientView @JvmOverloads constructor(
         val newShader = if (staticPresentation || !animadorActivo) {
             cachedStaticShader ?: LinearGradient(0f, 0f, anchura, altura, staticGradientColors, null, Shader.TileMode.CLAMP)
                 .also { cachedStaticShader = it }
-        } else if (musicPanelPresentation) {
-            cachedAnimatedShader ?: LinearGradient(
-                0f,
-                altura * 0.46f,
-                anchura,
-                altura * 0.54f,
-                gradientColors,
-                gradientPositions,
-                Shader.TileMode.CLAMP
-            ).also { cachedAnimatedShader = it }
         } else {
-            cachedAnimatedShader ?: RadialGradient(
-                0f, 0f, radio,
-                gradientColors, gradientPositions,
-                Shader.TileMode.CLAMP
-            ).also { cachedAnimatedShader = it }
+            cachedAnimatedShader ?: buildAnimatedShader().also { cachedAnimatedShader = it }
         }
         if (paint.shader !== newShader) {
             paint.shader = newShader
@@ -411,17 +351,25 @@ class AnimatedGradientView @JvmOverloads constructor(
         }
     }
 
-    private fun updateMiddleStop() {
-        gradientPositions[1] = when {
-            canvasMode -> canvasMidStop
-            musicPanelPresentation -> MUSIC_PANEL_MID_STOP
-            else -> NORMAL_MID_STOP
+    private fun buildAnimatedShader(): Shader {
+        gradientColors[0] = colorPrincipal
+        gradientColors[1] = colorFondo
+        gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasProfile?.dimFactor ?: 0.2f)
+        gradientPositions[1] = canvasProfile?.middleStop
+            ?: if (musicPanelPresentation) MUSIC_PANEL_MID_STOP else NORMAL_MID_STOP
+        return if (musicPanelPresentation) {
+            LinearGradient(
+                0f, altura * 0.46f, anchura, altura * 0.54f,
+                gradientColors, gradientPositions, Shader.TileMode.CLAMP
+            )
+        } else {
+            RadialGradient(0f, 0f, radio, gradientColors, gradientPositions, Shader.TileMode.CLAMP)
         }
     }
 
     private fun actualizarOscilacion() {
-        oscX = anchura / if (canvasMode) 1.45f else 2.2f
-        oscY = altura  / if (canvasMode) 1.55f else 2.5f
+        oscX = anchura / if (canvasProfile != null) 1.45f else 2.2f
+        oscY = altura  / if (canvasProfile != null) 1.55f else 2.5f
         matrizSucia = true
     }
 

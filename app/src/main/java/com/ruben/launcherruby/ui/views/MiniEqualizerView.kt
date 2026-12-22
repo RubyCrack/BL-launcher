@@ -58,7 +58,7 @@ class MiniEqualizerView @JvmOverloads constructor(
     private var frameScheduled = false
     private val frameRunnable = Runnable {
         frameScheduled = false
-        if (!canAnimate()) applyStaticHeights()
+        if (canAnimate()) advanceHeights() else applyStaticHeights()
         invalidate()
     }
 
@@ -70,9 +70,10 @@ class MiniEqualizerView @JvmOverloads constructor(
         syncAnimation()
     }
 
-    private fun canAnimate(): Boolean = isPlaying && android.animation.ValueAnimator.areAnimatorsEnabled() &&
-        com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake && playbackMotionAllowed && frameIntervalMs != null &&
-        isAttachedToWindow && isShown && windowVisibility == VISIBLE
+    private fun canAnimate(): Boolean = isPlaying && playbackMotionAllowed && frameIntervalMs != null &&
+        isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+        android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake
 
     private fun cancelFrame() {
         removeCallbacks(frameRunnable)
@@ -102,6 +103,19 @@ class MiniEqualizerView @JvmOverloads constructor(
         postOnAnimationDelayed(frameRunnable, delay)
     }
 
+    private fun advanceHeights() {
+        val now = SystemClock.uptimeMillis()
+        val dt = if (lastFrameTime > 0L) (now - lastFrameTime).coerceIn(1L, 50L) / 1000f else 0.016f
+        lastFrameTime = now
+        val seconds = now / 1000.0
+        val lerpFactor = (dt * 14f).coerceIn(0.05f, 0.5f)
+        for (i in 0 until BAR_COUNT) {
+            val wave = sin(seconds * FREQUENCIES[i] + PHASES[i]).toFloat() * 0.5f + 0.5f
+            val targetHeight = minBarHeight + (maxBarHeight - minBarHeight) * wave
+            currentHeights[i] += (targetHeight - currentHeights[i]) * lerpFactor
+        }
+    }
+
     init {
         updatePaintColor()
         updateAccessibilityDescription()
@@ -113,7 +127,6 @@ class MiniEqualizerView @JvmOverloads constructor(
         playbackMotionAllowed = animate
         updatePaintColor()
         updateAccessibilityDescription()
-        lastFrameTime = SystemClock.uptimeMillis()
         syncAnimation()
     }
 
@@ -164,23 +177,6 @@ class MiniEqualizerView @JvmOverloads constructor(
         // An opaque local surface makes contrast independent of artwork or gradient colors.
         canvas.drawRoundRect(frameRect, frameCornerRadius, frameCornerRadius, frameFillPaint)
         canvas.drawRoundRect(frameRect, frameCornerRadius, frameCornerRadius, frameStrokePaint)
-        val now = SystemClock.uptimeMillis()
-        val dt = if (lastFrameTime > 0L) ((now - lastFrameTime).coerceIn(1L, 50L) / 1000f) else 0.016f
-        lastFrameTime = now
-
-        val animate = canAnimate()
-        if (!animate) {
-            applyStaticHeights()
-        } else {
-            val t = now / 1000.0
-            val lerpFactor = (dt * 14f).coerceIn(0.05f, 0.5f)
-            for (i in 0 until BAR_COUNT) {
-                val wave = sin(t * FREQUENCIES[i] + PHASES[i]).toFloat() * 0.5f + 0.5f
-                val targetHeight = minBarHeight + (maxBarHeight - minBarHeight) * wave
-                currentHeights[i] += (targetHeight - currentHeights[i]) * lerpFactor
-            }
-        }
-
         val totalWidth = BAR_COUNT * barWidth + (BAR_COUNT - 1) * barSpacing
         val startX = (width - totalWidth) / 2f
         val centerY = height / 2f
@@ -196,7 +192,7 @@ class MiniEqualizerView @JvmOverloads constructor(
             canvas.drawRoundRect(barRect, cornerRadius, cornerRadius, barPaint)
         }
 
-        if (animate) scheduleFrame() else cancelFrame()
+        scheduleFrame()
     }
 
     override fun onAttachedToWindow() {

@@ -292,10 +292,7 @@ internal class AndroidHomeThemeMotionPort(
     }
     override fun reevaluateBackdropTransition() = reevaluateBackdropAction()
     override fun applyCanvas(intensity: String, active: Boolean) {
-        forEachDashboardGradient {
-            it.setCanvasIntensity(intensity)
-            it.setCanvasMode(active)
-        }
+        forEachDashboardGradient { it.configureCanvas(enabled = active, intensity = intensity) }
     }
     override fun resumeAnimatedBackground() {
         forEachDashboardGradient(AnimatedGradientView::reanudarAnimador)

@@ -122,8 +122,10 @@ class SettingsThemeController(
         val glowsAvailable = !minimal
         binding.switchNeonGlow.isEnabled = glowsAvailable
         binding.switchMetalGlow.isEnabled = glowsAvailable
+        binding.switchThermalGlow.isEnabled = glowsAvailable
         binding.rowNeonGlow.alpha = if (glowsAvailable) 1f else 0.45f
         binding.rowMetalGlow.alpha = if (glowsAvailable) 1f else 0.45f
+        binding.rowThermalGlow.alpha = if (glowsAvailable) 1f else 0.45f
         binding.rowNeonGlow.visibility = if (dashboard == "card") View.VISIBLE else View.GONE
         binding.rowMetalGlow.visibility = if (dashboard == "performance") View.VISIBLE else View.GONE
         binding.rowThermalGlow.visibility = if (dashboard == "performance") View.GONE else View.VISIBLE

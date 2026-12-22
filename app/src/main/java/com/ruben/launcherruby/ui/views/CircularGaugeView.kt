@@ -99,8 +99,8 @@ class CircularGaugeView @JvmOverloads constructor(
     private var motionVisible = false
     private var calibrationStarted = false
     private var lastFrameTimeNs = 0L
-    private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
-    private val frameScheduler = ViewFrameScheduler(this, frameIntervalMs) {
+    private var thermalLevel = ThermalLevel.NORMAL
+    private val frameScheduler = ViewFrameScheduler(this, ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS) {
         canRender()
     }
 
@@ -248,18 +248,18 @@ class CircularGaugeView @JvmOverloads constructor(
     }
 
     fun setThermalLevel(level: ThermalLevel) {
-        val interval = ThermalRenderBudget.intervalMs(level)
-        if (frameIntervalMs == interval) return
-        frameIntervalMs = interval
+        if (thermalLevel == level) return
+        val glowChanged = isMetalGlowEnabled && (thermalLevel == ThermalLevel.NORMAL || level == ThermalLevel.NORMAL)
+        thermalLevel = level
         syncMotionVisibility()
-        frameScheduler.updateInterval(interval)
-        if (interval == null) frameScheduler.request()
+        frameScheduler.updateInterval(ThermalRenderBudget.intervalMs(level))
+        if (level == ThermalLevel.HOT || glowChanged) frameScheduler.request()
     }
 
     private fun canRender(): Boolean =
         motionActive && isAttachedToWindow && isShown && windowVisibility == VISIBLE
 
-    private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null && ValueAnimator.areAnimatorsEnabled()
+    private fun canAnimate(): Boolean = canRender() && thermalLevel != ThermalLevel.HOT && ValueAnimator.areAnimatorsEnabled()
 
     private fun syncMotionVisibility() {
         val visible = canAnimate()
@@ -588,7 +588,7 @@ class CircularGaugeView @JvmOverloads constructor(
         canvas.save()
         canvas.translate(centerX, centerY)
         canvas.rotate(135f + sweepAngle)
-        if (isMetalGlowEnabled) {
+        if (isMetalGlowEnabled && thermalLevel == ThermalLevel.NORMAL) {
             canvas.drawPath(needlePath, paintNeedleGlowOuter)
             canvas.drawPath(needlePath, paintNeedleGlowMid)
         }
