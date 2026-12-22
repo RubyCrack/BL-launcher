@@ -82,7 +82,7 @@ class DashboardHotPathRegressionTest {
     }
 
     @Test
-    fun performanceFapReadingsShowPlaceholdersAndRestoreInvalidatedViews() {
+    fun performancePauseClearsFapReadingsAndInvalidatedViewsStayCleared() {
         val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
         val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
         val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
@@ -95,9 +95,13 @@ class DashboardHotPathRegressionTest {
             controller.onC4FapReading(com.ruben.launcherruby.hardware.obd.C4FapReading(true, 226, 224, 4.045, 5, 12, 12000, 1_700_000_000_000L))
             assertTrue(binding.txtFapRegenLabelPerf.text.toString().contains("LECT."))
 
-            controller.onC4FapReading(null)
+            controller.pause()
             assertEquals("--", binding.txtFapRegenPerf.text.toString())
             assertEquals("--", binding.txtFapLastRegenPerf.text.toString())
+            assertEquals(
+                host.get().getString(com.ruben.launcherruby.R.string.performance_fap_regeneration_sample),
+                binding.txtFapRegenLabelPerf.text.toString()
+            )
 
             binding.txtFapRegenPerf.text = "stale"
             controller.invalidateTelemetryCache()
@@ -110,6 +114,9 @@ class DashboardHotPathRegressionTest {
 
     @Test
     fun fapSampleSurvivesFailedAttemptAndExpiresOnPowerCycle() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
         val app = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
         val fap = ObdDashboardTelemetry.live(app).fap
@@ -122,15 +129,24 @@ class DashboardHotPathRegressionTest {
         val awake = original.copy(powerAwake = true, reverseActive = false)
         val reading = C4FapReading(true, 226, 224, 4.045, 5, 12, 12000)
         try {
+            controller.bindShell()
             power.value = awake
             assertTrue(fap.publish("BLE|$address", awake.powerRevision, C4FapResult.Success(reading)))
             assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
             assertTrue(fap.publish("BLE|$address", awake.powerRevision, C4FapResult.Unavailable))
             assertEquals(C4FapResult.Unavailable, fap.current()?.result)
             assertEquals(reading, fap.current()?.lastReading?.copy(readAtMillis = 0L))
+
+            controller.resume()
+            assertEquals("226", binding.txtFapLastRegenPerf.text.toString())
+            controller.pause()
             power.value = awake.copy(powerRevision = awake.powerRevision + 1)
             assertNull(fap.current())
+            controller.resume()
+            assertEquals("--", binding.txtFapLastRegenPerf.text.toString())
         } finally {
+            controller.destroy()
+            host.pause().stop().destroy()
             ObdDashboardTelemetry.forget(prefs)
             prefs.edit().remove(Prefs.Key.OBD_ENABLED).apply()
             power.value = original

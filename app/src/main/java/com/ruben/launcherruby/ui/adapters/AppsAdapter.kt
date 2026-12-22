@@ -84,7 +84,6 @@ class AppsAdapter(
                     .scaleY(APP_PRESS_SCALE)
                     .setDuration(APP_PRESS_DOWN_MS)
                     .setInterpolator(touchInterpolator)
-                    .withLayer()
                     .withEndAction {
                         if (!itemView.isAttachedToWindow) return@withEndAction
                         itemView.animate()
@@ -92,7 +91,6 @@ class AppsAdapter(
                             .scaleY(1f)
                             .setDuration(APP_PRESS_UP_MS)
                             .setInterpolator(touchInterpolator)
-                            .withLayer()
                             .start()
                     }
                     .start()

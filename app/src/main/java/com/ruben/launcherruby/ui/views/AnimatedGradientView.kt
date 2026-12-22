@@ -58,6 +58,8 @@ class AnimatedGradientView @JvmOverloads constructor(
     private val paint        = Paint()
 
     private val shaderMatrix = Matrix()
+    private var cachedStaticShader: Shader? = null
+    private var cachedAnimatedShader: Shader? = null
 
     private lateinit var gradientColors: IntArray
     private val staticGradientColors = IntArray(2)
@@ -154,6 +156,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     fun setMusicPanelPresentation(enabled: Boolean) {
         if (musicPanelPresentation == enabled) return
         musicPanelPresentation = enabled
+        cachedAnimatedShader = null
         updateMiddleStop()
         if (animadorActivo) buildShader()
     }
@@ -191,6 +194,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         gradientColors[0] = colorPrincipal
         gradientColors[1] = colorFondo
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (canvasMode) canvasDimFactor else 0.2f)
+        invalidateShaders()
         buildShader()
         invalidateStaticPresentation()
     }
@@ -198,6 +202,7 @@ class AnimatedGradientView @JvmOverloads constructor(
     fun setCanvasMode(enabled: Boolean) {
         if (canvasMode == enabled) return
         canvasMode = enabled
+        cachedAnimatedShader = null
         updateMiddleStop()
         canvasPulse = 0f
         gradientColors[2] = ThemeManager.dimColor(colorFondo, if (enabled) canvasDimFactor else 0.2f)
@@ -240,6 +245,7 @@ class AnimatedGradientView @JvmOverloads constructor(
             }
         }
         if (!canvasMode) return
+        cachedAnimatedShader = null
         updateMiddleStop()
         gradientColors[2] = ThemeManager.dimColor(colorFondo, canvasDimFactor)
         actualizarOscilacion()
@@ -268,6 +274,7 @@ class AnimatedGradientView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         setAnimadorActivo(false, redraw = false)
+        invalidateShaders()
         paint.shader = null
         super.onDetachedFromWindow()
     }
@@ -290,6 +297,7 @@ class AnimatedGradientView @JvmOverloads constructor(
         cx0     = anchura / 2f
         cy0     = altura  / 2f
         actualizarOscilacion()
+        invalidateShaders()
         matrizSucia = true   // FIX-F (v5.0): geometría nueva → matriz inválida
         buildShader()
     }
@@ -369,12 +377,19 @@ class AnimatedGradientView @JvmOverloads constructor(
         musicPanelPresentation = musicPanelPresentation
     )
 
+    private fun invalidateShaders() {
+        cachedStaticShader = null
+        cachedAnimatedShader = null
+    }
+
     private fun buildShader() {
         if (radio <= 0f) return
+        // Reuse cached static/animated shaders so pause/resume does not allocate new gradients.
         val newShader = if (staticPresentation || !animadorActivo) {
-            LinearGradient(0f, 0f, anchura, altura, staticGradientColors, null, Shader.TileMode.CLAMP)
+            cachedStaticShader ?: LinearGradient(0f, 0f, anchura, altura, staticGradientColors, null, Shader.TileMode.CLAMP)
+                .also { cachedStaticShader = it }
         } else if (musicPanelPresentation) {
-            LinearGradient(
+            cachedAnimatedShader ?: LinearGradient(
                 0f,
                 altura * 0.46f,
                 anchura,
@@ -382,16 +397,18 @@ class AnimatedGradientView @JvmOverloads constructor(
                 gradientColors,
                 gradientPositions,
                 Shader.TileMode.CLAMP
-            )
+            ).also { cachedAnimatedShader = it }
         } else {
-            RadialGradient(
+            cachedAnimatedShader ?: RadialGradient(
                 0f, 0f, radio,
                 gradientColors, gradientPositions,
                 Shader.TileMode.CLAMP
-            )
+            ).also { cachedAnimatedShader = it }
         }
-        paint.shader = newShader
-        matrizSucia  = true   // shader nuevo → matriz debe reaplicarse
+        if (paint.shader !== newShader) {
+            paint.shader = newShader
+            matrizSucia = true
+        }
     }
 
     private fun updateMiddleStop() {

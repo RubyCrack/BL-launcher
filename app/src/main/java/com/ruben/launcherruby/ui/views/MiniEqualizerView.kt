@@ -83,7 +83,7 @@ class MiniEqualizerView @JvmOverloads constructor(
         cancelFrame()
         lastFrameTime = 0L
         if (!canAnimate()) applyStaticHeights()
-        invalidate()
+        if (isAttachedToWindow && isShown && windowVisibility == VISIBLE) invalidate()
     }
 
     private fun staticHeights() = if (isPlaying) playingStaticHeights else restingHeights

@@ -8,6 +8,7 @@ enum class ThermalLevel {
 
 object ThermalRenderBudget {
     const val NORMAL_FRAME_INTERVAL_MS = 33L
+    const val STRICT_30FPS_FRAME_INTERVAL_MS = 34L
     const val WARM_FRAME_INTERVAL_MS = 50L
 
     fun intervalMs(level: ThermalLevel): Long? = when (level) {

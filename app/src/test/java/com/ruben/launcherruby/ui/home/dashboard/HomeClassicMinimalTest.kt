@@ -33,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -51,6 +52,22 @@ class HomeClassicMinimalTest {
             controller.destroy()
             scope.cancel()
         }
+    }
+
+    @Test fun obdActiveOnlyWhileResumedAndVisibleInMinimalClassic() = withController { _, _, controller ->
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+            "com.ruben.launcherruby.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        )
+        controller.setMinimal(enabled = true, showObd = true)
+        assertFalse(controller.obdActiveState.value)
+        controller.resume()
+        assertTrue(controller.obdActiveState.value)
+        controller.setMinimal(enabled = true, showObd = false)
+        assertFalse(controller.obdActiveState.value)
+        controller.setMinimal(enabled = true, showObd = true)
+        assertTrue(controller.obdActiveState.value)
+        controller.pause()
+        assertFalse(controller.obdActiveState.value)
     }
 
     @Test fun minimalSpeedAndTachoHaveIndependentVisibility() = withController { context, binding, controller ->

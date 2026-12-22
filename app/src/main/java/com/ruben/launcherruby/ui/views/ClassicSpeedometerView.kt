@@ -140,14 +140,14 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private var motionVisible = false
     private var frameIntervalMs: Long? = ThermalRenderBudget.NORMAL_FRAME_INTERVAL_MS
     // Integer milliseconds must round up to keep the instrument at strictly <=30 FPS.
-    private val frameScheduler = ViewFrameScheduler(this, 34L, ::canRender)
+    private val frameScheduler = ViewFrameScheduler(this, ThermalRenderBudget.STRICT_30FPS_FRAME_INTERVAL_MS, ::canRender)
 
     fun setThermalLevel(level: ThermalLevel) {
         val interval = ThermalRenderBudget.intervalMs(level)
         if (frameIntervalMs == interval) return
         frameIntervalMs = interval
         if (interval == null) stopMotion()
-        frameScheduler.updateInterval(interval?.coerceAtLeast(34L))
+        frameScheduler.updateInterval(interval?.coerceAtLeast(ThermalRenderBudget.STRICT_30FPS_FRAME_INTERVAL_MS))
         if (interval == null) frameScheduler.request()
     }
 

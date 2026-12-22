@@ -71,6 +71,7 @@ class HomePerformanceDashboardController(
             pause()
             return
         }
+        renderFapReading(ObdDashboardTelemetry.live(root.context).fap.current()?.lastReading)
         _obdActiveState.value = true
         setMotionActive(true)
     }
@@ -84,6 +85,7 @@ class HomePerformanceDashboardController(
         dialog?.dismiss()
         setMotionActive(false)
         onObdReading(null)
+        renderFapReading(null)
     }
 
     private fun setMotionActive(active: Boolean) {
@@ -214,7 +216,6 @@ class HomePerformanceDashboardController(
         bindGauges()
         renderTripUnitLabels()
         renderTrip()
-        renderFapReading(ObdDashboardTelemetry.live(root.context).fap.current()?.lastReading)
     }
 
     override fun renderSweep(rpm: Int, speed: Int?) {

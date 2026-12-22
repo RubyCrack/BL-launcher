@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.views
 
 import android.content.Context
-import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -9,10 +8,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.media.audiofx.Visualizer
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
@@ -20,6 +15,7 @@ import android.view.View
 import androidx.core.view.isVisible
 import com.ruben.launcherruby.features.music.AudioEnergyFilter
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
+import com.ruben.launcherruby.ui.common.AnimatorScaleMonitor
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -145,18 +141,9 @@ class RadioWaveView @JvmOverloads constructor(
     private var pendingVisualizerFrame = false
     private var animatorScaleChangeListener: ((Boolean) -> Unit)? = null
     private var animatorScaleObserverRegistered = false
-    private val animatorScaleObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            dispatchAnimatorScaleChange()
-        }
-
-        override fun onChange(selfChange: Boolean, uri: Uri?) {
-            dispatchAnimatorScaleChange()
-        }
-    }
-    private val animatorScaleChangedRunnable = Runnable {
+    private val animatorScaleListener: (Boolean) -> Unit = { enabled ->
         if (isAttachedToWindow && animatorScaleObserverRegistered) {
-            animatorScaleChangeListener?.invoke(android.animation.ValueAnimator.areAnimatorsEnabled())
+            animatorScaleChangeListener?.invoke(enabled)
         }
     }
     private val visualizerFrameRunnable = Runnable {
@@ -183,10 +170,11 @@ class RadioWaveView @JvmOverloads constructor(
         postOnAnimationDelayed(simRunnable, nextDelay)
     }
 
-    // Double-buffer FFT
-    @Volatile private var fftBufA: ByteArray? = null
-    @Volatile private var fftBufB: ByteArray? = null
-    @Volatile private var fftData: ByteArray? = null
+    // Reuse the bar amplitudes from the most recent capture admitted by the audio filter.
+    @Volatile private var expectedFftSize = 0
+    private val fftAmpsA = FloatArray(BAR_COUNT)
+    private val fftAmpsB = FloatArray(BAR_COUNT)
+    @Volatile private var fftAmps: FloatArray? = null
 
     @Volatile private var cachedHalfSize = 0
     @Volatile private var visualizer: Visualizer? = null
@@ -258,7 +246,6 @@ class RadioWaveView @JvmOverloads constructor(
         if (animatorScaleChangeListener === listener) return
         animatorScaleChangeListener = listener
         if (listener == null) {
-            removeCallbacks(animatorScaleChangedRunnable)
             unregisterAnimatorScaleObserver()
         }
         else if (isAttachedToWindow) registerAnimatorScaleObserver()
@@ -324,12 +311,7 @@ class RadioWaveView @JvmOverloads constructor(
 
             val range   = Visualizer.getCaptureSizeRange()
             val bufSize = range[1]
-
-            val bufferA = ByteArray(bufSize)
-            val bufferB = ByteArray(bufSize)
-            fftBufA = bufferA
-            fftBufB = bufferB
-            fftData = bufferA
+            expectedFftSize = bufSize
             cachedHalfSize = bufSize / 2
 
             check(v.setCaptureSize(bufSize) == Visualizer.SUCCESS) {
@@ -347,32 +329,22 @@ class RadioWaveView @JvmOverloads constructor(
                             }
                             return
                         }
-                        // FIX-RACE (v5.5): releaseVisualizer() puede nullificar los buffers
-                        // mientras llega un callback tardío desde el hilo del HAL de audio.
-                        val a = fftBufA ?: return
-                        val b = fftBufB ?: return
-                        if (fft.size != a.size) return
-
-                        val dest = if (fftData === a) b else a
-                        fft.copyInto(dest)
-                        fftData = dest
-                        // FIX-SR-PASS (v5.4): pasar el SR real en Hz al filtro.
+                        val size = expectedFftSize
+                        if (size == 0 || fft.size != size) return
                         fftFrameCount.incrementAndGet()
-                        if (energyFilter.analyze(dest, s / 1000)) {
-                            energyFrameCount.incrementAndGet()
-                            if (captureVisible) {
-                                val elapsed = SystemClock.uptimeMillis() - lastDrawTime
-                                val interval = frameIntervalMs
-                                if (elapsed >= interval) {
-                                    postInvalidate()
-                                } else if (pendingAudioWake.compareAndSet(false, true)) {
-                                    if (!postDelayed(audioWakeRunnable, (interval - elapsed).coerceAtLeast(1L))) {
-                                        pendingAudioWake.set(false)
-                                    } else if (!captureVisible || visualizer !== vis) {
-                                        removeCallbacks(audioWakeRunnable)
-                                        pendingAudioWake.set(false)
-                                    }
-                                }
+                        if (!energyFilter.analyze(fft, s / 1000)) return
+                        energyFrameCount.incrementAndGet()
+                        if (!captureVisible) return
+                        val destAmps = if (fftAmps === fftAmpsA) fftAmpsB else fftAmpsA
+                        fftAmps = if (computeBarAmplitudes(fft, cachedHalfSize, destAmps)) destAmps else null
+                        if (pendingAudioWake.compareAndSet(false, true)) {
+                            val elapsed = SystemClock.uptimeMillis() - lastDrawTime
+                            val delay = (frameIntervalMs - elapsed).coerceAtLeast(0L)
+                            if (!postDelayed(audioWakeRunnable, delay)) {
+                                pendingAudioWake.set(false)
+                            } else if (!captureVisible || visualizer !== vis) {
+                                removeCallbacks(audioWakeRunnable)
+                                pendingAudioWake.set(false)
                             }
                         }
                     }
@@ -433,7 +405,7 @@ class RadioWaveView @JvmOverloads constructor(
         lastSimFrameTime = 0L
         detenerAnimadorSimulado()
         cancelPendingVisualizerFrame()
-        fftData          = null
+        fftAmps          = null
         releaseVisualizer()
         energyFilter.reset()
         if (isAttachedToWindow && isVisible) invalidate()
@@ -508,7 +480,6 @@ class RadioWaveView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(animatorScaleChangedRunnable)
         detener()
         unregisterAnimatorScaleObserver()
         super.onDetachedFromWindow()
@@ -528,7 +499,7 @@ class RadioWaveView @JvmOverloads constructor(
         cancelPendingVisualizerFrame()
         lastDrawTime = now
 
-        val currentFft = if (mode == Mode.VISUALIZER) fftData else null
+        val currentAmps = if (mode == Mode.VISUALIZER) fftAmps else null
 
         // FIX-SMOOTH-DT (v5.2): suavizado frame-rate independent con delta-time real.
         val smoothAlpha = if (lastSmoothTimeMs == 0L) {
@@ -541,7 +512,11 @@ class RadioWaveView @JvmOverloads constructor(
         }
 
         for (i in 0 until BAR_COUNT) {
-            val targetAmp = amplitudeFor(i, currentFft)
+            val targetAmp = when {
+                currentAmps != null -> currentAmps[i]
+                mode == Mode.SIMULATED -> ampTable[i]
+                else -> 0.08f + (i % 3) * 0.02f
+            }
             smoothedAmps[i] += (targetAmp - smoothedAmps[i]) * smoothAlpha
         }
 
@@ -560,34 +535,27 @@ class RadioWaveView @JvmOverloads constructor(
         }
     }
 
-    private fun amplitudeFor(index: Int, currentFft: ByteArray?): Float {
-        val halfSize = cachedHalfSize
-        if (currentFft == null || halfSize <= 0) {
-            return if (mode == Mode.SIMULATED) ampTable[index] else 0.08f + (index % 3) * 0.02f
-        }
-
-        // Android Visualizer entrega FFT en pares real/imaginario.
-        // cachedHalfSize ya es el número de bins complejos, no hay que
-        // dividirlo de nuevo. Se omite el bin DC para evitar una barra
-        // sobredimensionada por el offset de la señal.
+    private fun computeBarAmplitudes(currentFft: ByteArray, halfSize: Int, out: FloatArray): Boolean {
+        // Android Visualizer entrega FFT en pares real/imaginario; se omite el bin DC.
         val complexBins = minOf(halfSize, currentFft.size / 2)
-        if (complexBins <= 1) return 0.08f
-
+        if (complexBins <= 1) return false
         val usableBins = complexBins - 1
-        val binStart = 1 + index * usableBins / BAR_COUNT
-        val binEnd = (1 + (index + 1) * usableBins / BAR_COUNT).coerceAtMost(complexBins)
-        
-        var sum = 0f
-        for (bin in binStart until binEnd) {
-            val base = bin * 2
-            val real = currentFft[base].toInt()
-            val imaginary = currentFft[base + 1].toInt()
-            val ar = if (real < 0) -real else real
-            val ai = if (imaginary < 0) -imaginary else imaginary
-            sum += if (ar > ai) ar + (ai * 0.4f) else ai + (ar * 0.4f)
+        for (index in 0 until BAR_COUNT) {
+            val binStart = 1 + index * usableBins / BAR_COUNT
+            val binEnd = (1 + (index + 1) * usableBins / BAR_COUNT).coerceAtMost(complexBins)
+            var sum = 0f
+            for (bin in binStart until binEnd) {
+                val base = bin * 2
+                val real = currentFft[base].toInt()
+                val imaginary = currentFft[base + 1].toInt()
+                val ar = if (real < 0) -real else real
+                val ai = if (imaginary < 0) -imaginary else imaginary
+                sum += if (ar > ai) ar + (ai * 0.4f) else ai + (ar * 0.4f)
+            }
+            val avg = sum / (binEnd - binStart).coerceAtLeast(1)
+            out[index] = (avg / 128f).coerceIn(0.05f, 1f)
         }
-        val avg = sum / (binEnd - binStart).coerceAtLeast(1)
-        return (avg / 128f).coerceIn(0.05f, 1f)
+        return true
     }
 
     /**
@@ -622,26 +590,13 @@ class RadioWaveView @JvmOverloads constructor(
 
     private fun registerAnimatorScaleObserver() {
         if (animatorScaleObserverRegistered || animatorScaleChangeListener == null) return
-        context.contentResolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
-            false,
-            animatorScaleObserver
-        )
+        AnimatorScaleMonitor.addListener(context, animatorScaleListener)
         animatorScaleObserverRegistered = true
-    }
-
-    private fun dispatchAnimatorScaleChange() {
-        if (!isAttachedToWindow || !animatorScaleObserverRegistered) return
-        removeCallbacks(animatorScaleChangedRunnable)
-        post(animatorScaleChangedRunnable)
-        // Android may update ValueAnimator after the settings observer has fired.
-        postDelayed(animatorScaleChangedRunnable, 500L)
     }
 
     private fun unregisterAnimatorScaleObserver() {
         if (!animatorScaleObserverRegistered) return
-        removeCallbacks(animatorScaleChangedRunnable)
-        context.contentResolver.unregisterContentObserver(animatorScaleObserver)
+        AnimatorScaleMonitor.removeListener(animatorScaleListener)
         animatorScaleObserverRegistered = false
     }
 
@@ -673,9 +628,8 @@ class RadioWaveView @JvmOverloads constructor(
         runCatching { v?.setDataCaptureListener(null, 0, false, false) }
         runCatching { v?.enabled = false }
         runCatching { v?.release() }
-        fftBufA    = null
-        fftBufB    = null
-        fftData    = null
+        expectedFftSize = 0
+        fftAmps         = null
         cancelPendingVisualizerFrame()
         // FIX-CACHED-HALF-SIZE-RESET (v5.3): evitar cachedHalfSize stale.
         cachedHalfSize = 0

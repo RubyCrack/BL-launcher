@@ -6,7 +6,7 @@ import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.ui.common.MusicFrameCadence
 
 internal object AnimatedGradientAnimationPolicy {
-    const val MIN_FRAME_INTERVAL_MS = 34L
+    const val MIN_FRAME_INTERVAL_MS = ThermalRenderBudget.STRICT_30FPS_FRAME_INTERVAL_MS
 
     fun frameIntervalMs(
         canvasMode: Boolean,

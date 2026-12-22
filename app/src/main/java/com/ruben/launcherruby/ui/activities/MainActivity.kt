@@ -408,7 +408,7 @@ class MainActivity : AppCompatActivity() {
         }
         glow.animate().alpha(0.8f).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
         vOculta.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withLayer().start()
-        vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withLayer().withEndAction {
+        vElegida.animate().scaleX(PROFILE_SELECTED_SCALE).scaleY(PROFILE_SELECTED_SCALE).setDuration(160).setInterpolator(UiMotionInterpolators.automotive).withEndAction {
             launchSelectedProfileIfAllowed(perfil, selectionToken)
         }.start()
     }

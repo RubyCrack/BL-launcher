@@ -42,6 +42,7 @@ internal class HomeThemeMotionController(
 ) {
     private var resumed = false
     private var destroyed = false
+    private var lastAppliedSnapshot: Environment? = null
 
     data class Environment(
         val animatedBackgroundEnabled: Boolean,
@@ -66,11 +67,13 @@ internal class HomeThemeMotionController(
         if (destroyed) return
         val changed = port.renderTheme(theme, reason, animatedBackgroundEnabled(), onlyIfChanged)
         if (!applyMotion) {
+            lastAppliedSnapshot = null
             port.pauseAnimatedBackground()
             return
         }
         val snapshot = environment()
         if (changed) port.clearDynamicPalette()
+        if (!changed && snapshot == lastAppliedSnapshot) return
         if (!snapshot.startupMotionAllowed) applyCanvasMode(snapshot)
         applyMotionPreference(snapshot)
     }
@@ -117,11 +120,13 @@ internal class HomeThemeMotionController(
         if (destroyed) return
         destroyed = true
         resumed = false
+        lastAppliedSnapshot = null
         port.pauseAnimatedBackground()
         port.onDestroy()
     }
 
     private fun applyMotionPreference(snapshot: Environment) {
+        lastAppliedSnapshot = snapshot
         port.reevaluateBackdropTransition()
         if (!snapshot.startupMotionAllowed) {
             port.notifyPhoneMotionPolicy()

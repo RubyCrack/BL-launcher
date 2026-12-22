@@ -10,11 +10,12 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowVisualizer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class)
 class ContinuousMotionBudgetTest {
-    @Test fun disablingSystemMotionDuringCaptureReleasesVisualizerBeforeMoreAnalysis() {
+    @Test fun silenceSkipsBarCalculationAndDisabledMotionStopsCapture() {
         val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
         val scale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
         io.mockk.mockkStatic(android.media.audiofx.Visualizer::class)
@@ -25,10 +26,23 @@ class ContinuousMotionBudgetTest {
             host.get().setContentView(wave)
             host.visible()
             showWindow(wave)
+            wave.layout(0, 0, 320, 120)
             wave.iniciarConVisualizer(0)
             val visualizer = field(wave, "visualizer") as android.media.audiofx.Visualizer
             val shadow = org.robolectric.Shadows.shadowOf(visualizer)
             shadow.triggerDataCapture()
+            shadow.triggerDataCapture()
+            assertEquals(2, (field(wave, "fftFrameCount") as java.util.concurrent.atomic.AtomicInteger).get())
+            assertNull(field(wave, "fftAmps"))
+
+            shadow.setSource(object : ShadowVisualizer.VisualizerSource {
+                override fun getFft(fft: ByteArray): Int {
+                    fft.fill(64)
+                    return android.media.audiofx.Visualizer.SUCCESS
+                }
+            })
+            shadow.triggerDataCapture()
+            assertNotNull(field(wave, "fftAmps"))
             val count = (field(wave, "fftFrameCount") as java.util.concurrent.atomic.AtomicInteger).get()
             scale.invoke(null, 0f)
             shadow.triggerDataCapture()
@@ -36,7 +50,7 @@ class ContinuousMotionBudgetTest {
             assertEquals(count, (field(wave, "fftFrameCount") as java.util.concurrent.atomic.AtomicInteger).get())
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             assertNull(field(wave, "visualizer"))
-            assertNull(field(wave, "fftData"))
+            assertNull(field(wave, "fftAmps"))
         } finally {
             host.pause().stop().destroy()
             scale.invoke(null, 1f)
