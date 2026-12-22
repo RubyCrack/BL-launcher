@@ -1,21 +1,79 @@
+versionCode: 64
+
 # BlackBird Launcher v3.8.1 — Pre-release
 
-Canal Beta · versionCode 64
+> **Fecha**: 2026-12-21
 
-## Multimedia y ciclo de vida
+> [!NOTE]
+> **Canal pre-release.** Entrega preliminar de la serie **v3.8.1**, enfocada en consumo instantáneo/medio en Citroën C4 Raise (`> 30 km/h` con respaldo OBD `010D`), diagnósticos OBD-II (`0101`/`0121`/`0123`/`0160`/`017A`/`017C`), marcha estimada, tacómetro amortiguado, reducción de *jank* en Classic minimal, ecualizador de radio, estabilidad de Spotify frente a proxies OEM y mejoras de ciclo de vida y rendimiento de Home.
 
-- Home suspende las actualizaciones visuales cuando queda oculto y conserva los saltos de reproducción ya solicitados.
-- Los saltos rechazados restauran la posición informada al volver a Home.
-- Los iconos de aplicaciones reintentan desde el instante del fallo y aplazan el trabajo mientras Home está oculto.
-- La onda de radio calcula las barras FFT cuando el filtro admite la captura.
+---
 
-## Instrumentación y gráficos
+## 🚀 Novedades principales
 
-- Performance limpia la lectura FAP al pausar y recupera la muestra vigente al reanudar.
-- Se reducen las actualizaciones redundantes de texto, vinilo y fondo animado.
-- Los gradientes reutilizan shaders y las animaciones comparten la observación de escala del sistema.
-- Se ajustan los presupuestos de renderizado y se evita invalidar el ecualizador oculto.
+### 🚘 CANBus y consumo
+- **Consumo instantáneo filtrado por velocidad (`> 30 km/h`):** `InstantConsumptionPolicy.forDisplay()` oculta lecturas cuando la velocidad es `<= 30 km/h` o no está disponible, usando la misma cadena `CAN ?: OBD ?: GPS` para consumo instantáneo y media acumulada (`CarTelemetryManager`). `CONSUMPTION_RESOLUTION` conserva la lectura `raw` junto con `displayFiltered`.
+- **Alarmas PSA sin fallos por slots nulos:** `JancarCanAlarmDecoder` omite entradas `Parcelable` nulas sin descartar alertas válidas.
+- **Scripts de telemetría:** `scripts/analyze-fuel-telemetry.py` alineado al umbral `> 30 km/h` y nuevo analizador CAN PSA.
 
-## Verificación
+### 🔌 OBD2, FAP/DPF, marchas y autoconexión
+- **Presión de rail (`0123`) y velocidad en vivo (`010D`):** sustituido `0111` (mariposa diésel fija al `100%`) por presión de rail en bar en Classic minimal. Tras un primer timeout o `IOException`, `0123` realiza como máximo un reintento a los `30 s` (`2 → 1 → 3`) para evitar bucles de desconexión.
+- **Estimación de marcha:** nuevo `ObdGearEstimator` calibrado para el C4 II HDi de 5 marchas con confirmación de 2 muestras consecutivas.
+- **Autoconexión persistente:** reintento cada `15 s` durante 3 minutos (12 intentos, incluyendo `BLUETOOTH_UNAVAILABLE`) y después cada `60 s`.
+- **FAP / DPF:** sondeo manual UDS (`22F180`/`22F187`/`22F194`) en `C4FapProbe` (aislado del polling en vivo) y captura de longitud real de `017A`/`017C` durante grabación.
+- **Diagnóstico `0101`/`0121` y corte de `0142`:** lectura única por sesión multi-ECU y respaldo automático a `ATRV`.
 
-La suite unitaria de debug completó 3.613 pruebas sin fallos. La validación en radio física con ACC y audio real sigue pendiente.
+### 🏎️ Classic OBD y rendimiento gráfico
+- **Tacómetro amortiguado:** `TachoDynamics` pasa a física amortiguada crítica sin sobreoscilación ni saltos bruscos, con límite de `20 fps` (`50 ms`) en Classic minimal y reconstrucción selectiva de *shaders*.
+- **Reducción de *jank* en Classic minimal:** superficies de tarjetas pre-mezcladas opacas sobre el fondo minimal, *glows* (`neon`/`thermal`/`metal`) desactivados en `minimal`, `RadioWaveView` opaco sin degradado cuando `!isThermalGlowEnabled` y `postOnAnimationDelayed` en `RadioWaveView`/`MiniEqualizerView`.
+- **Batería con respaldo OBD:** `HomeClassicDashboardController` reutiliza `resolveBatteryVoltage()` (`0142` / `ATRV`).
+
+### 🎵 Música, radio y auto-launch tras STR
+- **Ecualizador de radio:** `ClassicMusicPanelLayout` coloca `radioWaveView` a la derecha del álbum en modo radio panorámico/compacto evitando recortes y solapes; `RadioWaveView` pausa la captura cuando tiene tamaño `0×0`.
+- **Fondo dinámico según fuente en Classic:** `musicAnimatedBackground` mantiene `alpha = 0.72` para Spotify y apps de música, y usa `alpha = 1f` opaco en radio.
+- **Spotify y STR:** protección frente a proxies OEM (`com.jancar.services`) y rearmado de auto-launch tras `ACC_OFF → ACC_ON`.
+
+### 🏠 Home, Performance y rendimiento
+- **FAP en Performance:** se limpia la lectura al pausar y se recupera la muestra vigente al reanudar, evitando mostrar datos obsoletos.
+- **Reproducción al ocultar Home:** se conserva el salto pendiente y se suspenden las actualizaciones visuales. Si el salto se rechaza mientras Home está oculto, se limpia sin redibujar y se recupera la posición informada al volver.
+- **Iconos de música:** el plazo de reintento empieza en el momento real del fallo. Los reintentos visuales se aplazan mientras Home está oculto.
+- **FFT en silencio:** las amplitudes de las barras se calculan cuando la captura supera el filtro de energía, evitando trabajo innecesario en silencio.
+- **Animaciones y gráficos:** se comparte la observación de la escala de animación, se reutilizan shaders y se reducen actualizaciones redundantes de texto, vinilo y fondo. Se evita invalidar el ecualizador oculto.
+
+---
+
+## 🛠️ Detalles técnicos
+
+<details>
+<summary>Ver commits incluidos y verificación</summary>
+
+### Commits incluidos (desde `v3.8.0`)
+- `4b328e4b` — `refactor(canbus): extract alarm decoder and harden CAN diagnostics`
+- `17e07b24` — `fix(obd): harden telemetry, multi-ECU scale decoding, and adapter parsing`
+- `1df55b36` — `fix(settings): fix OBD button width, permission styling, and test isolation`
+- `d4e4de04` — `fix(scripts): tighten fuel telemetry validation and add PSA CAN analyzer`
+- `20719b1c` — `fix(canbus): enable L/100km units for fallback C4 Raise profile`
+- `22c7450a` — `fix(obd): skip repeated invalid PIDs, add 0101/0121 MIL, and capture 0160`
+- `e0ceb12c` — `fix(home): fall back to OBD voltage in Classic minimal dashboard`
+- `3b5f98b7` — `fix(music): keep preferred app over OEM proxies and re-arm auto-launch on STR`
+- `5633e8a5` — `fix(canbus): scope alarm logging to session token and fix CanCallbackGenerationTest`
+- `f3eedb64` — `fix(obd): tighten ISO-TP framing, strict scale decoding, and adapter cache`
+- `cd20c84a` — `fix(settings): prompt remaining permissions and polish OBD FAP card layout`
+- `a1846daf` — `fix(canbus): dedupe alarms per session token and retry rejected logs`
+- `e0333eb6` — `fix(startup): persist stable boot id on wake after cold start`
+- `673b5977` — `feat(obd): promote MAF live, skip 015C oil, tighten ISO-TP and idle polling`
+- `66193b7d` — `feat(home): add Classic OBD tachometer, swipeable motor page, and harden AngularTachoView`
+- `cb986f71` — `fix(canbus): gate instant fuel display above 30 km/h and handle null alarm slots`
+- `17af01c9` — `feat(obd): add rail pressure, gear estimator, UDS/DPF probes, and auto-connect retries`
+- `2fa048bb` — `feat(home): smooth tacho needle, show OBD gear/rail pressure, and cut Classic jank`
+- `b44b8999` — `fix(music): fix Classic radio equalizer layout, capture, and opaque background`
+
+- `3c2b16fb` — `fix(home): preserve media operations across visibility changes`
+- `8ce160d7` — `perf(home): streamline graphics and restore valid FAP readings`
+
+### Verificación
+- **Python:** `43/43` OK (`test_analyze_fuel_telemetry.py`).
+- **Suite Android completa:** 3.613 pruebas unitarias de debug sin fallos. La validación en radio física con ACC y audio real sigue pendiente.
+- **Android:** `testDebugUnitTest` verde en `hardware.canbus.*`, `hardware.obd.*`, `ui.home.dashboard.*`, `ui.home.music.*`, `ui.home.theme.*` y `ui.views.*` (`ObdProbeTest` y `HomeClassicMinimalTest` re-ejecutados tras el ajuste de regresión: `BUILD SUCCESSFUL`).
+
+</details>
