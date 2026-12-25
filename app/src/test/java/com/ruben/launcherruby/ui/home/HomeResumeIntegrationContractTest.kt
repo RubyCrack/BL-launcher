@@ -8,10 +8,11 @@ import org.junit.Test
 /** Compiled wiring checks complement the coordinator's behavioral sequence tests. */
 class HomeResumeIntegrationContractTest {
     @Test
-    fun unsuccessfulResumeAndPauseBothCloseSensorsAndMap() {
-        for (method in listOf("protected void onResume();", "protected void onPause();")) {
-            assertTrue(JavapBytecode.homePresentationMethod(method).contains("pauseSensorsAndMap:"))
-        }
+    fun unsuccessfulResumeAndStopBothCloseSensorsAndMap() {
+        assertTrue(JavapBytecode.homePresentationMethod("protected void onResume();").contains("pauseSensorsAndMap:"))
+        val stop = JavapBytecode.homePresentationMethod("protected void onStop();")
+        assertTrue(stop.contains("HomeTelemetryCoordinator.stopSensors:"))
+        assertTrue(stop.contains("MapManager.detener:"))
         val cleanup = JavapBytecode.method(HOME, "private final void pauseSensorsAndMap();")
         assertTrue(cleanup.contains("HomeTelemetryCoordinator.stopSensors:"))
         assertTrue(cleanup.contains(".pausar:"))

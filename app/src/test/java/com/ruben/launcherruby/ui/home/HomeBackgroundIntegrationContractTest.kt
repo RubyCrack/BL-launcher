@@ -39,13 +39,11 @@ class HomeBackgroundIntegrationContractTest {
     }
 
     @Test
-    fun pauseClosesBackgroundBeforeForegroundAndStagedCallbacks() {
+    fun presentationPauseClosesVinylBeforeBackground() {
         JavapBytecode.assertInOrder(
-            JavapBytecode.homePresentationMethod("protected void onPause();"),
+            JavapBytecode.homePresentationMethod("private final void pauseHomePresentation(boolean);"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
-            JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
-            JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
-            JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:")
+            JavapBytecode.invocation("HomeThemeMotionController.onPause:")
         )
     }
 

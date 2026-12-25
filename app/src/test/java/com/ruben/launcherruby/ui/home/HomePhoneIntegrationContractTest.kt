@@ -24,13 +24,10 @@ class HomePhoneIntegrationContractTest {
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"))
     }
 
-    @Test fun stopPrecedesPausedStatePublishers() {
-        JavapBytecode.assertInOrder(method("protected void onPause();"),
+    @Test fun presentationPauseStopsPhoneAfterBackground() {
+        JavapBytecode.assertInOrder(method("private final void pauseHomePresentation(boolean);"),
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
-            JavapBytecode.invocation("HomePhoneCardController.stop:"),
-            JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
-            JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
-            JavapBytecode.invocation("AppCompatActivity.onPause:"))
+            JavapBytecode.invocation("HomePhoneCardController.stop:"))
     }
 
     @Test fun destroyIsTerminalBeforeOtherOwnerCallbacks() {

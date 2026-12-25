@@ -39,7 +39,7 @@ class HomeRadioWaveIntegrationContractTest {
 
         JavapBytecode.assertInOrder(
             method,
-            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("pauseHomePresentation:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:")
         )
@@ -54,7 +54,7 @@ class HomeRadioWaveIntegrationContractTest {
 
         JavapBytecode.assertInOrder(
             method,
-            JavapBytecode.invocation("HomeRadioWaveController.detener:"),
+            JavapBytecode.invocation("pauseHomePresentation:"),
             JavapBytecode.invocation("HomeDashboardCoordinator.clearFreeformTapExclusion\$app:"),
             JavapBytecode.invocation("AppCompatActivity.onStop:")
         )

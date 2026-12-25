@@ -1,5 +1,6 @@
 package com.ruben.launcherruby.ui.activities
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -110,8 +111,9 @@ class AppsLifecycleRuntimeTest {
     }
 
     private fun motionPreferences(manager: ProfilePrefsManager): SharedPreferences =
-        ProfilePrefsManager::class.java.getDeclaredMethod("prefsForKey", String::class.java)
-            .apply { isAccessible = true }.invoke(manager, Prefs.Key.MOTION_MODE) as SharedPreferences
+        instrumentation.targetContext.getSharedPreferences(
+            "${Prefs.FILE}_profile_${manager.activeProfile.lowercase()}", Context.MODE_PRIVATE
+        )
 
     private fun launch(activity: AppsActivity, app: AppInfo) {
         AppsActivity::class.java.getDeclaredMethod("lanzarApp", AppInfo::class.java)

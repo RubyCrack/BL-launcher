@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +24,8 @@ import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.features.maps.MapDiagnostics
 import com.ruben.launcherruby.features.maps.MapManager
 import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.testing.MotionTestActivity
+import com.ruben.launcherruby.ui.activities.AppsActivity
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.home.startup.HomeStagedStartupController
@@ -38,8 +41,13 @@ import java.util.concurrent.TimeUnit
 class HomeActivityLifecycleRuntimeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
+    private enum class Destination { SETTINGS, APPS, NEW_TASK }
 
     @Test fun classicSurvivesRealRecreationAndClosesEveryOwner() = exercise("classic", R.id.classicMainSurface)
+    @Test fun classicKeepsPresentingUntilAppDrawerDraws() =
+        exercise("classic", R.id.classicMainSurface, destination = Destination.APPS)
+    @Test fun classicKeepsPresentingWhenAnAppOpensFromApplicationContext() =
+        exercise("classic", R.id.classicMainSurface, destination = Destination.NEW_TASK)
     @Test fun cardSurvivesRealRecreationAndClosesEveryOwner() = exercise("card", R.id.mapContainer)
     @Test fun performanceSurvivesRealRecreationAndClosesEveryOwner() = exercise("performance", R.id.tachoViewPerformance)
     @Test fun cardCanRecreateAsClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface)
@@ -49,15 +57,15 @@ class HomeActivityLifecycleRuntimeTest {
     @Test fun performanceCanRecreateAsCard() = exercise("performance", R.id.tachoViewPerformance, "card", R.id.mapContainer)
     @Test fun performanceCanRecreateAsClassic() = exercise("performance", R.id.tachoViewPerformance, "classic", R.id.classicMainSurface)
     @Test fun cardDoesNotPassMapStateToPerformance() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, true)
-    @Test fun cardResumesAsPerformanceAfterSettings() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, resumeAfterSettings = true)
-    @Test fun classicResumesAsPerformanceAfterSettings() = exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance, resumeAfterSettings = true)
-    @Test fun classicSwitchesToCardInPlaceAfterSettings() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, resumeAfterSettings = true)
-    @Test fun cardSwitchesToClassicInPlaceAfterSettings() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, resumeAfterSettings = true)
-    @Test fun performanceSwitchesToCardInPlaceAfterSettings() = exercise("performance", R.id.tachoViewPerformance, "card", R.id.mapContainer, resumeAfterSettings = true)
-    @Test fun performanceSwitchesToClassicInPlaceAfterSettings() = exercise("performance", R.id.tachoViewPerformance, "classic", R.id.classicMainSurface, resumeAfterSettings = true)
+    @Test fun cardResumesAsPerformanceAfterSettings() = exercise("card", R.id.mapContainer, "performance", R.id.tachoViewPerformance, destination = Destination.SETTINGS)
+    @Test fun classicResumesAsPerformanceAfterSettings() = exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance, destination = Destination.SETTINGS)
+    @Test fun classicSwitchesToCardInPlaceAfterSettings() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, destination = Destination.SETTINGS)
+    @Test fun cardSwitchesToClassicInPlaceAfterSettings() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, destination = Destination.SETTINGS)
+    @Test fun performanceSwitchesToCardInPlaceAfterSettings() = exercise("performance", R.id.tachoViewPerformance, "card", R.id.mapContainer, destination = Destination.SETTINGS)
+    @Test fun performanceSwitchesToClassicInPlaceAfterSettings() = exercise("performance", R.id.tachoViewPerformance, "classic", R.id.classicMainSurface, destination = Destination.SETTINGS)
     @Test fun failedPresentationRetirementFallsBackToRecreationWithoutUsingDetachedViews() =
         exercise("classic", R.id.classicMainSurface, "performance", R.id.tachoViewPerformance,
-            resumeAfterSettings = true, failReplacement = true)
+            destination = Destination.SETTINGS, failReplacement = true)
     @Test fun cardKeepsCompatibleMapState() = exercise("card", R.id.mapContainer, cardMapEnabled = true)
     @Test fun cardDoesNotPassMapStateToClassic() = exercise("card", R.id.mapContainer, "classic", R.id.classicMainSurface, true)
     @Test fun cardDoesNotReceiveClassicState() = exercise("classic", R.id.classicMainSurface, "card", R.id.mapContainer, true)
@@ -201,18 +209,33 @@ class HomeActivityLifecycleRuntimeTest {
     }
 
     private fun exercise(layout: String, expectedView: Int, nextLayout: String = layout, nextView: Int = expectedView,
-                         cardMapEnabled: Boolean = false, resumeAfterSettings: Boolean = false,
+                         cardMapEnabled: Boolean = false, destination: Destination? = null,
                          failReplacement: Boolean = false) {
+        val resumeAfterSettings = destination == Destination.SETTINGS
         val replacesInPlace = resumeAfterSettings && !failReplacement
         val global = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
         val profile = context.getSharedPreferences("${Prefs.FILE}_profile_papa", Context.MODE_PRIVATE)
         val globalBefore = global.all
         val profileBefore = profile.all
         val mapStates = mutableListOf<Bundle?>()
-        var settings: SettingsActivity? = null
+        var fullScreenSection: Activity? = null
+        var home: HomeActivity? = null
+        var homeActiveAtSectionDraw: Boolean? = null
         val callback = ActivityLifecycleCallback { activity, stage ->
-            if (activity is SettingsActivity && stage == Stage.RESUMED) settings = activity
+            val isDestination = when (destination) {
+                Destination.SETTINGS -> activity is SettingsActivity
+                Destination.APPS -> activity is AppsActivity
+                Destination.NEW_TASK -> activity is MotionTestActivity
+                null -> false
+            }
+            if (stage == Stage.RESUMED && isDestination) {
+                fullScreenSection = activity
+                activity.window.decorView.doOnPreDraw {
+                    homeActiveAtSectionDraw = home?.mediaCoordinator?.hostResumed
+                }
+            }
             if (activity is HomeActivity && stage == Stage.CREATED) {
+                home = activity
                 mapStates += field(activity.mapPresentationController, "pendingSavedState") as Bundle?
                 // Check SDK input before the first frame without starting the external renderer.
                 if (cardMapEnabled) activity.mapPresentationController.cancelPendingMapWork()
@@ -238,7 +261,7 @@ class HomeActivityLifecycleRuntimeTest {
             val launched = ActivityScenario.launch<HomeActivity>(Intent(context, HomeActivity::class.java)
                 .setAction("com.ruben.launcherruby.test.HOME_LIFECYCLE"))
             scenario = launched
-            if (!cardMapEnabled) awaitEssentials(launched, requireSettled = resumeAfterSettings)
+            if (!cardMapEnabled) awaitEssentials(launched, requireSettled = destination != null)
             lateinit var original: HomeActivity
             lateinit var retainedMusic: MusicManager
             lateinit var originalRoot: View
@@ -264,19 +287,49 @@ class HomeActivityLifecycleRuntimeTest {
                         .apply { isAccessible = true }.set(home.dashboardCoordinator, failing)
                 }
             }
-            if (resumeAfterSettings) {
-                launched.onActivity { it.startActivity(Intent(it, SettingsActivity::class.java)) }
+            if (destination != null) {
+                launched.onActivity {
+                    when (destination) {
+                        Destination.SETTINGS -> assertTrue(it.views.btnSettings.performClick())
+                        Destination.APPS -> assertTrue(it.views.btnApps.performClick())
+                        Destination.NEW_TASK -> it.applicationContext.startActivity(
+                            Intent(it, MotionTestActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                        )
+                    }
+                }
                 val deadline = SystemClock.elapsedRealtime() + 10_000L
                 var opened = false
                 while (!opened && SystemClock.elapsedRealtime() < deadline) {
-                    instrumentation.runOnMainSync { opened = settings != null }
+                    instrumentation.runOnMainSync {
+                        opened = fullScreenSection != null &&
+                            ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(original) == Stage.STOPPED
+                    }
                     if (!opened) SystemClock.sleep(25L)
                 }
-                assertTrue("Settings did not resume over Home", opened)
+                assertTrue("The destination did not cover Home", opened)
+                assertEquals("Home should present normally until the destination draws", true, homeActiveAtSectionDraw)
+                instrumentation.runOnMainSync { assertFalse(original.mediaCoordinator.hostResumed) }
+            }
+            if (destination != null && !resumeAfterSettings) {
+                instrumentation.runOnMainSync {
+                    val section = requireNotNull(fullScreenSection)
+                    if (section is AppsActivity) {
+                        assertTrue(section.findViewById<View>(R.id.btnCerrarApps).performClick())
+                    } else {
+                        section.finish()
+                    }
+                }
+                awaitEssentials(launched, requireSettled = true)
+                launched.onActivity {
+                    assertSame(original, it)
+                    assertTrue(it.mediaCoordinator.hostResumed)
+                }
+                return
             }
             assertTrue(profile.edit().putString(Prefs.Key.DASHBOARD_TIPO, nextLayout).commit())
             if (resumeAfterSettings) {
-                instrumentation.runOnMainSync { requireNotNull(settings).finish() }
+                instrumentation.runOnMainSync { requireNotNull(fullScreenSection).finish() }
                 awaitDashboard(launched, nextView)
             } else launched.recreate()
             instrumentation.runOnMainSync {
@@ -317,7 +370,7 @@ class HomeActivityLifecycleRuntimeTest {
             }
         } finally {
             try {
-                instrumentation.runOnMainSync { settings?.takeUnless { it.isDestroyed }?.finish() }
+                instrumentation.runOnMainSync { fullScreenSection?.takeUnless { it.isDestroyed }?.finish() }
                 scenario?.close()
             } finally {
                 instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback) }

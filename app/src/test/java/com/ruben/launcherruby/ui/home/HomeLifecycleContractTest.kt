@@ -16,7 +16,7 @@ class HomeLifecycleContractTest {
         val method = homeMethod("protected void onStop();")
         JavapBytecode.assertInOrder(
             method,
-            JavapBytecode.invocation("HomeMediaCoordinator.setPresentationVisibility:"),
+            JavapBytecode.invocation("pauseHomePresentation:"),
             JavapBytecode.invocation("HomeStagedStartupController.onStopped:"),
             JavapBytecode.invocation("HomeTelemetryCoordinator.unregisterTelemetry:"),
             JavapBytecode.invocation("MapManager.detener:"),
@@ -30,15 +30,19 @@ class HomeLifecycleContractTest {
     fun onPause_preservesControllerOrderingAroundSuper() {
         JavapBytecode.assertInOrder(
             homeMethod("protected void onPause();"),
+            JavapBytecode.invocation("pauseHomePresentation:"),
+            JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
+            JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
+            JavapBytecode.invocation("AppCompatActivity.onPause:"),
+            JavapBytecode.invocation("MapManager.pausar:")
+        )
+        JavapBytecode.assertInOrder(
+            homeMethod("private final void pauseHomePresentation(boolean);"),
             JavapBytecode.invocation("HomeRadioWaveController.detener:"),
             JavapBytecode.invocation("HomeVinylController.onPause:"),
             JavapBytecode.invocation("HomeThemeMotionController.onPause:"),
             JavapBytecode.invocation("HomePhoneCardController.stop:"),
-            JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
-            JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
-            JavapBytecode.invocation("HomeAlbumArtController.onPause:"),
-            JavapBytecode.invocation("AppCompatActivity.onPause:"),
-            JavapBytecode.invocation("pauseSensorsAndMap:")
+            JavapBytecode.invocation("HomeAlbumArtController.onPause:")
         )
     }
 
@@ -201,7 +205,7 @@ class HomeLifecycleContractTest {
         assertTrue(JavapBytecode.method(MEDIA,
             "public final void onMusicUiStateChanged(com.ruben.launcherruby.ui.home.MusicUiState);"
         ).contains("Output.getTransitionMotionAllowed:"))
-        assertTrue(homeMethod("protected void onPause();").contains("cancelDecorativeTransitions\$app:"))
+        assertTrue(homeMethod("private final void pauseHomePresentation(boolean);").contains("cancelDecorativeTransitions\$app:"))
         assertTrue(homeMethod("private final void applyGraphicsQualityPresentationNow(boolean);")
             .contains("isTransitionMotionAllowed\$app:"))
     }
@@ -662,7 +666,7 @@ internal object JavapBytecode {
                 invocation("restoreForegroundPresentation:"))
             return method(HOME_ACTIVITY, "private final void restoreForegroundPresentation();")
         }
-        if (name in setOf("onStart", "onPause", "onStop", "onTrimMemory", "onLowMemory")) {
+        if (name in setOf("onStart", "onPause", "pauseHomePresentation", "onStop", "onTrimMemory", "onLowMemory")) {
             return method(HOME_ACTIVITY, signature)
         }
         if (name == "applyWarmResumeState") return method(HOME_STARTUP, signature)
