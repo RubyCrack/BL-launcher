@@ -797,11 +797,27 @@ class HomeActivity : AppCompatActivity() {
         val keepVisibleCardMusic = dashboardCoordinator.isCardFreeformActive &&
             dashboardCoordinator.hasFreeformTapExclusion
         if (!keepVisibleCardMusic) mediaCoordinator.pauseLibrary()
+        // A paused Home can still be visible while the next activity draws.
+        val pauseForMultiWindow = isInMultiWindowMode || keepVisibleCardMusic
+        if (pauseForMultiWindow) pauseHomePresentation(keepVisibleCardMusic)
+        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
+        startupTasks.stages.onPaused()
+        musicManager.onHomeForegroundChanged(false)
+        super.onPause()
+
+        if (!dashboardCoordinator.isAttached) return
+        dashboardCoordinator.publishFrameMetricsSection()
+        if (pauseForMultiWindow) {
+            mapPresentationController.pauseTransientWork()
+            mapManager?.pausar()
+        }
+    }
+
+    private fun pauseHomePresentation(keepVisibleCardMusic: Boolean) {
         mediaCoordinator.setPresentationVisibility(hostResumed = false, visibleFreeformMusic = keepVisibleCardMusic)
         dashboardCoordinator.cancelDecorativeTransitions()
         mediaCoordinator.updateMiniEqualizerMotion()
-        DiagnosticGraphicsContext.home.setForeground(diagnosticHomeToken, false)
-        if (dashboardCoordinator.isAttached) views.tachoViewCard?.setMotionActive(false)
+        views.tachoViewCard?.setMotionActive(false)
         views.activeSafeRouteView?.setMotionActive(false)
         if (!keepVisibleCardMusic) mediaCoordinator.radioWaveController.detener()
         if (!keepVisibleCardMusic) {
@@ -809,20 +825,8 @@ class HomeActivity : AppCompatActivity() {
             dashboardCoordinator.themeMotionController.onPause()
         }
         dashboardCoordinator.phoneCardController.stop()
-        startupTasks.stages.onPaused()
-        musicManager.onHomeForegroundChanged(false)
         dashboardCoordinator.activeDashboard?.pause()
         if (!keepVisibleCardMusic) mediaCoordinator.albumArtController.onPause()
-        super.onPause()
-
-        if (!dashboardCoordinator.isAttached) return
-        dashboardCoordinator.publishFrameMetricsSection()
-        if (dashboardCoordinator.isCardFreeformActive || isInMultiWindowMode) {
-            mapPresentationController.pauseTransientWork()
-            mapManager?.pausar()
-        } else {
-            pauseSensorsAndMap()
-        }
     }
 
     private fun pauseSensorsAndMap() {
@@ -833,17 +837,12 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onStop(); return }
-        mediaCoordinator.setPresentationVisibility(hostResumed = false, visibleFreeformMusic = false)
+        pauseHomePresentation(keepVisibleCardMusic = false)
         mediaCoordinator.stopAnimatorScaleObserver()
-        mediaCoordinator.updateMiniEqualizerMotion()
-        mediaCoordinator.radioWaveController.detener()
-        mediaCoordinator.vinylController.onPause()
-        dashboardCoordinator.themeMotionController.onPause()
         dashboardCoordinator.freeformController.cancelPendingRestore()
         dashboardCoordinator.clearFreeformTapExclusion()
         mediaCoordinator.pauseLibrary()
         musicManager.onHomeForegroundChanged(false)
-        mediaCoordinator.albumArtController.onPause()
         startupTasks.stages.onStopped()
         telemetryCoordinator.stopSensors()
         telemetryCoordinator.unregisterTelemetry()

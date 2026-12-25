@@ -35,14 +35,4 @@
         <item name="android:windowBackground">@color/home_launch_bg</item>
     </style>
 
-    <!--
-        Translúcido: para SettingsActivity.
-    -->
-    <style name="Theme.LauncherRuby.Translucent" parent="Theme.LauncherRuby">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
-        <item name="android:windowContentOverlay">@null</item>
-    </style>
-
 </resources>
