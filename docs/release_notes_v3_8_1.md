@@ -2,7 +2,7 @@ versionCode: 64
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
-> **Fecha**: 2026-12-21
+> **Fecha**: 2026-12-25
 
 > [!NOTE]
 > **Canal pre-release.** Entrega preliminar de la serie **v3.8.1**, enfocada en consumo instantáneo/medio en Citroën C4 Raise (`> 30 km/h` con respaldo OBD `010D`), diagnósticos OBD-II (`0101`/`0121`/`0123`/`0160`/`017A`/`017C`), marcha estimada, tacómetro amortiguado, reducción de *jank* en Classic minimal, ecualizador de radio, estabilidad de Spotify frente a proxies OEM y mejoras de ciclo de vida y rendimiento de Home.
@@ -20,11 +20,11 @@ versionCode: 64
 - **Presión de rail (`0123`) y velocidad en vivo (`010D`):** sustituido `0111` (mariposa diésel fija al `100%`) por presión de rail en bar en Classic minimal. Tras un primer timeout o `IOException`, `0123` realiza como máximo un reintento a los `30 s` (`2 → 1 → 3`) para evitar bucles de desconexión.
 - **Estimación de marcha:** nuevo `ObdGearEstimator` calibrado para el C4 II HDi de 5 marchas con confirmación de 2 muestras consecutivas.
 - **Autoconexión persistente:** reintento cada `15 s` durante 3 minutos (12 intentos, incluyendo `BLUETOOTH_UNAVAILABLE`) y después cada `60 s`.
-- **FAP / DPF:** sondeo manual UDS (`22F180`/`22F187`/`22F194`) en `C4FapProbe` (aislado del polling en vivo) y captura de longitud real de `017A`/`017C` durante grabación.
+- **FAP / DPF:** sondeo manual UDS (`22F180`/`22F187`/`22F194`) en `C4FapProbe` (aislado del polling en vivo) y captura de longitud real de `017A`/`017C` durante grabación. `C4FapProbe` ahora ignora `0x78` (Response Pending), exige longitud declarada válida en `decodeRecord()` y acota `hasShortReply()` a tramas simples CAN.
 - **Diagnóstico `0101`/`0121` y corte de `0142`:** lectura única por sesión multi-ECU y respaldo automático a `ATRV`.
 
 ### 🏎️ Classic OBD y rendimiento gráfico
-- **Tacómetro amortiguado:** `TachoDynamics` pasa a física amortiguada crítica sin sobreoscilación ni saltos bruscos, con límite de `20 fps` (`50 ms`) en Classic minimal y reconstrucción selectiva de *shaders*.
+- **Tacómetro amortiguado:** `TachoDynamics` pasa a física amortiguada crítica sin sobreoscilación ni saltos bruscos, con límite de `20 fps` (`50 ms`) en Classic minimal, reconstrucción selectiva de *shaders* y umbral `1f` consistente en `AngularTachoView`.
 - **Reducción de *jank* en Classic minimal:** superficies de tarjetas pre-mezcladas opacas sobre el fondo minimal, *glows* (`neon`/`thermal`/`metal`) desactivados en `minimal`, `RadioWaveView` opaco sin degradado cuando `!isThermalGlowEnabled` y `postOnAnimationDelayed` en `RadioWaveView`/`MiniEqualizerView`.
 - **Batería con respaldo OBD:** `HomeClassicDashboardController` reutiliza `resolveBatteryVoltage()` (`0142` / `ATRV`).
 
@@ -32,6 +32,7 @@ versionCode: 64
 - **Ecualizador de radio:** `ClassicMusicPanelLayout` coloca `radioWaveView` a la derecha del álbum en modo radio panorámico/compacto evitando recortes y solapes; `RadioWaveView` pausa la captura cuando tiene tamaño `0×0`.
 - **Fondo dinámico según fuente en Classic:** `musicAnimatedBackground` mantiene `alpha = 0.72` para Spotify y apps de música, y usa `alpha = 1f` opaco en radio.
 - **Spotify y STR:** protección frente a proxies OEM (`com.jancar.services`) y rearmado de auto-launch tras `ACC_OFF → ACC_ON`.
+- **Vinilo, fondo y mini ecualizador:** `HomeVinylController` usa `postOnAnimationDelayed` con guardas `isAttachedToWindow`, `wasStarted` y reentrancia; `HomeMusicBackdropController` comparte `lifecycleScope`, añade flag `destroyed` y elimina estado redundante de transición; `MiniEqualizerView` alinea la fase de sus fotogramas.
 
 ### 🏠 Home, Performance y rendimiento
 - **FAP en Performance:** se limpia la lectura al pausar y se recupera la muestra vigente al reanudar, evitando mostrar datos obsoletos.
@@ -41,6 +42,9 @@ versionCode: 64
 - **Animaciones y gráficos:** se comparte la observación de la escala de animación, se reutilizan shaders y se reducen actualizaciones redundantes de texto, vinilo y fondo. Se evita invalidar el ecualizador oculto.
 - **Efectos visuales:** Canvas aplica modo e intensidad juntos, el mini ecualizador actualiza sus barras a la cadencia programada y los indicadores de Performance omiten el halo metálico en WARM y HOT. Minimalista deshabilita el control de colores cálidos conservando la preferencia.
 - **Recuperación de radio:** se eliminan reevaluaciones duplicadas al salir de marcha atrás y despertar por ACC en Home y Card Freeform. Se conserva la liberación explícita de captura al apagar.
+- **Diagnósticos y `PerfProbe`:** `sampleInFlight` con orden estricto de locks (`sessionLock -> closeLock`) para evitar bloqueos de `exportExecutor` si un tick posterior se cuelga; `WeakReference<Window>` y guarda `DESTROYED` en `attachFrames()`; `Locale.US` en informes; `@Volatile var failure` en `PerformanceRuntimeJournal`; helper `failedExportResult()` y parser de `/proc/stat` sin `Regex` en `CpuThreadSampler`.
+- **Observación OBD unificada en Home:** `HomeActivity.observeDashboardObd()` centraliza la suscripción de FAP y estado OBD para Performance y Classic.
+- **Ajustes y temas:** corregida la restauración de texto al pasar de Claro a Oscuro en `SettingsHierarchyStyler`; `SettingsTabHostController.touchAncestorTabs()` evita que el LRU expulse la pestaña padre visible al ciclar subpestañas de Pantalla; `SettingsObdController` cachea etiquetas de adaptador sin nombre para evitar IPC Binder en el hilo principal y aplica `applyObdIcon()` tras el contraste.
 
 ---
 
@@ -74,8 +78,10 @@ versionCode: 64
 - `8ce160d7` — `perf(home): streamline graphics and restore valid FAP readings`
 - `23979cbf` — `perf(home): streamline visual effects and thermal rendering`
 - `0cafdbf9` — `fix(home): deduplicate radio recovery after reverse and ACC wake`
+- `4a07d812` — `fix(home,obd,settings,diagnostics): apply 3-round EGM audit hardening and cleanup`
 
 ### Verificación
+- **Última verificación:** `3.633/3.633` pruebas unitarias de debug (`testDebugUnitTest`), `compileDebugAndroidTestKotlin` limpio y `12/12` en `scripts/test_benchmark_music.py`. Todos los archivos de producción modificados quedan por debajo de 1 000 líneas (`PerfProbe.kt`: 981, `HomeActivity.kt`: 980).
 - **Cambios de efectos y radio:** 557 pruebas JVM y 26 instrumentadas de efectos superadas. La recuperación de radio se verificó con 114 pruebas dirigidas, incluido el cableado de Home y Card Freeform. La validación en radio física con ACC y audio real sigue pendiente.
 - **Python:** `43/43` OK (`test_analyze_fuel_telemetry.py`).
 - **Suite Android completa:** 3.613 pruebas unitarias de debug sin fallos. La validación en radio física con ACC y audio real sigue pendiente.
