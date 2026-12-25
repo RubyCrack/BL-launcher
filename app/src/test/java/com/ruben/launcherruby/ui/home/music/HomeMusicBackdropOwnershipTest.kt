@@ -36,7 +36,6 @@ class HomeMusicBackdropOwnershipTest {
         }
         val views = HomeViews().apply {
             musicAlbumBackdrop = view
-            musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors()
         }
         val inputs = List(3) { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888) }
         val outputs = mutableListOf<Bitmap>()
@@ -90,7 +89,6 @@ class HomeMusicBackdropOwnershipTest {
         val views = HomeViews().apply {
             musicAlbumBackdrop = view
             musicAnimatedBackground = gradient
-            musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors()
         }
         val input = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
         val outputs = mutableListOf<Bitmap>()

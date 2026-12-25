@@ -37,6 +37,7 @@ class MusicBackdropRenderingTest {
                         try {
                             assertTrue(output.width <= 384 && output.height <= 384)
                             assertFalse(output.isMutable)
+                            assertFalse(output.hasAlpha())
                             val pixels = IntArray(output.width * output.height)
                             output.getPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
                             assertTrue("$name/$profile alpha", pixels.all { Color.alpha(it) == 255 })

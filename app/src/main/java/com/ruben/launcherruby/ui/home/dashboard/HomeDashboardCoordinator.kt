@@ -685,10 +685,10 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
 
     internal fun aplicarEstadoMarchaAtras(reverseActive: Boolean) {
         if (activity == null || detached || destructionPrepared) return
-        output?.updateMiniEqualizer?.invoke()
-        output?.updateVinylMotion?.invoke()
-        output?.reevaluateBackdrop?.invoke()
         if (reverseActive) {
+            output?.updateMiniEqualizer?.invoke()
+            output?.updateVinylMotion?.invoke()
+            output?.reevaluateBackdrop?.invoke()
             cancelDecorativeTransitions()
             phoneCardController.onMotionPolicyChanged()
             views.animatedBackground?.pausarAnimador()

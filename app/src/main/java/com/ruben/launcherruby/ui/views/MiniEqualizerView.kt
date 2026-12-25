@@ -55,6 +55,7 @@ class MiniEqualizerView @JvmOverloads constructor(
     private var playbackMotionAllowed = true
     private var lastFrameTime = 0L
     private var frameIntervalMs: Long? = null
+    private var followsVinyl = false
     private var frameScheduled = false
     private val frameRunnable = Runnable {
         frameScheduled = false
@@ -63,11 +64,18 @@ class MiniEqualizerView @JvmOverloads constructor(
     }
 
     /** null freezes the indicator without changing its playback state. */
-    fun setAnimationBudget(intervalMs: Long?) {
+    fun setAnimationBudget(intervalMs: Long?, followVinyl: Boolean = false) {
         val next = intervalMs?.coerceAtLeast(FRAME_INTERVAL_MS)
-        if (frameIntervalMs == next) return
+        if (frameIntervalMs == next && followsVinyl == followVinyl) return
         frameIntervalMs = next
+        followsVinyl = followVinyl
         syncAnimation()
+    }
+
+    internal fun advanceWithVinyl() {
+        if (!followsVinyl || !canAnimate()) return
+        advanceHeights()
+        invalidate()
     }
 
     private fun canAnimate(): Boolean = isPlaying && playbackMotionAllowed && frameIntervalMs != null &&
@@ -95,10 +103,10 @@ class MiniEqualizerView @JvmOverloads constructor(
     }
 
     private fun scheduleFrame() {
-        if (frameScheduled || !canAnimate()) return
+        if (followsVinyl || frameScheduled || !canAnimate()) return
         val interval = frameIntervalMs ?: return
         frameScheduled = true
-        val delay = if (interval == MusicFrameCadence.FOREGROUND_INTERVAL_MS) MusicFrameCadence.delayMs(interval)
+        val delay = if (interval >= MusicFrameCadence.FOREGROUND_INTERVAL_MS) MusicFrameCadence.delayMs(interval)
             else interval
         postOnAnimationDelayed(frameRunnable, delay)
     }

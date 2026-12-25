@@ -71,8 +71,8 @@ internal class HomeThemeMotionController(
             port.pauseAnimatedBackground()
             return
         }
-        val snapshot = environment()
         if (changed) port.clearDynamicPalette()
+        val snapshot = environment()
         if (!changed && snapshot == lastAppliedSnapshot) return
         if (!snapshot.startupMotionAllowed) applyCanvasMode(snapshot)
         applyMotionPreference(snapshot)
@@ -264,13 +264,11 @@ internal class AndroidHomeThemeMotionPort(
         }
         applyProgressColor(colors.accent)
         refreshMusicIconTheme(theme)
-        views.animatedBackground?.visibility = if (
-            animatedBackgroundEnabled ||
-            (views.animatedBackground !== views.musicAnimatedBackground && views.backgroundGradient == null)
-        ) View.VISIBLE else View.GONE
-        views.musicAnimatedBackground
-            ?.takeIf { it !== views.animatedBackground }
-            ?.visibility = if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
+        views.animatedBackground?.takeIf { it !== views.musicAnimatedBackground }?.visibility =
+            if (animatedBackgroundEnabled || views.backgroundGradient == null) View.VISIBLE else View.GONE
+        if (coldShell) {
+            views.musicAnimatedBackground?.visibility = if (animatedBackgroundEnabled) View.VISIBLE else View.GONE
+        }
         notifyMapThemeChanged()
         lastPresentation = presentation
         return true

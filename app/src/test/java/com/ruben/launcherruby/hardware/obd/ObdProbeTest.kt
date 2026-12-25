@@ -463,6 +463,73 @@ class ObdProbeTest {
             delegate.sent.takeLast(7).map(String::trim))
     }
 
+    @Test fun br2FallbackPublishesTheBenchVectorAndResumesLivePids() = runTest {
+        val vector = "027\r0: 61 CB 00 00 00 00\r1: 00 00 04 D2 1A 01 02\r" +
+            "2: 03 00 0D 00 00 00 00\r3: 00 00 00 00 00 00 04\r" +
+            "4: 00 64 01 90 00 00 00\r5: 00 00 00 00 00>"
+        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>",
+            "A6>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "7F 21 11>",
+            "C1 E9 8F>", "50 C0>", vector, "C2>",
+            "OK>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>", "41 0C 0E 10>")
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val fap = C4FapState(adapter, power) { adapter.value }
+
+        ObdProbe.withSession(port) {
+            ObdProbe.exchange(port, null, "0100")
+            assertTrue(ObdDashboardTelemetry.readAutomaticFap(
+                port, "ELM", fap, power, publishContext = kotlin.coroutines.EmptyCoroutineContext
+            ) {})
+            assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
+        }
+
+        assertEquals(listOf("21FE", "81", "10C0", "21CB8001", "82", "ATD", "ATE0", "ATL0", "ATH0",
+            "ATSP0", "0100", "010C"), port.sent.takeLast(12).map(String::trim))
+        val snapshot = requireNotNull(fap.current())
+        assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
+            format = C4FapFormat.BR2_C0_PROVISIONAL), snapshot.lastReading?.copy(readAtMillis = 0))
+        assertEquals("Provisional", snapshot.result.diagnosticLabel)
+        assertTrue(ObdDiagnosticRecording.fapSnapshotLine(snapshot).contains("result=Provisional"))
+        assertTrue(ObdDiagnosticRecording.fapSnapshotLine(snapshot).contains("format=BR2_C0_PROVISIONAL"))
+        assertFalse(fap.canReadAutomatically("ELM", 1))
+    }
+
+    @Test fun br2FallbackHandlesResponsePendingPrefixesAndPaddedCanFrames() = runTest {
+        val vector = "7F 21 78\r027\r0: 61 CB 00 00 00 00\r1: 00 00 04 D2 1A 01 02\r" +
+            "2: 03 00 0D 00 00 00 00\r3: 00 00 00 00 00 00 04\r" +
+            "4: 00 64 01 90 00 00 00\r5: 00 00 00 00 00>"
+        val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
+            "7F 21 78\r7F 21 11>",
+            "03 C1 E9 8F 00 00 00 00>",
+            "02 50 C0 00 00 00 00 00>",
+            vector,
+            "01 C2 00 00 00 00 00 00>"
+        ))
+        val result = C4FapProbe.read(probeUds = true) { responses.removeFirst() }
+        val success = result as C4FapResult.Success
+        assertEquals("Provisional", success.diagnosticLabel)
+        assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
+            format = C4FapFormat.BR2_C0_PROVISIONAL), success.reading)
+    }
+
+    @Test fun br2FallbackClosesTheSessionOnRejectedOrIncompleteReads() = runTest {
+        val cases = listOf(
+            listOf("7F 10 12", "C2") to listOf("81", "10C0", "82"),
+            listOf("50 C0", "NO DATA", "C2") to listOf("81", "10C0", "21CB8001", "82"),
+            listOf("50 C0", "027\r0: 61 CB 00 00 00 00", "C2") to listOf("81", "10C0", "21CB8001", "82")
+        )
+        for ((replies, expected) in cases) {
+            val sent = mutableListOf<String>()
+            val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf("7F 21 11", "C1") + replies)
+            val result = C4FapProbe.read(probeUds = true) { command ->
+                sent += command
+                responses.removeFirst()
+            }
+            assertEquals(expected, sent.drop(9))
+            assertEquals(C4FapResult.Unavailable, result)
+        }
+    }
+
     @Test fun shortReverseClosesAnInterruptedFapAndLeavesItEligible() = runTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerRevision = 1))
@@ -1809,7 +1876,7 @@ class ObdProbeTest {
     }
 
     @Test fun c4FapProbeRunsUdsIdentityOnlyWhenEnabledOnKwpNegativeResponse() = runTest {
-        val replies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 11", "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC")
+        val replies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12", "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC")
         val sentWithProbe = mutableListOf<String>()
         val resultWithProbe = C4FapProbe.read(probeUds = true) { cmd ->
             sentWithProbe += cmd
@@ -1818,7 +1885,7 @@ class ObdProbeTest {
         assertEquals(C4FapResult.Unavailable, resultWithProbe)
         assertTrue(sentWithProbe.containsAll(listOf("22F180", "22F187", "22F194")))
 
-        val quietReplies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 11")
+        val quietReplies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12")
         val sentQuiet = mutableListOf<String>()
         val resultQuiet = C4FapProbe.read(probeUds = false) { cmd ->
             sentQuiet += cmd

@@ -287,7 +287,6 @@ class HomeActivity : AppCompatActivity() {
                     lifecycle.currentState == Lifecycle.State.STARTED
                 ) {
                     dashboardCoordinator.themeMotionController.applyMotionPreference()
-                    mediaCoordinator.updateMiniEqualizerMotion()
                     mediaCoordinator.resumeVinylIfBound()
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
@@ -298,7 +297,6 @@ class HomeActivity : AppCompatActivity() {
                     dashboardCoordinator.activeDashboard?.resume()
                     dashboardCoordinator.renderTelemetryState(viewModel.telemetryUiState.value)
                     dashboardCoordinator.themeMotionController.applyMotionPreference()
-                    mediaCoordinator.updateMiniEqualizerMotion()
                     mediaCoordinator.resumeVinylIfBound()
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
@@ -550,43 +548,47 @@ class HomeActivity : AppCompatActivity() {
         }
         obdObserverJob?.cancel()
         obdObserverJob = dashboardCoordinator.perfDashboard?.let { performance ->
-            homeScope.launch(DispatcherProvider.mainImmediate) {
-                performance.obdActiveState.collectLatest { active ->
-                    if (active) {
-                        val telemetry = ObdDashboardTelemetry.live(applicationContext)
-                        coroutineScope {
-                            launch {
-                                telemetry.fap.readings.collect { reading ->
-                                    if (performance.obdActiveState.value) performance.onC4FapReading(reading)
-                                }
-                            }
-                            launch {
-                                telemetry.states.collect {
-                                    performance.onObdReading(it.reading, it.stage == ObdLiveStage.READING_FAP)
-                                }
-                            }
-                        }
-                    } else {
-                        performance.onObdReading(null)
-                    }
-                }
-            }
+            observeDashboardObd(
+                activeState = performance.obdActiveState,
+                onInactive = { performance.onObdReading(null) },
+                onFap = performance::onC4FapReading,
+                onState = { performance.onObdReading(it.reading, it.stage == ObdLiveStage.READING_FAP) }
+            )
         } ?: dashboardCoordinator.classicDashboard?.let { classic ->
-            homeScope.launch(DispatcherProvider.mainImmediate) {
-                classic.obdActiveState.collectLatest { active ->
-                    if (!active) {
-                        classic.onObdState(ObdLiveState.unavailable)
-                        return@collectLatest
-                    }
-                    ObdDashboardTelemetry.live(applicationContext).states.collect(classic::onObdState)
-                }
-            }
+            observeDashboardObd(
+                activeState = classic.obdActiveState,
+                onInactive = {
+                    classic.onObdState(ObdLiveState.unavailable)
+                    classic.renderFap(null)
+                },
+                onFap = classic::renderFap,
+                onState = classic::onObdState
+            )
         }
         periodicTasksController.startDashboard(when (dashboardCoordinator.dashboardActual) {
             "classic" -> HomePeriodicTasksController.Dashboard.CLASSIC
             "performance" -> HomePeriodicTasksController.Dashboard.PERFORMANCE
             else -> HomePeriodicTasksController.Dashboard.CARD
         })
+    }
+
+    private fun observeDashboardObd(
+        activeState: kotlinx.coroutines.flow.StateFlow<Boolean>,
+        onInactive: () -> Unit,
+        onFap: (com.ruben.launcherruby.hardware.obd.C4FapReading?) -> Unit,
+        onState: (ObdLiveState) -> Unit
+    ): Job = homeScope.launch(DispatcherProvider.mainImmediate) {
+        activeState.collectLatest { active ->
+            if (!active) {
+                onInactive()
+                return@collectLatest
+            }
+            val telemetry = ObdDashboardTelemetry.live(applicationContext)
+            coroutineScope {
+                launch { telemetry.fap.readings.collect { if (activeState.value) onFap(it) } }
+                launch { telemetry.states.collect { if (activeState.value) onState(it) } }
+            }
+        }
     }
 
     internal fun onMapSafetyStateChanged(state: MapSafetyState.State) {

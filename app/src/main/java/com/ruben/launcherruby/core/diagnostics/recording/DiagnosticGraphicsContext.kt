@@ -20,6 +20,7 @@ internal class DiagnosticHomeContextRegistry {
         val applied: Map<String, String> = emptyMap(),
         val canvas: Boolean = false,
         val playing: Boolean = false,
+        val vinylSpinning: Boolean = false,
         val startup: Boolean = false,
         val speedSuppressed: Boolean = false
     )
@@ -31,6 +32,9 @@ internal class DiagnosticHomeContextRegistry {
     }
     @Synchronized fun setForeground(token: Long, foreground: Boolean) {
         if (current.token == token) current = current.copy(foreground = foreground)
+    }
+    @Synchronized fun setVinylSpinning(token: Long, spinning: Boolean) {
+        if (current.token == token) current = current.copy(vinylSpinning = spinning)
     }
     @Synchronized fun apply(token: Long, values: Map<String, String>) {
         if (current.token == token) current = current.copy(applied = values.toMap())
@@ -64,6 +68,7 @@ internal fun graphicsSnapshot(
         "GRAPHICS_RUNTIME homeDashboard=${graphicToken(home.dashboard)} homeResumed=${home.foreground} " +
             "configurationPending=$pending thermalLevel=$thermalLevel decorativeIntervalMs=$decorativeIntervalMs " +
             "speedSuppressed=${home.speedSuppressed} reverseActive=$reverse musicPlaying=${home.playing} " +
+            "vinylSpinning=${home.vinylSpinning} " +
             "canvasVisible=${home.foreground && home.canvas && !reverse} startupMotionAllowed=${home.foreground && home.startup}"
     )
 }

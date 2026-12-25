@@ -117,6 +117,18 @@ class HomeMusicBackdropRenderingTest {
         assertSame(finalBitmap, (f.image.drawable as BitmapDrawable).bitmap)
     }
 
+    @Test fun completedFadeKeepsTheFinalDrawableAndDropsThePreviousLayer() = withFixture { f ->
+        f.present()
+        val bitmap = f.present(crossfade = true)
+        val finalLayer = (f.image.drawable as TransitionDrawable).getDrawable(1)
+        val completion = HomeMusicBackdropController::class.java.getDeclaredField("transitionRunnable")
+            .apply { isAccessible = true }.get(f.controller) as Runnable
+        completion.run()
+        assertSame(finalLayer, f.image.drawable)
+        assertSame(bitmap, (f.image.drawable as BitmapDrawable).bitmap)
+        assertEquals(255, f.image.drawable.alpha)
+    }
+
     @Test fun hostHiddenCollapsesActiveCrossfadeToFinalBackdrop() = withFixture { f ->
         f.present()
         val finalBitmap = f.present(crossfade = true)
@@ -192,7 +204,6 @@ class HomeMusicBackdropRenderingTest {
                     addView(f.image)
                     layout(0, 0, 320, 180)
                 }
-                f.views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors()
                 source = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
                 f.bitmaps += source
                 f.controller.onResume()

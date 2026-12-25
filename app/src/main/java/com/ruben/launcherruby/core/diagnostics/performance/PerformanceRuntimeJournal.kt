@@ -8,11 +8,17 @@ internal class PerformanceRuntimeJournal private constructor(
     val file: File,
     private var writer: BufferedWriter?
 ) {
-    var failure: String? = null
+    @Volatile var failure: String? = null
         private set
+    private var previous = PerformanceFrameDiagnostics.Totals()
 
     @Synchronized
-    fun appendBatch(lines: Iterable<String>) {
+    fun appendSample(lines: List<String>, frames: PerformanceFrameDiagnostics.Totals) {
+        appendBatch(lines + PerformanceFrameReport.intervalLine(previous, frames))
+        previous = frames
+    }
+
+    private fun appendBatch(lines: Iterable<String>) {
         val current = writer ?: return
         runCatching {
             lines.forEach(current::appendLine)
@@ -25,8 +31,11 @@ internal class PerformanceRuntimeJournal private constructor(
     }
 
     @Synchronized
-    fun finish() {
-        appendBatch(listOf("SESSION_COMPLETE"))
+    fun finish(frames: PerformanceFrameDiagnostics.Totals) {
+        appendBatch(buildList {
+            if (frames != previous) add(PerformanceFrameReport.intervalLine(previous, frames))
+            add("SESSION_COMPLETE")
+        })
         runCatching { writer?.close() }.onFailure { failure = it.javaClass.simpleName }
         writer = null
     }

@@ -95,7 +95,7 @@ class MusicPanelPresentationTest {
                     measureRoot(root, density, 1280, 720)
                     val backdrop = requireNotNull(views.musicAlbumBackdrop)
                     val parent = backdrop.parent as ViewGroup
-                    val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, requireNotNull(views.musicBackdropForegroundAnchors), density))
+                    val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile))
                     val output = requireNotNull(BlurUtils.createMusicBackdrop(source, geometry))
                     assertTrue("Colors remain visible", maxChannel(output, .08f, .5f) > 0)
                     backdrop.setImageBitmap(output)
@@ -158,7 +158,7 @@ class MusicPanelPresentationTest {
                     measureRoot(classicRoot, density, 1024, height)
                     val output = assertBackdropProtectsAnchors(
                         source, classicBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CLASSIC,
-                        requireNotNull(classicViews.musicBackdropForegroundAnchors), density
+                        classicRoot
                     )
                     assertTrue("White Classic backdrop remains protected", maxChannel(output, 0.08f, 0.24f) <= 76)
                     output.recycle()
@@ -176,7 +176,7 @@ class MusicPanelPresentationTest {
                     measureRoot(cardRoot, density, 1024, height)
                     val output = assertBackdropProtectsAnchors(
                         source, cardBinding.musicAlbumBackdrop, HomeMusicBackdropProfile.CARD,
-                        requireNotNull(cardViews.musicBackdropForegroundAnchors), density
+                        cardRoot
                     )
                     assertTrue("White Card backdrop remains evenly protected", maxChannel(output, 0.5f, 0.3f) <= 76)
                     output.recycle()
@@ -195,7 +195,7 @@ class MusicPanelPresentationTest {
                     measureRoot(performanceRoot, density, 1024, height)
                     val output = assertBackdropProtectsAnchors(
                         source, performanceBinding.musicAlbumBackdropPerf, HomeMusicBackdropProfile.PERFORMANCE,
-                        requireNotNull(performanceViews.musicBackdropForegroundAnchors), density
+                        performanceRoot
                     )
                     assertTrue("White Performance backdrop remains protected", maxChannel(output, 0.06f, 0.5f) <= 76)
                     output.recycle()
@@ -224,10 +224,7 @@ class MusicPanelPresentationTest {
             binding.musicAlbumBackdrop.visibility = View.GONE
             measureRoot(root, density, 1024, 600)
             val currentViewportWidth = parent.width - parent.paddingLeft - parent.paddingRight
-            val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(
-                parent, HomeMusicBackdropProfile.CARD,
-                requireNotNull(views.musicBackdropForegroundAnchors), density
-            ))
+            val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, HomeMusicBackdropProfile.CARD))
             assertTrue("The gone child retained its previous measured size", oldChildWidth > 0)
             assertEquals(currentViewportWidth, geometry.viewportWidth)
             assertTrue("The current parent changed size", currentViewportWidth != oldChildWidth)
@@ -452,19 +449,24 @@ class MusicPanelPresentationTest {
         source: Bitmap,
         backdrop: ImageView,
         profile: HomeMusicBackdropProfile,
-        anchors: HomeMusicBackdropForegroundAnchors,
-        density: Float
+        root: View
     ): Bitmap {
         val parent = backdrop.parent as? ViewGroup ?: error("Backdrop lacks its measured parent")
-        val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile, anchors, density))
+        val geometry = requireNotNull(HomeMusicBackdropGeometryResolver.resolve(parent, profile))
         val output = requireNotNull(BlurUtils.createMusicBackdrop(source, geometry))
         val whitePixels = IntArray(output.width * output.height)
         output.getPixels(whitePixels, 0, output.width, 0, 0, output.width, output.height)
         assertTrue("Perimeter fades preserve the global contrast bound", whitePixels.all { maxChannel(it) <= 76 })
         val scaleX = output.width / geometry.viewportWidth.toFloat()
         val scaleY = output.height / geometry.viewportHeight.toFloat()
-        val foreground = (anchors.horizontalContent + anchors.headerContent + anchors.lowerContent + anchors.bottomControls)
-            .distinct()
+        val ids = if (profile == HomeMusicBackdropProfile.PERFORMANCE) {
+            listOf(R.id.txtTitleCruise, R.id.txtArtistCruise, R.id.musicExtraControlsCruise, R.id.btnPrevCruise, R.id.btnNextCruise)
+        } else {
+            listOf(R.id.txtSongName, R.id.txtArtistAndAlbum, R.id.progressContainer, R.id.musicProgressTouch,
+                R.id.txtTimeCurrent, R.id.txtTimeTotal, R.id.controlsLayout, R.id.musicProgressRing, R.id.btnShuffle, R.id.btnRepeat,
+                R.id.imgAppActual, R.id.btnSelectorMusica, R.id.txtNextTrack)
+        }
+        val foreground = ids.mapNotNull { root.findViewById<View>(it) }
         assertTrue("Expected at least one measured foreground anchor", foreground.isNotEmpty())
         foreground.filter { it.isShown && it.width > 0 && it.height > 0 }.forEach { view ->
             val bounds = Rect().also {

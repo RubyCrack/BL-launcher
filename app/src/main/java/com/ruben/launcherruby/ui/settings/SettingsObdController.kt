@@ -71,6 +71,7 @@ internal class SettingsObdController(
         pause()
         val activation = ++generation
         binding = view
+        adapterLabelKey = null
         devices.clear()
         view.obdDevices.removeAllViews()
         view.obdEmpty.setText(R.string.settings_obd_no_devices)
@@ -252,7 +253,7 @@ internal class SettingsObdController(
                 discovery.adapter?.getRemoteDevice(parsed.second)?.name
             }.getOrNull()?.takeIf(String::isNotBlank)
             adapterLabel = listOfNotNull(name, transport).joinToString(" · ").ifEmpty { null }
-            adapterLabelKey = if (parsed == null || name != null) cacheKey else null
+            adapterLabelKey = cacheKey
         }
         return adapterLabel
     }
@@ -315,13 +316,6 @@ internal class SettingsObdController(
         if (!enabled) {
             view.obdDevices.removeAllViews()
             devices.clear()
-            // Re-apply after SettingsTabHostController's contrast pass resets segment option alpha.
-            view.root.post {
-                if (binding === view && !view.btnObdClassic.isEnabled) {
-                    view.btnObdClassic.alpha = DISABLED_ALPHA
-                    view.btnObdBle.alpha = DISABLED_ALPHA
-                }
-            }
         }
         view.obdStatus.visibility = View.VISIBLE
         if (!liveActive.value) {
@@ -357,14 +351,15 @@ internal class SettingsObdController(
         for (i in 0 until view.obdDevices.childCount) {
             val row = view.obdDevices.getChildAt(i) as? TextView ?: continue
             val hasObdIcon = row.compoundDrawablesRelative[0] != null
-            applyObdIcon(row, hasObdIcon, lightTheme)
             styler.applyLightThemeContrast(row)
+            applyObdIcon(row, hasObdIcon, lightTheme)
         }
     }
 
     private fun search() {
         val view = binding ?: return
         if (!obdEnabled()) return
+        adapterLabelKey = null
         view.obdStatus.visibility = View.VISIBLE
         val missing = ObdDiscovery.requiredPermissions().filter {
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
@@ -427,7 +422,6 @@ internal class SettingsObdController(
         }
         row.text = activity.getString(R.string.settings_obd_device_row, name, type, device.address.takeLast(5), details)
         row.contentDescription = row.text
-        applyObdIcon(row, hasObdIcon, styler.isLightThemeActive())
         val discoveredKind = kind
         row.setOnClickListener {
             if (binding === view && kind == discoveredKind) connect(device, discoveredKind)
@@ -439,6 +433,7 @@ internal class SettingsObdController(
             styler.applyCommonTabStyle(row)
             styler.applyLightThemeContrast(row)
         }
+        applyObdIcon(row, hasObdIcon, styler.isLightThemeActive())
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -559,7 +554,7 @@ internal class SettingsObdController(
     private fun formatC4FapReading(reading: C4FapReading): String {
         val regeneration = if (reading.regenerationActive) R.string.settings_obd_c4_fap_active
             else R.string.settings_obd_c4_fap_inactive
-        return activity.getString(
+        val values = activity.getString(
             R.string.settings_obd_c4_fap_reading,
             activity.getString(regeneration),
             reading.distanceSinceRegenerationKm,
@@ -569,6 +564,9 @@ internal class SettingsObdController(
             reading.ashPercent,
             reading.estimatedReplacementDistanceKm
         )
+        return if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) {
+            activity.getString(R.string.settings_obd_c4_fap_provisional, values)
+        } else values
     }
 
     private fun startOperation(

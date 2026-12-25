@@ -97,7 +97,7 @@ internal class SettingsHierarchyStyler(
             return
         }
         if (textView.tag == TAG_SECTION_TAB) {
-            textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))
+            controls.applySectionTabState(textView, textView.isSelected)
             return
         }
         if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG) {
@@ -116,7 +116,7 @@ internal class SettingsHierarchyStyler(
             )
             return
         }
-        if (preserveSurfaceText) return
+        if (isLightThemeActive() && preserveSurfaceText) return
         if (textView.background != null) return
 
         val actual = textView.currentTextColor

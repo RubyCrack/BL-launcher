@@ -130,7 +130,7 @@ class SettingsHierarchyStylerContractTest {
             "textView.setTextColor(Color.WHITE)",
             "return",
             "if (textView.tag == TAG_SECTION_TAB)",
-            "textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))",
+            "controls.applySectionTabState(textView, textView.isSelected)",
             "return",
             "if (textView.tag == SETTINGS_PERMISSION_GRANTED_TAG || textView.tag == SETTINGS_PERMISSION_PENDING_TAG)",
             "controls.applyManagedTextColor(textView, color)",
@@ -139,7 +139,7 @@ class SettingsHierarchyStylerContractTest {
             "if (textView.tag == TAG_DANGER_TEXT)",
             "controls.applyManagedTextColor(textView, SettingsPalettePolicy.dangerColor(profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)))",
             "return",
-            "if (preserveSurfaceText) return",
+            "if (isLightThemeActive() && preserveSurfaceText) return",
             "if (textView.background != null) return",
             "val actual = textView.currentTextColor",
             "val alpha = Color.alpha(actual)"
@@ -147,8 +147,7 @@ class SettingsHierarchyStylerContractTest {
         assertOnlyMutations(
             body,
             "textView.setTextColor(",
-            "textView.setTextColor(Color.WHITE)",
-            "textView.setTextColor(controls.sectionTabTextColor(textView.isSelected))"
+            "textView.setTextColor(Color.WHITE)"
         )
         assertNoTokens(body, "textView.alpha =")
     }

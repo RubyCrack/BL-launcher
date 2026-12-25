@@ -134,6 +134,45 @@ class ContinuousMotionBudgetTest {
         }
     }
 
+    @Test fun vinylDrivesEqualizerWithoutPostingASecondFrameAndSoloMotionResumes() {
+        val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
+        try {
+            val view = MiniEqualizerView(host.get())
+            host.get().setContentView(view)
+            host.visible()
+            showWindow(view)
+            view.layout(0, 0, bitmap.width, bitmap.height)
+            view.setPlaying(true)
+            val canvas = Canvas(bitmap)
+            view.setAnimationBudget(50L)
+            view.draw(canvas)
+            assertTrue(field(view, "frameScheduled") as Boolean)
+
+            view.setAnimationBudget(50L, followVinyl = true)
+            view.draw(canvas)
+            val heights = field(view, "currentHeights") as FloatArray
+            val before = heights.copyOf()
+            shadowOf(Looper.getMainLooper()).idleFor(100, MILLISECONDS)
+            assertFalse(field(view, "frameScheduled") as Boolean)
+            assertArrayEquals(before, heights, 0f)
+            view.advanceWithVinyl()
+            assertFalse(before.contentEquals(heights))
+
+            view.visibility = View.GONE
+            val hidden = heights.copyOf()
+            view.advanceWithVinyl()
+            assertArrayEquals(hidden, heights, 0f)
+            view.visibility = View.VISIBLE
+            view.setAnimationBudget(50L)
+            view.draw(canvas)
+            assertTrue(field(view, "frameScheduled") as Boolean)
+        } finally {
+            bitmap.recycle()
+            host.pause().stop().destroy()
+        }
+    }
+
     @Test fun disabledSystemMotionKeepsAllContinuousViewsStatic() {
         val scale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
         scale.invoke(null, 0f)

@@ -99,8 +99,10 @@
     <string name="settings_obd_c4_fap_unvalidated">La referencia de software de la centralita no está validada para esta lectura.</string>
     <string name="settings_obd_c4_fap_unavailable">Sin lectura del FAP. Comprueba la conexión y la compatibilidad de la centralita.</string>
     <string name="performance_fap_regeneration_time">REGEN FAP · LECT.\n%1$s</string>
+    <string name="performance_fap_provisional_time">REGEN FAP (PROV.)\n%1$s</string>
     <string name="performance_fap_regeneration_sample">REGEN FAP · ÚLT. LECTURA</string>
-    <string name="settings_obd_c4_fap_last_valid">Última lectura válida · %1$s</string>
+    <string name="settings_obd_c4_fap_last_valid">Lectura anterior · %1$s</string>
+    <string name="settings_obd_c4_fap_provisional">Lectura BR2 provisional · pendiente de contrastar en el coche\n%1$s</string>
     <string name="settings_obd_c4_fap_active">Activa</string>
     <string name="settings_obd_c4_fap_inactive">Inactiva</string>
     <string name="settings_obd_c4_fap_reading">Regeneración: %1$s\nDesde la última regeneración: %2$d km\nMedia de las últimas 10: %3$d km\nHollín: %4$.3f g/L\nPresión diferencial: %5$d mbar\nNivel de cenizas: %6$d %%\nDistancia estimada hasta la sustitución: %7$d km</string>
@@ -666,6 +668,7 @@
     <string name="legal_notice_acknowledge">Entendido</string>
     <string name="classic_fap_title">Últ. regeneración</string>
     <string name="classic_fap_title_time">Últ. reg. · %1$s</string>
+    <string name="classic_fap_provisional_time">FAP prov. · %1$s</string>
     <string name="classic_fap_no_reading">Sin lectura</string>
     <string name="classic_obd_live">OBD · En directo</string>
     <string name="classic_obd_reading_fap">OBD · Leyendo FAP…</string>

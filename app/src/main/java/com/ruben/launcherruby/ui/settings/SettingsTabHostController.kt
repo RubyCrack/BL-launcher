@@ -1,14 +1,11 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
 import com.ruben.launcherruby.R
@@ -48,6 +45,7 @@ internal class SettingsTabHostController(
         init: (View) -> Unit
     ) {
         refreshThemeIfChanged()
+        touchAncestorTabs(container)
         val entry = tabs[cacheKey] ?: LayoutInflater.from(context)
             .inflate(layoutRes, container, false)
             .let { view ->
@@ -69,7 +67,7 @@ internal class SettingsTabHostController(
             }
         }
         // A parent may show a cached child from onShow; retain the visible parent after that touch.
-        if (!tabs.containsKey(cacheKey)) tabs[cacheKey] = entry else tabs[cacheKey]
+        tabs[cacheKey] = entry
         val host = entry.host
         if (host.parent !== container) {
             (host.parent as? ViewGroup)?.removeView(host)
@@ -87,59 +85,12 @@ internal class SettingsTabHostController(
     fun refreshThemeIfChanged() {
         val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (theme == styledTheme) return
-        if (styledTheme == LIGHT_THEME_NAME && theme != LIGHT_THEME_NAME) {
-            tabs.values.forEach { restoreManagedLightText(it.host) }
-        }
         tabs.values.forEach { entry ->
             styler.applyLightThemeContrast(entry.host)
-            refreshSectionTabs(entry.host)
             entry.styledTheme = theme
         }
         styledTheme = theme
     }
-
-    fun refreshSectionTabs(root: View) {
-        if (root is TextView && root.tag == TAG_SECTION_TAB) {
-            styler.applySectionTabState(root, root.isSelected)
-            return
-        }
-        val group = root as? ViewGroup ?: return
-        for (index in 0 until group.childCount) {
-            refreshSectionTabs(group.getChildAt(index))
-        }
-    }
-
-    private fun restoreManagedLightText(view: View) {
-        val palette = SettingsPalettePolicy.forTheme(LIGHT_THEME_NAME) ?: return
-        restoreManagedLightTextRecursive(view, palette, isRoot = true)
-    }
-
-    private fun restoreManagedLightTextRecursive(
-        view: View,
-        lightPalette: SettingsPalette,
-        isRoot: Boolean
-    ) {
-        if (!isRoot && view.getTag(R.id.tag_settings_tab_style_owner) == true) return
-        if (view is TextView && view.background == null) {
-            val actual = view.currentTextColor
-            if (matchesRgb(actual, lightPalette.textPrimary) || matchesRgb(actual, lightPalette.textSecondary)) {
-                val restored = Color.argb(Color.alpha(actual), 255, 255, 255)
-                view.setTextColor(restored)
-                if (view.compoundDrawablesRelative.any { it != null }) {
-                    view.compoundDrawableTintList = ColorStateList.valueOf(restored)
-                }
-            }
-        } else if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                restoreManagedLightTextRecursive(view.getChildAt(index), lightPalette, isRoot = false)
-            }
-        }
-    }
-
-    private fun matchesRgb(first: Int, second: Int): Boolean =
-        Color.red(first) == Color.red(second) &&
-            Color.green(first) == Color.green(second) &&
-            Color.blue(first) == Color.blue(second)
 
     fun invalidate(cacheKey: String) {
         tabs.remove(cacheKey)?.let(::evictEntry)
@@ -153,6 +104,15 @@ internal class SettingsTabHostController(
         activeJobOwner.clear()
         tabs.values.forEach(::evictEntry)
         tabs.clear()
+    }
+
+    private fun touchAncestorTabs(container: FrameLayout) {
+        var ancestor: View? = container
+        while (ancestor != null) {
+            val ancestorKey = tabs.entries.firstOrNull { it.value.host === ancestor }?.key
+            if (ancestorKey != null) tabs[ancestorKey]
+            ancestor = ancestor.parent as? View
+        }
     }
 
     private fun evictEntry(entry: CachedTab) {
@@ -234,7 +194,5 @@ internal class SettingsTabHostController(
 
     private companion object {
         const val DEFAULT_CACHE_CAPACITY = 3
-        const val LIGHT_THEME_NAME = "Light"
-        const val TAG_SECTION_TAB = "settings_section_tab"
     }
 }

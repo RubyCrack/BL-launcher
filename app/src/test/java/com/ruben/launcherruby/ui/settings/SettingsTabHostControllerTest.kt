@@ -3,6 +3,7 @@ package com.ruben.launcherruby.ui.settings
 import android.app.Application
 import android.view.ContextThemeWrapper
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -11,6 +12,8 @@ import io.mockk.verify
 import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -133,6 +136,100 @@ class SettingsTabHostControllerTest {
             verify(exactly = 4) { styler.applyLightThemeContrast(any()) }
             host.show(container, "about", R.layout.tab_general_about) {}
             verify(exactly = 4) { styler.applyLightThemeContrast(any()) }
+        } finally {
+            host.clear()
+        }
+    }
+
+    @Test fun cachedSubtabsKeepSelectionAndRetintThroughTheirOwner() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val profiles = ProfilePrefsManager(context)
+        profiles.putString(Prefs.Key.UI_THEME, "Dark")
+        val styler = SettingsUiStyler(context, profiles)
+        val host = SettingsTabHostController(context, profiles, styler)
+        val container = FrameLayout(context)
+        try {
+            host.show(container, "theme", R.layout.tab_appearance_theme) {
+                it.findViewById<TextView>(R.id.tabVisualTheme).isSelected = true
+            }
+            val selected = container.findViewById<TextView>(R.id.tabVisualTheme)
+            val unselected = container.findViewById<TextView>(R.id.tabLightDarkMode)
+            val darkTint = selected.backgroundTintList!!.defaultColor
+
+            profiles.putString(Prefs.Key.UI_THEME, "Light")
+            styler.applyLightThemeContrast(container)
+            assertEquals(darkTint, selected.backgroundTintList!!.defaultColor)
+            host.refreshThemeIfChanged()
+            assertNotEquals(darkTint, selected.backgroundTintList!!.defaultColor)
+            assertEquals(styler.featureTabBackgroundColor(true), selected.backgroundTintList!!.defaultColor)
+            assertEquals(styler.featureTabBackgroundColor(false), unselected.backgroundTintList!!.defaultColor)
+            assertEquals(styler.sectionTabTextColor(true), selected.currentTextColor)
+            assertTrue(selected.isSelected)
+            assertFalse(unselected.isSelected)
+
+            host.show(container, "about", R.layout.tab_general_about) {}
+            profiles.putString(Prefs.Key.UI_THEME, "Dark")
+            host.refreshThemeIfChanged()
+            assertEquals(darkTint, selected.backgroundTintList!!.defaultColor)
+        } finally {
+            host.clear()
+        }
+    }
+
+    @Test fun switchingLightToDarkRestoresCardTextInsideCachedTabsAndDirectRoots() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val profiles = ProfilePrefsManager(context)
+        profiles.putString(Prefs.Key.UI_THEME, "Light")
+        val styler = SettingsUiStyler(context, profiles)
+        val host = SettingsTabHostController(context, profiles, styler)
+        val container = FrameLayout(context)
+        val directCard = android.widget.LinearLayout(context).apply {
+            setBackgroundResource(R.drawable.bg_settings_card)
+        }
+        val directText = TextView(context).apply { setTextColor(android.graphics.Color.WHITE) }
+        directCard.addView(directText)
+        try {
+            host.show(container, "about", R.layout.tab_general_about) {}
+            styler.applyLightThemeContrast(directCard)
+            val lightText = directText.currentTextColor
+            assertNotEquals(android.graphics.Color.WHITE, lightText)
+
+            profiles.putString(Prefs.Key.UI_THEME, "Dark")
+            host.refreshThemeIfChanged()
+            styler.applyLightThemeContrast(directCard)
+            assertEquals(android.graphics.Color.WHITE, directText.currentTextColor)
+        } finally {
+            host.clear()
+        }
+    }
+
+    @Test fun cyclingNestedSubtabsDoesNotEvictVisibleParentTab() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val profiles = ProfilePrefsManager(context)
+        val styler = SettingsUiStyler(context, profiles)
+        val host = SettingsTabHostController(context, profiles, styler, cacheCapacity = 3)
+        val outer = FrameLayout(context)
+        try {
+            lateinit var inner: FrameLayout
+            host.show(
+                container = outer,
+                cacheKey = "appearance_display",
+                layoutRes = R.layout.tab_appearance_display,
+                onShow = { view ->
+                    inner = view.findViewById(R.id.displayContent)
+                    host.show(inner, "disp_bright", R.layout.tab_display_brightness) {}
+                    null
+                },
+                init = {}
+            )
+            val parentHost = outer.getChildAt(0)
+            host.show(inner, "disp_noche", R.layout.tab_display_noche) {}
+            host.show(inner, "disp_screen", R.layout.tab_display_screen) {}
+            // 4th tap re-opens the evicted first subtab; parent must remain attached and tagged.
+            host.show(inner, "disp_bright", R.layout.tab_display_brightness) {}
+
+            assertSame(parentHost, outer.getChildAt(0))
+            assertEquals(true, parentHost.getTag(R.id.tag_settings_tab_style_owner))
         } finally {
             host.clear()
         }

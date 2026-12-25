@@ -8,7 +8,6 @@ import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
-import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.theme.HomeArtworkAccentPolicy
 import com.ruben.launcherruby.hardware.canbus.state.AverageConsumptionReading
@@ -98,22 +97,6 @@ class HomeCardDashboardController(
         views.musicAlbumBackdrop = binding.musicAlbumBackdrop
         views.musicBackdropHost = binding.musicWidget
         views.musicBackdropProfile = HomeMusicBackdropProfile.CARD
-        views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
-            headerContent = listOf(binding.imgAppActual, binding.btnSelectorMusica),
-            lowerContent = listOf(
-                binding.txtSongName,
-                binding.txtArtistAndAlbum,
-                binding.txtNextTrack,
-                binding.progressContainer,
-                binding.musicProgressTouch,
-                binding.txtTimeCurrent,
-                binding.txtTimeTotal,
-                binding.controlsLayout,
-                binding.musicProgressRing,
-                binding.btnShuffle,
-                binding.btnRepeat
-            )
-        )
         views.btnHome = binding.bottomDock.btnHome
         views.btnPhone = binding.bottomDock.btnPhone
         views.btnApps = binding.bottomDock.btnApps

@@ -1,18 +1,22 @@
 package com.ruben.launcherruby.ui.home.music
 
 import android.app.Application
+import android.view.View
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.MusicArtworkPublication
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
+import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.startup.HomeAutoLaunchController
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.spyk
+import io.mockk.unmockkObject
 import io.mockk.verify
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
@@ -29,6 +33,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class HomeMediaCoordinatorTest {
+    @Test fun controlsLayoutLogCoalescesWithinTheSessionAndCancelsOnDetach() {
+        val fixture = fixture()
+        val view = mockk<View>(relaxed = true)
+        val callbacks = mutableListOf<Runnable>()
+        val cancelled = mutableListOf<Runnable>()
+        every { view.post(capture(callbacks)) } returns true
+        every { view.removeCallbacks(capture(cancelled)) } returns true
+        fixture.views.controlsLayout = view
+        val coordinator = HomeMediaCoordinator().apply { attach(fixture.home) }
+        val schedule = HomeMediaCoordinator::class.java.getDeclaredMethod("registrarPosicionControles").apply {
+            isAccessible = true
+        }
+        mockkObject(CanBusDiagnosticLogger)
+        try {
+            every { CanBusDiagnosticLogger.isAcceptingEvents } returns true
+            every { CanBusDiagnosticLogger.activeSessionToken } returns 1L
+            schedule.invoke(coordinator)
+            schedule.invoke(coordinator)
+            assertEquals(1, callbacks.size)
+            every { CanBusDiagnosticLogger.activeSessionToken } returns 2L
+            schedule.invoke(coordinator)
+            assertEquals(2, callbacks.size)
+            assertSame(callbacks.first(), cancelled.single())
+            coordinator.detach()
+            assertEquals(2, cancelled.size)
+            assertSame(callbacks.last(), cancelled.last())
+        } finally {
+            coordinator.detach()
+            unmockkObject(CanBusDiagnosticLogger)
+            fixture.managerScope.cancel()
+        }
+    }
+
     @Test fun artworkUpdatesOnlyWhileHomeOrFreeformIsVisible() {
         val fixture = fixture()
         val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
@@ -235,12 +272,11 @@ class HomeMediaCoordinatorTest {
 
     private fun assertDetached(coordinator: HomeMediaCoordinator) {
         listOf("activity", "viewRefs", "output", "callbackManager", "autoResumeCallback", "appOpeningCallback",
-            "controlsLayoutView").plus(observerFields).plus(controllerFields(coordinator)).forEach {
+            "pendingControlsLayout").plus(observerFields).plus(controllerFields(coordinator)).forEach {
             assertNull(it, field(coordinator, it))
         }
         assertFalse(coordinator.hostResumed)
         assertEquals(false, field(coordinator, "observingAnimatorScale"))
-        assertTrue((field(coordinator, "layoutCallbacks") as List<*>).isEmpty())
     }
 
     @Test fun animatorScaleObserverRespectsLifecycleAndPowerAndStopsTextOnHide() {

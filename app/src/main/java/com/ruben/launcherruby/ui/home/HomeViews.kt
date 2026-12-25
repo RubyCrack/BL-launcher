@@ -15,7 +15,6 @@ import com.ruben.launcherruby.ui.views.PillProgressView
 import com.ruben.launcherruby.ui.views.RadioWaveView
 import com.ruben.launcherruby.ui.views.SafeRouteView
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
-import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 
 /** Resolved Home views; Media and Dashboard clear their groups during terminal detach. */
 class HomeViews {
@@ -58,7 +57,6 @@ class HomeViews {
     var musicAlbumBackdrop:  ImageView? = null
     var musicBackdropHost: View? = null
     internal var musicBackdropProfile: HomeMusicBackdropProfile = HomeMusicBackdropProfile.CLASSIC
-    internal var musicBackdropForegroundAnchors: HomeMusicBackdropForegroundAnchors? = null
     var musicAnimatedBackground: AnimatedGradientView? = null
 
     // ── Phone card (sustituye al music widget durante una llamada BT) ──────
@@ -153,7 +151,6 @@ class HomeViews {
         albumCard = null
         musicWidget = null
         musicBackdropHost = null
-        musicBackdropForegroundAnchors = null
         musicAnimatedBackground = null
         txtSongName = null
         txtArtistAndAlbum = null

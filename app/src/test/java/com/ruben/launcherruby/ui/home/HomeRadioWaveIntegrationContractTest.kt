@@ -78,6 +78,7 @@ class HomeRadioWaveIntegrationContractTest {
         for (branch in listOf(startedBranch, resumedBranch)) {
             assertEquals(1, branch.lineSequence().count { it.trim() == "dashboardCoordinator.themeMotionController.applyMotionPreference()" })
             assertFalse(branch.contains("radioWaveController.gestionar("))
+            assertFalse(branch.contains("mediaCoordinator.updateMiniEqualizerMotion()"))
         }
         assertFalse(startedBranch.contains("activeDashboard"))
         assertFalse(startedBranch.contains(".resume()"))
@@ -88,11 +89,15 @@ class HomeRadioWaveIntegrationContractTest {
         val source = File("src/main/java/com/ruben/launcherruby/ui/home/dashboard/HomeDashboardCoordinator.kt").readText()
         val reverse = source.substringAfter("internal fun aplicarEstadoMarchaAtras(")
             .substringBefore("\n    }")
-        val forward = reverse.substringAfter("} else {")
+        val (entry, forward) = reverse.split("} else {", limit = 2)
 
-        assertTrue(reverse.substringBefore("} else {").contains("output?.hideWave?.invoke()"))
+        assertTrue(entry.contains("output?.hideWave?.invoke()"))
         assertEquals(1, forward.lineSequence().count { it.trim() == "themeMotionController.applyMotionPreference()" })
         assertFalse(forward.contains("output?.manageWave"))
+        for (effect in listOf("updateMiniEqualizer", "updateVinylMotion", "reevaluateBackdrop")) {
+            assertTrue(entry.contains("output?.$effect?.invoke()"))
+            assertFalse(forward.contains("output?.$effect?.invoke()"))
+        }
     }
 
     @Test

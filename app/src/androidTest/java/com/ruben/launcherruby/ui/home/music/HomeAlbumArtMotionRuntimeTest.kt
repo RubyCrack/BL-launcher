@@ -35,7 +35,7 @@ class HomeAlbumArtMotionRuntimeTest {
             }
             val manager = MusicManager(context, prefs)
             var allowed = true
-            val vinyl = HomeVinylController(owner.lifecycleScope, cache, { null }, { null }, { null }, { false })
+            val vinyl = HomeVinylController(cache, { null }, { null }, { null }, { false })
             val controller = HomeAlbumArtController(context, owner.lifecycleScope, cache, prefs, views,
                 manager, vinyl, { false }, { false }, {}, {}, {}, {}, { Color.WHITE },
                 decorativeEffectsAllowed = { true }, backdropTransitionAllowed = { allowed })

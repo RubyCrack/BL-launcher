@@ -68,7 +68,9 @@ class HomePhoneThemeRefreshTest {
         val port = AndroidHomeThemeMotionPort(scope, views, ProfilePrefsManager(context), { emptyList() },
             { null }, {}, {}, { true }, {}, {}, {}, {}, {}, {})
         try {
-            port.renderTheme("Dark", HomeThemeApplyReason.REGULAR, animatedBackgroundEnabled = false, onlyIfChanged = false)
+            port.renderTheme("Dark", HomeThemeApplyReason.COLD_SHELL, animatedBackgroundEnabled = false, onlyIfChanged = false)
+            assertEquals(View.GONE, musicAnimated.visibility)
+            port.renderTheme("Light", HomeThemeApplyReason.REGULAR, animatedBackgroundEnabled = true, onlyIfChanged = false)
             assertEquals(View.VISIBLE, rootAnimated.visibility)
             assertEquals(View.GONE, musicAnimated.visibility)
         } finally {

@@ -9,13 +9,11 @@ import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
-import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.obd.C4FapFormat
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
@@ -32,7 +30,6 @@ import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 import com.ruben.launcherruby.features.maps.location.GnssSignalSnapshot
 import com.ruben.launcherruby.ui.home.music.MusicPanelContrastPolicy
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
-import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.TelemetryUiState
@@ -54,7 +51,8 @@ class HomeClassicDashboardController(
     override val root: View get() = binding.root
     private val weather = binding.classicWeatherCard
     private val speedSource = HomeSpeedSourceCoordinator()
-    private val minimalLayout by lazy { ClassicMinimalLayout(binding) }
+    private val minimalLayoutDelegate = lazy { ClassicMinimalLayout(binding) }
+    private val minimalLayout by minimalLayoutDelegate
     private var minimal = false
     internal val isMinimal: Boolean get() = minimal
     private var showObd = true
@@ -64,8 +62,8 @@ class HomeClassicDashboardController(
     private var started = false
     private var resumed = false
     private var lastWeatherSourceColor = 0x66FFFFFF
-    private var fapJob: Job? = null
     private var fapReading: C4FapReading? = null
+    private var lastFapRender: Pair<C4FapReading?, Boolean>? = null
     private var batteryVoltage = Float.NaN
     private var vehicleRpm = 0
     private var driverHvacSetpoint: HvacSetpoint? = null
@@ -74,7 +72,7 @@ class HomeClassicDashboardController(
     private var obdPage = 0
     private var obdPagerBound = false
     private val gearEstimator = com.ruben.launcherruby.hardware.obd.ObdGearEstimator()
-    private var lastGearInput: Pair<Int?, Int?>? = null
+    private val gearLabels = mutableMapOf<String?, String>()
     private var lastGearRpmMs: Long? = null
     private var lastGearSpeedMs: Long? = null
     private val _obdActiveState = MutableStateFlow(false)
@@ -130,11 +128,7 @@ class HomeClassicDashboardController(
         vehicleRpm = 0
         driverHvacSetpoint = null
         coolantTemp = CarTelemetryManager.UNKNOWN_INT
-        obdState = ObdLiveState.unavailable
-        gearEstimator.reset()
-        lastGearInput = null
-        lastGearRpmMs = null
-        lastGearSpeedMs = null
+        resetObdState()
         if (minimal) {
             if (showObd) renderSpeed(speedSource.speedKmh)
             renderBattery()
@@ -142,14 +136,18 @@ class HomeClassicDashboardController(
             renderObdStatus()
             renderQuickStatus()
             renderMotorMetrics()
-            if (showObd) renderObdRpm()
+            if (showObd) {
+                renderObdRpm()
+                renderObdGear()
+            }
         }
     }
 
-    private fun stopFapUpdates() {
-        fapJob?.cancel()
-        fapJob = null
-        renderFap(null)
+    private fun resetObdState() {
+        obdState = ObdLiveState.unavailable
+        gearEstimator.reset()
+        lastGearRpmMs = null
+        lastGearSpeedMs = null
     }
 
     private var hasRenderedVehicleReadings = false
@@ -242,19 +240,6 @@ class HomeClassicDashboardController(
         views.musicAlbumBackdrop = binding.musicAlbumBackdrop
         views.musicBackdropHost = binding.classicMusicPresentation
         views.musicBackdropProfile = HomeMusicBackdropProfile.CLASSIC
-        views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
-            horizontalContent = listOf(binding.txtSongName, binding.txtArtistAndAlbum),
-            bottomControls = listOf(
-                binding.progressContainer,
-                binding.musicProgressTouch,
-                binding.txtTimeCurrent,
-                binding.txtTimeTotal,
-                binding.controlsLayout,
-                binding.musicProgressRing,
-                binding.btnShuffle,
-                binding.btnRepeat
-            )
-        )
         views.txtTimeCurrent = binding.txtTimeCurrent
         views.txtTimeTotal = binding.txtTimeTotal
         views.radioWaveView = binding.radioWaveView
@@ -328,27 +313,19 @@ class HomeClassicDashboardController(
                 renderBattery()
                 renderObdStatus()
                 renderQuickStatus()
-                renderMotorMetrics()
                 renderObdRpm()
+                renderObdGear()
                 renderFap(fapReading)
             } else {
-                obdState = ObdLiveState.unavailable
-                gearEstimator.reset()
-                lastGearInput = null
-                lastGearRpmMs = null
-                lastGearSpeedMs = null
+                resetObdState()
+                renderFap(null)
             }
             renderHvac()
-            if (resumed && showObd) startFapUpdates() else stopFapUpdates()
         } else {
             lightMinimalSurface = false
             binding.classicObdTacho.setLightSurface(false)
-            obdState = ObdLiveState.unavailable
-            gearEstimator.reset()
-            lastGearInput = null
-            lastGearRpmMs = null
-            lastGearSpeedMs = null
-            stopFapUpdates()
+            resetObdState()
+            renderFap(null)
         }
         syncObdActive()
         renderWeatherSourceBadge()
@@ -366,33 +343,43 @@ class HomeClassicDashboardController(
     }
 
     internal fun onObdState(state: ObdLiveState) {
-        // PID timestamps and raw diagnostics are displayed in Connections, not on this dashboard.
-        val displayState = ObdLiveState(state.stage, state.reading)
+        val previous = obdState.reading
+        val reading = state.reading
+        val stageChanged = obdState.stage != state.stage
+        val readingChanged = previous != reading
+        if (stageChanged || readingChanged) obdState = ObdLiveState(state.stage, reading)
+        if (!minimal || !showObd) return
+
         val rpmMs = state.pids["010C"]?.receivedAtMs
         val speedMs = state.pids["010D"]?.receivedAtMs
-        val hasObdTimestamps = rpmMs != null || speedMs != null
-        val newGearSample = if (hasObdTimestamps) {
-            rpmMs != lastGearRpmMs || speedMs != lastGearSpeedMs
-        } else {
-            obdState.reading?.rpm != state.reading?.rpm || obdState.reading?.speedKmh != state.reading?.speedKmh
-        }
-        if (obdState == displayState && !newGearSample) return
-        val speedChanged = obdState.reading?.speedKmh != state.reading?.speedKmh
-        obdState = displayState
-        if (minimal && showObd) {
-            if (speedChanged) renderSpeed(speedSource.speedKmh)
+        val newGearSample = (rpmMs != null || speedMs != null) &&
+            (rpmMs != lastGearRpmMs || speedMs != lastGearSpeedMs)
+        if (!stageChanged && !readingChanged && !newGearSample) return
+        lastGearRpmMs = rpmMs
+        lastGearSpeedMs = speedMs
+
+        val speedChanged = previous?.speedKmh != reading?.speedKmh
+        val rpmChanged = previous?.rpm != reading?.rpm
+        if (speedChanged) renderSpeed(speedSource.speedKmh)
+        if (rpmChanged) renderObdRpm()
+        // Two fresh RPM/speed samples can confirm a gear even with identical values.
+        if (newGearSample || rpmChanged || speedChanged) renderObdGear()
+        if (previous?.moduleVoltage != reading?.moduleVoltage || previous?.adapterVoltage != reading?.adapterVoltage) {
             renderBattery()
+        }
+        if (stageChanged || (state.stage == ObdLiveStage.LIVE && previous?.hasEcuData != reading?.hasEcuData)) {
             renderObdStatus()
+        }
+        if (previous?.coolantC != reading?.coolantC || previous?.mapKpa != reading?.mapKpa ||
+            previous?.barometricKpa != reading?.barometricKpa || previous?.loadPercent != reading?.loadPercent
+        ) {
             renderQuickStatus()
+        }
+        if (obdPage == 1 && (previous?.intakeC != reading?.intakeC ||
+                previous?.fuelRailKpa != reading?.fuelRailKpa || previous?.barometricKpa != reading?.barometricKpa ||
+                previous?.mafGps != reading?.mafGps)
+        ) {
             renderMotorMetrics()
-            renderObdRpm(forceGearSample = newGearSample)
-            if (hasObdTimestamps) {
-                lastGearRpmMs = rpmMs
-                lastGearSpeedMs = speedMs
-            } else {
-                lastGearRpmMs = null
-                lastGearSpeedMs = null
-            }
         }
     }
 
@@ -439,8 +426,10 @@ class HomeClassicDashboardController(
     }
 
     internal fun setObdPage(index: Int) {
+        if (!minimalLayoutDelegate.isInitialized()) return
         val panel = minimalLayout.fap ?: return
         obdPage = index.coerceIn(0, 1)
+        if (obdPage == 1) renderMotorMetrics()
         if (panel.classicObdPages.displayedChild != obdPage) {
             panel.classicObdPages.displayedChild = obdPage
         }
@@ -466,33 +455,29 @@ class HomeClassicDashboardController(
         )
     }
 
-    private fun renderObdRpm(forceGearSample: Boolean = false) {
+    private fun renderObdRpm() {
         if (!minimal || !showObd) return
         val reading = obdState.reading
         val rpm = reading?.rpm ?: vehicleRpm.takeIf { it > 0 }
-        binding.classicObdTacho.setRpm(rpm ?: 0)
+        binding.classicObdTacho.setClassicRpm(rpm ?: 0)
         val context = binding.root.context
         val unavailable = context.getString(R.string.classic_reading_unavailable)
         val label = rpm?.let { context.getString(R.string.classic_obd_rpm_value, it) } ?: unavailable
         binding.txtClassicObdRpm.setTextIfChanged(label)
-        renderObdGear(forceGearSample)
     }
 
-    private fun renderObdGear(forceGearSample: Boolean = false) {
+    private fun renderObdGear() {
         val reading = obdState.reading
-        val rpm = reading?.rpm
-        val speed = reading?.speedKmh
-        val input = rpm to speed
-        if (!forceGearSample && input == lastGearInput) return
-        lastGearInput = input
-        val context = binding.root.context
-        val unavailable = context.getString(R.string.classic_reading_unavailable)
-        val gear = gearEstimator.estimate(rpm, speed)
-        val gearLabel = gear?.let { context.getString(R.string.classic_obd_gear_value, it) } ?: unavailable
-        binding.txtClassicObdGear.setTextIfChanged(gearLabel)
+        val gear = gearEstimator.estimate(reading?.rpm, reading?.speedKmh)
+        val label = gearLabels.getOrPut(gear) {
+            if (gear == null) root.context.getString(R.string.classic_reading_unavailable)
+            else root.context.getString(R.string.classic_obd_gear_value, gear)
+        }
+        binding.txtClassicObdGear.setTextIfChanged(label)
     }
 
     private fun renderMotorMetrics() {
+        if (!minimalLayoutDelegate.isInitialized()) return
         val panel = minimalLayout.fap ?: return
         val context = binding.root.context
         val unavailable = context.getString(R.string.classic_reading_unavailable)
@@ -520,6 +505,7 @@ class HomeClassicDashboardController(
     }
 
     private fun renderBattery() {
+        if (!minimalLayoutDelegate.isInitialized()) return
         val panel = minimalLayout.fap ?: return
         val context = binding.root.context
         val effectiveVoltage = HomeTelemetryFormatter.resolveBatteryVoltage(
@@ -541,6 +527,7 @@ class HomeClassicDashboardController(
     }
 
     private fun renderObdStatus() {
+        if (!minimalLayoutDelegate.isInitialized()) return
         val panel = minimalLayout.fap ?: return
         val label = when {
             obdState.stage == ObdLiveStage.LIVE && obdState.reading?.hasEcuData == true -> R.string.classic_obd_live
@@ -574,13 +561,20 @@ class HomeClassicDashboardController(
 
     internal fun renderFap(reading: C4FapReading?) {
         fapReading = reading
-        if (!minimal || !showObd) return
+        if (reading != null && (!minimal || !showObd)) return
+        if (!minimalLayoutDelegate.isInitialized()) return
         val panel = minimalLayout.fap ?: return
+        val key = reading to inKm
+        if (lastFapRender == key) return
+        lastFapRender = key
         val context = binding.root.context
         val unavailable = context.getString(R.string.classic_reading_unavailable)
         panel.txtClassicFapTitle.setTextIfChanged(if (reading != null && reading.readAtMillis > 0) {
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(reading.readAtMillis))
-            context.getString(R.string.classic_fap_title_time, time)
+            val label = if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) {
+                R.string.classic_fap_provisional_time
+            } else R.string.classic_fap_title_time
+            context.getString(label, time)
         } else context.getString(R.string.classic_fap_title))
         panel.txtClassicFapDistance.setTextIfChanged(if (reading == null) {
             context.getString(R.string.classic_fap_no_reading)
@@ -699,15 +693,6 @@ class HomeClassicDashboardController(
         lastThemeColors = colors
     }
 
-    private fun startFapUpdates() {
-        if (!(minimal && resumed && showObd)) return
-        val fap = ObdDashboardTelemetry.live(root.context).fap
-        renderFap(fap.current()?.lastReading)
-        if (fapJob == null) fapJob = lifecycleScope.launch {
-            fap.readings.collect { reading -> if (minimal && resumed && showObd) renderFap(reading) }
-        }
-    }
-
     override fun start() {
         if (!JancarMcuEventMonitor.state.value.powerAwake) {
             pause()
@@ -725,7 +710,6 @@ class HomeClassicDashboardController(
         if (!started) return
         resumed = true
         syncObdActive()
-        startFapUpdates()
     }
 
     override fun pause() {
@@ -734,7 +718,7 @@ class HomeClassicDashboardController(
         if (minimal && showObd) setObdPage(0)
         syncObdActive()
         resetMinimalReadings()
-        stopFapUpdates()
+        renderFap(null)
         onGpsStatus(HomeGpsStatus.INACTIVE)
         binding.classicSpeedometer.setMotionActive(false)
         binding.classicObdTacho.setMotionActive(false)
@@ -747,12 +731,16 @@ class HomeClassicDashboardController(
         resumed = false
         BestEffortCleanupRunner.run(
             ::syncObdActive,
-            ::stopFapUpdates,
+            { renderFap(null) },
             { onGpsStatus(HomeGpsStatus.INACTIVE) },
             { binding.classicSpeedometer.setMotionActive(false) },
             { binding.classicObdTacho.setMotionActive(false) },
-            { minimalLayout.fap?.classicObdPageDots?.setOnClickListener(null) },
-            { minimalLayout.fap?.classicFapReading?.setOnTouchListener(null) },
+            {
+                if (minimalLayoutDelegate.isInitialized()) {
+                    minimalLayout.fap?.classicObdPageDots?.setOnClickListener(null)
+                    minimalLayout.fap?.classicFapReading?.setOnTouchListener(null)
+                }
+            },
             { weather.root.setOnClickListener(null) },
             { binding.rowBluetooth.setOnClickListener(null) },
             { binding.rowWifi.setOnClickListener(null) },

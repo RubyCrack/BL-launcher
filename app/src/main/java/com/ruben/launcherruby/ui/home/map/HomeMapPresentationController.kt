@@ -399,7 +399,7 @@ class HomeMapPresentationController(
     }
 
     private fun publishPhase(phase: StartupMapPhase, failureClass: String? = null) {
-        activity?.let { PerfProbe.mapPhase(it.applicationContext, phase, failureClass) }
+        if (activity != null) PerfProbe.mapPhase(phase, failureClass)
         onPhase?.invoke(phase, failureClass)
     }
 

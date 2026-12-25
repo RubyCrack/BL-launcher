@@ -38,13 +38,14 @@ internal class HomeMusicBackdropController(
         if (scope == null) CoroutineScope(SupervisorJob() + DispatcherProvider.mainImmediate) else null
     private val renderScope: CoroutineScope = scope ?: checkNotNull(ownedScope)
 
+    private var destroyed = false
     private var backdropOperation: Job? = null
     private var displayedBackdrop: Bitmap? = null
     private var activeTransition: TransitionDrawable? = null
     private var transitionRunnable: Runnable? = null
-    private val transitionState = HomeMusicBackdropTransitionState()
 
     fun onArtwork(bitmap: Bitmap) {
+        if (destroyed) return
         if (!isArtworkPresentationEnabled()) {
             onFallback()
             return
@@ -56,15 +57,7 @@ internal class HomeMusicBackdropController(
 
         val backdropView = views.musicAlbumBackdrop ?: return
         val parent = backdropView.parent as? ViewGroup
-        val anchors = views.musicBackdropForegroundAnchors
-        val geometry = if (parent != null && anchors != null) {
-            HomeMusicBackdropGeometryResolver.resolve(
-                parent = parent,
-                profile = views.musicBackdropProfile,
-                anchors = anchors,
-                density = backdropView.resources.displayMetrics.density
-            )
-        } else null
+        val geometry = parent?.let { HomeMusicBackdropGeometryResolver.resolve(it, views.musicBackdropProfile) }
         if (geometry == null) {
             // Wait until the current viewport has a usable size.
             cancelBackdropWork()
@@ -104,9 +97,12 @@ internal class HomeMusicBackdropController(
                 withContext(worker) {
                     ensureActive()
                     processed = render(bitmap, requestKey.geometry)
+                    ensureActive()
+                    processed?.prepareToDraw()
                 }
                 ensureActive()
                 if (
+                    destroyed ||
                     !backdropState.isPending(token) ||
                     isActivityDestroyed() ||
                     !isArtworkPresentationEnabled() ||
@@ -127,7 +123,7 @@ internal class HomeMusicBackdropController(
                 // Superseded or paused/destroyed.
             } catch (error: Throwable) {
                 Log.w("HomeMusicBackdrop", "Music artwork backdrop failed", error)
-                if (backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
+                if (!destroyed && backdropState.isPending(token) && !isActivityDestroyed()) onFallback()
             } finally {
                 if (backdropState.isPending(token)) backdropState.cancelPending()
                 if (!published && displayedBackdrop !== processed) {
@@ -148,6 +144,7 @@ internal class HomeMusicBackdropController(
     }
 
     fun onFallback() {
+        if (destroyed) return
         backdropOperation?.cancel()
         backdropOperation = null
         backdropState.clear()
@@ -155,10 +152,12 @@ internal class HomeMusicBackdropController(
     }
 
     fun onStyleOrProfileChanged(bitmap: Bitmap?) {
+        if (destroyed) return
         if (bitmap != null && isArtworkPresentationEnabled()) onArtwork(bitmap) else onFallback()
     }
 
     fun reapplyPresentation() {
+        if (destroyed) return
         if (!isArtworkPresentationEnabled()) {
             // Dropping the image must also retire its identity and pending producer. Otherwise
             // enabling artwork again can mistake a cleared backdrop for an already displayed one.
@@ -180,6 +179,7 @@ internal class HomeMusicBackdropController(
     }
 
     fun onResume() {
+        if (destroyed) return
         backdropState.resume()
         reapplyPresentation()
     }
@@ -191,6 +191,8 @@ internal class HomeMusicBackdropController(
     }
 
     fun onDestroy() {
+        destroyed = true
+        backdropState.pause()
         backdropOperation?.cancel()
         backdropOperation = null
         ownedScope?.cancel()
@@ -204,6 +206,7 @@ internal class HomeMusicBackdropController(
     }
 
     fun onTrimMemory() {
+        if (destroyed) return
         backdropState.trimMemory()
         cancelBackdropWork()
         if (isActivityDestroyed()) return
@@ -211,7 +214,7 @@ internal class HomeMusicBackdropController(
     }
 
     fun onTransitionPolicyChanged() {
-        if (transitionState.collapseIfBlocked(transitionAllowed())) {
+        if (activeTransition != null && !transitionAllowed()) {
             collapseBackdropTransition()
         }
     }
@@ -240,19 +243,19 @@ internal class HomeMusicBackdropController(
             displayedBackdrop = backdrop
             transition.startTransition(CROSSFADE_DURATION_MS.toInt())
             activeTransition = transition
-            transitionState.start()
             val completion = Runnable {
                 if (activeTransition === transition && backdropView.drawable === transition) {
-                    backdropView.setImageDrawable(BitmapDrawable(backdropView.resources, backdrop))
+                    backdropView.setImageDrawable(transition.getDrawable(1))
                 }
                 if (activeTransition === transition) {
                     activeTransition = null
                     transitionRunnable = null
-                    transitionState.finish()
                 }
             }
             transitionRunnable = completion
-            backdropView.postDelayed(completion, CROSSFADE_DURATION_MS)
+            if (!backdropView.postDelayed(completion, CROSSFADE_DURATION_MS)) {
+                collapseBackdropTransition()
+            }
         } else {
             setBackdropBitmapIfChanged(backdropView, backdrop)
             displayedBackdrop = backdrop
@@ -288,7 +291,6 @@ internal class HomeMusicBackdropController(
         }
         transitionRunnable = null
         activeTransition = null
-        transitionState.finish()
     }
 
     private fun cancelBackdropWork() {

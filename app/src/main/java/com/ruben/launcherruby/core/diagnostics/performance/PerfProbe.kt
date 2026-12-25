@@ -6,9 +6,7 @@ import android.content.Context
 import android.content.Intent
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSessionContext
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
-import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsSnapshot
 import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
-import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
 import android.os.Build
 import android.os.Debug
 import android.os.Handler
@@ -82,10 +80,9 @@ object PerfProbe {
 
     // ── shared frame thread (quit when no Activity is attached and idle) ──
     private val frameLock = Any()
-    private val attachedWindows = java.util.WeakHashMap<Window, Unit>()
+    private val attachedWindows = ArrayList<java.lang.ref.WeakReference<Window>>()
     private var frameThread: HandlerThread? = null
     private var frameHandler: Handler? = null
-    private var attachedActivities = 0
     private var startedActivities = 0
     private val sessionLock = Any()
     private val exportExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -114,13 +111,11 @@ object PerfProbe {
     @Volatile private var active = false
     private var sessionId: String? = null
     private var sessionStartNanos = 0L
-    private var gcCountBase = 0L
     private var cpuJiffiesBase = 0L
     private var sampler: ScheduledExecutorService? = null
     @Volatile private var retiringSampler: RetiringSampler? = null
     private var sessionRefreshRateHz = 60f
     private var sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(60f)
-    @Volatile private var sessionFrameDiagnostics: PerformanceFrameDiagnostics? = null
     private val settingsFrameLoadMonitor = SettingsFrameLoadMonitor()
 
     private class SamplingSession(
@@ -128,12 +123,15 @@ object PerfProbe {
         val startNanos: Long,
         val gcBase: Long,
         val journalDirectory: File,
+        val frames: PerformanceFrameDiagnostics,
         val cpuSampler: CpuThreadSampler = CpuThreadSampler()
     ) {
         @Volatile var journal: PerformanceRuntimeJournal? = null
         @Volatile var journalFailure: String? = null
         val runtimeSummary = PerformanceRuntimeReport.Summary()
-        @Volatile var closeIncompleteWhenSampleReturns = false
+        val closeLock = Any()
+        var sampleInFlight = false
+        var closeIncompleteRequested = false
     }
     private class RetiringSampler(
         val executor: ScheduledExecutorService,
@@ -182,7 +180,7 @@ object PerfProbe {
     fun mark(name: String) {
         if (!ENABLED) return
         val startupFrames = startupFrameCaptureState.snapshot()
-        val lifetimeFrames = completedFrameCounts + (sessionFrameDiagnostics?.counts() ?: PerformanceFrameDiagnostics.Counts())
+        val lifetimeFrames = completedFrameCounts + (samplingSession?.frames?.counts() ?: PerformanceFrameDiagnostics.Counts())
         synchronized(marks) {
             if (marks.size >= MAX_MARKS) marks.removeAt(0)
             marks.add(
@@ -223,7 +221,6 @@ object PerfProbe {
     }
 
     internal fun mapPhase(
-        context: Context,
         phase: StartupMapPhase,
         failureClass: String? = null
     ) {
@@ -238,7 +235,7 @@ object PerfProbe {
                 frameOver33Count = startupMapFrameOver33,
                 frameOver100Count = startupMapFrameOver100
             )
-            startStartupMapSampler(context.applicationContext)
+            startStartupMapSampler()
         } else if (!startupMapTrace.isCapturing()) {
             stopStartupMapSampler()
         }
@@ -295,6 +292,8 @@ object PerfProbe {
      */
     fun attachFrames(activity: Activity, label: String) {
         if (!ENABLED) return
+        if ((activity as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED) return
+        if (synchronized(frameLock) { containsWindowLocked(activity.window) }) return
         val cold = !processEntryClassified
         processEntryClassified = true
         mark("$label.onCreate [${if (cold) "COLD" else "WARM"} ${launchPath(activity)}]")
@@ -316,11 +315,10 @@ object PerfProbe {
         val window = activity.window
         val owner = activity as? LifecycleOwner ?: return
         val handler = synchronized(frameLock) {
-            if (attachedWindows.containsKey(window)) return
+            if (containsWindowLocked(window)) return
             ensureFrameThreadLocked()
             frameHandler?.also {
-                attachedWindows[window] = Unit
-                attachedActivities++
+                attachedWindows.add(java.lang.ref.WeakReference(window))
             }
         }
         if (handler == null) {
@@ -345,8 +343,7 @@ object PerfProbe {
 
         if (!listenerAttached) {
             synchronized(frameLock) {
-                if (attachedWindows.remove(window) != null) {
-                    attachedActivities = (attachedActivities - 1).coerceAtLeast(0)
+                if (removeWindowLocked(window)) {
                     maybeQuitFrameThreadLocked()
                 }
             }
@@ -364,7 +361,7 @@ object PerfProbe {
     private fun recordFrame(metrics: FrameMetrics, activityLabel: String, droppedReports: Int) {
         val isHomeFrame = activityLabel == HOME_ACTIVITY_LABEL
         // Capture ownership before reading metrics; finished sessions reject late callbacks.
-        val diagnostics = sessionFrameDiagnostics
+        val diagnostics = samplingSession?.frames
         val fpsDiagnostics = FrameMetricsLogger.activeFrames
         val section = if (isHomeFrame) FrameMetricsLogger.section else if (activityLabel == "Settings") "settings" else "other"
         val startupFrameNanos = startupFrameCaptureState.recordFrame(isHomeFrame) {
@@ -455,9 +452,7 @@ object PerfProbe {
                 runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
                 removeSelf()
                 synchronized(frameLock) {
-                    if (attachedWindows.remove(window) != null) {
-                        attachedActivities = (attachedActivities - 1).coerceAtLeast(0)
-                    }
+                    removeWindowLocked(window)
                     maybeQuitFrameThreadLocked()
                 }
             }
@@ -471,12 +466,13 @@ object PerfProbe {
     fun start(context: Context, recording: DiagnosticSessionContext? = null): Boolean {
         val session = recording ?: DiagnosticSessionContext.create(DiagnosticSessionContext.Mode.PERFORMANCE)
         val started = synchronized(sessionLock) {
+            if (!ENABLED || active || isExporting) return@synchronized false
             val retiring = retiringSampler
             if (retiring != null) {
                 if (!retiring.executor.isTerminated) return@synchronized false
+                retiring.session.journal?.closeIncomplete()
                 retiringSampler = null
             }
-            if (!ENABLED || active || isExporting) return@synchronized false
             sessionId = session.id
             // Refleja la sesión en curso de inmediato y borra el resultado anterior, para que un
             // diagnóstico durante la grabación no muestre el export de una sesión previa.
@@ -485,10 +481,12 @@ object PerfProbe {
             sessionStartNanos = session.startedAtElapsedMs * 1_000_000L
             sessionRefreshRateHz = readDisplayRefreshRate(context)
             sessionFrameBudgetNanos = PerformanceReportPolicy.frameBudgetNanos(sessionRefreshRateHz)
-            sessionFrameDiagnostics = PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
-            gcCountBase = readGcCount()
+            val gcBase = readGcCount()
             cpuJiffiesBase = readProcCpuJiffies()
-            val sampling = SamplingSession(session, sessionStartNanos, gcCountBase, File(context.applicationContext.filesDir, PERF_DIR))
+            val sampling = SamplingSession(
+                session, sessionStartNanos, gcBase, File(context.applicationContext.filesDir, PERF_DIR),
+                PerformanceFrameDiagnostics(sessionFrameBudgetNanos, sessionStartNanos)
+            )
             synchronized(samples) {
                 samplingSession = sampling
                 samples.clear()
@@ -501,11 +499,23 @@ object PerfProbe {
                 Thread(r, "perfprobe-sampler").apply { isDaemon = true }
             }.also {
                 it.scheduleWithFixedDelay({
+                    val shouldRun = synchronized(sampling.closeLock) {
+                        if (sampling.closeIncompleteRequested) false
+                        else {
+                            sampling.sampleInFlight = true
+                            true
+                        }
+                    }
+                    if (!shouldRun) return@scheduleWithFixedDelay
                     try {
                         runCatching { sample(app, sampling) }
                             .onFailure { sampling.journalFailure = it.javaClass.simpleName }
                     } finally {
-                        if (sampling.closeIncompleteWhenSampleReturns) sampling.journal?.closeIncomplete()
+                        val shouldClose = synchronized(sampling.closeLock) {
+                            sampling.sampleInFlight = false
+                            sampling.closeIncompleteRequested
+                        }
+                        if (shouldClose) sampling.journal?.closeIncomplete()
                     }
                 }, 0, SAMPLE_PERIOD_MS, TimeUnit.MILLISECONDS)
             }
@@ -528,22 +538,20 @@ object PerfProbe {
     fun stop(context: Context, onResult: ((Boolean) -> Unit)? = null) {
         data class StopPayload(
             val snap: Snapshot,
-            val sampling: SamplingSession?,
+            val sampling: SamplingSession,
             val samplerToStop: ScheduledExecutorService?,
             val durationMs: Long
         )
         val payload = synchronized(sessionLock) {
             if (!ENABLED || !active) return@synchronized null
-            val currentFrameDiagnostics = sessionFrameDiagnostics ?: return@synchronized null
+            val sampling = samplingSession ?: return@synchronized null
             mark("SESSION_STOP")
-            val sampling = samplingSession
-            val recording = sampling?.context
+            val recording = sampling.context
             synchronized(samples) {
                 active = false
                 samplingSession = null
             }
-            val frameDiagnostics = currentFrameDiagnostics.finish()
-            sessionFrameDiagnostics = null
+            val frameDiagnostics = sampling.frames.finish()
             completedFrameCounts += frameDiagnostics.counts
             val samplerToStop = sampler
             samplerToStop?.shutdown()
@@ -600,11 +608,17 @@ object PerfProbe {
                         false
                     }
                     if (!terminated) {
-                        sampling?.closeIncompleteWhenSampleReturns = true
-                        if (samplerToStop != null && sampling != null) {
-                            retiringSampler = RetiringSampler(samplerToStop, sampling, snap.sessionId)
-                            if (samplerToStop.isTerminated) sampling.journal?.closeIncomplete()
+                        val closeNow = synchronized(sessionLock) {
+                            synchronized(sampling.closeLock) {
+                                sampling.closeIncompleteRequested = true
+                                val inFlight = sampling.sampleInFlight
+                                if (inFlight && samplerToStop != null) {
+                                    retiringSampler = RetiringSampler(samplerToStop, sampling, snap.sessionId)
+                                }
+                                !inFlight
+                            }
                         }
+                        if (closeNow) sampling.journal?.closeIncomplete()
                         val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
                             .exceptionOrNull()?.let { "Limpieza local pendiente: ${it.javaClass.simpleName}" }
                         finished = true
@@ -618,35 +632,20 @@ object PerfProbe {
                         )
                         return@execute
                     }
-                    sampling?.journal?.finish()
-                    val journalFailure = sampling?.journalFailure ?: sampling?.journal?.failure
+                    sampling.journal?.finish(sampling.frames.totals(durationMs))
+                    val journalFailure = sampling.journalFailure ?: sampling.journal?.failure
                     val reportResult = runCatching {
-                        PerformanceRuntimeReport.build(app, snap, sampling?.runtimeSummary?.reportLine(), journalFailure, SAMPLE_PERIOD_MS)
+                        PerformanceRuntimeReport.build(app, snap, sampling.runtimeSummary.reportLine(), journalFailure, SAMPLE_PERIOD_MS)
                     }
                     val exportResult = reportResult.fold(
-                        onSuccess = { report -> runCatching { writeAndExport(app, snap.sessionId, report, sampling?.journal?.file) }
-                            .getOrElse { error ->
-                                DiagnosticExportResult(
-                                    success = false, verified = false, destination = DiagnosticExportDestination.DOWNLOADS,
-                                    usedFallback = false, preferredConfigured = false,
-                                    message = "Error: ${error.javaClass.simpleName}"
-                                )
-                            }
+                        onSuccess = { report -> runCatching { writeAndExport(app, snap.sessionId, report, sampling.journal?.file) }
+                            .getOrElse { failedExportResult("Error: ${it.javaClass.simpleName}") }
                         },
-                        onFailure = { error ->
-                            DiagnosticExportResult(
-                                success = false,
-                                verified = false,
-                                destination = DiagnosticExportDestination.DOWNLOADS,
-                                usedFallback = false,
-                                preferredConfigured = false,
-                                message = "Error al crear informe: ${error.javaClass.simpleName}"
-                            )
-                        }
+                        onFailure = { failedExportResult("Error al crear informe: ${it.javaClass.simpleName}") }
                     )
                     val saved = exportResult.success && exportResult.verified && journalFailure == null
                     val cleanupWarning = if (saved) runCatching {
-                        finalizeVerifiedReport(sampling?.journal?.file)
+                        finalizeVerifiedReport(sampling.journal?.file)
                         null
                     }.getOrElse { "Limpieza local pendiente: ${it.javaClass.simpleName}" } else null
                     val pruneWarning = runCatching { pruneRuntimeFiles(app, snap.sessionId) }
@@ -695,26 +694,49 @@ object PerfProbe {
         frameHandler = Handler(thread.looper)
     }
 
+    private fun pruneWindowsLocked() {
+        attachedWindows.removeAll { it.get() == null }
+    }
+
+    private fun containsWindowLocked(window: Window): Boolean {
+        pruneWindowsLocked()
+        return attachedWindows.any { it.get() === window }
+    }
+
+    private fun removeWindowLocked(window: Window): Boolean {
+        var removed = false
+        val iterator = attachedWindows.iterator()
+        while (iterator.hasNext()) {
+            val current = iterator.next().get()
+            if (current == null || current === window) {
+                iterator.remove()
+                if (current === window) removed = true
+            }
+        }
+        return removed
+    }
+
     private fun maybeQuitFrameThreadLocked() {
-        if (attachedActivities <= 0 && !active) {
+        pruneWindowsLocked()
+        if (attachedWindows.isEmpty() && !active) {
             frameThread?.quitSafely()
             frameThread = null
             frameHandler = null
         }
     }
 
-    private fun startStartupMapSampler(context: Context) {
+    private fun startStartupMapSampler() {
         synchronized(startupMapSamplerLock) {
             if (startupMapSampler != null || !startupMapTrace.isCapturing()) return
             val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
                 Thread(runnable, "startup-map-sampler").apply { isDaemon = true }
             }
             startupMapSampler = executor
-            executor.schedule({ runStartupMapSample(context, executor) }, 0L, TimeUnit.MILLISECONDS)
+            executor.schedule({ runStartupMapSample(executor) }, 0L, TimeUnit.MILLISECONDS)
         }
     }
 
-    private fun runStartupMapSample(context: Context, executor: ScheduledExecutorService) {
+    private fun runStartupMapSample(executor: ScheduledExecutorService) {
         try {
             val nowMs = SystemClock.elapsedRealtime()
             startupMapTrace.advanceTime(nowMs)
@@ -745,7 +767,7 @@ object PerfProbe {
                 stopStartupMapSampler(executor)
             } else {
                 executor.schedule(
-                    { runStartupMapSample(context, executor) },
+                    { runStartupMapSample(executor) },
                     delayMs,
                     TimeUnit.MILLISECONDS
                 )
@@ -799,10 +821,7 @@ object PerfProbe {
      * "no medido" con "inactivo".
      */
     private fun readProcCpuJiffies(): Long = runCatching {
-        val stat = File("/proc/self/stat").readText()
-        val after = stat.substring(stat.lastIndexOf(')') + 1).trim().split(Regex("\\s+"))
-        // Tras ')' el primer token es el campo 3 (state); utime=campo14 -> [11], stime=campo15 -> [12].
-        after[11].toLong() + after[12].toLong()
+        CpuThreadSampler.parseStatJiffies(File("/proc/self/stat").readText()) ?: -1L
     }.getOrDefault(-1L)
 
     private fun sample(context: Context, session: SamplingSession) {
@@ -813,8 +832,10 @@ object PerfProbe {
         val sensors = readSensors()
         val graphics = DiagnosticGraphicsContext.capture(context)
         val cpuLine = session.cpuSampler.sampleLine(sensors.maxC)
+        val elapsedMs = (SystemClock.elapsedRealtimeNanos() - session.startNanos) / 1_000_000
+        val frameTotals = session.frames.totals(elapsedMs)
         val s = PerfSample(
-            (SystemClock.elapsedRealtimeNanos() - session.startNanos) / 1_000_000,
+            elapsedMs,
             (rt.totalMemory() - rt.freeMemory()) / 1024,
             rt.maxMemory() / 1024,
             Debug.getNativeHeapAllocatedSize() / 1024,
@@ -835,24 +856,21 @@ object PerfProbe {
             MapWorkDiagnostics.snapshot(SystemClock.elapsedRealtime()),
             cpuLine
         )
-        val accepted = synchronized(samples) {
+        synchronized(samples) {
             if (!active || samplingSession !== session) return
             if (addRetainingFirstAndLatest(samples, s, MAX_SAMPLES)) droppedSamples++
-            true
         }
-        if (accepted) {
-            session.runtimeSummary.add(s)
-            val journal = runCatching {
-                session.journal ?: PerformanceRuntimeJournal.open(
-                    session.journalDirectory, session.context.id, session.context.startedAtElapsedMs
-                ).also { session.journal = it }
-            }.getOrElse { error ->
-                session.journalFailure = error.javaClass.simpleName
-                return
-            }
-            journal.appendBatch(PerformanceRuntimeReport.journalLines(s))
-            journal.failure?.let { session.journalFailure = it }
+        session.runtimeSummary.add(s)
+        val journal = runCatching {
+            session.journal ?: PerformanceRuntimeJournal.open(
+                session.journalDirectory, session.context.id, session.context.startedAtElapsedMs
+            ).also { session.journal = it }
+        }.getOrElse { error ->
+            session.journalFailure = error.javaClass.simpleName
+            return
         }
+        journal.appendSample(PerformanceRuntimeReport.journalLines(s), frameTotals)
+        journal.failure?.let { session.journalFailure = it }
         if (session.context.includesCanAndPerformance) {
             CanBusDiagnosticLogger.recordGraphicsContext(session.context.id, graphics)
             CanBusDiagnosticLogger.recordMapWork(session.context.id, s.mapWork)
@@ -952,3 +970,12 @@ internal fun <T> addRetainingFirstAndLatest(samples: MutableList<T>, sample: T, 
     samples.add(sample)
     return true
 }
+
+internal fun failedExportResult(message: String) = DiagnosticExportResult(
+    success = false,
+    verified = false,
+    destination = DiagnosticExportDestination.DOWNLOADS,
+    usedFallback = false,
+    preferredConfigured = false,
+    message = message
+)

@@ -66,6 +66,19 @@ class PerformanceFrameDiagnosticsTest {
         assertEquals(7L, snapshot.callbackReportsDropped)
         assertEquals(0, snapshot.sections.size)
         assertNull(snapshot.worst)
+        assertNull(snapshot.total)
+    }
+
+    @Test fun sessionTotalMatchesOneHistogramAcrossUnevenSections() {
+        val capture = PerformanceFrameDiagnostics(16_666_667L)
+        val expected = FrameStatsAccumulator(16_666_667L)
+        listOf(10L, 15L, 16L, 19L, 35L, 400L).forEachIndexed { index, ms ->
+            val activity = if (index < 5) "Home" else "Settings"
+            val cost = index * 1_000_000L
+            capture.record(activity, "classic", index.toLong(), ms * 1_000_000L, 0, cost, 0, cost, cost)
+            expected.record("measurement", ms * 1_000_000L, cost, cost, cost)
+        }
+        assertEquals(expected.sectionStats("measurement"), capture.finish().total)
     }
 
     @Test fun unavailableStageIsExcludedFromItsAverageAndSessionsAreIndependent() {

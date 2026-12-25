@@ -3,17 +3,11 @@ package com.ruben.launcherruby.ui.home.music
 import android.os.SystemClock
 import android.view.View
 import android.widget.ImageView
-import androidx.lifecycle.LifecycleCoroutineScope
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.common.MusicFrameCadence
 import com.ruben.launcherruby.ui.home.HomePrefsCache
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 interface HomeVinylPort {
     fun card(): HomeVinylCard?
@@ -39,21 +33,23 @@ class HomeVinylController(
     private val isHostAvailable: () -> Boolean,
     private val motionAllowed: () -> Boolean = { true },
     private val nowMs: () -> Long = SystemClock::elapsedRealtime,
-    private val onSpinningChanged: (() -> Unit)? = null
+    private val onSpinningChanged: (() -> Unit)? = null,
+    private val onSpinFrame: (() -> Unit)? = null
 ) {
     constructor(
-        lifecycleScope: LifecycleCoroutineScope,
         prefsCache: HomePrefsCache,
         cardProvider: () -> AlbumArtCardView?,
         artworkProvider: () -> ImageView?,
         stateProvider: () -> MusicManager.MusicState?,
         isActivityDestroyed: () -> Boolean,
         motionAllowed: () -> Boolean = { true },
-        onSpinningChanged: (() -> Unit)? = null
+        onSpinningChanged: (() -> Unit)? = null,
+        onSpinFrame: (() -> Unit)? = null
     ) : this(
-        AndroidHomeVinylPort(lifecycleScope, cardProvider, artworkProvider), { prefsCache.vinylEffect }, stateProvider,
+        AndroidHomeVinylPort(cardProvider, artworkProvider), { prefsCache.vinylEffect }, stateProvider,
         { !isActivityDestroyed() }, { prefsCache.motion.ambient && motionAllowed() },
-        onSpinningChanged = onSpinningChanged
+        onSpinningChanged = onSpinningChanged,
+        onSpinFrame = onSpinFrame
     )
 
     private var hasArtwork = false
@@ -134,13 +130,7 @@ class HomeVinylController(
     }
 
     fun onPreferenceChanged() {
-        if (destroyed) return
-        if (!vinylEnabled()) {
-            stopMotion(resetRotation = true)
-            port.card()?.setRectangularRadius()
-        } else {
-            reevaluate()
-        }
+        if (!destroyed) reevaluate()
     }
 
     fun onMotionPolicyChanged() {
@@ -186,10 +176,14 @@ class HomeVinylController(
         activeSpinGeneration = generation
         activeCard = card
         vinylLastFrameMs = nowMs()
-        onSpinningChanged?.invoke()
         val work = port.startSpin({ spinFrame(generation, card) }, { finishSpin(generation, card) })
-        // Main.immediate can finish before startSpin returns.
-        if (activeSpinGeneration == generation) spinWork = work else work.cancel()
+        // Synchronous completion or re-entrant stop can clear activeSpinGeneration before startSpin returns.
+        if (activeSpinGeneration == generation) {
+            spinWork = work
+            onSpinningChanged?.invoke()
+        } else {
+            work.cancel()
+        }
     }
 
     private fun spinFrame(generation: Long, card: HomeVinylCard): Long? {
@@ -207,16 +201,20 @@ class HomeVinylController(
         val now = nowMs()
         val delta = (now - vinylLastFrameMs).coerceIn(0L, FRAME_DELTA_MAX_MS)
         vinylLastFrameMs = now
-        card.rotation = (card.rotation + DEGREES_PER_MS * speedAt(now) * delta) % 360f
+        if (delta > 0L) {
+            card.rotation = (card.rotation + DEGREES_PER_MS * speedAt(now) * delta) % 360f
+            onSpinFrame?.invoke()
+        }
         return ThermalRenderBudget.intervalMs(thermalLevel, MusicFrameCadence.FOREGROUND_INTERVAL_MS)
     }
 
     private fun finishSpin(generation: Long, card: HomeVinylCard) {
         if (activeSpinGeneration != generation) return
+        val wasStarted = spinWork != null
         activeSpinGeneration = null
         spinWork = null
         if (activeCard === card) activeCard = null
-        onSpinningChanged?.invoke()
+        if (wasStarted) onSpinningChanged?.invoke()
     }
 
     private fun stopMotion(resetRotation: Boolean = false) {
@@ -266,7 +264,6 @@ class HomeVinylController(
 }
 
 internal class AndroidHomeVinylPort(
-    private val scope: LifecycleCoroutineScope,
     private val cardProvider: () -> AlbumArtCardView?,
     private val artworkProvider: () -> ImageView?
 ) : HomeVinylPort {
@@ -283,12 +280,34 @@ internal class AndroidHomeVinylPort(
         val card = cardProvider() ?: return object : HomeVinylWork { override fun cancel() = Unit }
         return VinylVisibilityWork(card, onChanged)
     }
-    override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork =
-        JobHomeVinylWork(scope.launch(DispatcherProvider.mainImmediate) {
-            try {
-                while (isActive) delay(MusicFrameCadence.delayMs(onFrame() ?: break))
-            } finally { onFinished() }
-        })
+    override fun startSpin(onFrame: () -> Long?, onFinished: () -> Unit): HomeVinylWork {
+        val card = cardProvider()?.takeIf { it.isAttachedToWindow } ?: run {
+            onFinished()
+            return object : HomeVinylWork { override fun cancel() = Unit }
+        }
+        var active = true
+        lateinit var tick: Runnable
+        tick = Runnable {
+            if (!active) return@Runnable
+            val interval = onFrame()
+            if (!active) return@Runnable
+            if (interval == null || !card.isAttachedToWindow) {
+                active = false
+                onFinished()
+            } else {
+                card.postOnAnimationDelayed(tick, MusicFrameCadence.delayMs(interval))
+            }
+        }
+        card.postOnAnimationDelayed(tick, MusicFrameCadence.delayMs(MusicFrameCadence.FOREGROUND_INTERVAL_MS))
+        return object : HomeVinylWork {
+            override fun cancel() {
+                if (!active) return
+                active = false
+                card.removeCallbacks(tick)
+                onFinished()
+            }
+        }
+    }
 
     override fun clear() {
         cachedCard = null
@@ -309,8 +328,6 @@ private class AndroidHomeVinylCard(
         }
     override fun setRectangularRadius() { card.setVinylShape(false) }
 }
-
-private class JobHomeVinylWork(private val job: Job) : HomeVinylWork { override fun cancel() = job.cancel() }
 
 private class VinylVisibilityWork(
     private val card: AlbumArtCardView,

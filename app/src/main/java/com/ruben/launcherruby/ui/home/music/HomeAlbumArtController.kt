@@ -8,7 +8,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.os.SystemClock
-import android.view.View
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.theme.LauncherBackgrounds
@@ -86,7 +85,8 @@ class HomeAlbumArtController(
         animatedBackgroundMode = { prefsCache.animatedBgMode },
         backgroundStyle = { prefsCache.musicBackgroundStyle },
         isActivityDestroyed = isActivityDestroyed,
-        transitionAllowed = backdropTransitionAllowed
+        transitionAllowed = backdropTransitionAllowed,
+        scope = lifecycleScope
     )
     private val paletteController = HomeArtworkPaletteController(
         views = views,
@@ -131,19 +131,9 @@ class HomeAlbumArtController(
         }
     }
 
-    private fun setMusicGradientVisibility(visibility: Int) {
-        val global = views.animatedBackground
-        global?.visibility = if (
-            visibility == View.VISIBLE ||
-            (global !== views.musicAnimatedBackground && views.backgroundGradient == null)
-        ) View.VISIBLE else visibility
-        views.musicAnimatedBackground?.takeIf { it !== global }?.visibility = visibility
-    }
-
-    private fun clearVisualEffectsAndApplyStaticGradient() {
+    private fun clearVisualEffectsAndApplyTheme() {
         visualEffectsController.cancelPalette()
         paletteController.resetDynamicPalette()
-        setMusicGradientVisibility(if (prefsCache.animatedBgMode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE)
         onApplyTheme()
     }
 
@@ -482,7 +472,6 @@ class HomeAlbumArtController(
             asyncCoordinator.cancelRadioIcon()
             handoffState.onRealArtwork()
             fallbackLifecycle.clear()
-            persistSnapshotIfEligible(key, state, bitmap)
             if (presentationLifecycle.allowsDecorativeWork) {
                 backdropController.onArtwork(bitmap)
             }
@@ -496,12 +485,11 @@ class HomeAlbumArtController(
             if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
                 aplicarFondoDinamico(bitmap)
             } else {
-                visualEffectsController.cancelPalette()
-                clearVisualEffectsAndApplyStaticGradient()
-                backdropController.reapplyPresentation()
+                clearVisualEffectsAndApplyTheme()
             }
         }
         vinylController.onNewAlbumArt(hasBitmap = true, isNewTrack = isNewTrack)
+        if (isRealArtwork) persistSnapshotIfEligible(key, state, bitmap)
     }
 
     private fun loadSnapshot(key: AlbumArtSnapshotKey) {
@@ -558,7 +546,7 @@ class HomeAlbumArtController(
         visibleArtworkKey = key.takeIf { it.isValid }
         visibleArtworkOwnership = HomeAlbumArtOwnership.RADIO
         lastRenderedArtwork = null
-        clearVisualEffectsAndApplyStaticGradient()
+        clearVisualEffectsAndApplyTheme()
         if (icon != null) views.imgAlbum?.setImageDrawable(icon) else views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         backdropController.onFallback()
         vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
@@ -597,7 +585,7 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
-        clearVisualEffectsAndApplyStaticGradient()
+        clearVisualEffectsAndApplyTheme()
         views.imgAlbum?.setImageResource(R.drawable.ic_music_note)
         backdropController.onFallback()
         vinylController.onNewAlbumArt(hasBitmap = false, isNewTrack = false)
@@ -610,7 +598,7 @@ class HomeAlbumArtController(
         visibleArtworkOwnership = HomeAlbumArtOwnership.NONE
         lastRenderedArtwork = null
         fallbackLifecycle.clear()
-        clearVisualEffectsAndApplyStaticGradient()
+        clearVisualEffectsAndApplyTheme()
         views.imgAlbum?.setImageDrawable(null)
         if (clearBackdrop) {
             backdropController.onFallback()

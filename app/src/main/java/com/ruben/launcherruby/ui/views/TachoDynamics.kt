@@ -58,8 +58,13 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
     var peakWakeAtMs: Long = 0L
         private set
 
-    fun setTarget(rpm: Int, nowMs: Long, animate: Boolean, trackPeak: Boolean): Boolean {
+    fun setTarget(rpm: Int, nowMs: Long, animate: Boolean, trackPeak: Boolean, minVisualChangeRpm: Float = 0f): Boolean {
         val clamped = rpm.toFloat().coerceIn(0f, maxRpm)
+        val previousRealRpm = realRpm
+        if (trackPeak) realRpm = clamped
+        if (animate && trackPeak && !sweepTarget && abs(clamped - targetRpm) < minVisualChangeRpm &&
+            visualZone(clamped) == visualZone(targetRpm)
+        ) return false
         if (clamped == targetRpm && sweepTarget == !trackPeak &&
             (animate || (displayRpm == clamped && peakRpm <= clamped))) {
             return false
@@ -77,23 +82,34 @@ internal class TachoDynamics(private val maxRpm: Float = GaugeThresholds.RPM_MAX
             needsNextFrame = false
             peakWakeAtMs = 0L
         } else if (trackPeak) {
-            if (clamped >= peakRpm || (realRpm >= peakRpm && peakRpm > PEAK_MIN_RPM)) {
+            if (clamped >= peakRpm || (previousRealRpm >= peakRpm && peakRpm > PEAK_MIN_RPM)) {
                 peakHoldStartMs = nowMs
             }
             if (clamped >= peakRpm) peakRpm = clamped
         } else if (peakRpm > PEAK_MIN_RPM) {
             peakHoldStartMs = nowMs
         }
-        if (trackPeak) realRpm = clamped
-
         displayChanged = displayRpm != prevDisplay
         peakChanged = peakRpm != prevPeak
         return true
     }
 
+    private fun visualZone(rpm: Float): Int = when {
+        rpm == 0f -> 0
+        rpm <= PEAK_MIN_RPM -> 1
+        rpm < GaugeThresholds.RPM_YELLOW -> 2
+        rpm < GaugeThresholds.RPM_REDLINE -> 3
+        rpm < maxRpm -> 4
+        else -> 5
+    }
+
     fun snapDisabled(): Boolean {
         val prevDisplay = displayRpm
         val prevPeak = peakRpm
+        if (!sweepTarget && targetRpm != realRpm) {
+            targetRpm = realRpm
+            peakRpm = realRpm
+        }
         if (displayRpm != targetRpm) displayRpm = targetRpm
         if (peakRpm > targetRpm) peakRpm = targetRpm
         rpmVelocity = 0f

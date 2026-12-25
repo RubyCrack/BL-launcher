@@ -10,23 +10,54 @@ import java.io.IOException
 import java.io.Writer
 
 class PerformanceRuntimeJournalTest {
+    @Test fun intervalsUseTheDisplayBudgetAndIncludeTheTailWithoutDoubleCounting() {
+        val directory = kotlin.io.path.createTempDirectory("perf-interval").toFile()
+        try {
+            val journal = PerformanceRuntimeJournal.open(directory, "interval", 100L)
+            val frames = PerformanceFrameDiagnostics(20_000_000L)
+            frames.record("Home", "classic", 15, 20_000_000, 0, 7_000_000, -1)
+            frames.record("Settings", "settings", 50, 21_000_000, 1, -1, 2_000_000)
+            journal.appendSample(emptyList(), frames.totals(5000))
+            journal.appendSample(emptyList(), frames.totals(10200))
+            frames.record("Home", "classic", 10300, 50_000_000, 2, 14_000_000, 0)
+            val snapshot = frames.finish()
+            journal.finish(frames.totals(10450))
+
+            val lines = journal.file.readLines().filter { "PERF_FRAMES" in it }
+            assertEquals(3, lines.size)
+            assertTrue(lines[0].contains("fromMs=0 frames=2 jank=1 jankPct=50.00 over33_3=0"))
+            assertTrue(lines[0].contains("avgCommandIssueMs=7.00 avgSwapBuffersMs=2.00 missingReports=1"))
+            assertTrue(lines[1].contains("frames=0 jank=0 jankPct=n/a"))
+            assertTrue(lines[1].contains("avgCommandIssueMs=n/a avgSwapBuffersMs=n/a"))
+            assertTrue(lines[2].contains("sampleMs=10450 PERF_FRAMES fromMs=10200 frames=1 jank=1"))
+            assertTrue(lines[2].contains("over33_3=1 avgCommandIssueMs=14.00 avgSwapBuffersMs=0.00 missingReports=2"))
+            assertEquals(2L, snapshot.total?.jankFrames)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun interruptedJournalRemainsRecoverableAndCompleteJournalKeepsEverySample() {
         val directory = createTempDir(prefix = "perf-journal")
         try {
             val interrupted = PerformanceRuntimeJournal.open(directory, "interrupted", 100L)
-            interrupted.appendBatch(listOf("SAMPLE elapsedMs=0"))
+            interrupted.appendSample(listOf("SAMPLE elapsedMs=0"), PerformanceFrameDiagnostics.Totals())
             // Simulates process death: no finish marker is written and the flushed file remains readable.
             assertTrue(interrupted.file.readText().contains("SESSION_INCOMPLETE"))
             assertFalse(interrupted.file.readText().contains("SESSION_COMPLETE"))
             interrupted.closeIncomplete()
 
             val complete = PerformanceRuntimeJournal.open(directory, "long_trip", 100L)
-            repeat(241) { complete.appendBatch(listOf("SAMPLE elapsedMs=${it * 5_000L}")) }
-            complete.finish()
+            repeat(241) {
+                val ms = it * 5_000L
+                complete.appendSample(listOf("SAMPLE elapsedMs=$ms"), PerformanceFrameDiagnostics.Totals(ms))
+            }
+            complete.finish(PerformanceFrameDiagnostics.Totals(1_200_000L))
             val lines = complete.file.readLines()
             assertTrue(lines.first().contains("SESSION_INCOMPLETE"))
             assertTrue(lines.last().contains("SESSION_COMPLETE"))
             assertTrue(lines.count { it.startsWith("SAMPLE") } == 241)
+            assertEquals(241, lines.count { "PERF_FRAMES" in it })
         } finally {
             directory.deleteRecursively()
         }
@@ -44,8 +75,8 @@ class PerformanceRuntimeJournalTest {
                 override fun flush() = Unit
                 override fun close() = Unit
             })) as PerformanceRuntimeJournal
-            journal.appendBatch(listOf("SAMPLE elapsedMs=0"))
-            journal.finish()
+            journal.appendSample(listOf("SAMPLE elapsedMs=0"), PerformanceFrameDiagnostics.Totals())
+            journal.finish(PerformanceFrameDiagnostics.Totals())
             assertEquals("IOException", journal.failure)
             assertFalse(file.exists() && file.readText().contains("SESSION_COMPLETE"))
         } finally {

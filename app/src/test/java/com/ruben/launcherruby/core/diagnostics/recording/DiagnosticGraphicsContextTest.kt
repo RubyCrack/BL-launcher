@@ -7,8 +7,12 @@ class DiagnosticGraphicsContextTest {
     @Test fun lateOldActivityCannotReplaceDashboardOrForeground() {
         val registry = DiagnosticHomeContextRegistry()
         val classic = registry.register("classic")
+        registry.setVinylSpinning(classic, true)
+        assertTrue(graphicsSnapshot(emptyMap(), registry.current, "NORMAL", "33", false).runtime.contains("vinylSpinning=true"))
         registry.apply(classic, mapOf("dashboard" to "classic", "quality" to "standard"))
         val card = registry.register("card")
+        registry.setVinylSpinning(classic, true)
+        assertFalse(registry.current.vinylSpinning)
         registry.setForeground(card, true)
         registry.apply(card, mapOf("dashboard" to "card", "quality" to "enhanced"))
         registry.setForeground(classic, false)

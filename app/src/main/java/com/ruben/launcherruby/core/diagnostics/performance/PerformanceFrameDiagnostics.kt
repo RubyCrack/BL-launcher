@@ -35,7 +35,6 @@ internal class PerformanceFrameDiagnostics(
     }
 
     private val accumulator = FrameStatsAccumulator(frameBudgetNanos)
-    private val totalAccumulator = FrameStatsAccumulator(frameBudgetNanos)
     private var totalFrames = 0L
     private var over16 = 0L
     private var over33 = 0L
@@ -53,6 +52,20 @@ internal class PerformanceFrameDiagnostics(
     private var swapSum = 0L
     private var swapCount = 0L
     private var accepting = true
+
+    // Sample existing counters without copying histograms or retaining individual frames.
+    data class Totals(
+        val elapsedMs: Long = 0, val frames: Long = 0, val jank: Long = 0,
+        val over33: Long = 0, val missingReports: Long = 0,
+        val commandNanos: Long = 0, val commands: Long = 0,
+        val swapNanos: Long = 0, val swaps: Long = 0
+    )
+
+    @Synchronized
+    fun totals(elapsedMs: Long) = Totals(
+        elapsedMs, totalFrames, accumulator.jankFrames(), over33, callbackReportsDropped,
+        commandSum, commandCount, swapSum, swapCount
+    )
 
     @Synchronized
     fun record(
@@ -91,10 +104,6 @@ internal class PerformanceFrameDiagnostics(
             key, durationNanos, layoutMeasureNanos, drawNanos,
             commandIssueNanos.coerceAtLeast(0L) + swapBuffersNanos.coerceAtLeast(0L)
         )
-        totalAccumulator.record(
-            "measurement", durationNanos, layoutMeasureNanos, drawNanos,
-            commandIssueNanos.coerceAtLeast(0L) + swapBuffersNanos.coerceAtLeast(0L)
-        )
         if (durationNanos > worstDurationNanos) {
             worstActivity = activity
             worstSection = section
@@ -127,6 +136,6 @@ internal class PerformanceFrameDiagnostics(
         ),
         if (commandCount == 0L) Double.NaN else commandSum / commandCount / 1_000_000.0,
         if (swapCount == 0L) Double.NaN else swapSum / swapCount / 1_000_000.0,
-        counts(), totalAccumulator.sectionStats("measurement")
+        counts(), accumulator.totalStats("measurement")
     )
 }

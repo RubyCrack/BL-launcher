@@ -16,6 +16,9 @@ import com.ruben.launcherruby.core.diagnostics.recording.MapWorkSnapshot
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalRenderBudget
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
+import java.io.File
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -183,12 +186,15 @@ internal object PerformanceRuntimeReport {
 
     private fun StringBuilder.appendDevice(context: Context, s: Snapshot) {
         appendLine(); appendLine("=== DEVICE ===")
-        val appVer = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "?"
-        appendLine("app ${context.packageName} v$appVer")
+        val appInfo = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        appendLine("app ${context.packageName} v${appInfo?.versionName ?: "?"}")
+        val apkSha256 = runCatching { baseApkSha256(File(context.applicationInfo.sourceDir)) }.getOrDefault("unavailable")
+        appendLine("appBuild versionCode=${appInfo?.longVersionCode ?: "?"} baseApkSha256=$apkSha256")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("firmwareFingerprint=${Build.FINGERPRINT}")
         val dm = context.resources.displayMetrics
         appendLine("density=${dm.density} (${dm.densityDpi}dpi) ${dm.widthPixels}x${dm.heightPixels}")
         appendLine("hwAccel(window)=${s.hwAccel ?: "unknown"}")
@@ -204,6 +210,16 @@ internal object PerformanceRuntimeReport {
                 d.supportedModes.joinToString(",") { String.format(Locale.US, "%.0f", it.refreshRate) }
             )
         }.getOrDefault("activeMode=unknown"))
+    }
+
+    // Called by the report exporter after frame collection stops.
+    internal fun baseApkSha256(apk: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(apk.inputStream(), digest).use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (input.read(buffer) != -1) Unit
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun StringBuilder.appendAnimation(context: Context, thermalLevel: ThermalLevel) {

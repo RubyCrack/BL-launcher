@@ -146,7 +146,7 @@ internal object ObdDiagnosticRecording {
     internal fun fapSnapshotLine(snapshot: C4FapSnapshot): String = buildString {
         append("OBD_FAP_SNAPSHOT result=${snapshot.result.diagnosticLabel} attemptUtc=${Instant.ofEpochMilli(snapshot.atMillis)}")
         snapshot.lastReading?.let { reading ->
-            append(" readingUtc=${Instant.ofEpochMilli(reading.readAtMillis)}")
+            append(" readingUtc=${Instant.ofEpochMilli(reading.readAtMillis)} format=${reading.format}")
             append(" regenerationActive=${reading.regenerationActive} distanceSinceRegenerationKm=${reading.distanceSinceRegenerationKm}")
             append(" averageRegenerationIntervalKm=${reading.averageRegenerationIntervalKm} sootGramsPerLitre=${reading.sootGramsPerLitre}")
             append(" differentialPressureMbar=${reading.differentialPressureMbar} ashPercent=${reading.ashPercent}")

@@ -163,7 +163,7 @@ class HomeMusicBackdropIntegrationContractTest {
             "globalAnimatedBackground?.setColores",
             "reapplyBackdrop()"
         )
-        assertTrue(palette.contains("musicAnimatedBackground?.visibility = gradientVisibility"))
+        assertFalse(palette.contains("musicAnimatedBackground?.visibility ="))
         assertTrue(palette.contains("musicAnimatedBackground?.setColores(result.vibrant, result.dimmed)"))
         assertInOrder(
             resumePresentation,

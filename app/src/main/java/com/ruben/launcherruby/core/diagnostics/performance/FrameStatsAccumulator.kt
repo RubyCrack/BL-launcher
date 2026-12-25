@@ -58,7 +58,7 @@ class FrameStatsAccumulator(
             if (frameDurationNanos > frameBudgetNanos) s.jankFrames++
             s.droppedFrames += ((frameDurationNanos - 1) / frameBudgetNanos).coerceAtLeast(0L)
             if (frameDurationNanos > s.worstNanos) s.worstNanos = frameDurationNanos
-            val bucket = (frameDurationNanos / bucketNanos).toInt().coerceIn(0, bucketCount - 1)
+            val bucket = (frameDurationNanos / bucketNanos).coerceIn(0L, (bucketCount - 1).toLong()).toInt()
             s.histogram[bucket]++
             s.layoutMeasureSumNanos += layoutMeasureNanos.coerceAtLeast(0L)
             s.drawSumNanos += drawNanos.coerceAtLeast(0L)
@@ -70,8 +70,26 @@ class FrameStatsAccumulator(
         sections[section]?.let { statsOf(section, it) }
     }
 
+    internal fun jankFrames(): Long = synchronized(lock) { sections.values.sumOf { it.jankFrames } }
+
     fun snapshot(): List<SectionStats> = synchronized(lock) {
         sections.entries.sortedBy { it.key }.map { statsOf(it.key, it.value) }
+    }
+
+    internal fun totalStats(name: String): SectionStats? = synchronized(lock) {
+        if (sections.isEmpty()) return@synchronized null
+        val total = Section(bucketCount)
+        for (section in sections.values) {
+            total.frameCount += section.frameCount
+            total.jankFrames += section.jankFrames
+            total.droppedFrames += section.droppedFrames
+            total.worstNanos = maxOf(total.worstNanos, section.worstNanos)
+            total.layoutMeasureSumNanos += section.layoutMeasureSumNanos
+            total.drawSumNanos += section.drawSumNanos
+            total.gpuSumNanos += section.gpuSumNanos
+            for (bucket in total.histogram.indices) total.histogram[bucket] += section.histogram[bucket]
+        }
+        statsOf(name, total)
     }
 
     fun reset() = synchronized(lock) { sections.clear() }

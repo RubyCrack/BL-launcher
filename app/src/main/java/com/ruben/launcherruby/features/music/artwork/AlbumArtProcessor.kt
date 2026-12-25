@@ -116,6 +116,7 @@ class AlbumArtProcessor(
                 } catch (_: RuntimeException) { null
                 } catch (_: OutOfMemoryError) { null }
                 ensureActive()
+                output?.prepareToDraw()
                 withContext(deliveryDispatcher) {
                     if (token === request && (raw == null || (!raw.isRecycled && raw.generationId == generation &&
                         raw.width == width && raw.height == height))

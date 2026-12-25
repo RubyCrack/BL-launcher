@@ -614,7 +614,6 @@ class SettingsActivity : AppCompatActivity() {
         )
         settingsUiStyler.applyLightThemeContrast(binding.contenidoSettings)
         tabHostController.refreshThemeIfChanged()
-        tabHostController.refreshSectionTabs(binding.contenidoSettings)
         if (ultimaSeccion == SettingsSection.USER.key) {
             settingsUserController.refreshTheme()
         }

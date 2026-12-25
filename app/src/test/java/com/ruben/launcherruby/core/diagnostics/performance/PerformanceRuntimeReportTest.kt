@@ -7,17 +7,29 @@ import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.core.thermal.ThermalWatchdogDiagnostics
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class PerformanceRuntimeReportTest {
+    @Test fun baseApkDigestMatchesFixture() {
+        val apk = File.createTempFile("performance-digest", ".apk")
+        try {
+            apk.writeText("abc")
+            assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PerformanceRuntimeReport.baseApkSha256(apk))
+        } finally {
+            apk.delete()
+        }
+    }
+
     @Test fun fullSummaryKeepsEarlyPeakAndPreviewKeepsDiagnosticFields() {
         val summary = PerformanceRuntimeReport.Summary()
         val early = sample(0, 900, 100, 30)
@@ -75,6 +87,9 @@ class PerformanceRuntimeReportTest {
             assertTrue(built.contains("thermalRenderLevel=WARM"))
             assertTrue(built.contains("decorativeFrameIntervalMs=50"))
             assertTrue(built.contains("+      0.0 ms"))
+            assertTrue(built.contains("worst=0.0ms"))
+            assertTrue(built.contains("baseApkSha256="))
+            assertTrue(built.contains("firmwareFingerprint="))
         } finally {
             Locale.setDefault(prevLocale)
             LauncherEventBus.updateThermal(prevHealth.thermalLevel, prevHealth.thermalTempC)

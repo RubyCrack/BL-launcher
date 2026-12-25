@@ -6,6 +6,7 @@ import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.obd.C4FapFormat
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
@@ -17,7 +18,6 @@ import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropProfile
-import com.ruben.launcherruby.ui.home.music.HomeMusicBackdropForegroundAnchors
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
@@ -169,7 +169,7 @@ class HomePerformanceDashboardController(
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
     private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
-    private var cacheFap: String? = null
+    private var cacheFap: Pair<C4FapReading?, Boolean>? = null
     private var cacheTripDist: String? = null
     private var cacheTripAvg: String? = null
     private var cacheTripTime: String? = null
@@ -182,15 +182,6 @@ class HomePerformanceDashboardController(
         views.musicAlbumBackdrop = binding.musicAlbumBackdropPerf
         views.musicBackdropHost = binding.cruiseMusicStripPerf
         views.musicBackdropProfile = HomeMusicBackdropProfile.PERFORMANCE
-        views.musicBackdropForegroundAnchors = HomeMusicBackdropForegroundAnchors(
-            horizontalContent = listOf(
-                binding.txtTitleCruise,
-                binding.txtArtistCruise,
-                binding.musicExtraControlsCruise,
-                binding.btnPrevCruise,
-                binding.btnNextCruise
-            )
-        )
         views.musicProgress = null; views.musicProgressBlock = null; views.musicProgressRing = null; views.btnSelectorMusica = null
         views.musicProgressTouch = null
 
@@ -357,13 +348,16 @@ class HomePerformanceDashboardController(
 
     private fun renderFapReading(reading: C4FapReading?) {
         lastFapReading = reading
-        val key = "${reading?.regenerationActive}|${reading?.distanceSinceRegenerationKm}|${reading?.readAtMillis}|$speedInKm"
+        val key = reading to speedInKm
         if (key == cacheFap) return
         cacheFap = key
         val label = if (reading != null && reading.readAtMillis > 0) {
             val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                 .format(java.util.Date(reading.readAtMillis))
-            binding.root.context.getString(R.string.performance_fap_regeneration_time, time)
+            val title = if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) {
+                R.string.performance_fap_provisional_time
+            } else R.string.performance_fap_regeneration_time
+            root.context.getString(title, time)
         } else binding.root.context.getString(R.string.performance_fap_regeneration_sample)
         binding.txtFapRegenLabelPerf.text = label
         val dimColor = if (lightMinimalSurface) COLOR_LIGHT_MUTED else COLOR_TEXT_DIM

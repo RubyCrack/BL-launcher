@@ -6,11 +6,6 @@ import android.view.ContextThemeWrapper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleCoroutineScope
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.features.music.MusicManager
@@ -19,7 +14,6 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.testing.MotionTestActivity
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -34,7 +28,6 @@ class HomeVinylVisibilityTest {
     private lateinit var card: AlbumArtCardView
     private lateinit var artwork: ImageView
     private var vinylEnabled = true
-    private lateinit var scope: LifecycleCoroutineScope
     private lateinit var controller: HomeVinylController
 
     @Before fun openHost() {
@@ -50,9 +43,8 @@ class HomeVinylVisibilityTest {
             card.addView(artwork, FrameLayout.LayoutParams(200, 200))
             parent.addView(card, FrameLayout.LayoutParams(200, 200))
             activity.setContentView(parent)
-            scope = TestOwner().lifecycleScope
             controller = HomeVinylController(
-                port = AndroidHomeVinylPort(scope, { card }, { artwork }),
+                port = AndroidHomeVinylPort({ card }, { artwork }),
                 vinylEnabled = { vinylEnabled },
                 stateProvider = { MusicManager.MusicState(reproduciendo = true) },
                 isHostAvailable = { !activity.isFinishing }
@@ -68,7 +60,6 @@ class HomeVinylVisibilityTest {
 
     @After fun closeHost() = instrumentation.runOnMainSync {
         controller.onDestroy()
-        scope.cancel()
         activity.finish()
     }
 
@@ -89,7 +80,7 @@ class HomeVinylVisibilityTest {
             cache = HomePrefsCache(ProfilePrefsManager(activity), activity.getSharedPreferences(Prefs.FILE, 0))
             cache.javaClass.getDeclaredField("vinylEffect").apply { isAccessible = true }.setBoolean(cache, true)
             controller = HomeVinylController(
-                lifecycleScope = scope, prefsCache = cache, cardProvider = { card }, artworkProvider = { artwork },
+                prefsCache = cache, cardProvider = { card }, artworkProvider = { artwork },
                 stateProvider = { MusicManager.MusicState(reproduciendo = true) },
                 isActivityDestroyed = { false }
             )
@@ -196,7 +187,7 @@ class HomeVinylVisibilityTest {
 
     @Test fun missingArtworkNeverFallsBackToRotatingTheCard() {
         instrumentation.runOnMainSync {
-            val port = AndroidHomeVinylPort(scope, { card }, { null })
+            val port = AndroidHomeVinylPort({ card }, { null })
             assertNull(port.card())
         }
     }
@@ -204,7 +195,7 @@ class HomeVinylVisibilityTest {
     @Test fun replacingArtworkOnTheSameCardUpdatesTheRotationTarget() {
         instrumentation.runOnMainSync {
             var target = artwork
-            val port = AndroidHomeVinylPort(scope, { card }, { target })
+            val port = AndroidHomeVinylPort({ card }, { target })
             port.card()!!.rotation = 30f
             target = ImageView(activity)
             card.addView(target)
@@ -212,6 +203,39 @@ class HomeVinylVisibilityTest {
             assertEquals(30f, artwork.rotation, 0f)
             assertEquals(70f, target.rotation, 0f)
             assertEquals(0f, card.rotation, 0f)
+        }
+    }
+
+    @Test fun cancellingBeforeTheNextDisplayFrameLeavesNoPendingSpin() {
+        var frames = 0
+        var finishes = 0
+        instrumentation.runOnMainSync {
+            controller.onPause()
+            val port = AndroidHomeVinylPort({ card }, { artwork })
+            val work = port.startSpin({ frames++; 50L }, { finishes++ })
+            work.cancel()
+        }
+        assertRotationStaysStill()
+        instrumentation.runOnMainSync {
+            assertEquals(0, frames)
+            assertEquals(1, finishes)
+        }
+    }
+
+    @Test fun naturalStopDoesNotCancelTheScopeOrLeaveADisplayCallback() {
+        var frames = 0
+        var finishes = 0
+        instrumentation.runOnMainSync {
+            controller.onPause()
+            AndroidHomeVinylPort({ card }, { artwork })
+                .startSpin({ frames++; null }, { finishes++ })
+        }
+        await { finishes == 1 }
+        instrumentation.runOnMainSync { controller.onResume() }
+        assertRotationAdvances()
+        instrumentation.runOnMainSync {
+            assertEquals(1, frames)
+            assertEquals(1, finishes)
         }
     }
 
@@ -263,10 +287,5 @@ class HomeVinylVisibilityTest {
                 "observerActive=${observer != null}"
         }
         fail("Vinyl visibility did not reach expected state: $state")
-    }
-
-    private class TestOwner : LifecycleOwner {
-        private val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
-        override val lifecycle: Lifecycle get() = registry
     }
 }

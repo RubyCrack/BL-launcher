@@ -5,6 +5,8 @@ import android.view.View
 import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
+import com.ruben.launcherruby.hardware.obd.C4FapFormat
+import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
@@ -34,10 +36,16 @@ class HomePerformanceDashboardLifecycleTest {
             assertEquals("--", binding.txtRpmPerf.text.toString())
             assertEquals("0.9 bar", binding.txtBoostPerf.text.toString())
             assertEquals("35", binding.txtVelocidadPerf.text.toString())
+            presentation.onC4FapReading(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
+                1_700_000_000_000, C4FapFormat.BR2_C0_PROVISIONAL))
+            assertEquals("ACTIVA", binding.txtFapRegenPerf.text.toString())
+            assertEquals("100", binding.txtFapLastRegenPerf.text.toString())
+            assertTrue(binding.txtFapRegenLabelPerf.text.startsWith("REGEN FAP (PROV.)"))
 
             presentation.pause()
             assertEquals("900", binding.txtRpmPerf.text.toString())
             assertEquals("-- bar", binding.txtBoostPerf.text.toString())
+            assertEquals("--", binding.txtFapLastRegenPerf.text.toString())
         } finally {
             presentation.destroy()
             owner.pause().stop().destroy()

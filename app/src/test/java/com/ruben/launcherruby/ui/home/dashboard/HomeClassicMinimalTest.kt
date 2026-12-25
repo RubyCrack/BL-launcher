@@ -5,10 +5,13 @@ import android.graphics.Rect
 import android.graphics.Color
 import androidx.core.graphics.ColorUtils
 import com.ruben.launcherruby.ui.home.theme.HomeGraphicsQualityStyler
+import com.ruben.launcherruby.hardware.obd.C4FapFormat
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
+import com.ruben.launcherruby.hardware.obd.ObdPidReading
+import com.ruben.launcherruby.hardware.obd.ObdPidStatus
 import com.ruben.launcherruby.hardware.canbus.diagnostics.HvacSetpoint
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -195,9 +198,10 @@ class HomeClassicMinimalTest {
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("12"))
             controller.invalidateTelemetryCache()
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicBattery).text.contains("—"))
-            controller.renderFap(C4FapReading(false, 123, 0, 1.5, 24, 0, 0, 1_700_000_000_000))
+            controller.renderFap(C4FapReading(false, 123, 0, 1.5, 24, 0, 0, 1_700_000_000_000,
+                C4FapFormat.BR2_C0_PROVISIONAL))
             assertEquals("123 km", binding.root.findViewById<TextView>(R.id.txtClassicFapDistance).text.toString())
-            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapTitle).text.contains("·"))
+            assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapTitle).text.startsWith("FAP prov."))
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapSoot).text.contains("g/L"))
             assertTrue(binding.root.findViewById<TextView>(R.id.txtClassicFapPressure).text.contains("24 mbar"))
             controller.renderFap(null)
@@ -356,6 +360,32 @@ class HomeClassicMinimalTest {
             assertTrue(battery.text.contains("14"))
             controller.pause()
             assertEquals(context.getString(R.string.classic_reading_unavailable), battery.text.toString())
+    }
+
+    @Test fun freshGearSamplesAndHiddenMotorPageUpdateIndependently() = withController { context, binding, controller ->
+        controller.setMinimal(enabled = true, showObd = true)
+        val intake = binding.root.findViewById<TextView>(R.id.txtClassicIntake)
+        val unavailable = context.getString(R.string.classic_reading_unavailable)
+        val reading = ObdDashboardReading(rpm = 1_850, speedKmh = 50, intakeC = 32)
+        val rpm = ObdPidReading(1_850, "rpm", 100L, 0L, null, ObdPidStatus.OK)
+        val state = ObdLiveState(ObdLiveStage.LIVE, reading, pids = mapOf("010C" to rpm))
+
+        controller.onObdState(state)
+        controller.onObdState(state.copy(reading = reading.copy(intakeC = 33)))
+        assertEquals(unavailable, binding.txtClassicObdGear.text.toString())
+        assertEquals(unavailable, intake.text.toString())
+
+        val updated = state.copy(reading = reading.copy(intakeC = 33))
+        val confirmed = updated.copy(
+            pids = mapOf("010C" to rpm.copy(receivedAtMs = 200L))
+        )
+        controller.onObdState(confirmed)
+        assertEquals("3ª", binding.txtClassicObdGear.text.toString())
+        assertEquals(unavailable, intake.text.toString())
+        controller.setObdPage(1)
+        assertEquals("33 °C", intake.text.toString())
+        controller.onObdState(confirmed.copy(reading = reading.copy(intakeC = 34)))
+        assertEquals("34 °C", intake.text.toString())
     }
 
     @Test fun classicObdMotorPageSwitchesByDotTapAndSwipeAndResetsOnPause() = withController { context, binding, controller ->

@@ -44,16 +44,6 @@ class HomeTransitionMotionPolicyTest {
         reverseActive = true
     )
 
-    @Test
-    fun closedGate_collapsesAnActiveTransitionAndLeavesTheStaticBackdropState() {
-        val transition = HomeMusicBackdropTransitionState()
-
-        transition.start()
-
-        assertTrue(transition.collapseIfBlocked(transitionAllowed = false))
-        assertFalse(transition.isActive)
-    }
-
     private fun assertCrossfadeSuppressed(
         startupMotionAllowed: Boolean = true,
         transitionsEnabled: Boolean = true,

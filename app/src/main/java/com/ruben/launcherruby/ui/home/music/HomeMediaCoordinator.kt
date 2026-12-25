@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
@@ -70,8 +71,8 @@ internal class HomeMediaCoordinator {
     private var callbackManager: MusicManager? = null
     private var autoResumeCallback: ((String) -> Unit)? = null
     private var appOpeningCallback: ((String) -> Unit)? = null
-    private var controlsLayoutView: View? = null
-    private val layoutCallbacks = ArrayList<Runnable>()
+    private data class PendingControlsLayout(val view: View, val token: Long, val callback: Runnable)
+    private var pendingControlsLayout: PendingControlsLayout? = null
     private val musicControlsLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private val musicLayoutLogGate = ChangedOrHeartbeatGate(MUSIC_DIAGNOSTIC_HEARTBEAT_MS)
     private var musicAppSelectorControllerRef: HomeMusicAppSelectorController? = null
@@ -324,14 +325,19 @@ internal class HomeMediaCoordinator {
 
     val vinylController: HomeVinylController
         get() = vinylControllerRef ?: HomeVinylController(
-            lifecycleScope   = lifecycleScope,
             prefsCache       = prefsCache,
             cardProvider     = { views.albumCard as? AlbumArtCardView },
             artworkProvider  = { views.imgAlbum },
             stateProvider    = { musicManager.state.value },
             isActivityDestroyed = { isHostGone() },
             motionAllowed = ::vinylMotionAllowed,
-            onSpinningChanged = ::updateMiniEqualizerMotion
+            onSpinningChanged = {
+                activity?.let { DiagnosticGraphicsContext.home.setVinylSpinning(
+                    it.diagnosticHomeToken, vinylControllerRef?.isSpinning == true
+                ) }
+                updateMiniEqualizerMotion()
+            },
+            onSpinFrame = { (views.btnSelectorMusica as? MiniEqualizerView)?.advanceWithVinyl() }
         ).also { vinylControllerRef = it }
 
     val albumArtController: HomeAlbumArtController
@@ -373,7 +379,7 @@ internal class HomeMediaCoordinator {
                 updateModes = ::actualizarShuffleRepeat,
                 updateVinyl = { vinylController.onMusicStateChanged(it) },
                 updateCruisePanel = { output?.updateCruiseMusicState?.invoke(it) },
-                recordControlsLayout = ::registrarPosicionControles
+                recordControlsLayout = { registrarPosicionControles() }
             )
         ).also { musicStateCoordinatorRef = it }
 
@@ -445,6 +451,7 @@ internal class HomeMediaCoordinator {
     fun updateMiniEqualizerMotion() {
         if (activity == null) return
         val equalizer = views.btnSelectorMusica as? MiniEqualizerView ?: return
+        val vinylSpinning = vinylControllerRef?.isSpinning == true
         val mcu = JancarMcuEventMonitor.state.value
         val interval = MiniEqualizerMotionPolicy.intervalMs(
             hostResumed = (hostResumed || (visibleFreeformMusic && host.dashboardCoordinator.isCardFreeformActive &&
@@ -455,10 +462,9 @@ internal class HomeMediaCoordinator {
             thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL,
             suppressedBySpeed = output?.motionSuppressedBySpeed?.invoke() == true,
             reverseActive = mcu.reverseActive,
-            sharesMusicFrames = vinylControllerRef?.isSpinning == true ||
-                views.musicAnimatedBackground?.isAnimating == true
+            sharesMusicFrames = vinylSpinning || views.musicAnimatedBackground?.isAnimating == true
         )
-        equalizer.setAnimationBudget(interval.takeIf { ValueAnimator.areAnimatorsEnabled() })
+        equalizer.setAnimationBudget(interval.takeIf { ValueAnimator.areAnimatorsEnabled() }, followVinyl = vinylSpinning)
     }
 
     fun actualizarVisibilidadControles(state: MusicManager.MusicState) {
@@ -517,17 +523,18 @@ internal class HomeMediaCoordinator {
         }
     }
 
-    fun registrarPosicionControles(state: MusicManager.MusicState) {
+    private fun registrarPosicionControles() {
         if (!CanBusDiagnosticLogger.isAcceptingEvents) return
         val controles = views.controlsLayout ?: return
-        layoutCallbacks.forEach { controlsLayoutView?.removeCallbacks(it) }
-        layoutCallbacks.clear()
-        controlsLayoutView = controles
-        lateinit var callback: Runnable
-        callback = Runnable {
-            layoutCallbacks.remove(callback)
-            if (layoutCallbacks.isEmpty() && controlsLayoutView === controles) controlsLayoutView = null
+        val token = CanBusDiagnosticLogger.activeSessionToken
+        val pending = pendingControlsLayout
+        if (pending?.view === controles && pending.token == token) return
+        cancelControlsLayoutLog()
+        val callback = Runnable {
+            pendingControlsLayout = null
             if (activity?.isDestroyed != false) return@Runnable
+            if (!CanBusDiagnosticLogger.isAcceptingEvents || CanBusDiagnosticLogger.activeSessionToken != token) return@Runnable
+            val state = musicStateCoordinatorRef?.currentState ?: return@Runnable
             val loc = IntArray(2)
             controles.getLocationOnScreen(loc)
             val song = views.txtSongName
@@ -537,16 +544,21 @@ internal class HomeMediaCoordinator {
                 "songH=${song?.height ?: -1} songLines=${song?.lineCount ?: -1} " +
                 "waveVis=${wave?.visibility ?: -1} waveH=${wave?.height ?: -1} " +
                 "rootH=${(controles.parent as? View)?.height ?: -1} pkg=${state.paqueteApp}"
-            val signature = "${CanBusDiagnosticLogger.activeSessionToken}|$diagnostic"
+            val signature = "$token|$diagnostic"
             val decision = musicLayoutLogGate.evaluate(signature, SystemClock.elapsedRealtime())
             if (decision.shouldLog) {
                 CanBusDiagnosticLogger.log(
-                    "MUSIC_LAYOUT $diagnostic suppressed=${decision.suppressed}"
+                    "MUSIC_LAYOUT $diagnostic suppressed=${decision.suppressed}", token
                 )
             }
         }
-        layoutCallbacks.add(callback)
-        controles.post(callback)
+        pendingControlsLayout = PendingControlsLayout(controles, token, callback)
+        if (!controles.post(callback)) pendingControlsLayout = null
+    }
+
+    private fun cancelControlsLayoutLog() {
+        pendingControlsLayout?.let { it.view.removeCallbacks(it.callback) }
+        pendingControlsLayout = null
     }
 
     fun onMusicUiStateChanged(uiState: MusicUiState) {
@@ -618,9 +630,7 @@ internal class HomeMediaCoordinator {
         artworkObserver = null
         music?.cancel()
         artwork?.cancel()
-        layoutCallbacks.forEach { controlsLayoutView?.removeCallbacks(it) }
-        layoutCallbacks.clear()
-        controlsLayoutView = null
+        cancelControlsLayoutLog()
         val text = musicTextControllerRef
         val controls = musicUiControllerRef
         musicTextControllerRef = null

@@ -17,8 +17,10 @@ import zipfile
 
 PKG = "com.ruben.launcherruby"
 HOME_COMPONENT = f"{PKG}/.ui.activities.HomeActivity"
+VALIDATION_INTERVAL_SECONDS = 10
 BASE = {
-    "dashboard_tipo": "classic", "show_music_widget": True, "card_map_enabled": False,
+    "dashboard_tipo": "classic", "classic_minimal": True, "graphics_quality": "minimal",
+    "show_music_widget": True, "card_map_enabled": False,
     "vinyl_effect": False, "animated_bg_mode": 0, "global_dynamic_background": False,
     "music_background_style": "gradient", "music_canvas_background": False,
     "music_canvas_intensity": "medium", "music_progress_style": "line",
@@ -27,21 +29,22 @@ BASE = {
     "motion_custom_canvas": False, "motion_custom_map": False,
     "reduce_motion_while_driving": False,
 }
+ANIMATED_PANEL = {"animated_bg_mode": 2, "motion_custom_ambient": True}
 SCENARIOS = {
     "paused": {}, "off": {},
     "vinyl": {"vinyl_effect": True, "motion_custom_ambient": True},
     "equalizer": {"motion_custom_ambient": True},
     # Ambient enables the equalizer too: use equalizer as the baseline for vinyl and gradient.
-    "gradient": {"animated_bg_mode": 2, "motion_custom_ambient": True},
+    "gradient": ANIMATED_PANEL,
+    "gradient_vinyl": ANIMATED_PANEL | {"vinyl_effect": True},
+    "artwork_ambient": ANIMATED_PANEL | {"music_background_style": "artwork"},
+    "artwork_vinyl": ANIMATED_PANEL | {"music_background_style": "artwork", "vinyl_effect": True},
     "palette": {"animated_bg_mode": 2, "music_background_style": "palette"},
     "artwork": {"animated_bg_mode": 2, "music_background_style": "artwork"},
-    "canvas": {"animated_bg_mode": 2, "motion_custom_ambient": True,
-               "music_canvas_background": True, "motion_custom_canvas": True},
+    "canvas": ANIMATED_PANEL | {"music_canvas_background": True, "motion_custom_canvas": True},
     "block": {"music_progress_style": "block"},
     "ring": {"music_progress_style": "ring"},
-    "combo": {"animated_bg_mode": 2, "motion_custom_ambient": True,
-              "music_canvas_background": True, "motion_custom_canvas": True,
-              "vinyl_effect": True},
+    "combo": ANIMATED_PANEL | {"music_canvas_background": True, "motion_custom_canvas": True, "vinyl_effect": True},
 }
 
 
@@ -89,7 +92,11 @@ def cpu_delta(before, after, ticks):
     main = thread_cpu.get(after[1][0], ("", 0))[1]
     if after[1][0] not in thread_cpu:
         raise ValueError("Main thread counter unavailable")
-    render = sum(cpu for name, cpu in thread_cpu.values() if name == "RenderThread")
+    before_render = {(tid, started) for tid, name, _, started in before[2] if name == "RenderThread"}
+    after_render = {(tid, started) for tid, name, _, started in after[2] if name == "RenderThread"}
+    render = None
+    if after_render and before_render == after_render and all(tid in thread_cpu for tid, _ in after_render):
+        render = sum(thread_cpu[tid][1] for tid, _ in after_render)
     return {"process": total * 100 / ticks / wall, "main": main, "render": render}
 
 
@@ -126,13 +133,22 @@ def frame_summary(output):
         "frames": r"Total frames rendered:\s*(\d+)",
         "janky_frames": r"Janky frames:\s*(\d+)",
         "p50_ms": r"50th percentile:\s*(\d+)ms",
+        "p90_ms": r"90th percentile:\s*(\d+)ms",
         "p95_ms": r"95th percentile:\s*(\d+)ms",
+        "p99_ms": r"99th percentile:\s*(\d+)ms",
     }.items():
         match = re.search(pattern, output)
         if match:
             result[key] = int(match[1])
     if "frames" not in result:
         raise ValueError("No gfxinfo frame summary")
+    if result["frames"] == 0:
+        # AOSP can print the last histogram bucket for an empty frame window.
+        for key in result:
+            if key.startswith("p"):
+                result[key] = None
+    if "janky_frames" in result:
+        result["jank_pct"] = 100 * result["janky_frames"] / result["frames"] if result["frames"] else None
     return result
 
 
@@ -195,18 +211,36 @@ def measure(adb, args, scenario, original, path):
         raise RuntimeError("Expected exactly one launcher process")
     pid = int(pid_text)
     adb.shell("dumpsys", "gfxinfo", PKG, "reset")
+    graphics_start = time.monotonic()
     samples = []
     before = adb.snapshot(pid)
-    deadline = time.monotonic() + args.duration
-    while time.monotonic() < deadline:
-        time.sleep(min(2, max(0, deadline - time.monotonic())))
+    start = time.monotonic()
+    deadline = start + args.duration
+    next_validation = start + VALIDATION_INTERVAL_SECONDS
+    validation_seconds = 0.0
+    while True:
+        remaining = deadline - time.monotonic()
+        if samples and remaining <= 0.1:
+            break
+        time.sleep(min(2, max(0, remaining)))
         after = adb.snapshot(pid)
         samples.append(cpu_delta(before, after, args.clock_ticks) |
                        {"wall_seconds": after[0] - before[0], "uptime_seconds": after[0]})
         before = after
-        if adb.playback(args.music_package)[0] != expected_state:
-            raise RuntimeError("Playback changed during the CPU window")
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        if next_validation <= now < deadline - 2:
+            adb.check_home()
+            if adb.playback(args.music_package)[0] != expected_state:
+                raise RuntimeError("Playback changed during the CPU window")
+            validation_seconds += time.monotonic() - now
+            next_validation = now + VALIDATION_INTERVAL_SECONDS
+    frames = frame_summary(adb.shell("dumpsys", "gfxinfo", PKG))
+    graphics_wall_seconds = time.monotonic() - graphics_start
     adb.check_home()
+    if adb.playback(args.music_package)[0] != expected_state:
+        raise RuntimeError("Playback changed during the CPU window")
     # Compare only controlled keys: the app may legitimately update unrelated preferences.
     applied = ET.fromstring(adb.read_prefs(path))
     wanted = ET.fromstring(expected)
@@ -215,12 +249,16 @@ def measure(adb, args, scenario, original, path):
         desired = wanted.find(f"*[@name='{key}']")
         if actual is None or (actual.tag, actual.get("value"), actual.text) != (desired.tag, desired.get("value"), desired.text):
             raise RuntimeError(f"Scenario preference changed: {key}")
-    frames = frame_summary(adb.shell("dumpsys", "gfxinfo", PKG))
+    cpu_wall_seconds = sum(row["wall_seconds"] for row in samples)
+    mean_cpu = {}
+    for key in ("process", "main", "render"):
+        mean_cpu[key] = (sum(row[key] * row["wall_seconds"] for row in samples) / cpu_wall_seconds
+                         if all(row[key] is not None for row in samples) else None)
     return {"scenario": scenario, "preferences": BASE | SCENARIOS[scenario] | {"musica_paquete_preferido": args.music_package},
             "cpu_unit": "one_core", "samples": samples,
-            "mean_cpu": {key: sum(row[key] * row["wall_seconds"] for row in samples) /
-                         sum(row["wall_seconds"] for row in samples) for key in ("process", "main", "render")},
-            "graphics": frames}
+            "mean_cpu": mean_cpu, "cpu_wall_seconds": cpu_wall_seconds,
+            "graphics": frames, "graphics_wall_seconds": graphics_wall_seconds,
+            "validation_seconds": validation_seconds}
 
 
 def run(args):
@@ -248,6 +286,14 @@ def run(args):
     renderer = next((line.strip() for line in adb.shell("dumpsys", "SurfaceFlinger").splitlines()
                      if line.strip().startswith("GLES:")), "unavailable")
     api = adb.shell("getprop", "ro.build.version.sdk").strip()
+    device_config = {
+        "fingerprint": adb.shell("getprop", "ro.build.fingerprint").strip(),
+        "cpu_online": adb.shell("cat", "/sys/devices/system/cpu/online").strip(),
+        "size": adb.shell("wm", "size").strip(),
+        "density": adb.shell("wm", "density").strip(),
+        "animation_scales": {key: adb.shell("settings", "get", "global", key).strip() for key in (
+            "window_animation_scale", "transition_animation_scale", "animator_duration_scale")},
+    }
     adb.stop()
     try:
         global_prefs = ET.fromstring(adb.read_prefs("shared_prefs/launcher_prefs.xml"))
@@ -264,7 +310,7 @@ def run(args):
     except BaseException:
         adb.shell("am", "start", "-n", HOME_COMPONENT)
         raise
-    report = {"apk_sha256": apk_hash, "renderer": renderer, "api": api,
+    report = {"apk_sha256": apk_hash, "renderer": renderer, "api": api, "device_config": device_config,
               "profile": profile.text, "clock_ticks": args.clock_ticks,
               "warmup_seconds": args.warmup, "window_seconds": args.duration,
               "music_package": args.music_package, "runs": [], "restored": False}

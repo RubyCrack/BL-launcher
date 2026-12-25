@@ -39,6 +39,7 @@ class AngularTachoView @JvmOverloads constructor(
         private const val MAX_RPM     = GaugeThresholds.RPM_MAX.toFloat()
         private const val REDLINE_RPM = GaugeThresholds.RPM_REDLINE.toFloat()
         private const val YELLOW_RPM  = GaugeThresholds.RPM_YELLOW.toFloat()
+        private const val MIN_FILL_CHANGE_PX = 2f
 
         // Must remain sorted ascending to match the base/yellow/red partition counts in buildTicks().
         private val MAJOR_MARKS = intArrayOf(1000, 2000, 3000, 4000, 5000)
@@ -237,14 +238,20 @@ class AngularTachoView @JvmOverloads constructor(
 
     fun setRpm(rpm: Int) = applyRpm(rpm, trackPeak = true)
 
+    internal fun setClassicRpm(rpm: Int) {
+        val length = measureMain.length
+        val minVisualChangeRpm = if (length > 0f) MAX_RPM * MIN_FILL_CHANGE_PX / length else 0f
+        applyRpm(rpm, trackPeak = true, minVisualChangeRpm = minVisualChangeRpm)
+    }
+
     fun renderSweep(rpm: Int) = applyRpm(rpm, trackPeak = false)
 
-    private fun applyRpm(rpm: Int, trackPeak: Boolean) {
+    private fun applyRpm(rpm: Int, trackPeak: Boolean, minVisualChangeRpm: Float = 0f) {
         if (rpm > 0 && (demoActive || calibrationAnimator.isRunning)) {
             dynamics.alignDisplay(rpmDisplay)
         }
         val animate = canAnimate()
-        if (!dynamics.setTarget(rpm, SystemClock.elapsedRealtime(), animate, trackPeak)) return
+        if (!dynamics.setTarget(rpm, SystemClock.elapsedRealtime(), animate, trackPeak, minVisualChangeRpm)) return
         applyDynamicsFlags()
         if (!animate) cancelPeakDecayWake()
 
@@ -687,7 +694,9 @@ class AngularTachoView @JvmOverloads constructor(
         val totalLen = measureMain.length
         if (totalLen <= 0f) return
         val fillLen = totalLen * (rpmDisplay / MAX_RPM).coerceIn(0f, 1f)
-        if (lastFillLen >= 0f && abs(fillLen - lastFillLen) < 2f && fillLen != 0f && fillLen != totalLen) {
+        if (lastFillLen >= 0f && abs(fillLen - lastFillLen) < MIN_FILL_CHANGE_PX &&
+            fillLen != 0f && fillLen != totalLen && (fillLen > 1f) == (lastFillLen > 1f)
+        ) {
             fillPathDirty = false
             return
         }

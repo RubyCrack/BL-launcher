@@ -9,7 +9,7 @@ La revisión de los scripts de Gemini y del código conectado identifica estos p
 1. **Escenarios incompletos.** `music_background_style=none` se normaliza como gradiente; no apaga el fondo. Tampoco se fija el modo de movimiento, que puede activar simultáneamente el ecualizador o impedir Canvas. La prueba nueva define todas las preferencias controladas y selecciona explícitamente la fuente musical.
 2. **Actualizaciones parciales y pérdida de preferencias.** El script anterior reescribe un XML por cada clave mientras la app sigue ejecutándose; ante un error de lectura construye un mapa vacío y no comprueba las escrituras. La prueba nueva detiene el launcher, valida el XML, aplica un escenario en una escritura con sustitución atómica y verifica el resultado. Conserva una copia privada y restaura el perfil y el estado play/pause en `finally`.
 3. **CPU inferida de columnas y muestras sesgadas.** Los dos parsers anteriores usan distintos índices para el nombre del hilo y excluyen muestras con CPU cero. La prueba nueva utiliza deltas de `/proc`, el reloj del dispositivo y el contador agregado del proceso, conservando ceros y comprobando la identidad del proceso/hilos. Los hilos que terminan siguen incluidos en el total del proceso.
-4. **Ventanas sin estabilizar.** Cuatro muestras inmediatamente después del arranque no separan carga de carátula, reproducción y animación estable. La prueba nueva calienta 30 segundos y mide 60, repite tres veces e invierte el orden en la segunda repetición. Si cambia el estado multimedia o Home deja de estar en primer plano, rechaza la ventana.
+4. **Ventanas sin estabilizar.** Cuatro muestras inmediatamente después del arranque mezclan carga de carátula, reproducción y animación estable. El script calienta 30 segundos, mide 60 e invierte el orden en las repeticiones pares. Verifica reproducción y Home en los extremos y aproximadamente cada 10 segundos durante la captura. Puede pasar por alto cambios breves entre comprobaciones.
 5. **Diagnóstico del giro no demostrado.** El vinilo ya tiene una sola tarea y capa hardware, y su velocidad nominal es una vuelta cada 18 segundos. El ecualizador tiene un único callback pendiente; paleta es estática y progreso avanza a 1 Hz. No procede sustituir estos propietarios o modificar el presupuesto térmico global a partir de la tabla anterior.
 
 La simplificación consiste en sustituir el benchmark externo frágil por un único script explícito, sin incorporar controles de ensayo a la app publicada ni otro motor de animación.
@@ -52,7 +52,29 @@ Comparaciones válidas:
 - `gradient` frente a `canvas`: solo se habilitan Canvas y su permiso de movimiento.
 - `off` frente a `palette`, `artwork`, `block` o `ring`: presentación estable tras el calentamiento.
 
-Los percentiles de `gfxinfo` miden duración de fotogramas renderizados, no utilización de GPU ni fluidez percibida del giro. Comparar también el número de fotogramas: una vista estática no necesita dibujar a 60 FPS.
+El JSON incluye P50, P90, P95, P99, recuento y porcentaje de jank con la definición de `gfxinfo`, cuando esos campos están disponibles. En una ventana sin fotogramas, los percentiles y el porcentaje quedan en `null`. Comparar también el número de fotogramas y las duraciones efectivas. `cpu_wall_seconds` usa el reloj del invitado. `graphics_wall_seconds` acota en el host la ventana desde la respuesta del reset hasta el final de la consulta. `validation_seconds` registra el tiempo de las comprobaciones intermedias, cuyo coste en el invitado se puede estimar con una pasada que solo consulte `gfxinfo` en los extremos. Si RenderThread falta o cambia de identidad en algún intervalo, la media de ese hilo queda en `null`.
+
+## Matriz para RADIO_C4
+
+Conservar API 28 Google APIs arm64, 2 GB, 1280 × 720 y 160 dpi. Ejecutar un perfil cada vez. Comprobar `wm size`, `wm density`, `dumpsys display` y la línea `GLES:` de `dumpsys SurfaceFlinger` tras arrancar. La selección de renderer se verifica en el invitado.
+
+```sh
+EMU="$HOME/Library/Android/sdk/emulator/emulator"
+"$EMU" -avd RADIO_C4 -cores 4 -gpu host        -no-snapshot
+"$EMU" -avd RADIO_C4 -cores 2 -gpu host        -no-snapshot
+"$EMU" -avd RADIO_C4 -cores 4 -gpu swiftshader -no-snapshot
+"$EMU" -avd RADIO_C4 -cores 2 -gpu swiftshader -no-snapshot
+```
+
+Usar `4/host` como referencia, `2/host` para contención de CPU y las dos variantes SwiftShader para comprobar sensibilidad al renderizado por software. El backend efectivo puede ser ANGLE con SwiftShader. Estas pruebas sirven para reproducir carga y ordenar hipótesis. Las frecuencias, temperatura, GPU y servicios CAN, OBD, FM y MCU de la radio requieren una comprobación física.
+
+```sh
+python3 scripts/benchmark_music.py --serial emulator-5554 \
+  --scenarios gradient gradient_vinyl artwork_ambient artwork_vinyl \
+  --warmup 30 --duration 60 --repeats 5 --output /tmp/radio-c4-4-host.json
+```
+
+La matriz fija Classic minimal con Canvas y mapa apagados. Todos los casos mantienen el permiso ambiental y cambian solo fondo o vinilo. Usar la misma pista y carátula, tema, brillos, ajustes de animación y APK por hash. Para aislar transiciones, repetir en otra ventana con una secuencia común de cambios de pista o de entrada y salida de Settings. En radio, ejecutar el mismo orden y duración con la temperatura inicial de la misma zona anotada. Repetir con grabación interna apagada, solo Performance, Performance + CAN y captura completa. Mantener OBD conectado y sondeando al comparar su coste de escritura. Evaluar la activación del sondeo en un par distinto.
 
 ## Conservación de datos
 
@@ -65,4 +87,4 @@ python3 -m unittest discover -s scripts -p 'test_benchmark_music.py' -v
 ./gradlew testDebugUnitTest assembleDebug assembleRelease
 ```
 
-En la radio, utilizar la APK release y el registro conjunto CAN+Performance existente, con efectos y contexto registrados. Confirmar consumo, temperatura, fluidez del vinilo y entrada/salida de Settings; no extrapolar SwiftShader a la GPU de la radio.
+Para comparar con la radio, instalar el mismo binario en ambos dispositivos y cotejar el SHA-256 del APK base registrado en Performance. En la radio aplicar los ajustes manualmente y consultar los contadores sin modificar preferencias por ADB. Una validación de release requiere repetir el par con esa misma release en ambos dispositivos. Aceptar una mejora cuando se repita en la radio con la misma carga y se conserven la cadencia visual y los tiempos de navegación.

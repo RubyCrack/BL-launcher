@@ -105,9 +105,11 @@ class HomeAlbumArtLayoutContractTest {
                 if (state.esCaratulaParaPalette && prefsCache.animatedBgMode == Prefs.BG_MODE_MUSIC) {
                     aplicarFondoDinamico(bitmap)
                 } else {
-                    visualEffectsController.cancelPalette()
+                    clearVisualEffectsAndApplyTheme()
             """.trimIndent()
         )
+        val clearEffects = kotlinBlock(controller, "private fun clearVisualEffectsAndApplyTheme()")
+        assertTrue(clearEffects.contains("visualEffectsController.cancelPalette()"))
         assertTrue(dynamicBackground.contains("if (!presentationLifecycle.allowsDecorativeWork) return"))
         assertTrue(dynamicBackground.contains("visualEffectsController.requestPalette("))
         assertKotlinContains(dynamicBackground, "identity = artworkIdentity(bitmap)")

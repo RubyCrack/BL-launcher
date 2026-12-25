@@ -41,14 +41,8 @@ internal class HomeArtworkPaletteController(
         val musicAnimatedBackground = views.musicAnimatedBackground
         val isStaticPalette = MusicBackgroundStylePolicy.isStaticPaletteEnabled(mode, backgroundStyle())
         views.musicAnimatedBackground?.setStaticPresentation(isStaticPalette)
-        val usesArtworkBackdrop = MusicBackgroundStylePolicy.isArtworkEnabled(
-            animatedMode = mode,
-            style = backgroundStyle(),
-            hasBackdropView = views.musicAlbumBackdrop != null
-        )
         val gradientVisibility = if (mode == Prefs.BG_MODE_OFF) View.GONE else View.VISIBLE
         globalAnimatedBackground?.visibility = gradientVisibility
-        if (!usesArtworkBackdrop) musicAnimatedBackground?.visibility = gradientVisibility
 
         if (mode == Prefs.BG_MODE_MUSIC) {
             dynamicMusicPaletteApplied = true

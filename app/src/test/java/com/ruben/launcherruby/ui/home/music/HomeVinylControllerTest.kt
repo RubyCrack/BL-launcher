@@ -421,6 +421,21 @@ class HomeVinylControllerTest {
         assertEquals(1f, (fake.card.rotation - before) / 0.02f, 0.01f)
     }
 
+    @Test fun sameInstantDoesNotAdvanceTheEqualizerTwice() {
+        val fake = FakeVinylPort()
+        var ticks = 0
+        val vinyl = HomeVinylController(fake, { true }, { fake.state }, { true },
+            nowMs = { fake.nowMs }, onSpinFrame = { ticks++ })
+        vinyl.onNewAlbumArt(true, false)
+        vinyl.onResume()
+        fake.runLatestFrame()
+        assertEquals(0, ticks)
+        fake.nowMs += 50
+        repeat(2) { fake.runLatestFrame() }
+        assertEquals(1, ticks)
+        assertEquals(1f, fake.card.rotation, 0.001f)
+    }
+
     @Test fun playbackPauseCancelsPulseAndResumesAtBaseSpeed() {
         val fake = FakeVinylPort()
         val controller = controller(fake)

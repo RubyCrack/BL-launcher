@@ -64,7 +64,7 @@ object BlurUtils {
             canvas.drawColor(SCRIM_COLOR)
             drawScrim(canvas, size.width.toFloat(), size.height.toFloat(), geometry)
 
-            copyOutput(renderingBitmap)
+            copyOutput(renderingBitmap)?.apply { setHasAlpha(false) }
         } catch (error: OutOfMemoryError) {
             Log.w(TAG, "Not enough memory for music artwork backdrop", error)
             null

@@ -3,9 +3,6 @@ package com.ruben.launcherruby.ui.home.music
 import android.app.Application
 import android.view.ContextThemeWrapper
 import android.widget.ImageView
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -20,10 +17,9 @@ import org.robolectric.annotation.Config
 class AndroidHomeVinylPortTest {
     @Test fun vinylShapeTracksLayoutAfterArtworkArrivesBeforeMeasure() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         val card = AlbumArtCardView(context).apply { radius = 16f }
         val artwork = ImageView(context)
-        val port = AndroidHomeVinylPort(owner.lifecycleScope, { card }, { artwork })
+        val port = AndroidHomeVinylPort({ card }, { artwork })
         val controller = HomeVinylController(port, { true }, { null }, { true })
         controller.onNewAlbumArt(true, true)
         card.layout(0, 0, 100, 100)
@@ -41,14 +37,11 @@ class AndroidHomeVinylPortTest {
     @Test
     fun leavingVinylRestoresEachCardsOriginalRadiusAcrossRepeatedLookups() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
-        val owner = object : LifecycleOwner {
-            override val lifecycle = LifecycleRegistry(this)
-        }
         val density = context.resources.displayMetrics.density
         for (radiusDp in listOf(20f, 16f, 12f)) {
             val card = AlbumArtCardView(context).apply { radius = radiusDp * density }
             val artwork = ImageView(context)
-            val port = AndroidHomeVinylPort(owner.lifecycleScope, { card }, { artwork })
+            val port = AndroidHomeVinylPort({ card }, { artwork })
             val target = port.card()!!
 
             target.setCircularRadius()
@@ -60,5 +53,18 @@ class AndroidHomeVinylPortTest {
             port.card()!!.setRectangularRadius()
             assertEquals(radiusDp * density, card.radius, 0.001f)
         }
+    }
+
+    @Test fun startSpinFinishesImmediatelyWhenCardIsMissingOrDetached() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_LauncherRuby)
+        val detachedCard = AlbumArtCardView(context)
+        val artwork = ImageView(context)
+        var missingFinished = 0
+        AndroidHomeVinylPort({ null }, { artwork }).startSpin({ 50L }, { missingFinished++ }).cancel()
+        assertEquals(1, missingFinished)
+
+        var detachedFinished = 0
+        AndroidHomeVinylPort({ detachedCard }, { artwork }).startSpin({ 50L }, { detachedFinished++ }).cancel()
+        assertEquals(1, detachedFinished)
     }
 }

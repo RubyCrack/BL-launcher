@@ -67,12 +67,18 @@ class CpuThreadSampler internal constructor(
             }?.toMap()?.takeIf { it.isNotEmpty() }
 
         /** utime+stime fields 14/15; names can contain spaces and parentheses. */
-        internal fun parseStatCpuMs(stat: String, clockTicksPerSecond: Long = 100L): Long? {
-            if (clockTicksPerSecond <= 0L) return null
-            val afterName = stat.substringAfterLast(')').trim().split(' ')
+        internal fun parseStatJiffies(stat: String): Long? {
+            val close = stat.lastIndexOf(')')
+            if (close < 0) return null
+            val afterName = stat.substring(close + 1).trim().split(' ')
             val utime = afterName.getOrNull(11)?.toLongOrNull() ?: return null
             val stime = afterName.getOrNull(12)?.toLongOrNull() ?: return null
-            return (utime + stime) * 1000L / clockTicksPerSecond
+            return utime + stime
+        }
+
+        internal fun parseStatCpuMs(stat: String, clockTicksPerSecond: Long = 100L): Long? {
+            if (clockTicksPerSecond <= 0L) return null
+            return parseStatJiffies(stat)?.let { it * 1000L / clockTicksPerSecond }
         }
 
         private fun threadName(tid: Int): String =

@@ -7,6 +7,26 @@ import org.junit.Test
 
 class TachoDynamicsTest {
 
+    @Test fun subPixelRpmChangesDoNotRequestMotionAndLatestRpmSurvivesPause() {
+        val dynamics = TachoDynamics()
+        dynamics.setTarget(805, nowMs = 100L, animate = false, trackPeak = true)
+
+        assertFalse(dynamics.setTarget(799, 200L, animate = true, trackPeak = true, minVisualChangeRpm = 20f))
+        assertEquals(805f, dynamics.targetRpm, 0f)
+        assertTrue(dynamics.snapDisabled())
+        assertEquals(799f, dynamics.displayRpm, 0f)
+
+        assertTrue(dynamics.setTarget(860, 300L, animate = true, trackPeak = true, minVisualChangeRpm = 20f))
+        assertEquals(860f, dynamics.targetRpm, 0f)
+    }
+
+    @Test fun smallRpmChangesStillCrossColorThresholds() {
+        val dynamics = TachoDynamics()
+        dynamics.setTarget(2_999, 100L, animate = false, trackPeak = true)
+        assertTrue(dynamics.setTarget(3_001, 200L, animate = true, trackPeak = true, minVisualChangeRpm = 20f))
+        assertTrue(dynamics.setTarget(2_999, 300L, animate = true, trackPeak = true, minVisualChangeRpm = 20f))
+    }
+
     @Test
     fun interpolationAdvancesMonotonicallyAndSnapsWithinThreshold() {
         val dynamics = TachoDynamics(maxRpm = 5_000f)

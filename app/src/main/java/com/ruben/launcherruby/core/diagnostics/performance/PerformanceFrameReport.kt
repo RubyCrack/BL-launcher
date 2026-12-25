@@ -3,6 +3,20 @@ package com.ruben.launcherruby.core.diagnostics.performance
 import java.util.Locale
 
 internal object PerformanceFrameReport {
+    fun intervalLine(
+        start: PerformanceFrameDiagnostics.Totals,
+        end: PerformanceFrameDiagnostics.Totals
+    ): String {
+        val frames = end.frames - start.frames
+        val jank = end.jank - start.jank
+        val commandMs = (end.commandNanos - start.commandNanos) / 1_000_000.0 / (end.commands - start.commands)
+        val swapMs = (end.swapNanos - start.swapNanos) / 1_000_000.0 / (end.swaps - start.swaps)
+        return "sampleMs=${end.elapsedMs} PERF_FRAMES fromMs=${start.elapsedMs} frames=$frames " +
+            "jank=$jank jankPct=${format(100.0 * jank / frames)} over33_3=${end.over33 - start.over33} " +
+            "avgCommandIssueMs=${format(commandMs)} avgSwapBuffersMs=${format(swapMs)} " +
+            "missingReports=${end.missingReports - start.missingReports}"
+    }
+
     fun lines(
         snapshot: PerformanceFrameDiagnostics.Snapshot,
         lifetime: PerformanceFrameDiagnostics.Counts,
@@ -28,12 +42,11 @@ internal object PerformanceFrameReport {
             appendLine("WINDOW_STAGES avgLayout=${format(stats.avgLayoutMeasureMs)}ms " +
                 "avgDraw=${format(stats.avgDrawMs)}ms avgGpuApprox=${format(stats.avgGpuMs)}ms")
         }
-        val diagnostic = snapshot
-        appendLine("FRAME_CALLBACK_REPORTS_DROPPED count=${diagnostic.callbackReportsDropped} " +
+        appendLine("FRAME_CALLBACK_REPORTS_DROPPED count=${snapshot.callbackReportsDropped} " +
             "note=missing_metric_reports_not_display_frames")
-        appendLine("RENDER_STAGES avgCommandIssueMs=${format(diagnostic.avgCommandIssueMs)} " +
-            "avgSwapBuffersMs=${format(diagnostic.avgSwapBuffersMs)} note=not_direct_gpu_execution_time")
-        diagnostic.worst?.let { worst ->
+        appendLine("RENDER_STAGES avgCommandIssueMs=${format(snapshot.avgCommandIssueMs)} " +
+            "avgSwapBuffersMs=${format(snapshot.avgSwapBuffersMs)} note=not_direct_gpu_execution_time")
+        snapshot.worst?.let { worst ->
             appendLine("WORST_FRAME observedAtMs=${worst.observedAtMs} " +
                 "activity=${worst.activity} section=${worst.section} " +
                 "durationMs=${format(worst.durationNanos / 1_000_000.0)} " +
@@ -43,7 +56,7 @@ internal object PerformanceFrameReport {
         }
         appendLine("dropped in WINDOW_STATS = estimated exceeded frame budgets, not observed compositor drops")
         appendLine("=== FRAMES BY WINDOW / HOME SECTION ===")
-        diagnostic.sections.forEach { section ->
+        snapshot.sections.forEach { section ->
             appendLine("section=${section.section} frames=${section.frameCount} " +
                 "jankPct=${format(section.jankPercent)} p50Ms=${format(section.p50Ms)} " +
                 "p90Ms=${format(section.p90Ms)} p99Ms=${format(section.p99Ms)} " +
@@ -51,7 +64,7 @@ internal object PerformanceFrameReport {
         }
     }.lines()
 
-    private fun ms(nanos: Long) = "%.1fms".format(nanos / 1_000_000.0)
+    private fun ms(nanos: Long) = String.format(Locale.US, "%.1fms", nanos / 1_000_000.0)
     private fun format(value: Double): String =
         if (value.isFinite()) String.format(Locale.US, "%.2f", value) else "n/a"
     private fun measuredStageMs(nanos: Long): String =

@@ -23,7 +23,7 @@ import java.time.format.DateTimeFormatter
  * a disco en streaming y su I/O contaminaría la medición de frames. Por eso el toggle de Settings es
  * de 3 estados (Ninguno / CAN / FPS) y nunca corren a la vez.
  *
- * No registra su propio listener de frames: se alimenta de [onFrame], llamado desde el único
+ * No registra su propio listener de frames: se alimenta de [activeFrames], escrito desde el único
  * `OnFrameMetricsAvailableListener` de PerfProbe, para no duplicar coste por frame (que falsearía
  * justo lo que medimos). Diagnóstico temporal, como PerfProbe; quitar antes de la release final.
  */
@@ -117,22 +117,9 @@ object FrameMetricsLogger {
                 try {
                     val reportResult = runCatching { buildReport(id, durationMs, sections) }
                     val exportResult = reportResult.fold(
-                        onSuccess = { report -> runCatching { writeAndExport(app, id, report) }.getOrElse { error ->
-                            com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult(
-                                success = false, verified = false,
-                                destination = com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination.DOWNLOADS,
-                                usedFallback = false, preferredConfigured = false,
-                                message = "Error: ${error.javaClass.simpleName}"
-                            )
-                        } },
-                        onFailure = { error ->
-                            com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportResult(
-                                success = false, verified = false,
-                                destination = com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticExportDestination.DOWNLOADS,
-                                usedFallback = false, preferredConfigured = false,
-                                message = "Error al crear informe: ${error.javaClass.simpleName}"
-                            )
-                        }
+                        onSuccess = { report -> runCatching { writeAndExport(app, id, report) }
+                            .getOrElse { failedExportResult("Error: ${it.javaClass.simpleName}") } },
+                        onFailure = { failedExportResult("Error al crear informe: ${it.javaClass.simpleName}") }
                     )
                     status = exportResult.message
                     saved = exportResult.success && exportResult.verified
@@ -195,14 +182,19 @@ object FrameMetricsLogger {
             appendLine("(sin frames registrados — ¿no se visitó ningún apartado?)")
             return@buildString
         }
+        val col = maxOf(13, sections.maxOf { it.section.length })
         appendLine(
-            "%-13s %7s %7s %8s %8s %8s %8s   %6s %6s %6s".format(
+            String.format(
+                java.util.Locale.US,
+                "%-${col}s %7s %7s %8s %8s %8s %8s   %6s %6s %6s",
                 "apartado", "frames", "jank%", "p50ms", "p90ms", "p99ms", "worst", "layout", "draw", "gpu~"
             )
         )
         for (s in sections) {
             appendLine(
-                "%-13s %7d %6.1f%% %8.1f %8.1f %8.1f %8.1f   %6.1f %6.1f %6.1f".format(
+                String.format(
+                    java.util.Locale.US,
+                    "%-${col}s %7d %6.1f%% %8.1f %8.1f %8.1f %8.1f   %6.1f %6.1f %6.1f",
                     s.section, s.frameCount, s.jankPercent, s.p50Ms, s.p90Ms, s.p99Ms, s.worstMs,
                     s.avgLayoutMeasureMs, s.avgDrawMs, s.avgGpuMs
                 )
