@@ -35,6 +35,8 @@ versionCode: 64
 - **Vinilo, fondo y mini ecualizador:** `HomeVinylController` usa `postOnAnimationDelayed` con guardas `isAttachedToWindow`, `wasStarted` y reentrancia; `HomeMusicBackdropController` comparte `lifecycleScope`, añade flag `destroyed` y elimina estado redundante de transición; `MiniEqualizerView` alinea la fase de sus fotogramas.
 
 ### 🏠 Home, Performance y rendimiento
+- **Transiciones de pantalla:** Home mantiene el vinilo, el fondo y los indicadores activos durante la apertura de Ajustes, Aplicaciones y apps externas. Al quedar cubierto, pausa la presentación y recupera su estado al volver. Las ventanas múltiples conservan su gestión específica.
+- **Ajustes:** ventana opaca para que Android gestione la cobertura de Home.
 - **FAP en Performance:** se limpia la lectura al pausar y se recupera la muestra vigente al reanudar, evitando mostrar datos obsoletos.
 - **Reproducción al ocultar Home:** se conserva el salto pendiente y se suspenden las actualizaciones visuales. Si el salto se rechaza mientras Home está oculto, se limpia sin redibujar y se recupera la posición informada al volver.
 - **Iconos de música:** el plazo de reintento empieza en el momento real del fallo. Los reintentos visuales se aplazan mientras Home está oculto.
@@ -81,6 +83,7 @@ versionCode: 64
 - `4a07d812` — `fix(home,obd,settings,diagnostics): apply 3-round EGM audit hardening and cleanup`
 
 ### Verificación
+- **Transiciones:** 3.633 pruebas unitarias y 28 instrumentadas en el emulador RADIO_C4 superadas. Se verificaron también los botones de Spotify, Brave y Teléfono y el retorno con Atrás. La fluidez en la radio física queda pendiente de medición.
 - **Última verificación:** `3.633/3.633` pruebas unitarias de debug (`testDebugUnitTest`), `compileDebugAndroidTestKotlin` limpio y `12/12` en `scripts/test_benchmark_music.py`. Todos los archivos de producción modificados quedan por debajo de 1 000 líneas (`PerfProbe.kt`: 981, `HomeActivity.kt`: 980).
 - **Cambios de efectos y radio:** 557 pruebas JVM y 26 instrumentadas de efectos superadas. La recuperación de radio se verificó con 114 pruebas dirigidas, incluido el cableado de Home y Card Freeform. La validación en radio física con ACC y audio real sigue pendiente.
 - **Python:** `43/43` OK (`test_analyze_fuel_telemetry.py`).
