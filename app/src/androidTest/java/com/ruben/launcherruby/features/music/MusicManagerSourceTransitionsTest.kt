@@ -184,18 +184,26 @@ class MusicManagerSourceTransitionsTest {
                     publish.invoke(manager, generation)
                     assertSame("Binder copies must not restart conversion", artwork, manager.artworkPublicationFlow.value.artwork)
                 }
-                raw.eraseColor(android.graphics.Color.RED)
-                session!!.setMetadata(MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork")
-                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build())
                 val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
                 @Suppress("UNCHECKED_CAST")
                 val changed = field(connection, "onMetadataChanged") as (MediaController?) -> Unit
                 val controller = field(connection, "activeController") as MediaController
+
+                session!!.setMetadata(MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork").build())
                 seedFixture(connection, controller)
                 changed(controller)
                 publish.invoke(manager, generation)
-                assertNull("New artwork with identical text must invalidate the old cache", manager.artworkPublicationFlow.value.artwork)
+                assertSame("Partial metadata must keep the published cover", artwork, manager.artworkPublicationFlow.value.artwork)
+
+                raw.eraseColor(android.graphics.Color.RED)
+                session!!.setMetadata(MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "Worker artwork")
+                    .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, raw).build())
+                seedFixture(connection, controller)
+                changed(controller)
+                publish.invoke(manager, generation)
+                assertSame("Keep the published cover until its replacement is ready", artwork, manager.artworkPublicationFlow.value.artwork)
             }
             assertTrue("Metadata callback must replace artwork even with identical text", replaced.await(5, TimeUnit.SECONDS))
             assertFalse(artwork.isRecycled)

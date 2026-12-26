@@ -129,6 +129,7 @@ internal class MapSurfaceController(
 
     fun stop() {
         if (released || createFailed || !started) return
+        if (resumed) pause()
         mapView?.onStop()
         started = false
     }

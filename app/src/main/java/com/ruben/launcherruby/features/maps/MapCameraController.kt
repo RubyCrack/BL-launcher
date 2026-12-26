@@ -75,6 +75,7 @@ internal class MapCameraController(
     // Construction can happen while Home is STARTED or reverse already hides the map.
     private var paused = true
     private var pendingInitialPosition: LatLng? = null
+    private var pendingApproximatePosition: LatLng? = null
     private var autoCenterDeadlineMs: Long? = null
     private val released = AtomicBoolean(false)
     private val mapAttachment = MapAttachmentGate<GoogleMap>()
@@ -143,7 +144,10 @@ internal class MapCameraController(
         schedule = uiHandler::post,
         deliver = { snapshot ->
             val stationaryRadiusM = if (locationFresh) snapshot.stationaryRadiusM else 0f
-            if (snapshot.isReal) locationFresh = true
+            if (snapshot.isReal) {
+                locationFresh = true
+                pendingApproximatePosition = null
+            }
             procesarTickGpsEnMain(
                 snapshot.lat,
                 snapshot.lng,
@@ -177,36 +181,56 @@ internal class MapCameraController(
                     actualizarCamaraEnVivo(position, ultimoBearing)
                 }
             } else {
-                centrarCamaraInicial(position ?: fallbackPosition, 0f)
+                val approx = pendingApproximatePosition?.takeUnless { isAutoCenterPaused() }
+                pendingApproximatePosition = null
+                centerOnFallback(approx ?: position ?: fallbackPosition, 0f)
             }
         }
     }
 
     fun detachMap(map: GoogleMap) {
-        if (currentMap() === map) map.stopAnimation()
-        if (!mapAttachment.detach(map)) return
-        markerMotionController.detachMap()
-        pendingInitialPosition = null
-        ultimaCamaraPosicion = null
-        ultimoCamaraBearing = -1f
+        val current = currentMap()
+        if (!mapAttachment.detach(map)) {
+            if (current === map) runCatching { map.stopAnimation() }
+            return
+        }
+        BestEffortCleanupRunner.run(
+            { if (current === map) map.stopAnimation() },
+            markerMotionController::detachMap,
+            {
+                pendingInitialPosition = null
+                ultimaCamaraPosicion = null
+                ultimoCamaraBearing = -1f
+            }
+        )?.let { failure ->
+            if (failure !is RuntimeException) throw failure
+            MapDiagnostics.markError("Map detach: ${failure.javaClass.simpleName}")
+        }
     }
 
     fun pause() {
         if (released.get() || paused) return
         paused = true
-        currentMap()?.stopAnimation()
-        positionController.reset()
-        headingReliabilityLatch.reset()
-        ultimoBearingEsFiable = false
-        ultimaVelocidadMps = 0f
-        autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
-        currentCameraProfile = if (dynamicZoomEnabled) {
-            cameraPolicy.resolve(0f)
-        } else {
-            cameraPolicy.fixedProfile()
+        BestEffortCleanupRunner.run(
+            { currentMap()?.stopAnimation() },
+            positionController::reset,
+            headingReliabilityLatch::reset,
+            {
+                ultimoBearingEsFiable = false
+                ultimaVelocidadMps = 0f
+                autoZoomStabilizer = MapAutoZoomStabilizer(cameraPolicy)
+                currentCameraProfile = if (dynamicZoomEnabled) {
+                    cameraPolicy.resolve(0f)
+                } else {
+                    cameraPolicy.fixedProfile()
+                }
+            },
+            { uiHandler.removeCallbacks(autoCenterResumeRunnable) },
+            markerMotionController::pause
+        )?.let { failure ->
+            if (failure !is RuntimeException) throw failure
+            MapDiagnostics.markError("Map pause: ${failure.javaClass.simpleName}")
         }
-        uiHandler.removeCallbacks(autoCenterResumeRunnable)
-        markerMotionController.pause()
     }
 
     fun resume() {
@@ -228,9 +252,17 @@ internal class MapCameraController(
         if (cameraMoveRevision == revisionBeforeResume) {
             val position = miUbicacion
             if (position != null && locationFresh) actualizarCamaraEnVivo(position, ultimoBearing)
-            else pendingInitialPosition?.let { centrarCamaraInicial(position ?: it, 0f) }
+            else {
+                val approx = pendingApproximatePosition?.takeUnless { isAutoCenterPaused() }
+                if (currentMap() != null) {
+                    (approx ?: position ?: pendingInitialPosition)?.let { centerOnFallback(it, 0f) }
+                }
+            }
         }
-        pendingInitialPosition = null
+        if (currentMap() != null) {
+            pendingInitialPosition = null
+            pendingApproximatePosition = null
+        }
         if (cameraMoveRevision != revisionBeforeResume) {
             ultimaCamaraPosicion = miUbicacion
             ultimoCamaraBearing = ultimoBearing
@@ -288,6 +320,20 @@ internal class MapCameraController(
                 MapDiagnostics.markError("Map location expiry: ${failure.javaClass.simpleName}")
             }
         }
+    }
+
+    fun centerOnApproximateLocation(location: Location) {
+        if (!GeoMath.isValidCoordinate(location.latitude, location.longitude)) return
+        if (released.get() || locationFresh || isAutoCenterPaused()) return
+        val target = LatLng(location.latitude, location.longitude)
+        val map = currentMap()
+        if (paused || map == null) {
+            pendingApproximatePosition = target
+            return
+        }
+        pendingApproximatePosition = null
+        map.moveCamera(CameraUpdateFactory.newLatLng(target))
+        work?.record(MapWorkEvent.CAMERA_CENTER)
     }
 
     fun setCarIcon(icon: BitmapDescriptor?) {
@@ -355,6 +401,7 @@ internal class MapCameraController(
                 try { currentMap()?.stopAnimation() } finally { mapAttachment.clear() }
             },
             clearCameraState = {
+                pendingApproximatePosition = null
                 miUbicacion = null
                 ultimaCamaraPosicion = null
                 ultimoCamaraBearing = -1f
@@ -534,8 +581,6 @@ internal class MapCameraController(
         resumeAutoCenter()
         actualizarCamaraEnVivo(position, bearing)
     }
-
-    private fun centrarCamaraInicial(posicion: LatLng, bearing: Float) = centerOnFallback(posicion, bearing)
 
     private fun zoomManually(cameraUpdate: CameraUpdate) {
         if (released.get()) return

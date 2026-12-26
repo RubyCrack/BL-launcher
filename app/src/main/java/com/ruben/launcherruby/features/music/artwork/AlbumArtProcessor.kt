@@ -35,9 +35,11 @@ class AlbumArtProcessor(
     private data class ArtworkTrack(val mediaId: String, val title: String?, val artist: String?, val album: String?)
 
     val hasSettledArtwork: Boolean
-        get() = ultimaCaratulaProcesada != null || (token != null && job == null)
+        get() = job == null && (token != null || ultimaCaratulaProcesada != null)
     val currentArtwork: Bitmap?
         get() = ultimaCaratulaProcesada
+    private val hasReusableRequest: Boolean
+        get() = token != null && (job == null || job?.isActive == true)
 
     // Binder can return a new Bitmap on every read; retain metadata only while artwork is in flight.
     internal fun sessionArtwork(
@@ -48,7 +50,7 @@ class AlbumArtProcessor(
     ): Bitmap? {
         val cachedMetadata = sessionMetadata?.get()
         if (metadata != null && metadata === cachedMetadata && sessionAllowsUri == allowUriFallback &&
-            (hasSettledArtwork || job?.isActive == true)
+            hasReusableRequest
         ) {
             return ultimaCaratulaProcesada
         }
@@ -62,25 +64,29 @@ class AlbumArtProcessor(
             else ArtworkTrack(id, it.getString(MediaMetadata.METADATA_KEY_TITLE),
                 it.getString(MediaMetadata.METADATA_KEY_ARTIST), it.getString(MediaMetadata.METADATA_KEY_ALBUM))
         }
-        if (track != sessionTrack) reset()
+        if (track != sessionTrack || sessionAllowsUri != allowUriFallback) reset()
         val raw = runCatching {
             metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        }.getOrNull()
+        }.getOrNull()?.takeUnless { it.isRecycled }
         val uris = if (allowUriFallback && raw == null) SessionArtworkLoader.uris(metadata) else emptyList()
+        val keepCurrentArtwork = allowUriFallback && (track.mediaId.isNotBlank() || !track.title.isNullOrBlank())
+        // Partial metadata for an identified track must not retire its accepted or pending cover.
+        if (keepCurrentArtwork && raw == null && uris.isEmpty()) return currentArtwork
+
         val retryDelay = if (raw == null && metadata !== cachedMetadata && uris.isNotEmpty() &&
-            uris == ultimaCaratulaUris && hasSettledArtwork && ultimaCaratulaProcesada == null
+            uris == ultimaCaratulaUris && retryUriAfterMs > 0L
         ) {
-            (retryUriAfterMs - elapsedRealtimeMs()).coerceAtLeast(0L).also { reset() }
+            (retryUriAfterMs - elapsedRealtimeMs()).coerceAtLeast(0L).also { clearRequest() }
         } else 0L
-        return artwork(raw, scope, uris) { candidates ->
+        return requestArtwork(raw, scope, uris, keepCurrentArtwork) { candidates ->
             if (retryDelay > 0L) delay(retryDelay)
             loadUri(candidates)
         }.also {
             sessionTrack = track
             sessionAllowsUri = allowUriFallback
             if (metadata !== sessionMetadata?.get()) sessionMetadata = WeakReference(metadata)
-            ultimaCaratulaMetadata = if (!hasSettledArtwork && (raw != null || uris.isNotEmpty())) metadata else null
+            ultimaCaratulaMetadata = metadata.takeIf { job != null }
         }
     }
 
@@ -89,15 +95,22 @@ class AlbumArtProcessor(
         src: Bitmap?, scope: CoroutineScope,
         uris: List<String> = emptyList(),
         loadUri: suspend (List<String>) -> Bitmap? = { null }
+    ): Bitmap? = requestArtwork(src?.takeUnless { it.isRecycled }, scope, uris, false, loadUri)
+
+    private fun requestArtwork(
+        raw: Bitmap?,
+        scope: CoroutineScope,
+        uris: List<String>,
+        keepCurrentArtwork: Boolean,
+        loadUri: suspend (List<String>) -> Bitmap?
     ): Bitmap? {
-        val raw = src?.takeUnless { it.isRecycled }
         if (raw == null && uris.isEmpty()) { reset(); return null }
-        if (raw != null && matches(raw) && (hasSettledArtwork || job?.isActive == true))
+        if (raw != null && matches(raw) && (hasReusableRequest || hasSettledArtwork))
             return ultimaCaratulaProcesada
         // A failed URI is retried on metadata/context change, never on every playback tick.
-        if (raw == null && ultimaCaratulaRaw == null && ultimaCaratulaUris == uris && (hasSettledArtwork || job?.isActive == true))
+        if (raw == null && ultimaCaratulaRaw == null && ultimaCaratulaUris == uris && hasReusableRequest)
             return ultimaCaratulaProcesada
-        reset()
+        if (keepCurrentArtwork) clearRequest() else reset()
         if (raw != null) remember(raw)
         ultimaCaratulaUris = uris.toList()
         val requestedUris = ultimaCaratulaUris
@@ -121,16 +134,17 @@ class AlbumArtProcessor(
                     if (token === request && (raw == null || (!raw.isRecycled && raw.generationId == generation &&
                         raw.width == width && raw.height == height))
                     ) {
-                        ultimaCaratulaProcesada = output
                         ultimaCaratulaMetadata = null
-                        if (output == null && requestedUris.isNotEmpty()) {
+                        job = null
+                        if (output != null) {
+                            ultimaCaratulaProcesada = output
+                            output = null
+                            onReady()
+                        } else if (requestedUris.isNotEmpty()) {
                             retryUriAfterMs = elapsedRealtimeMs() + URI_RETRY_DELAY_MS
                         }
-                        output = null
-                        job = null
-                        if (ultimaCaratulaProcesada != null) onReady()
                     } else if (token === request) {
-                        reset()
+                        clearRequest()
                     }
                 }
             } finally {
@@ -138,7 +152,7 @@ class AlbumArtProcessor(
             }
         }
         job?.start()
-        return null
+        return currentArtwork
     }
 
     /** Blocking conversion for cached scaling tests or synchronous callers. */
@@ -147,23 +161,30 @@ class AlbumArtProcessor(
         if (matches(src)) return ultimaCaratulaProcesada
         reset()
         remember(src)
-        return convert(src).also { ultimaCaratulaProcesada = it }
+        val converted = try { convert(src) }
+            catch (_: RuntimeException) { null }
+            catch (_: OutOfMemoryError) { null }
+        return converted.also { ultimaCaratulaProcesada = it }
     }
 
     fun reset() {
+        clearRequest()
+        ultimaCaratulaProcesada = null
+        sessionMetadata = null
+        sessionTrack = null
+        sessionAllowsUri = false
+    }
+
+    private fun clearRequest() {
         token = null
         job?.cancel()
         job = null
         ultimaCaratulaRaw = null
-        ultimaCaratulaProcesada = null
         ultimaCaratulaMetadata = null
         ultimaCaratulaGeneration = -1
         ultimaCaratulaWidth = -1
         ultimaCaratulaHeight = -1
         ultimaCaratulaUris = emptyList()
-        sessionMetadata = null
-        sessionTrack = null
-        sessionAllowsUri = false
         retryUriAfterMs = 0L
     }
 
@@ -185,18 +206,35 @@ class AlbumArtProcessor(
         val SCALE_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
 
         internal fun convert(src: Bitmap): Bitmap? {
-            if (src.width <= MAX_CARATULA_PX && src.height <= MAX_CARATULA_PX)
-                return src.copy(Bitmap.Config.RGB_565, false)
+            if (src.width <= 0 || src.height <= 0) return null
+            if (src.width <= MAX_CARATULA_PX && src.height <= MAX_CARATULA_PX) {
+                src.copy(Bitmap.Config.RGB_565, false)?.let { return it }
+                if (src.config != Bitmap.Config.HARDWARE) return null
+                val readback = src.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+                return try {
+                    readback.copy(Bitmap.Config.RGB_565, false)
+                } finally {
+                    readback.recycle()
+                }
+            }
+            var tempSoftware: Bitmap? = null
+            val source = if (src.config == Bitmap.Config.HARDWARE) {
+                (src.copy(Bitmap.Config.RGB_565, false) ?: src.copy(Bitmap.Config.ARGB_8888, false))
+                    ?.also { tempSoftware = it }
+                    ?: return null
+            } else src
             val ratio = MAX_CARATULA_PX.toFloat() / maxOf(src.width, src.height)
             val width = (src.width * ratio).toInt().coerceAtLeast(1)
             val height = (src.height * ratio).toInt().coerceAtLeast(1)
             val output = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
             try {
-                Canvas(output).drawBitmap(src, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), SCALE_PAINT)
+                Canvas(output).drawBitmap(source, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), SCALE_PAINT)
                 return output
             } catch (failure: Throwable) {
                 output.recycle()
                 throw failure
+            } finally {
+                tempSoftware?.recycle()
             }
         }
     }

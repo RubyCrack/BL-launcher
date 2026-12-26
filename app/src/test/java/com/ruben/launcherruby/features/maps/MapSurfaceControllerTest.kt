@@ -215,4 +215,34 @@ class MapSurfaceControllerTest {
             controller.release()
         }
     }
+
+    @Test
+    fun stop_whileResumedBalancesOnPauseBeforeOnStopAndAllowsSubsequentResume() {
+        val mapView = mockk<MapView>(relaxed = true)
+        val controller = createController(mapView)
+        try {
+            controller.initialize(null)
+            controller.start()
+            controller.resume()
+            controller.stop()
+            controller.start()
+            controller.resume()
+        } finally {
+            controller.release()
+        }
+
+        verifyOrder {
+            mapView.onCreate(null)
+            mapView.onStart()
+            mapView.onResume()
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onStart()
+            mapView.onResume()
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+        verify(exactly = 2) { mapView.onResume() }
+    }
 }

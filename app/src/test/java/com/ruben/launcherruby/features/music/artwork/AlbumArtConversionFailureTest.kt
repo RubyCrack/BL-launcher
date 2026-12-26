@@ -22,6 +22,50 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlbumArtConversionFailureTest {
+    @Test fun currentTrackKeepsArtworkThroughMissingAndPendingMetadata() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val first = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        val replacement = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565)
+        val result = CompletableDeferred<Bitmap?>()
+        val processor = AlbumArtProcessor(workerDispatcher = dispatcher, deliveryDispatcher = dispatcher)
+        fun metadata(id: String, uri: String? = null) = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id)
+            .apply { if (uri != null) putString(MediaMetadata.METADATA_KEY_ART_URI, uri) }
+            .build()
+        val read: suspend (List<String>) -> Bitmap? = { uris ->
+            when (uris.single().substringAfterLast('/')) {
+                "initial" -> first
+                "replacement" -> result.await()
+                else -> null
+            }
+        }
+        try {
+            val initial = metadata("track-a", "content://player/initial")
+            val missing = metadata("track-a")
+            val pending = metadata("track-a", "content://player/replacement")
+            val broken = metadata("track-a", "content://player/missing")
+            assertNull(processor.sessionArtwork(initial, this, loadUri = read))
+            runCurrent()
+            assertSame(first, processor.sessionArtwork(initial, this, loadUri = read))
+            assertSame(first, processor.sessionArtwork(missing, this, loadUri = read))
+            assertSame(first, processor.sessionArtwork(pending, this, loadUri = read))
+            runCurrent()
+            assertSame(first, processor.sessionArtwork(missing, this, loadUri = read))
+            result.complete(replacement)
+            runCurrent()
+            assertSame(replacement, processor.sessionArtwork(missing, this, loadUri = read))
+            assertSame(replacement, processor.sessionArtwork(broken, this, loadUri = read))
+            runCurrent()
+            assertSame(replacement, processor.sessionArtwork(broken, this, loadUri = read))
+            assertNull(processor.sessionArtwork(metadata("track-b"), this, loadUri = read))
+            assertNull(processor.currentArtwork)
+        } finally {
+            processor.reset()
+            first.recycle()
+            replacement.recycle()
+        }
+    }
+
     @Test fun repeatedMetadataDoesNotCancelTheSamePendingUri() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val result = CompletableDeferred<Bitmap>()
@@ -323,6 +367,32 @@ class AlbumArtConversionFailureTest {
             assertTrue(processor.hasSettledArtwork)
         } finally {
             processor.reset()
+        }
+    }
+
+    @Test fun scaleCatchesConversionFailureAndConvertScalesLargeBitmapsSafely() {
+        val large = Bitmap.createBitmap(1024, 512, Bitmap.Config.ARGB_8888)
+        val scaled = AlbumArtProcessor.convert(large)
+        try {
+            assertNotNull(scaled)
+            assertEquals(AlbumArtProcessor.MAX_CARATULA_PX, scaled!!.width)
+            assertEquals(320, scaled.height)
+            assertEquals(Bitmap.Config.RGB_565, scaled.config)
+        } finally {
+            scaled?.recycle()
+            large.recycle()
+        }
+
+        val base = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        val failing = io.mockk.spyk(base)
+        io.mockk.every { failing.copy(Bitmap.Config.RGB_565, false) } throws IllegalStateException("copy failed")
+
+        val processor = AlbumArtProcessor()
+        try {
+            assertNull(processor.scale(failing))
+        } finally {
+            processor.reset()
+            base.recycle()
         }
     }
 }

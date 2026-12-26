@@ -31,8 +31,9 @@ import org.junit.runner.RunWith
 class OemClientContractsTest {
     @Test fun bluetoothRegistrationDoesNotPerformSynchronousIpcOnMain() {
         val client = JancarBluetoothClient
-        val binderField = field(client, "serviceBinder")
-        val previous = binderField.get(client)
+        val saved = listOf("serviceBinder", "bound", "callback", "callbackGeneration",
+            "deathRecipient", "listenerReady").associate { field(client, it) to field(client, it).get(client) }
+        org.junit.Assume.assumeTrue("Do not replace a real OEM connection", field(client, "serviceBinder").get(client) == null)
         val completed = CountDownLatch(1)
         val mainThread = AtomicBoolean(true)
         val service = object : Binder() {
@@ -48,11 +49,20 @@ class OemClientContractsTest {
         try {
             val connection = field(client, "connection").get(client) as ServiceConnection
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                field(client, "bound").setBoolean(client, true)
                 connection.onServiceConnected(ComponentName("test", "Bluetooth"), service)
             }
             assertTrue(completed.await(3, TimeUnit.SECONDS))
             assertFalse(mainThread.get())
-        } finally { binderField.set(client, previous) }
+        } finally {
+            runBlocking { (field(client, "registrationJob").get(client) as? Job)?.join() }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                field(client, "registrationJob").set(client, null)
+                (field(client, "deathRecipient").get(client) as? IBinder.DeathRecipient)
+                    ?.let { service.unlinkToDeath(it, 0) }
+                saved.forEach { (field, value) -> field.set(client, value) }
+            }
+        }
     }
 
     @Test fun delayedOlderMediaSourceReplyCannotReplaceNewerReply() {

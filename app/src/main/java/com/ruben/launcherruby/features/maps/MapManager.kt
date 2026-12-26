@@ -255,6 +255,8 @@ class MapManager(
 
     fun expireLocation() = cameraController.expireLocation()
 
+    fun centerOnApproximateLocation(location: Location) = cameraController.centerOnApproximateLocation(location)
+
     private fun fallbackPosition(): LatLng {
         val (lat, lng) = prefsManager.getCoordinates()
         return LatLng(lat, lng)

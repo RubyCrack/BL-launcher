@@ -11,6 +11,8 @@ import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.hardware.jancar.connection.ServiceReconnectController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -22,11 +24,13 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class JancarBluetoothGenerationTest {
-    @Test fun disconnectedDeadAndNullBindingsRejectOldA2dpMetadataAndCallsEvenWithTheSameBinder() {
+    @Test fun wakeAndServiceLossRejectOldA2dpMetadataAndCallsEvenWithTheSameBinder() {
         val client = JancarBluetoothClient
+        val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         fun field(name: String) = client.javaClass.getDeclaredField(name).apply { isAccessible = true }
         assumeTrue("Do not replace a real OEM connection", field("serviceBinder").get(client) == null)
-        val saved = listOf("serviceBinder", "listenerReady", "bound", "appContext", "callback", "callbackGeneration")
+        val saved = listOf("serviceBinder", "listenerReady", "bound", "appContext", "callback",
+            "callbackGeneration", "deathRecipient", "powerAwake", "powerRevision")
             .associate { name -> field(name) to field(name).get(client) }
         @Suppress("UNCHECKED_CAST")
         val snapshot = field("_snapshot").get(client) as MutableStateFlow<JancarBluetoothClient.BtSnapshot>
@@ -47,15 +51,20 @@ class JancarBluetoothGenerationTest {
             }
         }
         fun main(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-        fun connect(): IBinder {
+        fun register(action: () -> Unit): IBinder {
             val before = callbacks.size
             val latch = CountDownLatch(1)
             pendingCallback.set(latch)
-            main { connection.onServiceConnected(component, service) }
+            main(action)
             assertTrue("Timed out waiting for Bluetooth callback registration", latch.await(3, TimeUnit.SECONDS))
             pendingCallback.set(null)
             assertEquals(before + 1, callbacks.size)
+            runBlocking { withTimeout(3_000) { (field("registrationJob").get(client) as Job).join() } }
             return callbacks.last()
+        }
+        fun connect(): IBinder = register {
+            field("bound").setBoolean(client, true)
+            connection.onServiceConnected(component, service)
         }
         fun send(callback: IBinder, code: Int, write: (Parcel) -> Unit) {
             val data = Parcel.obtain(); val reply = Parcel.obtain()
@@ -71,6 +80,24 @@ class JancarBluetoothGenerationTest {
             send(callback, 2) { it.writeInt(4); it.writeString("123"); it.writeString("Contact") }
         }
         try {
+            main {
+                field("appContext").set(client, context)
+                field("powerAwake").setBoolean(client, true)
+            }
+            val beforeSleep = connect()
+            emit(beforeSleep, "Before ACC OFF")
+            val afterWake = register {
+                client.setPowerAwake(context, false)
+                client.setPowerAwake(context, true)
+            }
+            assertSame(service, field("serviceBinder").get(client))
+            emit(beforeSleep, "Late after ACC ON")
+            assertFalse(snapshot.value.isCallActive)
+            assertEquals("", snapshot.value.musicTitle)
+            emit(afterWake, "Current after ACC ON")
+            assertEquals("Current after ACC ON", snapshot.value.musicTitle)
+            assertTrue(snapshot.value.isCallActive)
+
             for (loss in 0..2) {
                 val old = connect()
                 emit(old, "Old")
@@ -102,6 +129,10 @@ class JancarBluetoothGenerationTest {
                 reconnect.connected()
                 (field("registrationJob").get(client) as? Job)?.cancel()
                 field("registrationJob").set(client, null)
+                (field("wakeProbe").get(client) as? Job)?.cancel()
+                field("wakeProbe").set(client, null)
+                (field("deathRecipient").get(client) as? IBinder.DeathRecipient)
+                    ?.let { service.unlinkToDeath(it, 0) }
                 saved.forEach { (field, value) -> field.set(client, value) }
                 snapshot.value = original
             }
