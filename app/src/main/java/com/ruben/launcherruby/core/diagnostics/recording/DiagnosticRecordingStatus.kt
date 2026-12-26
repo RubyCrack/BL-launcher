@@ -21,14 +21,15 @@ internal data class DiagnosticRecordingStatus(
     val fpsActive: Boolean = false,
     val fpsExporting: Boolean = false,
     val combined: CombinedRecordingCoordinator.State = CombinedRecordingCoordinator.State(),
-    val transitionBusy: Boolean = false
+    val transitionBusy: Boolean = false,
+    val obdLinkInterrupted: Boolean = false
 ) {
     val obdActive: Boolean get() = obdSessionId != null
     val canClosing: Boolean get() = canActive && !canAccepting
     val running: Boolean get() = canActive || obdActive || perfActive || fpsActive || combined.owned || transitionBusy
     val busy: Boolean
         get() = combined.busy || transitionBusy || canClosing || canRetryingExports || perfExporting || fpsExporting
-    val canStartNew: Boolean get() = !running && !busy && !canAccepting && activeLabel == null
+    val canStartNew: Boolean get() = !running && !busy && !canAccepting
     val canStop: Boolean
         get() = running && combined.phase != CombinedRecordingCoordinator.Phase.STOPPING && !transitionBusy
     val canRetryExports: Boolean get() = !running && !canRetryingExports
@@ -72,7 +73,8 @@ internal object DiagnosticRecordingState {
             fpsActive = FrameMetricsLogger.isActive,
             fpsExporting = FrameMetricsLogger.isExporting,
             combined = CombinedDiagnosticRecording.state.value,
-            transitionBusy = DiagnosticRecordingTransitions.isBusy
+            transitionBusy = DiagnosticRecordingTransitions.isBusy,
+            obdLinkInterrupted = ObdDiagnosticRecording.linkInterrupted
         )
     }
 }

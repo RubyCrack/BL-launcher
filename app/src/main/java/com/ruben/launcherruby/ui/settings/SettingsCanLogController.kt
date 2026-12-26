@@ -2,13 +2,10 @@ package com.ruben.launcherruby.ui.settings
 
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingStatus
-import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSource
 import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
 import com.ruben.launcherruby.core.diagnostics.recording.CombinedRecordingCoordinator
-import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import android.content.Context
-import com.ruben.launcherruby.R
 import com.ruben.launcherruby.ui.common.DiagnosticRecordingDialog
 import android.content.SharedPreferences
 import androidx.lifecycle.LifecycleCoroutineScope
@@ -165,13 +162,17 @@ class SettingsCanLogController(
                 when (combined.phase) {
                     CombinedRecordingCoordinator.Phase.STARTING -> "Iniciando $sources…"
                     CombinedRecordingCoordinator.Phase.STOPPING -> "Guardando $sources…"
-                    else -> context.getString(R.string.recording_active, sources)
+                    else -> DiagnosticRecordingDialog.activeMessage(context, status, sources)
                 }
             }
             combinedSession != null && !status.running -> CombinedDiagnosticRecording.resultLabel(combined)
+            status.obdLinkInterrupted && status.activeLabel != null ->
+                DiagnosticRecordingDialog.activeMessage(context, status, status.activeLabel.orEmpty())
             status.perfActive -> "Registro de rendimiento activo — detener para guardar"
+            status.canActive && status.obdActive ->
+                DiagnosticRecordingDialog.activeMessage(context, status, status.activeLabel.orEmpty())
             status.canActive -> "Registro CAN: ${status.canFileName ?: "activo"}"
-            status.obdActive -> context.getString(R.string.recording_active, DiagnosticSource.OBD.label)
+            status.obdActive -> DiagnosticRecordingDialog.activeMessage(context, status, DiagnosticSource.OBD.label)
             status.fpsActive -> "Registro FPS: midiendo frames por apartado"
             else -> status.canExportStatus ?: "Registro detenido"
         }

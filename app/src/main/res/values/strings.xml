@@ -482,6 +482,7 @@
     <string name="recording_title">Registros</string>
     <string name="recording_busy">Espera a que termine el cambio de registro</string>
     <string name="recording_active">Grabando %1$s</string>
+    <string name="recording_active_obd_interrupted">Registro activo (%1$s) · OBD sin conexión</string>
     <string name="recording_stop_save">Detener y guardar</string>
     <string name="recording_configure_obd">OBD · configura un adaptador en Ajustes</string>
     <string name="recording_picker_subtitle">Selecciona uno o varios registros</string>

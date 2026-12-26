@@ -18,6 +18,10 @@ import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.hardware.obd.ObdDiagnosticRecording
+import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
+import com.ruben.launcherruby.hardware.obd.ObdLiveFailure
+import com.ruben.launcherruby.hardware.obd.ObdLiveStage
+import com.ruben.launcherruby.hardware.obd.ObdLiveState
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -27,6 +31,12 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.testing.DiagnosticTestActivity
 import com.ruben.launcherruby.ui.settings.SettingsUiStyler
 import com.ruben.launcherruby.ui.settings.SettingsCanLogController
+import com.ruben.launcherruby.ui.views.SafeRouteLogBadgeState
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -130,6 +140,78 @@ class CombinedDiagnosticRecordingTest {
         assertTrue(obd.readText().contains("FUEL_COMPARISON_AVERAGE "))
         assertTrue(canFile().readText().contains(session.reportLine()))
         assertFalse(PerfProbe.isActive)
+    }
+
+    @Test fun bluetoothGapKeepsBothRecordingsOpenAndRecoversInTheSameFile() {
+        context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean(Prefs.Key.OBD_ENABLED, true)
+            .putString(Prefs.Key.OBD_DASHBOARD_ADAPTER, "CLASSIC|00:00:00:00:00:00").commit()
+        val resumePoll = CompletableDeferred<Unit>()
+        val paused = CompletableDeferred<Unit>()
+        val live = ObdDashboardTelemetry.live(context)
+        val job = activity.lifecycleScope.launch {
+            live.pausePolling {
+                paused.complete(Unit)
+                resumePoll.await()
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        val states = live.javaClass.getDeclaredField("state").apply { isAccessible = true }
+            .get(live) as MutableStateFlow<ObdLiveState>
+        @Suppress("UNCHECKED_CAST")
+        val mcu = JancarMcuEventMonitor.javaClass.getDeclaredField("_state").apply { isAccessible = true }
+            .get(JancarMcuEventMonitor) as MutableStateFlow<McuState>
+        val previousMcu = mcu.value
+        try {
+            await { paused.isCompleted }
+            instrumentation.runOnMainSync {
+                states.value = ObdLiveState(ObdLiveStage.LIVE)
+                assertTrue(CombinedDiagnosticRecording.start(context, setOf(DiagnosticSource.CAN, DiagnosticSource.OBD)))
+            }
+            await { CombinedDiagnosticRecording.state.value.phase == CombinedRecordingCoordinator.Phase.RECORDING }
+            val id = CombinedDiagnosticRecording.state.value.session!!.id
+            sessionId = id
+            instrumentation.runOnMainSync {
+                mcu.value = previousMcu.copy(zlinkPowerOn = true)
+                states.value = ObdLiveState(ObdLiveStage.UNAVAILABLE, failure = ObdLiveFailure.BLUETOOTH_DISABLED)
+            }
+            await { DiagnosticRecordingState.status.value.obdLinkInterrupted }
+            instrumentation.runOnMainSync {
+                val status = DiagnosticRecordingState.current()
+                assertEquals(id, status.obdSessionId)
+                assertTrue(status.canAccepting)
+                assertTrue(status.canStop)
+                assertEquals("OBD SIN DATOS", SafeRouteLogBadgeState.resolve(status).label)
+                controller.updateCanLogState(binding, status)
+                assertTrue(binding.rowCanLogValue.text.contains("OBD sin conexión"))
+                CanBusDiagnosticLogger.log("CAN_CONTINUED_DURING_OBD_GAP")
+                states.value = ObdLiveState(ObdLiveStage.CONNECTING)
+            }
+            instrumentation.runOnMainSync {
+                assertTrue(DiagnosticRecordingState.current().obdLinkInterrupted)
+                mcu.value = previousMcu.copy(zlinkPowerOn = false)
+                states.value = ObdLiveState(ObdLiveStage.LIVE)
+            }
+            await { !DiagnosticRecordingState.status.value.obdLinkInterrupted }
+            instrumentation.runOnMainSync {
+                assertEquals(id, DiagnosticRecordingState.current().obdSessionId)
+                assertEquals("CAN + OBD", SafeRouteLogBadgeState.resolve(DiagnosticRecordingState.current()).label)
+                assertTrue(CombinedDiagnosticRecording.stop())
+            }
+            await { !CombinedDiagnosticRecording.ownsSession }
+            assertEquals(mapOf(DiagnosticSource.CAN to true, DiagnosticSource.OBD to true),
+                CombinedDiagnosticRecording.state.value.saved)
+            val obd = File(context.filesDir, "CanBusLogs/obd_$id.txt").readLines()
+            assertEquals(1, obd.count { it.startsWith("OBD_GAP state=start") })
+            assertTrue(obd.any { it.startsWith("OBD_GAP state=start reason=BLUETOOTH_DISABLED zlinkPowerOn=true") })
+            assertEquals(1, obd.count { it.startsWith("OBD_GAP state=end durationMs=") })
+            assertTrue(obd.any { it.startsWith("OBD_ZLINK powerOn=true") })
+            assertTrue(canFile().readText().contains("CAN_CONTINUED_DURING_OBD_GAP"))
+        } finally {
+            instrumentation.runOnMainSync { mcu.value = previousMcu }
+            resumePoll.complete(Unit)
+            job.cancel()
+        }
     }
 
     @After fun closeHost() {

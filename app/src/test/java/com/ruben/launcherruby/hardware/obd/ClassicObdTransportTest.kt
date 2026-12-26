@@ -4,6 +4,8 @@ import android.app.Application
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.Intent
+import android.os.Looper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -13,6 +15,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -20,6 +24,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -116,7 +122,7 @@ class ClassicObdTransportTest {
         reset(connect)
         Socket.blockWrite = write
         val failures = CopyOnWriteArrayList<Throwable>()
-        val transport = ClassicObdTransport(BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55"))
+        val transport = newTransport()
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error -> failures += error })
         val job = owner.launch {
             transport.connect()
@@ -197,9 +203,8 @@ class ClassicObdTransportTest {
         }
     }
 
-    private fun newTransport() = ClassicObdTransport(
-        BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55")
-    )
+    private fun newTransport(adapter: BluetoothAdapter = BluetoothAdapter.getDefaultAdapter()) =
+        ClassicObdTransport(adapter.getRemoteDevice("00:11:22:33:44:55"), adapter)
 
     @Test fun closeWaitsForSocketCreationAndRetiresTheReturnedSocket() = runBlocking {
         reset(false)
@@ -307,9 +312,12 @@ class ClassicObdTransportTest {
 
     @Test fun writesReachSocketAndCloseIsIdempotent() = runBlocking {
         reset(false)
-        val transport = ClassicObdTransport(BluetoothAdapter.getDefaultAdapter().getRemoteDevice("00:11:22:33:44:55"))
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        assertTrue(adapter.startDiscovery())
+        val transport = newTransport(adapter)
         try {
             transport.connect()
+            assertFalse(adapter.isDiscovering)
             transport.write("ATI\r".toByteArray())
             assertArrayEquals("ATI\r".toByteArray(), Socket.written.toByteArray())
         } finally {
@@ -318,5 +326,71 @@ class ClassicObdTransportTest {
             transport.awaitClosed()
         }
         assertEquals(1, Shadow.extract<Socket>(checkNotNull(Device.secureSocket)).closeCount)
+    }
+
+    @Test fun bluetoothOnWakesTheRetryWithoutWaitingForTheBackoff() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setState(BluetoothAdapter.STATE_OFF)
+        val retry = async { ObdDashboardTelemetry.awaitBluetoothEnabled(context, adapter, 60_000L) }
+        runCurrent()
+        assertFalse(retry.isCompleted)
+
+        fun announceOn() {
+            context.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED)
+                .putExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.STATE_ON))
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+        }
+
+        announceOn()
+        assertFalse(retry.isCompleted)
+        shadowOf(adapter).setState(BluetoothAdapter.STATE_ON)
+        announceOn()
+        assertTrue(retry.isCompleted)
+        assertTrue(retry.await())
+    }
+
+    @Test fun losingBluetoothDuringAConnectionReportsBluetoothDisabledImmediately() = runBlocking {
+        reset(false)
+        val context = RuntimeEnvironment.getApplication()
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+        shadowOf(adapter).setState(BluetoothAdapter.STATE_ON)
+        Device.beforeCreate = {
+            shadowOf(adapter).setState(BluetoothAdapter.STATE_OFF)
+            Socket.released.countDown()
+        }
+        val selected = "CLASSIC|00:11:22:33:44:55"
+        val power = MutableStateFlow(com.ruben.launcherruby.utils.McuState())
+        val fap = C4FapState(MutableStateFlow(selected), power, selectedAdapter = { selected })
+        try {
+            val failure = withTimeout(5_000) {
+                ObdDashboardTelemetry.readings(context, selected, fap, power,
+                    optionalReadFailures = mutableMapOf(), adapterProvider = { adapter }, logObd = {})
+                    .first { it?.failure != null }
+            }
+            assertEquals(ObdLiveFailure.BLUETOOTH_DISABLED, failure?.failure)
+        } finally {
+            Device.beforeCreate = {}
+        }
+    }
+
+    @Test fun ioPropagatesErrorsImmediatelyInsteadOfTimingOut() = runBlocking {
+        reset(false)
+        Device.beforeCreate = { throw AssertionError("worker boom") }
+        val transport = newTransport()
+        try {
+            val thrown = try {
+                withTimeout(2_000) { transport.connect() }
+                null
+            } catch (error: AssertionError) {
+                error
+            }
+            assertEquals("worker boom", thrown?.message)
+        } finally {
+            Device.beforeCreate = {}
+            transport.close()
+            transport.awaitClosed()
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.ruben.launcherruby.hardware.obd
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -14,7 +15,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 
 @SuppressLint("MissingPermission")
-internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTransport {
+internal class ClassicObdTransport(
+    private val device: BluetoothDevice,
+    private val adapter: BluetoothAdapter
+) : ObdTransport {
     @Volatile private var closed = false
     private val closeFinished = CompletableDeferred<Unit>()
     @Volatile private var socket: BluetoothSocket? = null
@@ -39,27 +43,23 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
     private suspend fun connectSocket(insecure: Boolean) = io {
         synchronized(this) {
             if (closed) throw IOException("Transport closed")
-            pendingSocketOperations++
         }
-        val opened = try {
-            val created = if (insecure) device.createInsecureRfcommSocketToServiceRecord(SPP)
-                else device.createRfcommSocketToServiceRecord(SPP)
-            val acquired = synchronized(this) {
-                if (closed) false else {
-                    socket = created
-                    true
-                }
+        val created = if (insecure) device.createInsecureRfcommSocketToServiceRecord(SPP)
+            else device.createRfcommSocketToServiceRecord(SPP)
+        val acquired = synchronized(this) {
+            if (closed) false else {
+                socket = created
+                true
             }
-            if (!acquired) {
-                created.close()
-                throw IOException("Transport closed")
-            }
-            created
-        } finally {
-            finishSocketOperation()
+        }
+        if (!acquired) {
+            runCatching { created.close() }
+            throw IOException("Transport closed")
         }
         try {
-            opened.connect()
+            // Connecting only needs BLUETOOTH_CONNECT even if discovery control is denied.
+            try { adapter.cancelDiscovery() } catch (_: SecurityException) { }
+            created.connect()
         } catch (failure: Throwable) {
             closeRejectedSocket()
             throw failure
@@ -87,14 +87,33 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
         // shortcut: relies on socket.close() to unblock Android I/O, revisit if OEM firmware does not unblock it.
         continuation.invokeOnCancellation { close() }
         if (!continuation.isActive) return@suspendCancellableCoroutine
-        DispatcherProvider.io.dispatch(EmptyCoroutineContext) {
-            if (!continuation.isActive) return@dispatch
-            try {
-                val value = block()
-                if (continuation.isActive) continuation.resume(value)
-            } catch (failure: Exception) {
-                if (continuation.isActive) continuation.resumeWithException(failure)
+        val admitted = synchronized(this) {
+            if (closed) false else {
+                pendingSocketOperations++
+                true
             }
+        }
+        if (!admitted) {
+            continuation.resumeWithException(IOException("Transport closed"))
+            return@suspendCancellableCoroutine
+        }
+        try {
+            DispatcherProvider.io.dispatch(EmptyCoroutineContext) {
+                try {
+                    if (!continuation.isActive) return@dispatch
+                    val value = block()
+                    if (continuation.isActive) continuation.resume(value)
+                } catch (failure: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(failure)
+                    else if (failure is Error) throw failure
+                } finally {
+                    finishSocketOperation()
+                }
+            }
+        } catch (failure: Throwable) {
+            finishSocketOperation()
+            if (continuation.isActive) continuation.resumeWithException(failure)
+            else if (failure is Error) throw failure
         }
     }
 
@@ -111,12 +130,21 @@ internal class ClassicObdTransport(private val device: BluetoothDevice) : ObdTra
         if (previous == null) return
 
         // Cancellation can run on Main while the socket worker is blocked in I/O.
-        DispatcherProvider.io.dispatch(EmptyCoroutineContext) {
+        try {
+            DispatcherProvider.io.dispatch(EmptyCoroutineContext) {
+                try {
+                    runCatching { previous.close() }
+                } finally {
+                    finishSocketOperation()
+                }
+            }
+        } catch (failure: Throwable) {
             try {
                 runCatching { previous.close() }
             } finally {
                 finishSocketOperation()
             }
+            if (failure is Error) throw failure
         }
     }
 

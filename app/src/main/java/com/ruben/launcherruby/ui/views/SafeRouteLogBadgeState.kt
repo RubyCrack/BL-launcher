@@ -63,6 +63,13 @@ internal data class SafeRouteLogBadgeState(
         )
 
         fun resolve(status: DiagnosticRecordingStatus): SafeRouteLogBadgeState = when {
+            status.obdLinkInterrupted && status.canStop &&
+                (status.combinedPhase == null || status.combinedPhase == CombinedRecordingCoordinator.Phase.RECORDING) ->
+                OBD_ONLY.copy(
+                    label = "OBD SIN DATOS",
+                    description = "grabando ${status.activeLabel}, OBD sin conexión",
+                    actionDescription = "detener y guardar"
+                )
             status.recordingSources.isNotEmpty() || status.combinedPhase != null ||
                 status.perfActive || status.fpsActive || status.canActive ->
                 resolve(

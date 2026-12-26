@@ -547,7 +547,7 @@
                     android:layout_width="1dp"
                     android:layout_height="0dp"
                     android:background="#33FFFFFF"
-                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginHorizontal="6dp"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toEndOf="@id/clockBlock"/>
@@ -562,8 +562,8 @@
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toEndOf="@id/dividerStrip"
                     app:layout_constraintEnd_toStartOf="@id/connectivityBlock"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="8dp">
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp">
                     <!-- Temperatura API (visible por defecto) -->
                     <TextView
                         android:id="@+id/txtTiempoDock"
@@ -598,9 +598,10 @@
                             android:text="Soleado"
                             android:textColor="#EEFFFFFF"
                             android:textSize="14sp"
+                            android:fontFamily="sans-serif-condensed"
                             android:includeFontPadding="false"
                             android:textStyle="bold"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:ellipsize="end"/>
                         <LinearLayout
                             android:layout_width="match_parent"

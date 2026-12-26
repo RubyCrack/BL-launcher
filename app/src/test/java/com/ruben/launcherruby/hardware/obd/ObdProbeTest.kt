@@ -463,13 +463,16 @@ class ObdProbeTest {
             delegate.sent.takeLast(7).map(String::trim))
     }
 
+    private val br2BenchFrames = listOf(
+        "688102761CB00000000", "68821000004D21A0102", "6882203000D00000000",
+        "6882300000000000004", "6882400640190000000", "688250000000000"
+    )
+
     @Test fun br2FallbackPublishesTheBenchVectorAndResumesLivePids() = runTest {
-        val vector = "027\r0: 61 CB 00 00 00 00\r1: 00 00 04 D2 1A 01 02\r" +
-            "2: 03 00 0D 00 00 00 00\r3: 00 00 00 00 00 00 04\r" +
-            "4: 00 64 01 90 00 00 00\r5: 00 00 00 00 00>"
+        val vector = br2BenchFrames.joinToString("\r", postfix = ">")
         val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>",
             "A6>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "7F 21 11>",
-            "C1 E9 8F>", "50 C0>", vector, "C2>",
+            "OK>", "OK>", "OK>", "68803C1E98F>", "6880250C0>", vector, "68801C2>",
             "OK>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>", "41 0C 0E 10>")
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerRevision = 1))
@@ -483,8 +486,8 @@ class ObdProbeTest {
             assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
         }
 
-        assertEquals(listOf("21FE", "81", "10C0", "21CB8001", "82", "ATD", "ATE0", "ATL0", "ATH0",
-            "ATSP0", "0100", "010C"), port.sent.takeLast(12).map(String::trim))
+        assertEquals(listOf("21FE", "ATAL", "ATST64", "ATH1", "81", "10C0", "21CB8001", "82", "ATD", "ATE0", "ATL0", "ATH0",
+            "ATSP0", "0100", "010C"), port.sent.takeLast(15).map(String::trim))
         val snapshot = requireNotNull(fap.current())
         assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
             format = C4FapFormat.BR2_C0_PROVISIONAL), snapshot.lastReading?.copy(readAtMillis = 0))
@@ -494,12 +497,12 @@ class ObdProbeTest {
         assertFalse(fap.canReadAutomatically("ELM", 1))
     }
 
-    @Test fun br2FallbackHandlesResponsePendingPrefixesAndPaddedCanFrames() = runTest {
+    @Test fun br2FallbackKeepsHeaderlessSupportWhenTheAdapterRejectsAth1() = runTest {
         val vector = "7F 21 78\r027\r0: 61 CB 00 00 00 00\r1: 00 00 04 D2 1A 01 02\r" +
             "2: 03 00 0D 00 00 00 00\r3: 00 00 00 00 00 00 04\r" +
             "4: 00 64 01 90 00 00 00\r5: 00 00 00 00 00>"
         val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
-            "7F 21 78\r7F 21 11>",
+            "7F 21 78\r7F 21 11>", "OK", "OK", "?>",
             "03 C1 E9 8F 00 00 00 00>",
             "02 50 C0 00 00 00 00 00>",
             vector,
@@ -512,6 +515,28 @@ class ObdProbeTest {
             format = C4FapFormat.BR2_C0_PROVISIONAL), success.reading)
     }
 
+    @Test fun br2FallbackRejectsMissingWrongSourceAndOutOfOrderCanFrames() = runTest {
+        val cases = listOf(
+            br2BenchFrames.dropLast(1),
+            br2BenchFrames.mapIndexed { index, frame -> if (index == 3) frame.replaceFirst("688", "7E8") else frame },
+            br2BenchFrames.take(2) + br2BenchFrames[3] + br2BenchFrames[2] + br2BenchFrames.drop(4)
+        )
+        for (frames in cases) {
+            val sent = mutableListOf<String>()
+            val trace = ObdTrace()
+            val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
+                "7F 21 11", "OK", "OK", "OK", "688 03 C1 E9 8F", "688 02 50 C0",
+                (listOf("688 03 7F 21 78") + frames).joinToString("\r"), "688 01 C2"
+            ))
+            assertEquals(C4FapResult.Unavailable, C4FapProbe.read(trace = trace) { command ->
+                sent += command
+                responses.removeFirst()
+            })
+            assertEquals("82", sent.last())
+            assertTrue(trace.snapshot().contains("command=21CB8001 status=invalid_multiframe"))
+        }
+    }
+
     @Test fun br2FallbackClosesTheSessionOnRejectedOrIncompleteReads() = runTest {
         val cases = listOf(
             listOf("7F 10 12", "C2") to listOf("81", "10C0", "82"),
@@ -520,14 +545,63 @@ class ObdProbeTest {
         )
         for ((replies, expected) in cases) {
             val sent = mutableListOf<String>()
-            val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf("7F 21 11", "C1") + replies)
-            val result = C4FapProbe.read(probeUds = true) { command ->
+            val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf("7F 21 11", "OK", "OK", "?", "C1") + replies)
+            val result = C4FapProbe.read(probeUds = false) { command ->
                 sent += command
                 responses.removeFirst()
             }
-            assertEquals(expected, sent.drop(9))
+            assertEquals(expected, sent.drop(12))
             assertEquals(C4FapResult.Unavailable, result)
         }
+    }
+
+    @Test fun br2FallbackAcceptsDynamicLengthPayloadAndKeepsReadingWhenCloseFails() = runTest {
+        val shortFrames = listOf(
+            "688101F61CB00000000", "68821000004D21A0102", "6882203000D00000000",
+            "6882300000000000004", "6882400640190"
+        )
+        val trace = ObdTrace()
+        val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
+            "7F 21 11", "OK", "OK", "OK", "688 03 C1 E9 8F", "688 02 50 C0",
+            shortFrames.joinToString("\r"), "NO DATA"
+        ))
+        val result = C4FapProbe.read(trace = trace) { responses.removeFirst() }
+        val success = result as C4FapResult.Success
+        assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
+            format = C4FapFormat.BR2_C0_PROVISIONAL), success.reading)
+        assertTrue(trace.snapshot().contains("command=21CB8001 status=complete bytes=29"))
+        assertTrue(trace.snapshot().contains("command=82 status=no_data"))
+    }
+
+    @Test fun br2FallbackManualProbeQueriesIdentityAndUdsWhenBr2Fails() = runTest {
+        val sentInSession = mutableListOf<String>()
+        val inSessionReplies = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
+            "7F 21 11", "OK", "OK", "?", "C1", "50 C0", "NO DATA",
+            "7F 21 11", "7F 21 12", "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC",
+            "62 D5 26 01 00", "62 D5 19 02 00", "C2"
+        ))
+        assertEquals(C4FapResult.Unavailable, C4FapProbe.read(probeUds = true) { command ->
+            sentInSession += command
+            inSessionReplies.removeFirst()
+        })
+        assertEquals(
+            listOf("81", "10C0", "21CB8001", "21FE", "21CB", "22F180", "22F187", "22F194", "22D526", "22D519", "82"),
+            sentInSession.drop(12)
+        )
+
+        val sentAfterStartFail = mutableListOf<String>()
+        val startFailReplies = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
+            "7F 21 11", "OK", "OK", "?", "7F 81 11",
+            "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC", "62 D5 26 01 00", "62 D5 19 02 00"
+        ))
+        assertEquals(C4FapResult.Unavailable, C4FapProbe.read(probeUds = true) { command ->
+            sentAfterStartFail += command
+            startFailReplies.removeFirst()
+        })
+        assertEquals(
+            listOf("81", "22F180", "22F187", "22F194", "22D526", "22D519"),
+            sentAfterStartFail.drop(12)
+        )
     }
 
     @Test fun shortReverseClosesAnInterruptedFapAndLeavesItEligible() = runTest {
@@ -1876,14 +1950,17 @@ class ObdProbeTest {
     }
 
     @Test fun c4FapProbeRunsUdsIdentityOnlyWhenEnabledOnKwpNegativeResponse() = runTest {
-        val replies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12", "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC")
+        val replies = mutableListOf(
+            "A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12",
+            "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC", "62 D5 26 01 00", "62 D5 19 02 00"
+        )
         val sentWithProbe = mutableListOf<String>()
         val resultWithProbe = C4FapProbe.read(probeUds = true) { cmd ->
             sentWithProbe += cmd
             replies.removeAt(0)
         }
         assertEquals(C4FapResult.Unavailable, resultWithProbe)
-        assertTrue(sentWithProbe.containsAll(listOf("22F180", "22F187", "22F194")))
+        assertTrue(sentWithProbe.containsAll(listOf("22F180", "22F187", "22F194", "22D526", "22D519")))
 
         val quietReplies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12")
         val sentQuiet = mutableListOf<String>()

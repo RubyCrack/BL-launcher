@@ -1,9 +1,14 @@
 package com.ruben.launcherruby.hardware.obd
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
@@ -29,6 +34,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -221,7 +227,7 @@ internal object ObdDashboardTelemetry {
         fap: C4FapState,
         power: StateFlow<McuState> = JancarMcuEventMonitor.state,
         optionalReadFailures: MutableMap<Pair<String?, String>, Int>,
-        adapterProvider: () -> android.bluetooth.BluetoothAdapter? = { ObdDiscovery(context).adapter },
+        adapterProvider: () -> BluetoothAdapter? = { ObdDiscovery(context).adapter },
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = DispatcherProvider.io,
         logObd: (String) -> Unit = { CanBusDiagnosticLogger.logObd(it) }
     ): Flow<ObdLiveState?> {
@@ -239,27 +245,42 @@ internal object ObdDashboardTelemetry {
                 logObd(details)
             }
 
-            suspend fun reportFailure(failure: ObdLiveFailure, pids: Map<String, ObdPidReading?> = emptyMap(), detail: String? = null) {
-                logConnection(failure.name, detail)
-                emit(ObdLiveState(ObdLiveStage.UNAVAILABLE, pids = pids, failure = failure))
-            }
-
             var failedAttempts = 0
             while (currentCoroutineContext().isActive) {
                 val hadAdapterVoltage = adapterVoltageEnabled
                 var recoveringFap = false
+                var attemptAdapter: BluetoothAdapter? = null
+                var disabledAdapter: BluetoothAdapter? = null
                 val unsupportedPids = linkedMapOf<String, ObdPidReading?>()
+
+                suspend fun reportFailure(
+                    failure: ObdLiveFailure,
+                    pids: Map<String, ObdPidReading?> = emptyMap(),
+                    detail: String? = null
+                ) {
+                    if (failure != ObdLiveFailure.PERMISSION && disabledAdapter == null) {
+                        disabledAdapter = attemptAdapter?.takeIf { adapter ->
+                            runCatching { !adapter.isEnabled }.getOrDefault(false)
+                        }
+                    }
+                    val reason = if (disabledAdapter != null) ObdLiveFailure.BLUETOOTH_DISABLED else failure
+                    logConnection(reason.name, detail)
+                    emit(ObdLiveState(ObdLiveStage.UNAVAILABLE, pids = pids, failure = reason))
+                }
+
                 try {
                     val adapter = adapterProvider()
+                    attemptAdapter = adapter
                     if (adapter == null) {
                         reportFailure(ObdLiveFailure.BLUETOOTH_UNAVAILABLE)
                     } else if (!adapter.isEnabled) {
+                        disabledAdapter = adapter
                         reportFailure(ObdLiveFailure.BLUETOOTH_DISABLED)
                     } else {
                         emit(ObdLiveState(ObdLiveStage.CONNECTING))
                         val device = adapter.getRemoteDevice(address)
                         val port = when (kind) {
-                            ObdConnectionKind.CLASSIC -> ClassicObdTransport(device)
+                            ObdConnectionKind.CLASSIC -> ClassicObdTransport(device, adapter)
                             ObdConnectionKind.BLE -> BleObdTransport(context, device)
                         }
                         var loggedAt = SystemClock.elapsedRealtime() - LOG_INTERVAL_MS
@@ -347,10 +368,39 @@ internal object ObdDashboardTelemetry {
                 }
                 if ((recoveringFap && fap.current()?.result is C4FapResult.Success) || (hadAdapterVoltage && !adapterVoltageEnabled)) continue
                 failedAttempts = (failedAttempts + 1).coerceAtMost(AUTO_CONNECT_QUICK_ATTEMPTS)
-                delay(if (failedAttempts < AUTO_CONNECT_QUICK_ATTEMPTS) AUTO_CONNECT_RETRY_MS else AUTO_CONNECT_SLOW_RETRY_MS)
+                val retryMs = if (failedAttempts < AUTO_CONNECT_QUICK_ATTEMPTS) AUTO_CONNECT_RETRY_MS else AUTO_CONNECT_SLOW_RETRY_MS
+                val waitingForBluetooth = disabledAdapter
+                if (waitingForBluetooth == null) {
+                    delay(retryMs)
+                } else if (awaitBluetoothEnabled(context, waitingForBluetooth, retryMs)) {
+                    failedAttempts = 0
+                    delay(BLUETOOTH_SETTLE_DELAY_MS)
+                }
             }
         }.flowOn(ioDispatcher).conflate()
     }
+
+    @SuppressLint("MissingPermission")
+    internal suspend fun awaitBluetoothEnabled(context: Context, adapter: BluetoothAdapter, retryMs: Long): Boolean =
+        withTimeoutOrNull(retryMs) {
+            val appContext = context.applicationContext
+            callbackFlow {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
+                            intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_ON
+                        ) trySend(Unit)
+                    }
+                }
+                val registered = runCatching {
+                    ContextCompat.registerReceiver(appContext, receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                        ContextCompat.RECEIVER_EXPORTED)
+                }.isSuccess
+                trySend(Unit)
+                awaitClose { if (registered) runCatching { appContext.unregisterReceiver(receiver) } }
+            }.first { runCatching { adapter.isEnabled }.getOrDefault(false) }
+            true
+        } ?: false
 
     private class FapInterrupted : IOException("FAP interrupted by vehicle state")
     private class OptionalPidFailure(val reason: ObdLiveFailure, cause: Exception) :
@@ -882,6 +932,7 @@ internal object ObdDashboardTelemetry {
     private const val OPTIONAL_RECHECK_MS = 30_000L
     private const val SECONDARY_PID_PAGE_TIMEOUT_MS = 3_000L
     private const val AUTO_CONNECT_RETRY_MS = 15_000L
+    private const val BLUETOOTH_SETTLE_DELAY_MS = 1_000L
     private const val AUTO_CONNECT_QUICK_ATTEMPTS = 12
     private const val AUTO_CONNECT_SLOW_RETRY_MS = 60_000L
     private const val REVERSE_DEBOUNCE_MS = 1_500L

@@ -21,6 +21,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingStatus
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSource
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -75,7 +76,7 @@ internal object DiagnosticRecordingDialog {
                 context,
                 LauncherDialogBuilder(context) { dialog -> applyDialogTheme(dialog, palette, null) }
                     .setTitle(R.string.recording_title)
-                    .setMessage(context.getString(R.string.recording_active, active))
+                    .setMessage(activeMessage(context, status, active))
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.recording_stop_save) { _, _ -> stop() }
             )
@@ -154,10 +155,16 @@ internal object DiagnosticRecordingDialog {
         val status = DiagnosticRecordingState.current()
         if (status.busy) return context.getString(R.string.recording_busy)
         val active = status.activeLabel
-        if (active != null) return context.getString(R.string.recording_active, active)
+        if (active != null) return activeMessage(context, status, active)
         if (status.canAccepting) return context.getString(R.string.recording_busy)
         return null
     }
+
+    fun activeMessage(context: Context, status: DiagnosticRecordingStatus, sources: String): String =
+        context.getString(
+            if (status.obdLinkInterrupted) R.string.recording_active_obd_interrupted else R.string.recording_active,
+            sources
+        )
 
     private fun confirm(context: Context, recordingContext: Context, sources: Set<DiagnosticSource>) {
         if (!canShow(context)) return

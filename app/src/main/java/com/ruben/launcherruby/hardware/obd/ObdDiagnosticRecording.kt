@@ -12,6 +12,7 @@ import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticLogStorage
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticSessionAdmission
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticSessionMarkers
 import com.ruben.launcherruby.hardware.canbus.diagnostics.DiagnosticSessionRecovery
+import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
@@ -35,6 +36,8 @@ internal object ObdDiagnosticRecording {
 
     @Volatile var sessionId: String? = null
         private set
+    @Volatile private var gapStartedAt: Long? = null
+    val linkInterrupted: Boolean get() = gapStartedAt != null
     val acceptingSessionId: String?
         get() = synchronized(lock) { sessionId.takeIf { admission.isAccepting } }
     private var demand: Job? = null
@@ -62,12 +65,12 @@ internal object ObdDiagnosticRecording {
         }
     }
 
-    fun start(context: Context, session: DiagnosticSessionContext, ready: (Boolean) -> Unit, failed: () -> Unit): Boolean =
-        synchronized(lock) {
+    fun start(context: Context, session: DiagnosticSessionContext, ready: (Boolean) -> Unit, failed: () -> Unit): Boolean {
+        val app = context.applicationContext
+        val live = ObdDashboardTelemetry.live(app)
+        val initialFap = live.fap.current()
+        val accepted = synchronized(lock) {
             if (sessionId != null) return@synchronized false
-            val app = context.applicationContext
-            val live = ObdDashboardTelemetry.live(app)
-            val initialFap = live.fap.current()
             val startedToken = admission.start { token ->
                 output?.let { runCatching { it.close() } }
                 output = null
@@ -94,7 +97,8 @@ internal object ObdDiagnosticRecording {
                 }.isSuccess
                 val failedOwnSession = !opened && closeFailedWriter(token)
                 main.post {
-                    synchronized(lock) {
+                    var failedCleared = false
+                    val started = synchronized(lock) {
                         if (opened && sessionId == session.id && admission.isAccepting) {
                             demand = scope.launch {
                                 val states = live.states
@@ -114,34 +118,70 @@ internal object ObdDiagnosticRecording {
                                         }
                                     }
                                 }
+                                launch {
+                                    JancarMcuEventMonitor.state.map { it.zlinkPowerOn }.distinctUntilChanged().collect { on ->
+                                        log(session.id, "OBD_ZLINK powerOn=$on sampleElapsedMs=${SystemClock.elapsedRealtime()}")
+                                    }
+                                }
+                                var hasLiveData = false
                                 var firstStage = true
-                                states.map { it.stage }
+                                states.map { it.stage to it.failure }
                                     .distinctUntilChanged()
-                                    .collect { stage ->
+                                    .collect { (stage, failure) ->
+                                        val now = SystemClock.elapsedRealtime()
+                                        val zlinkPowerOn = JancarMcuEventMonitor.state.value.zlinkPowerOn
                                         // shortcut: rare race between acceptingSessionId and main.post can duplicate or miss one READING_FAP line; unify via event ID on ObdLiveState if logs show duplicates.
                                         if (firstStage || stage != ObdLiveStage.READING_FAP) {
-                                            log(session.id, "OBD_STATE stage=$stage sampleElapsedMs=${SystemClock.elapsedRealtime()}")
+                                            log(session.id, "OBD_STATE stage=$stage sampleElapsedMs=$now")
                                         }
                                         firstStage = false
+                                        if (stage == ObdLiveStage.LIVE) {
+                                            hasLiveData = true
+                                            gapStartedAt?.let { started ->
+                                                updateGap(session.id, null,
+                                                    "OBD_GAP state=end durationMs=${now - started} zlinkPowerOn=$zlinkPowerOn sampleElapsedMs=$now")
+                                            }
+                                        } else if (stage == ObdLiveStage.UNAVAILABLE && gapStartedAt == null &&
+                                            (hasLiveData || failure != null)
+                                        ) {
+                                            updateGap(session.id, now,
+                                                "OBD_GAP state=start reason=${failure ?: stage} zlinkPowerOn=$zlinkPowerOn sampleElapsedMs=$now")
+                                        }
                                     }
                             }
-                        } else if (failedOwnSession && sessionId == session.id) {
-                            sessionId = null
-                            onFailure = null
-                            DiagnosticRecordingState.refresh()
+                            true
+                        } else {
+                            if (failedOwnSession && sessionId == session.id) {
+                                sessionId = null
+                                onFailure = null
+                                failedCleared = true
+                            }
+                            false
                         }
                     }
-                    ready(opened)
+                    if (failedCleared) DiagnosticRecordingState.refresh()
+                    ready(started)
                 }
             } ?: return@synchronized false
             check(startedToken > 0L)
             sessionId = session.id
             onFailure = failed
-            DiagnosticRecordingState.refresh()
             true
         }
+        if (accepted) DiagnosticRecordingState.refresh()
+        return accepted
+    }
 
     private var onFailure: (() -> Unit)? = null
+
+    private fun updateGap(id: String, startedAt: Long?, line: String) {
+        synchronized(lock) {
+            if (sessionId != id || !admission.isAccepting || gapStartedAt == startedAt) return
+            gapStartedAt = startedAt
+            log(id, line)
+        }
+        DiagnosticRecordingState.refresh()
+    }
 
     internal fun fapSnapshotLine(snapshot: C4FapSnapshot): String = buildString {
         append("OBD_FAP_SNAPSHOT result=${snapshot.result.diagnosticLabel} attemptUtc=${Instant.ofEpochMilli(snapshot.atMillis)}")
@@ -203,6 +243,9 @@ internal object ObdDiagnosticRecording {
             }
             demand?.cancel()
             demand = null
+            val interruptedAt = gapStartedAt
+            gapStartedAt = null
+            val stoppedAt = SystemClock.elapsedRealtime()
             val app = context.applicationContext
             val queued = admission.stop { token, dropped ->
                 val current = if (writerOwnerToken == token) output else null
@@ -210,6 +253,9 @@ internal object ObdDiagnosticRecording {
                 writerOwnerToken = null
                 val closed = current != null && try {
                     if (dropped > 0) current.writer.appendLine("LOGGER_BACKPRESSURE dropped=$dropped")
+                    if (interruptedAt != null) {
+                        current.writer.appendLine("OBD_GAP state=stopped durationMs=${stoppedAt - interruptedAt} sampleElapsedMs=$stoppedAt")
+                    }
                     current.writer.appendLine("${DiagnosticSessionMarkers.EXPORT_RETRY_PENDING} attempt=0")
                     current.writer.appendLine("SESSION_STOP_MANUAL utc=${Instant.now()}")
                     current.checkpoint()
@@ -272,6 +318,7 @@ internal object ObdDiagnosticRecording {
             if (sessionId != id) return
             demand?.cancel()
             demand = null
+            gapStartedAt = null
             sessionId = null
             onFailure = null
             failed

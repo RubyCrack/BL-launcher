@@ -6,6 +6,7 @@ import android.text.TextWatcher
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -13,10 +14,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ruben.launcherruby.R
+import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.databinding.ActivityHomeBinding
 import com.ruben.launcherruby.databinding.ActivityHomeCardBinding
 import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
+import com.ruben.launcherruby.features.music.MusicManager
+import com.ruben.launcherruby.features.weather.WeatherManager
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.HomeWeatherUiMapper
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.WeatherUiState
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
@@ -29,6 +34,63 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HomeDashboardPresentationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun severeWeatherCodesFitOnAllDashboards() = instrumentation.runOnMainSync {
+        val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)
+        val inflater = LayoutInflater.from(context)
+        val classicBinding = ActivityHomeBinding.inflate(inflater)
+        val cardBinding = ActivityHomeCardBinding.inflate(inflater)
+        val cruiseBinding = ActivityHomePerformanceBinding.inflate(inflater)
+        val owner = TestOwner()
+        val classic = HomeClassicDashboardController(context, owner.lifecycleScope, classicBinding, HomeViews()) {}
+        val card = HomeCardDashboardController(cardBinding, HomeViews(), {}, {}, {}, {}, {})
+        val music = MusicManager(context, ProfilePrefsManager(context))
+        val cruise = HomeCruisePanelController(cruiseBinding, music)
+        try {
+            classic.bindShell()
+            card.bindShell()
+            cruiseBinding.safeRouteViewPerformance.visibility = View.VISIBLE
+            cruise.setSafetyMode(true)
+            for ((code, label, iconRes) in listOf(
+                Triple(82, "Chubascos fuertes", R.drawable.ic_weather_rain),
+                Triple(97, "Tormenta fuerte", R.drawable.ic_weather_thunderstorm)
+            )) {
+                val weather = HomeWeatherUiMapper.map(WeatherManager.WeatherState(
+                    temperatura = 18, tempCelsius = 18, textoCorto = "18°C", cityName = "Madrid", weathercode = code
+                ))
+                classic.renderWeather(weather)
+                card.renderWeather(weather)
+                cruise.onWeatherUi(weather)
+                val actualIcon = classicBinding.classicWeatherCard.imgWeatherIcon.drawable.toBitmap(58, 58)
+                val expectedIcon = requireNotNull(context.getDrawable(iconRes)).toBitmap(58, 58)
+                assertTrue("Wrong icon for weather code $code", actualIcon.sameAs(expectedIcon))
+                val widgets = listOf(
+                    classicBinding.root to classicBinding.classicWeatherCard.txtWeatherDescription,
+                    cardBinding.root to cardBinding.txtWeatherDesc,
+                    cruiseBinding.root to cruiseBinding.txtWeatherDescCruise
+                )
+                for ((width, height) in listOf(1024 to 600, 1280 to 720)) {
+                    for ((root, description) in widgets) {
+                        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                        root.layout(0, 0, width, height)
+                        assertEquals(label, description.text.toString())
+                        val layout = requireNotNull(description.layout)
+                        val widget = context.resources.getResourceEntryName(description.id)
+                        assertTrue("Clipped label for code $code at ${width}px in $widget (${layout.height}/${description.height}px)",
+                            layout.height <= description.height)
+                        assertTrue("Ellipsized label for code $code at ${width}px in $widget (${description.width}px)",
+                            (0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
+                    }
+                }
+            }
+        } finally {
+            classic.destroy()
+            card.destroy()
+            music.liberar()
+            owner.lifecycleScope.cancel()
+        }
+    }
 
     @Test fun needleSweepNeverChangesRealNumericSpeedOrRpm() = instrumentation.runOnMainSync {
         val context = ContextThemeWrapper(instrumentation.targetContext, R.style.Theme_LauncherRuby)

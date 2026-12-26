@@ -237,7 +237,7 @@ internal object ObdProbe {
 
     private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapResult {
         val reading = try {
-            withTimeout(6_000L) {
+            withTimeout(10_000L) {
                 C4FapProbe.read(probeUds = true, trace = trace) { command ->
                     exchange(port, trace, command, if (command.startsWith("22")) 750L else 2_000L)
                 }

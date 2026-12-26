@@ -58,6 +58,7 @@ internal class SettingsObdController(
     private var scope: CoroutineScope? = null
     private var operation: Job? = null
     private val liveActive = MutableStateFlow(false)
+    private var preserveStatusUntilLiveChange = false
     private var kind = ObdConnectionKind.BLE
     private var trace = ObdTrace()
     private var adapterLabelKey: String? = null
@@ -72,6 +73,8 @@ internal class SettingsObdController(
         val activation = ++generation
         binding = view
         adapterLabelKey = null
+        adapterLabel = null
+        preserveStatusUntilLiveChange = false
         devices.clear()
         view.obdDevices.removeAllViews()
         view.obdEmpty.setText(R.string.settings_obd_no_devices)
@@ -127,10 +130,21 @@ internal class SettingsObdController(
                             val awakeStates = JancarMcuEventMonitor.state
                                 .map { it.powerAwake }
                                 .distinctUntilChanged()
+                            var preservedBaseline: Triple<ObdLiveStage, ObdLiveFailure?, Boolean>? = null
                             combine(session.states, awakeStates) { state, awake -> state to awake }
                                 .collect { (state, awake) ->
                                     if (generation == activation && binding === view) {
-                                        renderLiveReading(view, if (awake) state else ObdLiveState.unavailable, awake)
+                                        val effectiveState = if (awake) state else ObdLiveState.unavailable
+                                        val key = Triple(effectiveState.stage, effectiveState.failure, awake)
+                                        if (preserveStatusUntilLiveChange) {
+                                            if (preservedBaseline == null) {
+                                                preservedBaseline = key
+                                            } else if (key != preservedBaseline) {
+                                                preserveStatusUntilLiveChange = false
+                                                preservedBaseline = null
+                                            }
+                                        }
+                                        renderLiveReading(view, effectiveState, awake, updateStatus = !preserveStatusUntilLiveChange)
                                     }
                                 }
                         }
@@ -157,6 +171,7 @@ internal class SettingsObdController(
     }
 
     private fun releaseView(view: TabConnectionsObdBinding) {
+        preserveStatusUntilLiveChange = false
         liveActive.value = false
         latestLive = ObdLiveState.unavailable
         view.obdLiveReading.visibility = View.GONE
@@ -175,7 +190,11 @@ internal class SettingsObdController(
 
     private fun obdEnabled(): Boolean = prefs.getBoolean(Prefs.Key.OBD_ENABLED, Prefs.Default.OBD_ENABLED)
 
-    private fun setOperationActive(view: TabConnectionsObdBinding, active: Boolean) {
+    private fun setOperationActive(
+        view: TabConnectionsObdBinding,
+        active: Boolean,
+        restoreLiveStatus: Boolean = true
+    ) {
         val shouldRead = !active && ObdDashboardTelemetry.hasConfiguredAdapter(prefs)
         view.obdProgress.visibility = if (active) View.VISIBLE else View.GONE
         if (active) view.obdStatus.visibility = View.VISIBLE
@@ -185,15 +204,23 @@ internal class SettingsObdController(
         view.btnObdC4Fap.isEnabled = shouldRead
         view.btnObdC4Fap.alpha = if (shouldRead) 1f else DISABLED_ALPHA
         if (liveActive.value != shouldRead) {
+            preserveStatusUntilLiveChange = !active && shouldRead && !restoreLiveStatus
             liveActive.value = shouldRead
-            val awake = JancarMcuEventMonitor.state.value.powerAwake
-            val state = if (shouldRead && awake) ObdDashboardTelemetry.live(activity).states.value
-                else ObdLiveState.unavailable
-            renderLiveReading(view, state, awake)
+            if (restoreLiveStatus) {
+                val awake = JancarMcuEventMonitor.state.value.powerAwake
+                val state = if (shouldRead && awake) ObdDashboardTelemetry.live(activity).states.value
+                    else ObdLiveState.unavailable
+                renderLiveReading(view, state, awake)
+            }
         }
     }
 
-    private fun renderLiveReading(view: TabConnectionsObdBinding, state: ObdLiveState, awake: Boolean) {
+    private fun renderLiveReading(
+        view: TabConnectionsObdBinding,
+        state: ObdLiveState,
+        awake: Boolean,
+        updateStatus: Boolean = true
+    ) {
         val stage = state.stage
         view.obdStatus.visibility = View.VISIBLE
         if (!liveActive.value) {
@@ -223,7 +250,7 @@ internal class SettingsObdController(
         val transport = selectedAdapterLabel()
         val text = activity.getString(status)
         val statusText = if (transport == null) text else "$transport · $text"
-        if (view.obdStatus.text != statusText) view.obdStatus.text = statusText
+        if (updateStatus && view.obdStatus.text != statusText) view.obdStatus.text = statusText
         latestLive = if (awake) state else ObdLiveState.unavailable
         val details = compilePidDetails(latestLive, SystemClock.elapsedRealtime()).ifEmpty {
             latestLive.reading?.let { reading ->
@@ -234,14 +261,18 @@ internal class SettingsObdController(
             }.orEmpty()
         }
         view.obdLiveReading.visibility = if (details.isNotEmpty()) View.VISIBLE else View.GONE
-        if (stage == ObdLiveStage.LIVE) view.obdProbeDetail.visibility = View.GONE
+        if (updateStatus && stage == ObdLiveStage.LIVE) view.obdProbeDetail.visibility = View.GONE
         if (view.obdLiveReading.text != details) view.obdLiveReading.text = details
     }
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun selectedAdapterLabel(): String? {
-        val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null)
-        val cacheKey = saved?.let { "$it|${java.util.Locale.getDefault().toLanguageTag()}" }
+        val saved = prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) ?: run {
+            adapterLabelKey = null
+            adapterLabel = null
+            return null
+        }
+        val cacheKey = "$saved|${java.util.Locale.getDefault().toLanguageTag()}"
         if (cacheKey != adapterLabelKey) {
             val parsed = ObdDashboardTelemetry.parseAdapter(saved)
             val transport = when (parsed?.first) {
@@ -360,6 +391,7 @@ internal class SettingsObdController(
         val view = binding ?: return
         if (!obdEnabled()) return
         adapterLabelKey = null
+        adapterLabel = null
         view.obdStatus.visibility = View.VISIBLE
         val missing = ObdDiscovery.requiredPermissions().filter {
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
@@ -380,7 +412,7 @@ internal class SettingsObdController(
             }
         } catch (_: SecurityException) { view.obdStatus.setText(R.string.settings_obd_permission_help); return }
         val selectedKind = kind
-        startOperation(view) {
+        runOperation(view, allowReverse = true, restoreLiveStatus = false) {
             devices.clear()
             view.obdDevices.removeAllViews()
             view.obdEmpty.visibility = android.view.View.VISIBLE
@@ -523,9 +555,10 @@ internal class SettingsObdController(
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun transport(kind: ObdConnectionKind, address: String, trace: ObdTrace): ObdTransport {
-        val remote = discovery.adapter?.getRemoteDevice(address) ?: error("Bluetooth unavailable")
+        val adapter = discovery.adapter ?: error("Bluetooth unavailable")
+        val remote = adapter.getRemoteDevice(address)
         return when (kind) {
-            ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote)
+            ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote, adapter)
             ObdConnectionKind.BLE -> BleObdTransport(activity, remote, trace::event)
         }
     }
@@ -573,6 +606,13 @@ internal class SettingsObdController(
         view: TabConnectionsObdBinding,
         allowReverse: Boolean = true,
         block: suspend (Long) -> Unit
+    ) = runOperation(view, allowReverse, restoreLiveStatus = true, block)
+
+    private fun runOperation(
+        view: TabConnectionsObdBinding,
+        allowReverse: Boolean,
+        restoreLiveStatus: Boolean,
+        block: suspend (Long) -> Unit
     ) {
         val power = JancarMcuEventMonitor.state.value
         fun canRun(state: McuState): Boolean =
@@ -585,7 +625,7 @@ internal class SettingsObdController(
             operationLock.withLock {
                 if (!canRun(JancarMcuEventMonitor.state.value)) {
                     if (binding === view && operation === coroutineContext[Job]) {
-                        setOperationActive(view, false)
+                        setOperationActive(view, false, restoreLiveStatus = false)
                         view.obdStatus.setText(R.string.settings_obd_disconnected)
                     }
                     return@withLock
@@ -593,11 +633,12 @@ internal class SettingsObdController(
                 val powerObserver = launch(start = CoroutineStart.UNDISPATCHED) {
                     JancarMcuEventMonitor.state.first { !canRun(it) }
                     if (binding === view && operation === this@operation.coroutineContext[Job]) {
-                        setOperationActive(view, false)
+                        setOperationActive(view, false, restoreLiveStatus = false)
                         view.obdStatus.setText(R.string.settings_obd_disconnected)
                     }
                     this@operation.cancel()
                 }
+                var showedFailure = false
                 try {
                     ensureActive()
                     ObdDashboardTelemetry.live(activity).pausePolling {
@@ -605,17 +646,17 @@ internal class SettingsObdController(
                         block(power.powerRevision)
                     }
                 }
-                catch (failure: ObdWriteTimeoutException) { showFailure(view, R.string.settings_obd_send_timeout, failure) }
-                catch (failure: TimeoutCancellationException) { showFailure(view, R.string.settings_obd_timeout, failure) }
+                catch (failure: ObdWriteTimeoutException) { showedFailure = true; showFailure(view, R.string.settings_obd_send_timeout, failure) }
+                catch (failure: TimeoutCancellationException) { showedFailure = true; showFailure(view, R.string.settings_obd_timeout, failure) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: SecurityException) { showFailure(view, R.string.settings_obd_permission_help, failure) }
-                catch (failure: ObdUnsupportedGattException) { showFailure(view, R.string.settings_obd_gatt_unsupported, failure) }
-                catch (failure: ObdIdentityException) { showFailure(view, R.string.settings_obd_unrecognized, failure) }
-                catch (failure: Exception) { showFailure(view, R.string.settings_obd_failed, failure) }
+                catch (failure: SecurityException) { showedFailure = true; showFailure(view, R.string.settings_obd_permission_help, failure) }
+                catch (failure: ObdUnsupportedGattException) { showedFailure = true; showFailure(view, R.string.settings_obd_gatt_unsupported, failure) }
+                catch (failure: ObdIdentityException) { showedFailure = true; showFailure(view, R.string.settings_obd_unrecognized, failure) }
+                catch (failure: Exception) { showedFailure = true; showFailure(view, R.string.settings_obd_failed, failure) }
                 finally {
                     powerObserver.cancel()
                     if (binding === view && operation === this@operation.coroutineContext[Job]) {
-                        setOperationActive(view, false)
+                        setOperationActive(view, false, restoreLiveStatus = restoreLiveStatus && !showedFailure)
                     }
                 }
             }
@@ -678,8 +719,7 @@ internal class SettingsObdController(
         EcuFailureReason.CAN_ERROR -> activity.getString(R.string.settings_obd_fail_can_error)
         EcuFailureReason.NEGATIVE_RESPONSE -> activity.getString(R.string.settings_obd_fail_negative_response)
         EcuFailureReason.RESPONSE_PENDING -> activity.getString(R.string.settings_obd_response_pending)
-        EcuFailureReason.TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
-        EcuFailureReason.ADAPTER_TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
+        EcuFailureReason.TIMEOUT, EcuFailureReason.ADAPTER_TIMEOUT -> activity.getString(R.string.settings_obd_fail_timeout)
         EcuFailureReason.SEND_TIMEOUT -> activity.getString(R.string.settings_obd_fail_send_timeout)
         EcuFailureReason.UNKNOWN -> activity.getString(R.string.settings_obd_fail_unknown)
     }
@@ -689,7 +729,7 @@ internal class SettingsObdController(
         operation?.cancel()
         operation = null
         binding?.let {
-            setOperationActive(it, false)
+            setOperationActive(it, false, restoreLiveStatus = false)
             it.obdProbeDetail.visibility = View.GONE
             it.obdStatus.visibility = View.VISIBLE
             it.obdStatus.setText(R.string.settings_obd_disconnected)
