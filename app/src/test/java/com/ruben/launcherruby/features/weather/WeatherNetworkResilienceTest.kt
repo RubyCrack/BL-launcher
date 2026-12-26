@@ -179,6 +179,37 @@ class WeatherNetworkResilienceTest {
         }
     }
 
+    @Test fun liveReadingExpiresByElapsedTimeDespiteWallClockCorrections() = runTest {
+        Fixture(this).use { f ->
+            f.wall = 1_800_000_000_000L
+            f.manager.pedir(40.0, -3.0, true); runCurrent()
+            assertEquals(20, f.manager.state.value.tempCelsius)
+
+            f.elapsed += 60_000L
+            f.wall += 7_200_000L
+            f.manager.refrescarPreferencias(); runCurrent()
+            assertFalse(f.manager.state.value.stale)
+
+            f.elapsed += 3_540_001L
+            f.wall -= 7_200_000L
+            f.manager.refrescarPreferencias(); runCurrent()
+            assertTrue(f.manager.state.value.stale)
+        }
+    }
+
+    @Test fun anAttemptAtElapsedZeroStillThrottlesRequests() = runTest {
+        Fixture(this).use { f ->
+            f.elapsed = 0L
+            f.manager.pedir(40.0, -3.0); runCurrent()
+            f.manager.pedir(40.0, -3.0); runCurrent()
+            assertEquals(1, f.calls.size)
+
+            f.elapsed += 900_000L
+            f.manager.pedir(40.0, -3.0); runCurrent()
+            assertEquals(2, f.calls.size)
+        }
+    }
+
     @Test fun coldBootPreservesRecentThrottleEvenWhenElapsedIsSmallerThanWallAge() = runTest {
         Fixture(this).use { f ->
             // Re-seed an attempt 10s ago while current elapsed is only 5s, and recreate WeatherManager.

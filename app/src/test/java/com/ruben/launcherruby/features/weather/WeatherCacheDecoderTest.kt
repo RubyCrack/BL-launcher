@@ -8,34 +8,34 @@ import org.junit.Test
 
 class WeatherCacheDecoderTest {
     @Test fun rejectsUnknownLegacyUnitsButKeepsCanonicalCelsius() {
-        assertNull(WeatherCacheDecoder.decode(FakeCacheValues(
+        assertNull(WeatherCacheDecoder.decode(mapOf(
             WeatherCacheKeys.TEMP_DISPLAY to 293, WeatherCacheKeys.UNIT to "°K")))
-        assertEquals(20, WeatherCacheDecoder.decode(FakeCacheValues(
+        assertEquals(20, WeatherCacheDecoder.decode(mapOf(
             WeatherCacheKeys.TEMP_CELSIUS to 20, WeatherCacheKeys.UNIT to "°K"))!!.tempCelsius)
     }
     @Test fun rejectsExtremeCanonicalAndLegacyValuesBeforeConversionCanOverflow() {
         for (value in listOf(Int.MIN_VALUE, Int.MAX_VALUE, 101, -101)) {
-            assertNull(WeatherCacheDecoder.decode(FakeCacheValues(WeatherCacheKeys.TEMP_CELSIUS to value)))
+            assertNull(WeatherCacheDecoder.decode(mapOf(WeatherCacheKeys.TEMP_CELSIUS to value)))
         }
         for (value in listOf(Int.MIN_VALUE, Int.MAX_VALUE, 213, -149)) {
-            assertNull(WeatherCacheDecoder.decode(FakeCacheValues(
+            assertNull(WeatherCacheDecoder.decode(mapOf(
                 WeatherCacheKeys.TEMP_DISPLAY to value, WeatherCacheKeys.UNIT to "°F")))
         }
     }
 
     @Test fun cachedCoordinatesRemainOptionalForLegacyRecordsAndRejectInvalidValues() {
         val temperature = WeatherCacheKeys.TEMP_CELSIUS to 20
-        assertNull(WeatherCacheDecoder.decode(FakeCacheValues(temperature))!!.coordinates)
+        assertNull(WeatherCacheDecoder.decode(mapOf(temperature))!!.coordinates)
         for ((latitude, longitude) in listOf("NaN" to "0", "91" to "0", "0" to "Infinity", "0" to "-181", "bad" to "0")) {
-            assertNull(WeatherCacheDecoder.decode(FakeCacheValues(temperature,
+            assertNull(WeatherCacheDecoder.decode(mapOf(temperature,
                 WeatherCacheKeys.LATITUDE to latitude, WeatherCacheKeys.LONGITUDE to longitude))!!.coordinates)
         }
         assertEquals(WeatherLocationPolicy.Coordinates(40.4168, -3.7038),
-            WeatherCacheDecoder.decode(FakeCacheValues(temperature,
+            WeatherCacheDecoder.decode(mapOf(temperature,
                 WeatherCacheKeys.LATITUDE to "40.4168", WeatherCacheKeys.LONGITUDE to "-3.7038"))!!.coordinates)
     }
     @Test fun zeroDegreeCacheWithoutAConditionRemainsValidAndDoesNotInventSunshine() {
-        val record = WeatherCacheDecoder.decode(FakeCacheValues(WeatherCacheKeys.TEMP_CELSIUS to 0))!!
+        val record = WeatherCacheDecoder.decode(mapOf(WeatherCacheKeys.TEMP_CELSIUS to 0))!!
         val state = WeatherStateFactory.fromCache(record, fahrenheit = false, stale = true)
         val ui = com.ruben.launcherruby.ui.home.HomeWeatherUiMapper.map(state)
         assertEquals("0°", ui.tempStr)
@@ -45,13 +45,13 @@ class WeatherCacheDecoderTest {
 
     @Test
     fun returnsNullWithoutAnyStoredTemperature() {
-        assertNull(WeatherCacheDecoder.decode(FakeCacheValues()))
+        assertNull(WeatherCacheDecoder.decode(emptyMap<String, Any>()))
     }
 
     @Test
     fun canonicalCelsiusWinsOverLegacyDisplayValue() {
         val record = WeatherCacheDecoder.decode(
-            FakeCacheValues(
+            mapOf(
                 WeatherCacheKeys.TEMP_CELSIUS to 20,
                 WeatherCacheKeys.TEMP_DISPLAY to 99,
                 WeatherCacheKeys.UNIT to "°F",
@@ -66,7 +66,7 @@ class WeatherCacheDecoderTest {
         assertEquals(20, record.tempCelsius)
         assertTrue(record.hasCanonicalCelsius)
         assertEquals("20°C", record.diagnosticTempText)
-        assertEquals("sun", record.emoji)
+        assertEquals("🌤️", record.emoji)
         assertEquals(2, record.weathercode)
         assertEquals("Madrid", record.cityName)
         assertEquals(123L, record.lastFetchMs)
@@ -75,7 +75,7 @@ class WeatherCacheDecoderTest {
     @Test
     fun legacyFahrenheitCacheMigratesToCelsius() {
         val record = WeatherCacheDecoder.decode(
-            FakeCacheValues(
+            mapOf(
                 WeatherCacheKeys.TEMP_DISPLAY to 68,
                 WeatherCacheKeys.UNIT to "°F"
             )
@@ -84,14 +84,5 @@ class WeatherCacheDecoderTest {
         assertEquals(20, record.tempCelsius)
         assertFalse(record.hasCanonicalCelsius)
         assertEquals("68°F", record.diagnosticTempText)
-    }
-
-    private class FakeCacheValues(vararg values: Pair<String, Any?>) : WeatherCacheValues {
-        private val values = mapOf(*values)
-
-        override fun contains(key: String): Boolean = values.containsKey(key)
-        override fun getInt(key: String, fallback: Int): Int = values[key]?.let { it as Int } ?: fallback
-        override fun getLong(key: String, fallback: Long): Long = values[key]?.let { it as Long } ?: fallback
-        override fun getString(key: String, fallback: String): String = values[key]?.let { it as String } ?: fallback
     }
 }

@@ -46,7 +46,7 @@ class WeatherGpsAdmissionTest {
             f.manager.actualizarPosicionGps(fix(42.0, 100_000L))
             runCurrent()
             assertEquals(20, f.manager.state.value.tempCelsius)
-            f.elapsed += 60_001L
+            f.elapsed += 3_600_001L
             f.now += 3_600_001L
             f.failure = IOException("tunnel")
             f.manager.pedirConPrefs(true)
@@ -449,6 +449,29 @@ class WeatherGpsAdmissionTest {
         } finally { f.manager.liberar() }
     }
 
+    @Test fun editingConfiguredCoordinatesRejectsTheOldInFlightReading() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        try {
+            f.disableGps()
+            f.hold = true
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals("40.000000", f.requests.single().url.queryParameter("latitude"))
+
+            f.setConfiguredCoordinates(41.0, -3.0)
+            f.completeFirstRequest()
+            runCurrent()
+            assertNull(f.manager.state.value.tempCelsius)
+            assertNull(f.cacheStore.load())
+
+            f.hold = false
+            f.manager.pedirConPrefs()
+            runCurrent()
+            assertEquals("41.000000", f.requests.last().url.queryParameter("latitude"))
+            assertEquals(20, f.manager.state.value.tempCelsius)
+        } finally { f.manager.liberar() }
+    }
+
     @Test fun returningToTheCachedConfiguredAreaAfterRestartRestoresFreshnessOffline() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         try {
@@ -525,7 +548,8 @@ class WeatherGpsAdmissionTest {
         val cacheStore = WeatherCacheStore(
             context.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
         )
-        fun lastAttemptLatitude(): Double? = cacheStore.lastAttemptCoordinates()?.latitude
+        fun lastAttemptLatitude(): Double? = cacheStore.snapshot().lastAttemptCoordinates?.latitude
+        fun completeFirstRequest() = callbacks.first().onResponse(calls.first(), response(requests.first()))
         fun disableGps() {
             profile.putBoolean(Prefs.Key.GPS_ACTIVADO, false)
         }
@@ -548,15 +572,17 @@ class WeatherGpsAdmissionTest {
                         val callback = firstArg<Callback>()
                         callbacks += callback
                         if (!hold) {
-                            failure?.let { callback.onFailure(call, it) } ?: callback.onResponse(call,
-                                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
-                                    .message("fixture").body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build())
+                            failure?.let { callback.onFailure(call, it) } ?: callback.onResponse(call, response(request))
                         }
                     }
                 }
             }
         }
         val manager = newManager(cityResolver)
+
+        private fun response(request: Request) = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+            .code(200).message("fixture")
+            .body("""{"current_weather":{"temperature":20,"weathercode":3}}""".toResponseBody()).build()
 
         fun newManager(resolver: WeatherCityResolver = WeatherCityResolver(resolveCity)) =
             WeatherManager(context, profile, dispatcher, mainDispatcher,

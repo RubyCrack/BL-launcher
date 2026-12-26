@@ -166,7 +166,7 @@ class WeatherCityPublicationTest {
             val initial = fixture.manager.state.value
             assertEquals("20°C", initial.textoCorto)
             assertEquals("--", initial.cityName)
-            val timestamp = fixture.cache.lastFetchMs()
+            val timestamp = fixture.cache.load()?.lastFetchMs
             assertEquals(initial.updatedAtMs, timestamp)
             assertEquals(20, fixture.cache.load()?.tempCelsius)
 
@@ -182,7 +182,7 @@ class WeatherCityPublicationTest {
             withTimeout(5_000L) {
                 while (fixture.cache.load()?.cityName != "Madrid") delay(10L)
             }
-            assertEquals(timestamp, fixture.cache.lastFetchMs())
+            assertEquals(timestamp, fixture.cache.load()?.lastFetchMs)
             assertEquals(20, fixture.cache.load()?.tempCelsius)
             fixture.manager.actualizarTemperaturaCanbus(null)
             val fallback = withTimeout(5_000L) { fixture.manager.state.first { !it.fuenteCanbus } }
@@ -202,7 +202,7 @@ class WeatherCityPublicationTest {
             fixture.city.complete(WeatherCityResolver.City("Late city"))
             assertEquals(initial, fixture.manager.state.value)
             assertEquals("--", fixture.cache.load()?.cityName)
-            assertEquals(initial.updatedAtMs, fixture.cache.lastFetchMs())
+            assertEquals(initial.updatedAtMs, fixture.cache.load()?.lastFetchMs)
         } finally { fixture.close() }
     }
 
@@ -217,7 +217,7 @@ class WeatherCityPublicationTest {
             assertEquals(initial, fixture.manager.state.value)
             assertFalse(initial.stale)
             assertFalse(initial.fromCache)
-            assertEquals(initial.updatedAtMs, fixture.cache.lastFetchMs())
+            assertEquals(initial.updatedAtMs, fixture.cache.load()?.lastFetchMs)
         } finally { fixture.close() }
     }
 

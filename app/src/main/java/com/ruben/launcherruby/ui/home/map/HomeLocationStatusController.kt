@@ -104,10 +104,12 @@ class HomeLocationStatusController(
     private val releaseGpsResources: (LocationManager, LocationListener?, GnssStatus.Callback?) -> Unit = { manager, listener, callback ->
         listener?.let { runCatching { manager.removeUpdates(it) } }
         callback?.let { runCatching { manager.unregisterGnssStatusCallback(it) } }
-    }
+    },
+    private val centerMapOnApproximateLocation: (Location) -> Unit = {}
 ) {
     private var locationManager: LocationManager? = null
     private var locationListener: SafeLocationListener? = null
+    private var networkFallbackListener: SafeLocationListener? = null
     private var selectedProvider: HomeLocationProvider? = null
     private var providersChangedReceiver: BroadcastReceiver? = null
     private var providerSessionGeneration = 0L
@@ -215,14 +217,15 @@ class HomeLocationStatusController(
             expireRetainedFix()
             return false
         }
-        if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true) ||
+        val gpsPrefEnabled = prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true)
+        if (!gpsPrefEnabled ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
             val hadSelectedProvider = selectedProvider != null
             removeSelectedLocationProvider(manager)
             expireRetainedFix()
             publishGpsSpeed(null)
-            publishHomeGpsStatus(if (!prefs.getBoolean(Prefs.Key.GPS_ACTIVADO, true))
+            publishHomeGpsStatus(if (!gpsPrefEnabled)
                 HomeGpsStatus.DISABLED else HomeGpsStatus.PERMISSION_REQUIRED)
             return hadSelectedProvider
         }
@@ -239,6 +242,10 @@ class HomeLocationStatusController(
             networkProviderEnabled = networkEnabled
         )
         if (!transition.shouldReselect) {
+            if (selectedProvider == HomeLocationProvider.GPS) {
+                if (!networkEnabled) stopNetworkFallback(manager)
+                else if (gpsFixExpiryRunnable == null) startNetworkFallback(manager)
+            }
             if (transition.preferredProvider == null) {
                 expireRetainedFix()
                 publishGpsSpeed(null)
@@ -286,7 +293,10 @@ class HomeLocationStatusController(
                 .coerceIn(GPS_DISTANCE_MIN_M, GPS_DISTANCE_MAX_M)
             manager.requestLocationUpdates(platformProvider, interval, distance, listener)
             inyectarAyudaAGpsSiArranqueFrio(manager, platformProvider)
-            if (gnssCallback == null) registrarEstadoGnss(manager)
+            if (provider == HomeLocationProvider.GPS) {
+                if (gnssCallback == null) registrarEstadoGnss(manager)
+                if (gpsFixExpiryRunnable == null) scheduleFixExpiry(GPS_FIX_RECENT_MS)
+            }
             true
         } catch (_: Exception) {
             listener.active = false
@@ -298,6 +308,7 @@ class HomeLocationStatusController(
     }
 
     private fun removeSelectedLocationProvider(manager: LocationManager) {
+        stopNetworkFallback(manager)
         val listener = locationListener
         listener?.active = false
         try {
@@ -320,6 +331,30 @@ class HomeLocationStatusController(
             clearGnssSignal()
             onFixExpired()
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startNetworkFallback(manager: LocationManager) {
+        if (selectedProvider != HomeLocationProvider.GPS || networkFallbackListener != null ||
+            !gpsSessionActive || isActivityDestroyed()
+        ) return
+        if (!runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) return
+        val listener = SafeLocationListener(this)
+        networkFallbackListener = listener
+        runCatching {
+            manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, GPS_FIX_RECENT_MS, 0f, listener)
+        }.onFailure {
+            if (networkFallbackListener === listener) networkFallbackListener = null
+            listener.active = false
+        }
+    }
+
+    private fun stopNetworkFallback(manager: LocationManager) {
+        val listener = networkFallbackListener ?: return
+        networkFallbackListener = null
+        listener.active = false
+        val release = releaseGpsResources
+        gpsIoScope.launch { runCatching { release(manager, listener, null) } }
     }
 
     private fun registerProviderChangeReceiver() {
@@ -398,6 +433,7 @@ class HomeLocationStatusController(
         unregisterProviderChangeReceiver()
         if (notifyFixExpired) cancelGpsFixExpiry()
         val manager = locationManager
+        if (manager != null) stopNetworkFallback(manager)
         val listener = locationListener?.also { it.active = false }
         val callback = gnssCallback?.also { it.active = false }
         locationListener = null
@@ -431,13 +467,17 @@ class HomeLocationStatusController(
     }
 
     private fun onFreshLocationFix(sampledAtMs: Long) {
+        locationManager?.let(::stopNetworkFallback)
         agpsNeedsRefresh = false
         lastAgpsPowerRevision = JancarMcuEventMonitor.state.value.powerRevision
         publishHomeGpsStatus(HomeGpsStatus.FRESH)
-        cancelGpsFixExpiry()
-
-        gpsFixExpiryRunnable = reusableGpsFixExpiryRunnable
         val remainingMs = (GPS_FIX_RECENT_MS - (SystemClock.elapsedRealtime() - sampledAtMs)).coerceAtLeast(0L)
+        scheduleFixExpiry(remainingMs)
+    }
+
+    private fun scheduleFixExpiry(remainingMs: Long) {
+        cancelGpsFixExpiry()
+        gpsFixExpiryRunnable = reusableGpsFixExpiryRunnable
         statusHandler.postDelayed(reusableGpsFixExpiryRunnable, remainingMs + 1L)
     }
 
@@ -451,7 +491,8 @@ class HomeLocationStatusController(
         if (locationListener?.active == true && lastHomeGpsStatus == HomeGpsStatus.FRESH) {
             publishHomeGpsStatus(HomeGpsStatus.STALE)
         }
-        onGpsIndicatorInvalidated()
+        locationManager?.let(::startNetworkFallback)
+        if (gpsSessionActive) onGpsIndicatorInvalidated()
     }
 
     private fun expireRetainedFix() {
@@ -493,13 +534,20 @@ class HomeLocationStatusController(
 
             val sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
             if (!fixAdmission.accepts(sampledAtMs, SystemClock.elapsedRealtime())) return
+            if (location.provider == LocationManager.NETWORK_PROVIDER) {
+                if (com.ruben.launcherruby.features.maps.GeoMath.isValidCoordinate(location.latitude, location.longitude)) {
+                    controller.centerMapOnApproximateLocation(location)
+                }
+                return
+            }
+            if (controller.networkFallbackListener === this) return
             if (!LauncherEventBus.updateGps(location)) return
             controller.locationManager?.let(controller::registrarEstadoGnss)
             controller.onFreshLocationFix(sampledAtMs)
 
             val snapshot = GpsSpeedSnapshot.from(
                 speedMps = location.speed.takeIf { location.hasSpeed() },
-                sampledAtMs = location.elapsedRealtimeNanos / 1_000_000L
+                sampledAtMs = sampledAtMs
             )
             controller.publishGpsSpeed(snapshot.speedKmh.takeIf { it >= 0 }, snapshot.lastFixAtMs)
             controller.updateMapPosition(location)

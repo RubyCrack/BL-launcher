@@ -2,6 +2,7 @@ package com.ruben.launcherruby.features.weather
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -66,7 +67,50 @@ class WeatherCacheStoreAndGeocoderTest {
         )
         assertNotNull(store.load(expectedProfile = "PAPA"))
         assertNull(store.load(expectedProfile = "RUBEN"))
-        assertEquals(0L, store.lastFetchMs(expectedProfile = "RUBEN"))
+        assertEquals(0L, store.snapshot(expectedProfile = "RUBEN").lastAttemptMs)
+    }
+
+    @Test
+    fun profileAndReadingComeFromTheSameSnapshotDuringReplacement() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("weather_store_profile_race", Context.MODE_PRIVATE)
+        val writer = WeatherCacheStore(prefs)
+        val madrid = WeatherLocationPolicy.Coordinates(40.4168, -3.7038)
+        val barcelona = WeatherLocationPolicy.Coordinates(41.3874, 2.1686)
+        val papa = WeatherStateFactory.fromApi(22, "☀️", 0, "Madrid", fahrenheit = false, nowMs = 5_000L)
+        val ruben = WeatherStateFactory.fromApi(17, "🌦️", 82, "Barcelona", fahrenheit = false, nowMs = 7_000L)
+        writer.saveSuccess(papa, madrid, "PAPA")
+        var replaced = false
+        fun replaceOnce() {
+            if (replaced) return
+            replaced = true
+            writer.saveSuccess(ruben, barcelona, "RUBEN")
+        }
+        val reader = WeatherCacheStore(object : SharedPreferences by prefs {
+            override fun getAll(): MutableMap<String, *> = prefs.all.also { replaceOnce() }
+
+            override fun getString(key: String?, defValue: String?): String? =
+                prefs.getString(key, defValue).also { if (key == WeatherCacheKeys.PROFILE) replaceOnce() }
+        })
+
+        val result = reader.snapshot(expectedProfile = "PAPA")
+        assertEquals("Madrid", result.reading?.cityName)
+        assertEquals(22, result.reading?.tempCelsius)
+        assertEquals(madrid, result.reading?.coordinates)
+        assertEquals(madrid, result.lastAttemptCoordinates)
+        assertEquals(5_000L, result.lastAttemptMs)
+        assertNull(reader.load(expectedProfile = "PAPA"))
+        val newer = reader.snapshot(expectedProfile = "RUBEN")
+        assertEquals("Barcelona", newer.reading?.cityName)
+        assertEquals("🌧️", newer.reading?.emoji)
+        assertEquals(barcelona, newer.lastAttemptCoordinates)
+        assertEquals(7_000L, newer.lastAttemptMs)
+
+        writer.saveCity("Madrid Centro", barcelona, "PAPA")
+        writer.recordAttempt(9_000L, madrid, "PAPA")
+        val afterForeignAttempt = reader.snapshot(expectedProfile = "RUBEN")
+        assertEquals("Barcelona", afterForeignAttempt.reading?.cityName)
+        assertEquals(0L, afterForeignAttempt.lastAttemptMs)
+        assertNull(afterForeignAttempt.lastAttemptCoordinates)
     }
 
     @Test
@@ -146,5 +190,18 @@ class WeatherCacheStoreAndGeocoderTest {
         prefs.edit().putInt(WeatherCacheKeys.PROFILE, 999).commit()
         assertNull(store.load(expectedProfile = "RUBEN"))
         assertNull(store.load(expectedProfile = "PAPA"))
+    }
+
+    @Test
+    fun missingAttemptProfileFallsBackToReadingProfileToPreventCrossProfileThrottle() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("weather_store_attempt_legacy", Context.MODE_PRIVATE)
+        prefs.edit().clear()
+            .putString(WeatherCacheKeys.PROFILE, "PAPA")
+            .putLong(WeatherCacheKeys.LAST_ATTEMPT, 5_000L)
+            .commit()
+        val store = WeatherCacheStore(prefs)
+
+        assertEquals(0L, store.snapshot(expectedProfile = "RUBEN").lastAttemptMs)
+        assertEquals(5_000L, store.snapshot(expectedProfile = "PAPA").lastAttemptMs)
     }
 }

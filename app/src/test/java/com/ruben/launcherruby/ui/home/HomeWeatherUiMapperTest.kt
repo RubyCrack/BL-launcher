@@ -103,11 +103,13 @@ class HomeWeatherUiMapperTest {
             Triple(listOf(0), "Soleado", R.drawable.ic_weather_sunny),
             Triple(listOf(1, 2, 3), "Nubes", R.drawable.ic_weather_partly_cloudy),
             Triple(listOf(45, 48), "Niebla", R.drawable.ic_weather_fog),
-            Triple(listOf(51, 53, 55, 80, 81, 82), "Lluvia ligera", R.drawable.ic_weather_rain),
+            Triple(listOf(51, 53, 55, 80, 81), "Lluvia ligera", R.drawable.ic_weather_rain),
+            Triple(listOf(82), "Chubascos fuertes", R.drawable.ic_weather_rain),
             Triple(listOf(56, 57, 66, 67), "Lluvia helada", R.drawable.ic_weather_rain),
             Triple(listOf(61, 63, 65), "Lluvia", R.drawable.ic_weather_rain),
             Triple(listOf(71, 73, 75, 77, 85, 86), "Nieve", R.drawable.ic_weather_snow),
             Triple(listOf(95, 96, 99), "Tormenta", R.drawable.ic_weather_thunderstorm),
+            Triple(listOf(97), "Tormenta fuerte", R.drawable.ic_weather_thunderstorm),
             Triple(listOf(-1), "Sin datos del tiempo", R.drawable.ic_weather_cloudy),
             Triple(listOf(1234), "Tiempo", R.drawable.ic_weather_cloudy)
         )

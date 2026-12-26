@@ -38,8 +38,10 @@ object WeatherFormat {
         56, 57, 66, 67         -> Condicion("🌧️", "Lluvia helada", R.drawable.ic_weather_rain)
         61, 63, 65             -> Condicion("🌧️", "Lluvia", R.drawable.ic_weather_rain)
         71, 73, 75, 77, 85, 86 -> Condicion("❄️", "Nieve", R.drawable.ic_weather_snow)
-        80, 81, 82             -> Condicion("🌦️", "Lluvia ligera", R.drawable.ic_weather_rain)
+        80, 81                 -> Condicion("🌦️", "Lluvia ligera", R.drawable.ic_weather_rain)
+        82                     -> Condicion("🌧️", "Chubascos fuertes", R.drawable.ic_weather_rain)
         95, 96, 99             -> Condicion("⛈️", "Tormenta", R.drawable.ic_weather_thunderstorm)
+        97                     -> Condicion("⛈️", "Tormenta fuerte", R.drawable.ic_weather_thunderstorm)
         else                   -> Condicion("☁️", "Tiempo", R.drawable.ic_weather_cloudy)
     }
 

@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.features.weather
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -8,7 +10,6 @@ import org.junit.Test
 class WeatherPolicyTest {
 
     private val staleAfter = 3_600_000L // 1 h
-    private val throttle = 900_000L     // 15 min
 
     // ── isStale ───────────────────────────────────────────────────────────
 
@@ -36,46 +37,21 @@ class WeatherPolicyTest {
         assertFalse(WeatherPolicy.isStale(now, now + 60_000L, staleAfter))
     }
 
-    // ── puedePedir ────────────────────────────────────────────────────────
-
-    @Test fun puedePedir_ignorarThrottle_siemprePermite() {
-        // Aunque acabe de pedir ahora mismo.
-        assertTrue(WeatherPolicy.puedePedir(now = 1000L, lastOkMs = 1000L, lastAttemptMs = 1000L, throttleMs = throttle, ignorarThrottle = true))
+    @Test fun restoreUsesNewestActivityAndAcceptsPreBootValues() {
+        val now = 10_000_000L
+        assertEquals(-2_000L, WeatherPolicy.restoreActivityElapsedMs(now, 5_000L, now - 10_000L, now - 7_000L))
+        assertEquals(-2_000L, WeatherPolicy.restoreActivityElapsedMs(now, 5_000L, now - 7_000L, now - 10_000L))
     }
 
-    @Test fun puedePedir_dentroDelThrottle_bloquea() {
+    @Test fun restoreClampsMinorClockSkewAndKeepsElapsedZero() {
         val now = 10_000_000L
-        assertFalse(WeatherPolicy.puedePedir(now, lastOkMs = now - 1, lastAttemptMs = 0L, throttleMs = throttle, ignorarThrottle = false))
-        assertFalse(WeatherPolicy.puedePedir(now, lastOkMs = 0L, lastAttemptMs = now - (throttle - 1), throttleMs = throttle, ignorarThrottle = false))
+        assertEquals(0L, WeatherPolicy.restoreActivityElapsedMs(now, 0L, 0L, now))
+        assertEquals(0L, WeatherPolicy.restoreActivityElapsedMs(now, 0L, 0L, now + 60_000L))
     }
 
-    @Test fun puedePedir_enElLimite_oDespues_permite() {
+    @Test fun restoreIgnoresMissingAndSignificantlyFutureTimestamps() {
         val now = 10_000_000L
-        assertTrue(WeatherPolicy.puedePedir(now, lastOkMs = now - throttle, lastAttemptMs = 0L, throttleMs = throttle, ignorarThrottle = false))
-        assertTrue(WeatherPolicy.puedePedir(now, lastOkMs = now - throttle - 1, lastAttemptMs = 0L, throttleMs = throttle, ignorarThrottle = false))
-    }
-
-    @Test fun puedePedir_usaElMaximoDeOkYIntento() {
-        val now = 10_000_000L
-        // OK antiguo (permitiría) pero un INTENTO reciente debe bloquear igual.
-        assertFalse(
-            WeatherPolicy.puedePedir(
-                now,
-                lastOkMs = now - throttle - 100_000L,
-                lastAttemptMs = now - 1,
-                throttleMs = throttle,
-                ignorarThrottle = false
-            )
-        )
-    }
-
-    @Test fun puedePedir_ignoraOkFuturoPeroUsaIntentoActual() {
-        val now = 10_000_000L
-        assertFalse(WeatherPolicy.puedePedir(now, now + 3_600_000L, now - 1L, throttle, false))
-    }
-
-    @Test fun puedePedir_siOkEIntentoEstanMuyEnElFuturo_permite() {
-        val now = 10_000_000L
-        assertTrue(WeatherPolicy.puedePedir(now, now + 3_600_000L, now + 7_200_000L, throttle, false))
+        assertEquals(999L, WeatherPolicy.restoreActivityElapsedMs(now, 1_000L, now + 60_001L, now - 1L))
+        assertNull(WeatherPolicy.restoreActivityElapsedMs(now, 1_000L, now + 60_001L, 0L))
     }
 }

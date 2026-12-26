@@ -237,7 +237,10 @@ internal class HomeTelemetryCoordinator {
                 onFixExpired = ::expireGpsPosition,
                 updateGnssSignal = { output?.onGnssSignalChanged?.invoke(it) },
                 updateHomeGpsStatus = { output?.onGpsStatusChanged?.invoke(it) },
-                onGpsIndicatorInvalidated = { statusIconsController?.updateStatusIcons() }
+                onGpsIndicatorInvalidated = { statusIconsController?.updateStatusIcons() },
+                centerMapOnApproximateLocation = { location ->
+                    activity?.mapPresentationController?.manager?.centerOnApproximateLocation(location)
+                }
             )
         }.also { locationController = it }
 

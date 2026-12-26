@@ -215,7 +215,7 @@ class WeatherRecoveryTest {
             f.manager.liberar()
             f.prefs.edit().putString(WeatherCacheKeys.LAST_ATTEMPT, "bad").commit()
             assertEquals(20, f.cache.load()?.tempCelsius)
-            assertEquals(0L, f.cache.lastAttemptMs())
+            assertEquals(0L, f.cache.snapshot().lastAttemptMs)
             assertTrue(WeatherManager.cachedSnapshot(f.context).available)
         } finally { f.close() }
     }
@@ -296,14 +296,14 @@ class WeatherRecoveryTest {
         try {
             f.manager.actualizarPosicionGps(f.location(41.0, 2.0))
             f.awaitIdle(1)
-            val attempt = f.cache.lastAttemptMs()
+            val attempt = f.cache.snapshot().lastAttemptMs
             for ((lat, lon) in listOf(Double.NaN to 0.0, 91.0 to 0.0, 0.0 to Double.POSITIVE_INFINITY, 0.0 to -181.0)) {
                 f.manager.actualizarPosicionGps(f.location(lat, lon))
                 f.manager.pedir(lat, lon, true)
             }
             delay(50L)
             assertEquals(1, f.urls.size)
-            assertEquals(attempt, f.cache.lastAttemptMs())
+            assertEquals(attempt, f.cache.snapshot().lastAttemptMs)
             f.now.addAndGet(900_001L)
             f.manager.pedirConPrefs()
             f.awaitIdle(2)
@@ -319,14 +319,14 @@ class WeatherRecoveryTest {
                 .putString(WeatherCacheKeys.LAST_FETCH, "bad")
                 .putString(WeatherCacheKeys.LAST_ATTEMPT, "bad").commit()
             assertNull(f.cache.load())
-            assertEquals(0L, f.cache.lastFetchMs())
-            assertEquals(0L, f.cache.lastAttemptMs())
+            assertEquals(0L, f.cache.load()?.lastFetchMs ?: 0L)
+            assertEquals(0L, f.cache.snapshot().lastAttemptMs)
             assertFalse(WeatherManager.cachedSnapshot(f.context).available)
             f.manager = f.newManager()
             f.manager.pedirConPrefs()
             f.awaitIdle(1)
             assertEquals(20, f.cache.load()?.tempCelsius)
-            assertEquals(f.now.get(), f.cache.lastFetchMs())
+            assertEquals(f.now.get(), f.cache.load()?.lastFetchMs ?: 0L)
         } finally { f.close() }
     }
 

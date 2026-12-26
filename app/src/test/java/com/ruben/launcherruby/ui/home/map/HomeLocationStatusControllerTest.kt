@@ -41,6 +41,66 @@ import java.util.concurrent.TimeUnit
 class HomeLocationStatusControllerTest {
 
     @Test
+    fun networkCentersOnlyTheMapWhileTheOriginalGpsListenerRecovers() {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val manager = context.getSystemService(LocationManager::class.java)
+        shadowOf(manager).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        shadowOf(manager).setProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
+        val health = healthFlow()
+        val savedHealth = health.value
+        health.value = savedHealth.copy(lastGpsFixAtMs = 0L)
+        val approximate = mutableListOf<Location>()
+        val real = mutableListOf<Location>()
+        val weather = mutableListOf<Location>()
+        val controller = HomeLocationStatusController(
+            context, context.getSharedPreferences("loc-recovery", Context.MODE_PRIVATE),
+            { false }, {}, real::add, weather::add, {}, {},
+            registerGnss = { _, _, _ -> false },
+            sendAgpsCommand = { _, _ -> },
+            centerMapOnApproximateLocation = approximate::add
+        )
+        fun field(name: String) = controller.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        fun fix(provider: String) = Location(provider).apply {
+            latitude = 40.4
+            longitude = -3.7
+            accuracy = if (provider == LocationManager.GPS_PROVIDER) 5f else 500f
+            speed = 10f
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        }
+
+        try {
+            controller.startGps()
+            val gps = field("locationListener").get(controller) as LocationListener
+            assertNull(field("networkFallbackListener").get(controller))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
+            val fallback = field("networkFallbackListener").get(controller) as LocationListener
+            val networkFix = fix(LocationManager.NETWORK_PROVIDER)
+            fallback.onLocationChanged(networkFix)
+            assertEquals(listOf(networkFix), approximate)
+            assertTrue(real.isEmpty())
+            assertTrue(weather.isEmpty())
+            assertEquals(-1, controller.speedSnapshot.speedKmh)
+            assertEquals(0L, health.value.lastGpsFixAtMs)
+
+            assertSame(gps, field("locationListener").get(controller))
+            val gpsFix = fix(LocationManager.GPS_PROVIDER)
+            gps.onLocationChanged(gpsFix)
+            assertEquals(listOf(gpsFix), real)
+            assertEquals(listOf(gpsFix), weather)
+            assertEquals(36, controller.speedSnapshot.speedKmh)
+            assertNull(field("networkFallbackListener").get(controller))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            fallback.onLocationChanged(fix(LocationManager.NETWORK_PROVIDER))
+            assertEquals(listOf(networkFix), approximate)
+        } finally {
+            controller.detach()
+            health.value = savedHealth
+        }
+    }
+
+    @Test
     fun fixExpiryClearsGnssQualityAndLastGnssSignal() {
         val context = RuntimeEnvironment.getApplication()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
