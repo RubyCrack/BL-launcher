@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ObdHexDecoderTest {
+    @Test fun indexedFramesWrapOnlyWithinAnUnfinishedDeclaredRecord() {
+        val rows = (0..16).joinToString("\r") { "${(it and 15).toString(16)}: 01" }
+        assertEquals(listOf(List(17) { 1 }), ObdHexDecoder.parseFrames("011\r$rows"))
+        assertEquals(listOf(List(16) { 1 }, listOf(1)), ObdHexDecoder.parseFrames("010\r$rows"))
+    }
+
     @Test fun successfulBusInitializationDoesNotMaskALaterCanError() {
         assertEquals(EcuFailureReason.CAN_ERROR,
             ObdHexDecoder.detectEcuFailureReason("BUS INIT: OK\rCAN ERROR\r>"))

@@ -43,9 +43,16 @@ internal data class ObdProbeResult(
 
 /** A bounded, explicit diagnostic session; no vehicle identifiers are requested. */
 internal class ObdTrace(private val onEvent: (String) -> Unit = {}) {
+    private val fapValues = linkedMapOf<String, String>()
     private val lines = ArrayDeque<String>()
     private var omitted = 0
     private val started = System.nanoTime()
+
+    @Synchronized fun putFapValue(command: String, value: String) {
+        fapValues[command] = value
+    }
+
+    @Synchronized fun fapValuesSnapshot(): Map<String, String> = fapValues.toMap()
 
     @Synchronized fun event(message: String) {
         if (lines.size == 120) { lines.removeFirst(); omitted++ }
@@ -216,14 +223,23 @@ internal object ObdProbe {
     internal suspend fun readC4FapDuringPolling(
         port: ObdTransport,
         trace: ObdTrace?,
+        manual: Boolean = false,
         onReading: (C4FapResult) -> Unit = {}
-    ): C4FapResult = withTimeout(6_000L) {
+    ): C4FapResult = withTimeout(if (manual) 15_000L else 6_000L) {
         var changedAdapterSettings = false
-        val result = C4FapProbe.read(trace = trace) { command ->
+        var decoded = false
+        fun capture(value: C4FapResult) {
+            decoded = true
+            onReading(value)
+        }
+        val result = if (manual) {
+            changedAdapterSettings = true
+            diagnosticFap(port, requireNotNull(trace), ::capture)
+        } else C4FapProbe.read(trace = trace, onDecoded = ::capture) { command ->
             if (command != "ATDPN") changedAdapterSettings = true
             exchange(port, trace, command, 2_000L)
         }
-        onReading(result)
+        if (!decoded) onReading(result)
         // The session owner closes an unsynchronized stream before retrying.
         if (changedAdapterSettings) {
             sendSetup(port, trace, listOf("ATD") + setupCommands, " after FAP read")
@@ -235,13 +251,26 @@ internal object ObdProbe {
         result
     }
 
-    private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapResult {
-        val reading = try {
-            withTimeout(10_000L) {
-                C4FapProbe.read(probeUds = true, trace = trace) { command ->
-                    exchange(port, trace, command, if (command.startsWith("22")) 750L else 2_000L)
+    private suspend fun diagnosticFap(
+        port: ObdTransport, trace: ObdTrace, onDecoded: (C4FapResult) -> Unit
+    ): C4FapResult = withTimeout(10_000L) {
+        C4FapProbe.read(probeUds = true, trace = trace, onDecoded = onDecoded) { command ->
+            if (command.startsWith("22")) {
+                exchange(port, trace, command, 750L) { partial ->
+                    trace.event("FAP_INCOMPLETE command=$command reply=${partial.trim()}")
                 }
+            } else {
+                val reply = exchange(port, trace, command, 2_000L)
+                if (command.startsWith("21")) trace.event("FAP_RAW command=$command reply=${reply.trim()}")
+                reply
             }
+        }
+    }
+
+    private suspend fun readC4Fap(port: ObdTransport, trace: ObdTrace): C4FapResult {
+        var decoded: C4FapResult? = null
+        val outcome = try {
+            diagnosticFap(port, trace) { decoded = it }
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             C4FapResult.TimedOut
@@ -251,6 +280,8 @@ internal object ObdProbe {
             trace.event("C4_FAP_IO_ERROR ${failure.diagnosticObdType()}")
             C4FapResult.Unavailable
         }
+        if (outcome == C4FapResult.TimedOut) trace.event("C4_FAP_TIMEOUT")
+        val reading = (decoded as? C4FapResult.Success) ?: outcome
         trace.event(if (reading is C4FapResult.Success) "C4_FAP_READ" else "C4_FAP_UNAVAILABLE")
         return reading
     }

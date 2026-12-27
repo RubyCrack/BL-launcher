@@ -376,309 +376,6 @@ class ObdProbeTest {
     private fun rpmPort(reply: String) = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
         "41 00 00 10 00 00>", reply, "?>")
 
-    @Test fun c4FapReadsKnownSoftwareAndPublishesOnlyAfterClosing() = runTest {
-        val port = c4FapPort(fap = elmRecord(0xCB, IntArray(37).apply {
-            this[9] = 0x0F
-            this[10] = 0xCD
-            this[11] = 12
-            this[12] = 1
-            this[13] = 0x23
-            this[14] = 0x45
-            this[16] = 5
-            this[27] = 0x04
-            this[29] = 226
-            this[31] = 224
-        }))
-
-        var result: ObdProbeResult? = null
-        ObdProbe.run(port, ObdTrace(), queryC4Fap = true) {
-            assertTrue(port.closed)
-            result = it
-        }
-
-        assertEquals(C4FapReading(true, 226, 224, 4.045, 5, 12, 0x12345), (result?.c4FapResult as? C4FapResult.Success)?.reading)
-        assertFalse(port.sent.contains("ATRV\r"))
-        assertEquals(listOf("ATDPN", "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1",
-            "ATFCSH6A8", "ATFCSD300000", "ATFCSM1", "21FE", "21CB"),
-            port.sent.drop(6).map(String::trim))
-    }
-
-    @Test fun c4FapStopsAtUnknownSoftwareAndRejectsTruncatedRecords() = runTest {
-        val unknown = c4FapPort(softwareReference = 0xABCDEF, fap = "NO DATA>")
-        val incomplete = c4FapPort(fap = elmRecord(0xCB, IntArray(37)).replace("2:", "3:"))
-        val wrongProtocol = c4FapPort(fap = "NO DATA>", protocol = "A8>")
-        for (port in listOf(unknown, incomplete, wrongProtocol)) {
-            var result: ObdProbeResult? = null
-            ObdProbe.run(port, ObdTrace(), queryC4Fap = true) { result = it }
-            assertTrue(port.closed)
-            assertEquals(true, result?.ecuConnected)
-            assertNull(result?.failureReason)
-            assertNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
-            assertEquals(if (port === unknown) C4FapResult.Unvalidated else C4FapResult.Unavailable, result?.c4FapResult)
-        }
-        assertEquals("21FE\r", unknown.sent.last())
-        assertEquals("21CB\r", incomplete.sent.last())
-        assertEquals("ATDPN\r", wrongProtocol.sent.last())
-    }
-
-    @Test fun c4FapTimeoutPreservesTheStandardResult() = runTest {
-        val port = c4FapPort(fap = null)
-        var result: ObdProbeResult? = null
-        ObdProbe.run(port, ObdTrace(), queryC4Fap = true) { result = it }
-        assertTrue(port.closed)
-        assertEquals(true, result?.ecuConnected)
-        assertNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
-    }
-
-    @Test fun cancellationDuringFapClosesWithoutPublishingAnyResult() = runTest {
-        val port = c4FapPort(fap = null)
-        val job = launch {
-            ObdProbe.run(port, ObdTrace(), queryC4Fap = true) { fail("Stale result") }
-        }
-        runCurrent()
-        assertEquals("21CB\r", port.sent.last())
-        job.cancel()
-        job.join()
-        assertTrue(port.closed)
-    }
-
-    @Test fun liveFapRediscoversTheEcuAndResumesStandardPidsOnTheSameTransport() = runTest {
-        val delegate = c4FapPort(fap = elmRecord(0xCB, IntArray(37)),
-            restore = List(5) { "OK>" } + listOf("SEARCHING...\r41 00 00 10 00 00>", "41 0C 0E 10>"))
-        val port = object : ObdTransport by delegate {
-            override suspend fun read(): ByteArray {
-                if (delegate.sent.last() == "0100\r" && delegate.sent.contains("ATD\r")) delay(1_500)
-                return delegate.read()
-            }
-        }
-        val result = ObdProbe.withSession(port) {
-            ObdProbe.exchange(port, null, "0100")
-            val result = ObdProbe.readC4FapDuringPolling(port, ObdTrace())
-            assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
-            result
-        }
-
-        assertTrue(result is C4FapResult.Success)
-        assertEquals(listOf("ATD", "ATE0", "ATL0", "ATH0", "ATSP0", "0100", "010C"),
-            delegate.sent.takeLast(7).map(String::trim))
-    }
-
-    private val br2BenchFrames = listOf(
-        "688102761CB00000000", "68821000004D21A0102", "6882203000D00000000",
-        "6882300000000000004", "6882400640190000000", "688250000000000"
-    )
-
-    @Test fun br2FallbackPublishesTheBenchVectorAndResumesLivePids() = runTest {
-        val vector = br2BenchFrames.joinToString("\r", postfix = ">")
-        val port = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>",
-            "A6>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "7F 21 11>",
-            "OK>", "OK>", "OK>", "68803C1E98F>", "6880250C0>", vector, "68801C2>",
-            "OK>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>", "41 0C 0E 10>")
-        val adapter = MutableStateFlow<String?>("ELM")
-        val power = MutableStateFlow(McuState(powerRevision = 1))
-        val fap = C4FapState(adapter, power) { adapter.value }
-
-        ObdProbe.withSession(port) {
-            ObdProbe.exchange(port, null, "0100")
-            assertTrue(ObdDashboardTelemetry.readAutomaticFap(
-                port, "ELM", fap, power, publishContext = kotlin.coroutines.EmptyCoroutineContext
-            ) {})
-            assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
-        }
-
-        assertEquals(listOf("21FE", "ATAL", "ATST64", "ATH1", "81", "10C0", "21CB8001", "82", "ATD", "ATE0", "ATL0", "ATH0",
-            "ATSP0", "0100", "010C"), port.sent.takeLast(15).map(String::trim))
-        val snapshot = requireNotNull(fap.current())
-        assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
-            format = C4FapFormat.BR2_C0_PROVISIONAL), snapshot.lastReading?.copy(readAtMillis = 0))
-        assertEquals("Provisional", snapshot.result.diagnosticLabel)
-        assertTrue(ObdDiagnosticRecording.fapSnapshotLine(snapshot).contains("result=Provisional"))
-        assertTrue(ObdDiagnosticRecording.fapSnapshotLine(snapshot).contains("format=BR2_C0_PROVISIONAL"))
-        assertFalse(fap.canReadAutomatically("ELM", 1))
-    }
-
-    @Test fun br2FallbackKeepsHeaderlessSupportWhenTheAdapterRejectsAth1() = runTest {
-        val vector = "7F 21 78\r027\r0: 61 CB 00 00 00 00\r1: 00 00 04 D2 1A 01 02\r" +
-            "2: 03 00 0D 00 00 00 00\r3: 00 00 00 00 00 00 04\r" +
-            "4: 00 64 01 90 00 00 00\r5: 00 00 00 00 00>"
-        val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
-            "7F 21 78\r7F 21 11>", "OK", "OK", "?>",
-            "03 C1 E9 8F 00 00 00 00>",
-            "02 50 C0 00 00 00 00 00>",
-            vector,
-            "01 C2 00 00 00 00 00 00>"
-        ))
-        val result = C4FapProbe.read(probeUds = true) { responses.removeFirst() }
-        val success = result as C4FapResult.Success
-        assertEquals("Provisional", success.diagnosticLabel)
-        assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
-            format = C4FapFormat.BR2_C0_PROVISIONAL), success.reading)
-    }
-
-    @Test fun br2FallbackRejectsMissingWrongSourceAndOutOfOrderCanFrames() = runTest {
-        val cases = listOf(
-            br2BenchFrames.dropLast(1),
-            br2BenchFrames.mapIndexed { index, frame -> if (index == 3) frame.replaceFirst("688", "7E8") else frame },
-            br2BenchFrames.take(2) + br2BenchFrames[3] + br2BenchFrames[2] + br2BenchFrames.drop(4)
-        )
-        for (frames in cases) {
-            val sent = mutableListOf<String>()
-            val trace = ObdTrace()
-            val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
-                "7F 21 11", "OK", "OK", "OK", "688 03 C1 E9 8F", "688 02 50 C0",
-                (listOf("688 03 7F 21 78") + frames).joinToString("\r"), "688 01 C2"
-            ))
-            assertEquals(C4FapResult.Unavailable, C4FapProbe.read(trace = trace) { command ->
-                sent += command
-                responses.removeFirst()
-            })
-            assertEquals("82", sent.last())
-            assertTrue(trace.snapshot().contains("command=21CB8001 status=invalid_multiframe"))
-        }
-    }
-
-    @Test fun br2FallbackClosesTheSessionOnRejectedOrIncompleteReads() = runTest {
-        val cases = listOf(
-            listOf("7F 10 12", "C2") to listOf("81", "10C0", "82"),
-            listOf("50 C0", "NO DATA", "C2") to listOf("81", "10C0", "21CB8001", "82"),
-            listOf("50 C0", "027\r0: 61 CB 00 00 00 00", "C2") to listOf("81", "10C0", "21CB8001", "82")
-        )
-        for ((replies, expected) in cases) {
-            val sent = mutableListOf<String>()
-            val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf("7F 21 11", "OK", "OK", "?", "C1") + replies)
-            val result = C4FapProbe.read(probeUds = false) { command ->
-                sent += command
-                responses.removeFirst()
-            }
-            assertEquals(expected, sent.drop(12))
-            assertEquals(C4FapResult.Unavailable, result)
-        }
-    }
-
-    @Test fun br2FallbackAcceptsDynamicLengthPayloadAndKeepsReadingWhenCloseFails() = runTest {
-        val shortFrames = listOf(
-            "688101F61CB00000000", "68821000004D21A0102", "6882203000D00000000",
-            "6882300000000000004", "6882400640190"
-        )
-        val trace = ObdTrace()
-        val responses = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
-            "7F 21 11", "OK", "OK", "OK", "688 03 C1 E9 8F", "688 02 50 C0",
-            shortFrames.joinToString("\r"), "NO DATA"
-        ))
-        val result = C4FapProbe.read(trace = trace) { responses.removeFirst() }
-        val success = result as C4FapResult.Success
-        assertEquals(C4FapReading(true, 100, 400, 1.234, 13, 26, 66051,
-            format = C4FapFormat.BR2_C0_PROVISIONAL), success.reading)
-        assertTrue(trace.snapshot().contains("command=21CB8001 status=complete bytes=29"))
-        assertTrue(trace.snapshot().contains("command=82 status=no_data"))
-    }
-
-    @Test fun br2FallbackManualProbeQueriesIdentityAndUdsWhenBr2Fails() = runTest {
-        val sentInSession = mutableListOf<String>()
-        val inSessionReplies = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
-            "7F 21 11", "OK", "OK", "?", "C1", "50 C0", "NO DATA",
-            "7F 21 11", "7F 21 12", "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC",
-            "62 D5 26 01 00", "62 D5 19 02 00", "C2"
-        ))
-        assertEquals(C4FapResult.Unavailable, C4FapProbe.read(probeUds = true) { command ->
-            sentInSession += command
-            inSessionReplies.removeFirst()
-        })
-        assertEquals(
-            listOf("81", "10C0", "21CB8001", "21FE", "21CB", "22F180", "22F187", "22F194", "22D526", "22D519", "82"),
-            sentInSession.drop(12)
-        )
-
-        val sentAfterStartFail = mutableListOf<String>()
-        val startFailReplies = ArrayDeque(listOf("A6") + List(7) { "OK" } + listOf(
-            "7F 21 11", "OK", "OK", "?", "7F 81 11",
-            "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC", "62 D5 26 01 00", "62 D5 19 02 00"
-        ))
-        assertEquals(C4FapResult.Unavailable, C4FapProbe.read(probeUds = true) { command ->
-            sentAfterStartFail += command
-            startFailReplies.removeFirst()
-        })
-        assertEquals(
-            listOf("81", "22F180", "22F187", "22F194", "22D526", "22D519"),
-            sentAfterStartFail.drop(12)
-        )
-    }
-
-    @Test fun shortReverseClosesAnInterruptedFapAndLeavesItEligible() = runTest {
-        val adapter = MutableStateFlow<String?>("ELM")
-        val power = MutableStateFlow(McuState(powerRevision = 1))
-        val fap = C4FapState(adapter, power) { adapter.value }
-        val port = c4FapPort(fap = null)
-        var failure: Throwable? = null
-        val job = launch {
-            failure = runCatching {
-                ObdProbe.withSession(port) {
-                    ObdProbe.exchange(port, null, "0100")
-                    ObdDashboardTelemetry.readAutomaticFap(port, "ELM", fap, power) {}
-                    ObdProbe.exchange(port, null, "010C")
-                }
-            }.exceptionOrNull()
-        }
-        runCurrent()
-        assertEquals("21CB\r", port.sent.last())
-
-        power.value = power.value.copy(reverseActive = true)
-        runCurrent()
-        assertTrue(job.isCompleted)
-        assertTrue(failure is IOException)
-        assertTrue(port.closed)
-        assertFalse(port.sent.contains("010C\r"))
-        assertNull(fap.current())
-
-        power.value = power.value.copy(reverseActive = false)
-        assertTrue(fap.canReadAutomatically("ELM", 1))
-    }
-
-    @Test fun readAutomaticFapPublishesUnavailableOnIoFailureWithoutBlockingSameCycle() = runTest {
-        val adapter = MutableStateFlow<String?>("ELM")
-        val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
-        val fap = C4FapState(adapter, power) { adapter.value }
-        val failingPort = object : ObdTransport {
-            override suspend fun connect() = Unit
-            override suspend fun write(bytes: ByteArray) { throw IOException("bus dropped") }
-            override suspend fun read(): ByteArray = awaitCancellation()
-            override fun close() = Unit
-        }
-        val failed = runCatching {
-            ObdDashboardTelemetry.readAutomaticFap(
-                failingPort, "ELM", fap, power,
-                publishContext = kotlin.coroutines.EmptyCoroutineContext
-            ) {}
-        }
-        assertTrue(failed.isFailure)
-        assertTrue(failed.exceptionOrNull() is IOException)
-        assertEquals(C4FapResult.Unavailable, fap.current()?.result)
-        assertFalse(fap.canReadAutomatically("ELM", 1))
-
-        val timeoutFap = C4FapState(adapter, power, elapsedMs = { testScheduler.currentTime }) { adapter.value }
-        val writeTimedOut = runCatching {
-            ObdDashboardTelemetry.readAutomaticFap(
-                object : ObdTransport {
-                    override suspend fun connect() = Unit
-                    override suspend fun write(bytes: ByteArray) = awaitCancellation()
-                    override suspend fun read(): ByteArray = awaitCancellation()
-                    override fun close() = Unit
-                },
-                "ELM", timeoutFap, power,
-                publishContext = kotlin.coroutines.EmptyCoroutineContext
-            ) {}
-        }
-        assertTrue(writeTimedOut.exceptionOrNull() is ObdWriteTimeoutException)
-        assertEquals(C4FapResult.TimedOut, timeoutFap.current()?.result)
-        assertFalse(timeoutFap.canReadAutomatically("ELM", 1))
-        advanceTimeBy(30_000)
-        assertTrue(timeoutFap.canReadAutomatically("ELM", 1))
-
-        assertEquals("ObdWriteTimeoutException", ObdWriteTimeoutException("AT", RuntimeException()).diagnosticObdType())
-        assertEquals("ObdIdentityException", ObdIdentityException().diagnosticObdType())
-        assertEquals("ObdUnsupportedGattException", ObdUnsupportedGattException().diagnosticObdType())
-    }
-
     @Test fun accSleepClosesPendingBluetoothReadAndWakeOpensAFreshSession() = runTest {
         val power = MutableStateFlow(McuState(powerRevision = 1))
         val first = Port("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
@@ -713,28 +410,6 @@ class ObdProbeTest {
         runCurrent()
         assertEquals(2, opened)
         assertEquals(1_000, session.states.value.reading?.rpm)
-    }
-
-    @Test fun liveFapHasOneDeadlineAndClosesBeforeMorePids() = runTest {
-        val delegate = c4FapPort(fap = elmRecord(0xCB, IntArray(37)), restore = List(5) { "OK>" })
-        val port = object : ObdTransport by delegate {
-            override suspend fun read(): ByteArray {
-                if (delegate.sent.size >= 7) delay(1_000)
-                return delegate.read()
-            }
-        }
-
-        val result = runCatching {
-            ObdProbe.withSession(port) {
-                ObdProbe.exchange(port, null, "0100")
-                ObdProbe.readC4FapDuringPolling(port, ObdTrace())
-                ObdProbe.exchange(port, null, "010C")
-            }
-        }
-
-        assertTrue(result.exceptionOrNull() is TimeoutCancellationException)
-        assertTrue(delegate.closed)
-        assertFalse(delegate.sent.contains("010C\r"))
     }
 
     @Test fun cachedSlowPidDoesNotTriggerFapWithoutFreshEcuData() = runTest {
@@ -792,31 +467,6 @@ class ObdProbeTest {
         }
     }
 
-    private fun c4FapPort(fap: String?, softwareReference: Int = 0x672516, protocol: String = "A6>",
-                          restore: List<String> = emptyList()): Port {
-        val identity = elmRecord(0xFE, IntArray(24).apply {
-            this[4] = 0x03
-            this[21] = softwareReference shr 16
-            this[22] = softwareReference shr 8 and 0xFF
-            this[23] = softwareReference and 0xFF
-        })
-        return Port(*(listOfNotNull("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>",
-            "41 00 00 00 00 00>", protocol, "OK>", "OK>", "OK>", "OK>", "OK>", "OK>", "OK>",
-            identity, fap) + restore).toTypedArray())
-    }
-
-    private fun elmRecord(lid: Int, data: IntArray): String {
-        val bytes = listOf(0x61, lid) + data.toList()
-        val chunks = listOf(bytes.take(6)) + bytes.drop(6).chunked(7)
-        return buildString {
-            append("%03X".format(bytes.size)).append('\r')
-            for ((index, chunk) in chunks.withIndex()) {
-                append(index).append(": ").append(chunk.joinToString(" ") { "%02X".format(it) }).append('\r')
-            }
-            append('>')
-        }
-    }
-
     @Test fun identificationCompletesAndClosesWithoutConsumingUnsolicitedData() = runTest {
         val port = Port("ATZ\rELM327 v2.3\r>", "OK>", "OK>", "OK>", "OK>", "unsolicited")
         val trace = ObdTrace()
@@ -842,16 +492,6 @@ class ObdProbeTest {
         assertFalse(forwarded[0].contains("00:11:22:33:44:55"))
         assertTrue(forwarded[1].contains("TX 41 54 49 0D"))
     }
-    private class Port(vararg responses: String) : ObdTransport {
-        val responses = ArrayDeque(responses.toList())
-        val sent = mutableListOf<String>()
-        var closed = false
-        override suspend fun connect() = Unit
-        override suspend fun write(bytes: ByteArray) { sent += bytes.toString(Charsets.US_ASCII) }
-        override suspend fun read(): ByteArray = responses.removeFirstOrNull()?.toByteArray() ?: awaitCancellation()
-        override fun close() { closed = true }
-    }
-
     @Test fun fragmentedResetWaitsForTheFourthPacketBeforeSendingAnotherCommand() = runTest {
         val sent = mutableListOf<String>()
         val fragments = kotlinx.coroutines.channels.Channel<String>(8)
@@ -1948,27 +1588,14 @@ class ObdProbeTest {
             unmockkObject(ObdDiagnosticRecording)
         }
     }
+}
 
-    @Test fun c4FapProbeRunsUdsIdentityOnlyWhenEnabledOnKwpNegativeResponse() = runTest {
-        val replies = mutableListOf(
-            "A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12",
-            "62 F1 80 AA", "62 F1 87 BB", "62 F1 94 CC", "62 D5 26 01 00", "62 D5 19 02 00"
-        )
-        val sentWithProbe = mutableListOf<String>()
-        val resultWithProbe = C4FapProbe.read(probeUds = true) { cmd ->
-            sentWithProbe += cmd
-            replies.removeAt(0)
-        }
-        assertEquals(C4FapResult.Unavailable, resultWithProbe)
-        assertTrue(sentWithProbe.containsAll(listOf("22F180", "22F187", "22F194", "22D526", "22D519")))
-
-        val quietReplies = mutableListOf("A6", "OK", "OK", "OK", "OK", "OK", "OK", "OK", "7F 21 12")
-        val sentQuiet = mutableListOf<String>()
-        val resultQuiet = C4FapProbe.read(probeUds = false) { cmd ->
-            sentQuiet += cmd
-            quietReplies.removeAt(0)
-        }
-        assertEquals(C4FapResult.Unavailable, resultQuiet)
-        assertFalse(sentQuiet.any { it.startsWith("22") })
-    }
+internal class Port(vararg responses: String) : ObdTransport {
+    val responses = ArrayDeque(responses.toList())
+    val sent = mutableListOf<String>()
+    var closed = false
+    override suspend fun connect() = Unit
+    override suspend fun write(bytes: ByteArray) { sent += bytes.toString(Charsets.US_ASCII) }
+    override suspend fun read(): ByteArray = responses.removeFirstOrNull()?.toByteArray() ?: awaitCancellation()
+    override fun close() { closed = true }
 }

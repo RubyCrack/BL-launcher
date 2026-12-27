@@ -1,8 +1,5 @@
 package com.ruben.launcherruby.hardware.obd
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-
 internal data class C4FapReading(
     val regenerationActive: Boolean,
     val distanceSinceRegenerationKm: Int,
@@ -21,6 +18,7 @@ internal sealed interface C4FapResult {
     data class Success(val reading: C4FapReading) : C4FapResult
     data object Unvalidated : C4FapResult
     data object Unavailable : C4FapResult
+    data object Transient : C4FapResult
     data object TimedOut : C4FapResult
 
     val diagnosticLabel: String
@@ -28,28 +26,20 @@ internal sealed interface C4FapResult {
             is Success -> if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) "Provisional" else "Success"
             Unvalidated -> "Unvalidated"
             Unavailable -> "Unavailable"
+            Transient -> "Transient"
             TimedOut -> "TimedOut"
         }
 }
 
 internal object C4FapProbe {
-    private const val FAP_DATA_LENGTH = 37
-    private const val BR2_MIN_DATA_LENGTH = 29
-
-    // PSA-RE 67f7581, diag/AEE2010.ev/CMM/EDC17C10_BR2/{ecu.yml,lids/FE.yml,lids/CB.yml}.
-    private val b7SoftwareReferences = setOf(
-        0x672516, 0x672769, 0x673028, 0x673030, 0x673106, 0x673197, 0x673723, 0x673925,
-        0x778044, 0x779054, 0x779051, 0x778107, 0x781209, 0x788796, 0x788897, 0x789118,
-        0x673400, 0x789114, 0x789486, 0x790469, 0x790350, 0x791246, 0x791248, 0x791768,
-        0x791940, 0x791859, 0x791772, 0x792356, 0x792270, 0x915982, 0x918678, 0x921990,
-        0x926534
-    )
     private val setup = listOf(
         "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1", "ATFCSH6A8", "ATFCSD300000", "ATFCSM1"
     )
+
     suspend fun read(
         probeUds: Boolean = false,
         trace: ObdTrace? = null,
+        onDecoded: (C4FapResult) -> Unit = {},
         exchange: suspend (String) -> String
     ): C4FapResult {
         val protocol = exchange("ATDPN").trim()
@@ -58,33 +48,46 @@ internal object C4FapProbe {
             if (!exchange(command).trim().equals("OK", ignoreCase = true)) return C4FapResult.Unavailable
         }
 
-        val rawIdentity = exchange("21FE")
-        val negativeCode = negativeCode(rawIdentity, 0x21)
-        if (negativeCode == 0x11) {
-            trace?.event("C4_FAP_FALLBACK command=21FE nrc=11 format=BR2_C0_PROVISIONAL")
-            return readBr2(probeUds, trace, exchange)
+        val raw = exchange("21FE")
+        val nrc = negativeCode(raw, 0x21)
+        if (nrc == 0x11 || (probeUds && noData(raw))) {
+            trace?.event("C4_FAP_FALLBACK command=21FE ${replyStatus(raw, 0x21)}")
+            return readBr2(probeUds, trace, onDecoded, exchange)
         }
-        val identity = decodeRecord(rawIdentity, 0xFE, 24) ?: run {
-            trace?.event("C4_FAP_REPLY command=21FE ${replyStatus(rawIdentity, 0x21)}")
-            if (probeUds && negativeCode != null && negativeCode != 0x78) {
-                probeDiagnosticCommands(DIAGNOSTIC_EXTRA_COMMANDS, exchange)
+        return when (C4FapDecoder.identity(raw, headers = false)) {
+            C4FapDecoder.Identity.B7 -> readRecord(false, false, trace, exchange)
+            C4FapDecoder.Identity.UNKNOWN -> C4FapResult.Unvalidated
+            C4FapDecoder.Identity.INVALID -> {
+                trace?.event("C4_FAP_REPLY command=21FE ${replyStatus(raw, 0x21)}")
+                if (probeUds && nrc != null && nrc != 0x78) diagnostics(false, false, trace, exchange)
+                failure(raw, 0x21)
             }
-            return C4FapResult.Unavailable
         }
-        if (identity[4] != 0x03) return C4FapResult.Unavailable
-        if (identity.unsigned(22, 3) !in b7SoftwareReferences) return C4FapResult.Unvalidated
+    }
 
-        val record = exchange("21CB")
-        val data = decodeRecord(record, 0xCB, FAP_DATA_LENGTH) ?: run {
-            trace?.event("C4_FAP_REPLY command=21CB ${replyStatus(record, 0x21)}")
-            return C4FapResult.Unavailable
+    private suspend fun readRecord(
+        headers: Boolean, br2: Boolean, trace: ObdTrace?, request: suspend (String) -> String,
+        inC0: Boolean = false
+    ): C4FapResult {
+        val command = if (br2) "21CB8001" else "21CB"
+        val format = if (br2) C4FapFormat.BR2_C0_PROVISIONAL else C4FapFormat.PSA_RE
+        val raw = request(command)
+        val reading = C4FapDecoder.reading(raw, headers, format)
+        val status = when {
+            reading != null -> "status=complete format=$format"
+            headers && ObdHexDecoder.parseFrames(raw).any { it.firstOrNull() == 0x10 } -> "status=invalid_multiframe"
+            else -> replyStatus(raw, 0x21)
         }
-        return C4FapResult.Success(decodeFapReading(data, offset = 0, format = C4FapFormat.PSA_RE))
+        trace?.event("C4_FAP_REPLY command=$command $status")
+        if (reading != null) return C4FapResult.Success(reading)
+        if (inC0 && unsupported(raw)) return readRecord(headers, true, trace, request)
+        return failure(raw, 0x21)
     }
 
     private suspend fun readBr2(
         probeUds: Boolean,
         trace: ObdTrace?,
+        onDecoded: (C4FapResult) -> Unit,
         exchange: suspend (String) -> String
     ): C4FapResult {
         exchange("ATAL")
@@ -98,130 +101,74 @@ internal object C4FapProbe {
             return reply.lineSequence().map(String::trim).mapNotNull { line ->
                 when {
                     line.startsWith("688", ignoreCase = true) -> line.drop(3)
-                    line.firstOrNull()?.isDigit() != true -> line
+                    line.equals("NO DATA", ignoreCase = true) -> line
                     else -> null
                 }
-            }.joinToString("\n")
+            }.joinToString("\n").ifBlank { "INVALID SOURCE" }
         }
 
         val start = request("81")
         if (!hasShortReply(start, 0xC1)) {
             trace?.event("C4_FAP_REPLY command=81 ${replyStatus(start, 0x81)}")
-            if (probeUds) probeDiagnosticCommands(DIAGNOSTIC_EXTRA_COMMANDS, exchange)
-            return C4FapResult.Unavailable
+            if (probeUds) diagnostics(false, headers, trace, exchange)
+            return failure(start, 0x81)
         }
         val session = request("10C0")
         val sessionOpen = hasShortReply(session, 0x50, 0xC0)
-        val data = if (sessionOpen) {
-            val record = request("21CB8001")
-            val decoded = if (headers) {
-                decodeBr2CanRecord(record)
-            } else {
-                decodeRecord(record, 0xCB, BR2_MIN_DATA_LENGTH, exactLength = false)
+        var triedBr2 = false
+        val result = if (sessionOpen) {
+            // Several petrol profiles also answer 21CB8001 on 688. Never override a conflicting identity.
+            val raw = request("21FE")
+            val identity = C4FapDecoder.identity(raw, headers)
+            trace?.event("C4_FAP_C0 identity=$identity")
+            when (identity) {
+                C4FapDecoder.Identity.B7 -> readRecord(headers, false, trace, ::request, inC0 = true)
+                C4FapDecoder.Identity.UNKNOWN -> C4FapResult.Unvalidated
+                C4FapDecoder.Identity.INVALID -> {
+                    if (unsupported(raw)) {
+                        triedBr2 = true
+                        readRecord(headers, true, trace, ::request)
+                    } else failure(raw, 0x21)
+                }
             }
-            val status = when {
-                decoded != null -> "status=complete bytes=${decoded.size}"
-                headers && ObdHexDecoder.parseFrames(record).any { it.firstOrNull() == 0x10 } -> "status=invalid_multiframe"
-                else -> replyStatus(record, 0x21)
-            }
-            trace?.event("C4_FAP_REPLY command=21CB8001 $status")
-            if (decoded == null && probeUds) {
-                probeDiagnosticCommands(listOf("21FE", "21CB") + DIAGNOSTIC_EXTRA_COMMANDS, exchange)
-            }
-            decoded
         } else {
             trace?.event("C4_FAP_REPLY command=10C0 ${replyStatus(session, 0x10)}")
-            null
+            failure(session, 0x10)
         }
-
-        val stop = try {
-            request("82")
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            trace?.event("C4_FAP_REPLY command=82 status=io_error")
-            null
+        // Save the result before optional traffic. A missing prompt must abort the whole transport.
+        onDecoded(result)
+        if (probeUds && sessionOpen && result !is C4FapResult.Success) {
+            if (triedBr2) request("21CB")
+            diagnostics(true, headers, trace, exchange)
         }
-        if (stop != null && !hasShortReply(stop, 0xC2)) {
+        val stop = request("82")
+        if (!hasShortReply(stop, 0xC2)) {
             trace?.event("C4_FAP_REPLY command=82 ${replyStatus(stop, 0x82)}")
         }
-        if (data == null) {
-            if (probeUds && stop != null && !sessionOpen) {
-                probeDiagnosticCommands(DIAGNOSTIC_EXTRA_COMMANDS, exchange)
-            }
-            return C4FapResult.Unavailable
-        }
-        return C4FapResult.Success(decodeFapReading(data, offset = -3, format = C4FapFormat.BR2_C0_PROVISIONAL))
+        if (probeUds && !sessionOpen) diagnostics(false, headers, trace, exchange)
+        return result
     }
 
-    private suspend fun probeDiagnosticCommands(
-        commands: List<String>,
-        exchange: suspend (String) -> String
-    ) {
+    private suspend fun diagnostics(c0: Boolean, headers: Boolean, trace: ObdTrace?, request: suspend (String) -> String) {
+        // 22D526 has different meanings even between MD1CS003 profiles. Keep the diagnostic values unscaled.
+        val commands = if (c0) C0_COMMANDS else DIRECT_COMMANDS
+        trace?.event("FAP_DIAGNOSTIC session=${if (c0) "C0" else "direct"} units=raw")
         for (command in commands) {
-            try {
-                exchange(command)
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                break
-            }
+            val reply = request(command)
+            C4FapDecoder.diagnosticValue(command, reply, headers)?.let { trace?.putFapValue(command, it) }
+            trace?.event("FAP_RAW command=$command reply=${reply.trim()}")
         }
     }
 
-    private fun decodeBr2CanRecord(raw: String): List<Int>? {
-        val frames = ObdHexDecoder.parseFrames(raw).dropWhile {
-            ObdHexDecoder.extractFramePayload(it, 0x21, 1, service = 0x7F)?.first() == 0x78
-        }
-        val first = frames.firstOrNull() ?: return null
-        if (first.size != 8 || (first[0] and 0xF0) != 0x10) return null
-        val length = ((first[0] and 0x0F) shl 8) or first[1]
-        if (length < BR2_MIN_DATA_LENGTH + 2 || first[2] != 0x61 || first[3] != 0xCB) return null
-        val payload = first.drop(2).toMutableList()
-        for ((index, frame) in frames.drop(1).withIndex()) {
-            val remaining = length - payload.size
-            if (remaining <= 0 || frame.size !in (minOf(7, remaining) + 1)..8 ||
-                frame[0] != (0x20 + ((index + 1) and 0x0F))) return null
-            payload.addAll(frame.drop(1).take(remaining))
-        }
-        return payload.takeIf { it.size == length }?.drop(2)
+    private fun unsupported(raw: String): Boolean = noData(raw) || when (negativeCode(raw, 0x21)) {
+        0x11, 0x12, 0x31 -> true
+        else -> false
     }
 
-    private fun decodeFapReading(data: List<Int>, offset: Int, format: C4FapFormat): C4FapReading =
-        C4FapReading(
-            regenerationActive = data[27 + offset] and 0x04 != 0,
-            distanceSinceRegenerationKm = data.unsigned(29 + offset, 2),
-            averageRegenerationIntervalKm = data.unsigned(31 + offset, 2),
-            sootGramsPerLitre = data.unsigned(10 + offset, 2) / 1000.0,
-            differentialPressureMbar = data.unsigned(16 + offset, 2),
-            ashPercent = data[11 + offset],
-            estimatedReplacementDistanceKm = data.unsigned(13 + offset, 3),
-            format = format
-        )
+    private fun failure(raw: String, service: Int): C4FapResult =
+        if (noData(raw) || negativeCode(raw, service) == 0x21) C4FapResult.Transient else C4FapResult.Unavailable
 
-    private fun decodeRecord(
-        raw: String,
-        lid: Int,
-        minDataLength: Int,
-        exactLength: Boolean = true
-    ): List<Int>? {
-        val failure = ObdHexDecoder.detectEcuFailureReason(raw)
-        if (failure == EcuFailureReason.NO_DATA ||
-            failure == EcuFailureReason.UNABLE_TO_CONNECT ||
-            failure == EcuFailureReason.BUS_INIT_ERROR ||
-            failure == EcuFailureReason.CAN_ERROR
-        ) return null
-        val minLength = minDataLength + 2
-        val declaredLengths = raw.lineSequence().map(String::trim).mapNotNull { line ->
-            line.takeIf { it.length == 3 }?.toIntOrNull(16)
-        }.filter { if (exactLength) it == minLength else it >= minLength }.toSet()
-        if (declaredLengths.isEmpty()) return null
-        var incomplete = false
-        val frames = ObdHexDecoder.parseFrames(raw) { incomplete = true }
-        if (incomplete) return null
-        val frame = frames.firstOrNull { candidate ->
-            candidate.size in declaredLengths && candidate[0] == 0x61 && candidate[1] == lid
-        } ?: return null
-        return frame.drop(2)
-    }
+    private fun noData(raw: String) = raw.isBlank() || raw.trim().equals("NO DATA", ignoreCase = true)
 
     private fun hasShortReply(raw: String, vararg prefix: Int): Boolean =
         ObdHexDecoder.parseFrames(raw).any { frame ->
@@ -245,13 +192,12 @@ internal object C4FapProbe {
         val code = negativeCode(raw, service)
         return when {
             code != null -> "status=negative nrc=%02X".format(code)
-            raw.isBlank() || raw.trim().equals("NO DATA", ignoreCase = true) -> "status=no_data"
+            noData(raw) -> "status=no_data"
             else -> "status=invalid_reply"
         }
     }
 
-    private fun List<Int>.unsigned(firstByte: Int, size: Int): Int =
-        subList(firstByte - 1, firstByte - 1 + size).fold(0) { value, byte -> (value shl 8) or byte }
-
-    private val DIAGNOSTIC_EXTRA_COMMANDS = listOf("22F180", "22F187", "22F194", "22D526", "22D519")
+    private val COMMON = listOf("22F180", "22F187", "22F194", "22D526", "22D519", "22D52F")
+    private val C0_COMMANDS = COMMON + listOf("22D525", "22D521", "22D528")
+    private val DIRECT_COMMANDS = COMMON + listOf("22D520", "22D530", "22D57F", "22D525", "22D521", "22D528")
 }

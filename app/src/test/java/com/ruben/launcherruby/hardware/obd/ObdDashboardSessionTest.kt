@@ -14,6 +14,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -156,7 +158,7 @@ class ObdDashboardSessionTest {
         assertEquals(true, fap.canReadAutomatically("OTHER", 2))
     }
 
-    @Test fun automaticFapAllowsOneDelayedRetryOnlyForTimeout() = runTest {
+    @Test fun automaticFapRetriesTimeoutOnceAndStopsAtUnknownSoftware() = runTest {
         val adapter = MutableStateFlow<String?>("ELM")
         val power = MutableStateFlow(McuState(powerAwake = true, powerRevision = 1))
         val fap = C4FapState(adapter, power, elapsedMs = { testScheduler.currentTime }) { adapter.value }
@@ -195,6 +197,19 @@ class ObdDashboardSessionTest {
         assertEquals("Unvalidated", C4FapResult.Unvalidated.diagnosticLabel)
         assertEquals("Unavailable", C4FapResult.Unavailable.diagnosticLabel)
         assertEquals("TimedOut", C4FapResult.TimedOut.diagnosticLabel)
+    }
+
+    @Test fun conflictingIdentityInvalidatesProvisionalDashboardAndLogReading() {
+        val adapter = MutableStateFlow<String?>("ELM")
+        val power = MutableStateFlow(McuState(powerRevision = 1))
+        val fap = C4FapState(adapter, power) { adapter.value }
+        val reading = C4FapReading(false, 1, 2, 0.1, 1, 1, 100, format = C4FapFormat.BR2_C0_PROVISIONAL)
+        assertTrue(fap.publish("ELM", 1, C4FapResult.Success(reading)))
+        assertTrue(fap.publish("ELM", 1, C4FapResult.Unvalidated))
+        val snapshot = requireNotNull(fap.current())
+        assertNull(snapshot.lastReading)
+        assertFalse(ObdDiagnosticRecording.fapSnapshotLine(snapshot).contains("soot"))
+        assertFalse(fap.canReadAutomatically("ELM", 1))
     }
 
     @Test fun manualTimeoutAfterSuccessPreservesReadingAndSuppressesAutomaticProbe() = runTest {

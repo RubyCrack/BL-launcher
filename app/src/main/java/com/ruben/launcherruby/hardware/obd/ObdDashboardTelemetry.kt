@@ -318,7 +318,7 @@ internal object ObdDashboardTelemetry {
                                 }
                             },
                             onEcuLive = {
-                                readAutomaticFap(port, saved, fap, power) {
+                                readPendingFap(port, saved, fap, power) {
                                     recoveringFap = true
                                     pids.clear()
                                     pids.putAll(unsupportedPids)
@@ -406,7 +406,7 @@ internal object ObdDashboardTelemetry {
     private class OptionalPidFailure(val reason: ObdLiveFailure, cause: Exception) :
         IOException("Optional PID query failed", cause)
 
-    internal suspend fun readAutomaticFap(
+    internal suspend fun readPendingFap(
         port: ObdTransport,
         adapter: String,
         fap: C4FapState,
@@ -416,27 +416,30 @@ internal object ObdDashboardTelemetry {
         onStart: suspend () -> Unit
     ): Boolean {
         val revision = power.value.powerRevision
-        if (!fap.canReadAutomatically(adapter, revision)) return false
+        val manual = fap.takeRequest(adapter, revision)
+        if (manual == null && !fap.canReadAutomatically(adapter, revision)) return false
         val recording = ObdDiagnosticRecording.acceptingSessionId
-        val trace = recording?.let { id ->
+        val trace = manual?.trace ?: recording?.let { id ->
             ObdTrace { event -> ObdDiagnosticRecording.log(id, "OBD_FAP $event") }
         }
         var result: C4FapResult? = null
-        onStart()
-        if (recording != null) {
-            ObdDiagnosticRecording.log(recording, "OBD_STATE stage=READING_FAP sampleElapsedMs=${clockMs()}")
-        }
+        var requestFailure: Exception? = null
         try {
+            onStart()
+            if (recording != null) {
+                ObdDiagnosticRecording.log(recording, "OBD_STATE stage=READING_FAP sampleElapsedMs=${clockMs()}")
+            }
             supervisorScope {
                 val interrupted = async(start = CoroutineStart.UNDISPATCHED) {
                     power.first { !it.powerAwake || it.reverseActive || it.powerRevision != revision }
                 }
                 val exchange = async(start = CoroutineStart.LAZY) {
-                    ObdProbe.readC4FapDuringPolling(port, trace) { result = it }
+                    ObdProbe.readC4FapDuringPolling(port, trace, manual = manual != null) { result = it }
                 }
                 try {
                     select<Unit> {
                         interrupted.onAwait { throw FapInterrupted() }
+                        manual?.done?.onJoin { throw FapInterrupted() }
                         exchange.onAwait { }
                     }
                 } finally {
@@ -445,24 +448,42 @@ internal object ObdDashboardTelemetry {
                 }
             }
         } catch (interrupted: FapInterrupted) {
+            requestFailure = interrupted
             result = null
             throw interrupted
         } catch (failure: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (result == null) {
+            if (!currentCoroutineContext().isActive) {
+                result = null
+                throw failure
+            }
+            requestFailure = failure
+            if (result !is C4FapResult.Success) {
                 result = if (failure is TimeoutCancellationException || failure is ObdWriteTimeoutException) {
                     C4FapResult.TimedOut
                 } else C4FapResult.Unavailable
             }
             throw failure
         } finally {
-            val completedAtMs = if (result != null && recording != null) runCatching { clockMs() }.getOrNull() else null
-            result?.let { outcome ->
-                withContext(publishContext + NonCancellable) {
-                    if (fap.publish(adapter, revision, outcome, automatic = true) && recording != null) {
-                        val suffix = completedAtMs?.let { " sampleElapsedMs=$it" }.orEmpty()
-                        ObdDiagnosticRecording.log(recording, "OBD_FAP_RESULT result=${outcome.diagnosticLabel}$suffix")
+            try {
+                val completedAtMs = if (result != null && recording != null) runCatching { clockMs() }.getOrNull() else null
+                result?.let { outcome ->
+                    withContext(publishContext + NonCancellable) {
+                        if (manual != null && !manual.done.isActive) return@withContext
+                        val accepted = fap.publish(adapter, revision, outcome, automatic = manual == null,
+                            diagnosticValues = manual?.trace?.fapValuesSnapshot().orEmpty())
+                        if (accepted && recording != null) {
+                            val suffix = completedAtMs?.let { " sampleElapsedMs=$it" }.orEmpty()
+                            ObdDiagnosticRecording.log(recording, "OBD_FAP_RESULT result=${outcome.diagnosticLabel}$suffix")
+                        }
+                        if (accepted && manual != null) {
+                            manual.trace.event("FAP_RESULT result=${outcome.diagnosticLabel}")
+                            if (requestFailure == null) manual.done.complete(Result.success(Unit))
+                        }
                     }
+                }
+            } finally {
+                if (manual != null && manual.done.isActive) {
+                    manual.done.complete(Result.failure(requestFailure ?: IOException("FAP session ended before publishing")))
                 }
             }
         }

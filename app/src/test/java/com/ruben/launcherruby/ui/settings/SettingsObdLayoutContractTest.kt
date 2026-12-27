@@ -26,11 +26,13 @@ import com.ruben.launcherruby.hardware.obd.ObdDashboardSession
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.ObdDevice
 import com.ruben.launcherruby.hardware.obd.ObdTrace
+import com.ruben.launcherruby.hardware.obd.ObdProbe
 import com.ruben.launcherruby.hardware.obd.ObdProbeResult
 import com.ruben.launcherruby.hardware.obd.ObdPidReading
 import com.ruben.launcherruby.hardware.obd.ObdPidStatus
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -435,7 +437,7 @@ class SettingsObdLayoutContractTest {
                     try { emitAll(samples) } finally { collectors-- }
                 }
             }
-            mockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor)
+            mockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor, ObdProbe)
             mocked = true
             every { JancarMcuEventMonitor.state } returns power
             every { ObdDashboardTelemetry.live(any()) } returns session
@@ -466,6 +468,22 @@ class SettingsObdLayoutContractTest {
             runCurrent()
             assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_live_unavailable)))
 
+            var exclusiveReads = 0
+            coEvery { ObdProbe.run(any(), any(), any(), any(), false, true, any()) } coAnswers {
+                assertEquals(0, collectors)
+                exclusiveReads++
+                lastArg<(ObdProbeResult) -> Unit>()(ObdProbeResult("ELM327", true, c4FapResult = C4FapResult.Unavailable))
+            }
+            for (stage in listOf(ObdLiveStage.UNAVAILABLE, ObdLiveStage.CONNECTING, ObdLiveStage.CHECKING_ECU)) {
+                samples.value = ObdLiveState(stage)
+                runCurrent()
+                view.btnObdC4Fap.performClick()
+                runCurrent()
+                assertTrue(view.btnObdC4Fap.isEnabled)
+                assertEquals(1, collectors)
+            }
+            assertEquals(3, exclusiveReads)
+
             samples.value = ObdLiveState(ObdLiveStage.LIVE, ObdDashboardReading(rpm = 0, adapterVoltage = 12.2f))
             runCurrent()
             assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_ecu_live)))
@@ -473,6 +491,27 @@ class SettingsObdLayoutContractTest {
             assertTrue(view.obdLiveReading.text.contains("0 RPM"))
             assertEquals(View.GONE, view.obdEmpty.visibility)
             assertTrue(view.obdLiveReading.text.contains(activity.getString(R.string.settings_obd_live_voltage, 12.2f)))
+
+            view.btnObdC4Fap.performClick()
+            runCurrent()
+            assertEquals(1, collectors)
+            val request = requireNotNull(session.fap.takeRequest("BLE|00:11:22:33:44:55", power.value.powerRevision))
+            assertTrue(session.fap.publish(request.adapter, request.revision, C4FapResult.Unavailable,
+                diagnosticValues = mapOf("22D57F" to "01 20")))
+            request.done.complete(Result.success(Unit))
+            runCurrent()
+            assertTrue(view.btnObdC4Fap.isEnabled)
+            assertEquals(View.VISIBLE, view.obdFapExtra.visibility)
+            assertTrue(view.obdFapExtra.text.contains("Eolys (22D57F) · 01 20"))
+            assertTrue(view.obdC4FapReading.text.contains("226"))
+
+            view.btnObdC4Fap.performClick()
+            runCurrent()
+            val failedRequest = requireNotNull(session.fap.takeRequest("BLE|00:11:22:33:44:55", power.value.powerRevision))
+            failedRequest.done.complete(Result.failure(java.io.IOException("Bluetooth dropped")))
+            runCurrent()
+            assertEquals(activity.getString(R.string.settings_obd_failed), view.obdStatus.text.toString())
+            assertEquals(3, exclusiveReads)
 
             samples.value = ObdLiveState(ObdLiveStage.READING_FAP)
             runCurrent()
@@ -511,6 +550,7 @@ class SettingsObdLayoutContractTest {
             runCurrent()
             assertEquals(0, collectors)
             assertFalse(sp.contains(Prefs.Key.OBD_DASHBOARD_ADAPTER))
+            assertEquals(View.GONE, view.obdFapExtra.visibility)
             assertEquals(activity.getString(R.string.settings_obd_c4_fap_ready), view.obdC4FapReading.text.toString())
             assertEquals(View.GONE, view.obdLiveReading.visibility)
         } finally {
@@ -518,7 +558,7 @@ class SettingsObdLayoutContractTest {
                 { controller?.pause() },
                 { owner?.pause()?.stop()?.destroy() },
                 { runCurrent() },
-                { if (mocked) unmockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor) },
+                { if (mocked) unmockkObject(ObdDashboardTelemetry, JancarMcuEventMonitor, ObdProbe) },
                 {
                     prefs?.let {
                         ObdDashboardTelemetry.forget(it)

@@ -254,7 +254,8 @@ internal object ObdHexDecoder {
                     declaredIsoTpLength = null
                     continue
                 }
-                if (seqNum == 0) {
+                val rollover = expectedIsoTpSeq == 0 && (currentIsoTp?.size ?: 0) < (declaredIsoTpLength ?: 0)
+                if (seqNum == 0 && !rollover) {
                     finishIndexedFrame()
                     currentIsoTp = lineBytes.toMutableList()
                     expectedIsoTpSeq = 1

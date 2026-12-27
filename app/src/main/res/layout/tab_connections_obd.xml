@@ -145,6 +145,11 @@
             android:fontFamily="@font/inter"
             android:text="@string/settings_obd_c4_fap" />
 
+        <TextView style="@style/Text.BL.Settings.RowTitle"
+            android:layout_width="match_parent" android:layout_weight="0"
+            android:layout_marginTop="12dp" android:layout_marginEnd="0dp"
+            android:fontFamily="@font/inter" android:text="@string/fap_values_title" />
+
         <TextView
             android:id="@+id/obdC4FapReading"
             style="@style/Text.BL.Settings.Help"
@@ -153,6 +158,10 @@
             android:layout_marginTop="8dp"
             android:layout_marginBottom="4dp"
             android:visibility="visible" />
+
+        <TextView android:id="@+id/obdFapExtra" style="@style/Text.BL.Settings.Help"
+            android:fontFamily="@font/inter" android:layout_marginTop="8dp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

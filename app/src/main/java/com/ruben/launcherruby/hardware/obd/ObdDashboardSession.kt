@@ -2,6 +2,10 @@ package com.ruben.launcherruby.hardware.obd
 
 import android.os.SystemClock
 import com.ruben.launcherruby.utils.McuState
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +54,8 @@ internal data class ObdLiveState(
 internal data class C4FapSnapshot(
     val result: C4FapResult,
     val atMillis: Long,
-    val lastReading: C4FapReading?
+    val lastReading: C4FapReading?,
+    val diagnosticValues: Map<String, String> = emptyMap()
 )
 
 internal class C4FapState(
@@ -75,11 +80,37 @@ internal class C4FapState(
 
     fun current(): C4FapSnapshot? = entry.value.snapshotFor(selectedAdapter(), power.value)
 
+    class ManualRead(val adapter: String, val revision: Long, val trace: ObdTrace) {
+        val done = CompletableDeferred<Result<Unit>>()
+    }
+
+    // Only the polling coroutine owns the ELM stream. Hand off between complete PID exchanges.
+    private val manualReads = Channel<ManualRead>(Channel.RENDEZVOUS)
+
+    suspend fun requestRead(adapter: String, revision: Long, trace: ObdTrace) {
+        if (!admits(adapter, revision)) throw IOException("FAP session is no longer available")
+        val request = ManualRead(adapter, revision, trace)
+        try {
+            withTimeout(15_000L) { manualReads.send(request) }
+            request.done.await().getOrThrow()
+        } finally {
+            request.done.cancel()
+        }
+    }
+
+    fun takeRequest(adapter: String, revision: Long): ManualRead? {
+        val request = manualReads.tryReceive().getOrNull() ?: return null
+        if (request.adapter == adapter && request.revision == revision &&
+            request.done.isActive && admits(adapter, revision)) return request
+        request.done.complete(Result.failure(IOException("FAP session changed before reading")))
+        return null
+    }
+
     fun canReadAutomatically(adapter: String, revision: Long): Boolean {
         if (!admits(adapter, revision)) return false
         val attempt = entry.value?.takeIf { it.adapter == adapter && it.powerRevision == revision }
             ?: return true
-        if (attempt.snapshot.lastReading != null) return false
+        if (attempt.snapshot.lastReading != null || attempt.snapshot.result == C4FapResult.Unvalidated) return false
         if (attempt.automaticAttempts == 0) return true
         return attempt.retryAtMs?.let { elapsedMs() >= it } == true
     }
@@ -88,7 +119,8 @@ internal class C4FapState(
         adapter: String,
         powerRevision: Long,
         result: C4FapResult,
-        automatic: Boolean = false
+        automatic: Boolean = false,
+        diagnosticValues: Map<String, String> = emptyMap()
     ): Boolean {
         val now = System.currentTimeMillis()
         val reading = (result as? C4FapResult.Success)?.reading?.copy(readAtMillis = now)
@@ -100,13 +132,17 @@ internal class C4FapState(
             val sameCycle = previous?.takeIf { it.adapter == adapter && it.powerRevision == powerRevision }
             val attempts = (sameCycle?.automaticAttempts ?: 0) + if (automatic) 1 else 0
             val retryAtMs = when {
-                result is C4FapResult.Success -> null
-                automatic -> if (attempts == 1 && result == C4FapResult.TimedOut) {
+                result is C4FapResult.Success || result == C4FapResult.Unvalidated -> null
+                automatic -> if (attempts == 1 && (result == C4FapResult.TimedOut || result == C4FapResult.Transient)) {
                     elapsedMs() + FAP_RETRY_DELAY_MS
                 } else null
                 else -> sameCycle?.retryAtMs
             }
-            Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: sameCycle?.snapshot?.lastReading),
+            val retained = sameCycle?.snapshot?.lastReading?.takeUnless {
+                result == C4FapResult.Unvalidated && it.format == C4FapFormat.BR2_C0_PROVISIONAL
+            }
+            val extras = if (automatic) sameCycle?.snapshot?.diagnosticValues.orEmpty() else diagnosticValues
+            Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: retained, extras),
                 attempts, retryAtMs)
         }
         return accepted
