@@ -1,4 +1,4 @@
-versionCode: 64
+versionCode: 65
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
@@ -47,6 +47,7 @@ versionCode: 64
 - **Diagnósticos y `PerfProbe`:** `sampleInFlight` con orden estricto de locks (`sessionLock -> closeLock`) para evitar bloqueos de `exportExecutor` si un tick posterior se cuelga; `WeakReference<Window>` y guarda `DESTROYED` en `attachFrames()`; `Locale.US` en informes; `@Volatile var failure` en `PerformanceRuntimeJournal`; helper `failedExportResult()` y parser de `/proc/stat` sin `Regex` en `CpuThreadSampler`.
 - **Observación OBD unificada en Home:** `HomeActivity.observeDashboardObd()` centraliza la suscripción de FAP y estado OBD para Performance y Classic.
 - **Ajustes y temas:** corregida la restauración de texto al pasar de Claro a Oscuro en `SettingsHierarchyStyler`; `SettingsTabHostController.touchAncestorTabs()` evita que el LRU expulse la pestaña padre visible al ciclar subpestañas de Pantalla; `SettingsObdController` cachea etiquetas de adaptador sin nombre para evitar IPC Binder en el hilo principal y aplica `applyObdIcon()` tras el contraste.
+- **Observadores, tareas periódicas y velocímetro Classic:** observadores síncronos en Home pasan de `collectLatest` a `collect`; `HomePeriodicTasksController` usa un único `launchWhileAwake()` sensible a `powerAwake`/`powerRevision`; `HomeMapFusionController.cancelTick()` evita `removeCallbacks` redundantes; `HomeStatusIconsController` actualiza la marca de tiempo al iniciar; y `ClassicSpeedometerView` omite movimientos subpíxel y reutiliza la proyección de los ticks mayores de brújula.
 
 ---
 
@@ -85,6 +86,8 @@ versionCode: 64
 - `5b9b1a14` — `fix(weather): tighten cache decoding, GPS admission, and network resilience`
 - `9cf7be1e` — `fix(maps,music,bluetooth): harden map lifecycle, album art scaling, and BT generation`
 - `ffa00e7f` — `refactor(obd): extract C4FapDecoder, validate C0 identity, and share live FAP transport`
+- `0f53a7fa` — `perf(home,views): streamline observers, periodic tasks, and speedometer rendering`
+- `d4db58e8` — `chore(release): bump versionCode to 65`
 
 ### Verificación
 - **Transiciones:** 3.633 pruebas unitarias y 28 instrumentadas en el emulador RADIO_C4 superadas. Se verificaron también los botones de Spotify, Brave y Teléfono y el retorno con Atrás. La fluidez en la radio física queda pendiente de medición.
