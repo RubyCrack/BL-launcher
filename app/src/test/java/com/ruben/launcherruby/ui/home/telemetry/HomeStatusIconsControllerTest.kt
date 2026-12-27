@@ -76,8 +76,13 @@ class HomeStatusIconsControllerTest {
             owner.lifecycle.currentState = Lifecycle.State.STARTED
             controller.bindIcons(gps = null, bluetooth = null, renderStatus = sampled::add)
             advanceUntilIdle()
-            val countAfterBind = sampled.size
-            assertEquals(1, countAfterBind)
+            controller.updateStatusIconsIfNeeded()
+            advanceUntilIdle()
+            assertEquals("Telemetry should reuse the binding sample", 1, sampled.size)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(3_000L, TimeUnit.MILLISECONDS)
+            controller.updateStatusIconsIfNeeded()
+            advanceUntilIdle()
+            assertEquals(2, sampled.size)
 
             // Reset lastStatusIconUpdate via invalidate() or simulate CREATED call after invalidate:
             controller.invalidate()
@@ -89,7 +94,7 @@ class HomeStatusIconsControllerTest {
             owner.lifecycle.currentState = Lifecycle.State.STARTED
             controller.updateStatusIconsIfNeeded()
             advanceUntilIdle()
-            assertEquals(2, sampled.size)
+            assertEquals(3, sampled.size)
             assertEquals(SystemClock.elapsedRealtime(), lastUpdateField.getLong(controller))
 
             controller.detach()

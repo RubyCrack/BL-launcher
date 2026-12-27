@@ -42,11 +42,11 @@ class HomeAlbumArtLayoutContractTest {
         val media = File("src/main/java/com/ruben/launcherruby/ui/home/music/HomeMediaCoordinator.kt").readText()
         val observer = kotlinBlock(media, "fun observeArtwork(scope: CoroutineScope)")
         assertTrue(observer.contains("val state = musicManager.artworkPublicationFlow"))
-        assertTrue(observer.contains("state.collectLatest { publication ->"))
+        assertTrue(observer.contains("state.collect { publication ->"))
         assertTrue(observer.contains("albumArtController.onMusicPublication(publication)"))
         assertFalse(observer.contains("cruisePanel?.onAlbumArt"))
-        assertFalse(media.contains("musicManager.caratulaFlow.collectLatest"))
-        assertFalse(homeActivity.contains("musicManager.caratulaFlow.collectLatest"))
+        assertFalse(media.contains("musicManager.caratulaFlow.collect"))
+        assertFalse(homeActivity.contains("musicManager.caratulaFlow.collect"))
     }
 
     @Test

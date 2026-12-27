@@ -5,6 +5,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
@@ -68,11 +70,12 @@ class HomePeriodicTasksControllerTest {
         val port = FakePort()
         var now = 100_000L
         val waits = mutableListOf<Long>()
+        val power = MutableStateFlow(McuState())
         val pulses = listOf(30_000L, 10_000L, 1_000L, 60_000L).associateWith { Channel<Unit>(Channel.UNLIMITED) }
         val controller = HomePeriodicTasksController(owner, port, nowMillis = { now }, waitForNextTick = {
             waits += it
             pulses.getValue(it).receive()
-        })
+        }, powerState = power)
         fun state(state: Lifecycle.State) { owner.registry.currentState = state }
         fun startCommon() {
             controller.startClock()
@@ -151,6 +154,28 @@ class HomePeriodicTasksControllerTest {
         assertEquals(2, f.waits.count { it == 1_000L })
         assertEquals(2, f.waits.count { it == 10_000L })
         assertEquals(2, f.waits.count { it == 30_000L })
+    }
+
+    @Test fun powerCycleCutsTripAndRetiresThermalReadEvenWithoutAnActivityPause() {
+        val f = fixture()
+        val read = CompletableDeferred<Unit>()
+        onMain {
+            f.port.thermalRead = { read.await() }
+            f.startCommon()
+            f.controller.startDashboard(HomePeriodicTasksController.Dashboard.PERFORMANCE)
+            f.state(Lifecycle.State.RESUMED)
+        }
+        onMain { f.power.value = McuState(powerAwake = false, powerRevision = 1L) }
+        onMain { read.complete(Unit) }
+        assertEquals(0, f.port.thermalTicks)
+        assertEquals(1, f.port.tripPauses)
+        onMain { f.now += 60_000L; f.power.value = McuState(powerRevision = 1L) }
+        assertEquals(1, f.port.thermalTicks)
+        assertEquals(listOf(100_000L, 160_000L), f.port.tripTicks)
+        // StateFlow can deliver just the final awake value of a fast OFF/ON.
+        onMain { f.now += 500L; f.power.value = McuState(powerRevision = 2L) }
+        assertEquals(2, f.port.tripPauses)
+        assertEquals(listOf(100_000L, 160_000L, 160_500L), f.port.tripTicks)
     }
 
     @Test fun stoppingScreenCancelsThermalDeliveryAndResumeCanReadAgain() {

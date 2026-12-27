@@ -5,10 +5,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
+import com.ruben.launcherruby.utils.McuState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -18,7 +23,7 @@ internal class HomePeriodicTasksController(
     private val port: Port,
     private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
     private val waitForNextTick: suspend (Long) -> Unit = { delay(it) },
-    private val isPowerAwake: () -> Boolean = { JancarMcuEventMonitor.state.value.powerAwake }
+    private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state
 ) {
     enum class Dashboard { CARD, CLASSIC, PERFORMANCE }
     interface Port {
@@ -31,58 +36,61 @@ internal class HomePeriodicTasksController(
         fun pausePerformanceTrip()
         fun refreshWeather()
     }
-    private val jobs = ArrayList<Job>(4)
+    private var clockJob: Job? = null
+    private var thermalJob: Job? = null
+    private var weatherJob: Job? = null
     private var detached = false
     private var dashboard: Dashboard? = null
     private var dashboardJob: Job? = null
 
     fun detach() {
         detached = true
+        clockJob?.cancel()
+        thermalJob?.cancel()
+        weatherJob?.cancel()
         dashboardJob?.cancel()
-        dashboardJob = null
-        jobs.forEach { it.cancel() }
-        jobs.clear()
     }
 
-    private var clockStarted = false
-    private var thermalStarted = false
-    private var weatherStarted = false
+    private fun launchWhileAwake(
+        minimumState: Lifecycle.State,
+        task: suspend CoroutineScope.() -> Unit
+    ): Job = owner.lifecycleScope.launch {
+        owner.repeatOnLifecycle(minimumState) {
+            // A quick OFF/ON can arrive as one awake state with a new revision.
+            powerState.distinctUntilChanged { old, new ->
+                old.powerAwake == new.powerAwake && old.powerRevision == new.powerRevision
+            }.collectLatest { power ->
+                if (power.powerAwake) coroutineScope(task)
+            }
+        }
+    }
 
     fun startWeather() {
-        if (detached || weatherStarted) return
-        weatherStarted = true
-        jobs += owner.lifecycleScope.launch {
-            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (isActive) {
-                    waitForNextTick(WEATHER_INTERVAL_MS)
-                    if (isPowerAwake()) port.refreshWeather()
-                }
+        if (detached || weatherJob != null) return
+        weatherJob = launchWhileAwake(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                waitForNextTick(WEATHER_INTERVAL_MS)
+                port.refreshWeather()
             }
         }
     }
 
     fun startClock() {
-        if (detached || clockStarted) return
-        clockStarted = true
-        jobs += owner.lifecycleScope.launch {
-            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    if (isPowerAwake()) port.updateClockNightModeAndMap()
-                    waitForNextTick(CLOCK_INTERVAL_MS)
-                }
+        if (detached || clockJob != null) return
+        clockJob = launchWhileAwake(Lifecycle.State.STARTED) {
+            while (isActive) {
+                port.updateClockNightModeAndMap()
+                waitForNextTick(CLOCK_INTERVAL_MS)
             }
         }
     }
 
     fun startThermalWatchdog() {
-        if (detached || thermalStarted) return
-        thermalStarted = true
-        jobs += owner.lifecycleScope.launch {
-            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    port.checkThermalHealth()
-                    waitForNextTick(THERMAL_INTERVAL_MS)
-                }
+        if (detached || thermalJob != null) return
+        thermalJob = launchWhileAwake(Lifecycle.State.STARTED) {
+            while (isActive) {
+                port.checkThermalHealth()
+                waitForNextTick(THERMAL_INTERVAL_MS)
             }
         }
     }
@@ -99,23 +107,20 @@ internal class HomePeriodicTasksController(
         if (this.dashboard == dashboard) return
         this.dashboard = dashboard
         dashboardJob?.cancel()
-        dashboardJob = null
-        dashboardJob = owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            val minimumState = if (dashboard == Dashboard.CARD) Lifecycle.State.STARTED else Lifecycle.State.RESUMED
-            owner.repeatOnLifecycle(minimumState) {
-                try {
-                    while (isActive) {
-                        val now = nowMillis()
-                        when (dashboard) {
-                            Dashboard.CLASSIC -> if (isPowerAwake()) port.updateClassic(now)
-                            Dashboard.PERFORMANCE -> port.updatePerformanceTrip(now)
-                            Dashboard.CARD -> if (isPowerAwake() && port.shouldUpdateCard()) port.updateCard(now)
-                        }
-                        waitForNextTick(DASHBOARD_INTERVAL_MS)
+        val minimumState = if (dashboard == Dashboard.CARD) Lifecycle.State.STARTED else Lifecycle.State.RESUMED
+        dashboardJob = launchWhileAwake(minimumState) {
+            try {
+                while (isActive) {
+                    val now = nowMillis()
+                    when (dashboard) {
+                        Dashboard.CLASSIC -> port.updateClassic(now)
+                        Dashboard.PERFORMANCE -> port.updatePerformanceTrip(now)
+                        Dashboard.CARD -> if (port.shouldUpdateCard()) port.updateCard(now)
                     }
-                } finally {
-                    if (dashboard == Dashboard.PERFORMANCE) port.pausePerformanceTrip()
+                    waitForNextTick(DASHBOARD_INTERVAL_MS)
                 }
+            } finally {
+                if (dashboard == Dashboard.PERFORMANCE) port.pausePerformanceTrip()
             }
         }
     }

@@ -426,12 +426,14 @@ class HomeActivityLifecycleRuntimeTest {
             var completed = false
             scenario.onActivity { home ->
                 val stages = home.startupTasks.stages
-                completed = if (requireSettled) stages.isSettled else stages.hasCompletedEssentials
+                // Startup stays complete while another activity still covers Home.
+                completed = home.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                    (if (requireSettled) stages.isSettled else stages.hasCompletedEssentials)
             }
             if (completed) return
             SystemClock.sleep(25L)
         }
-        fail("Home did not complete startup (requireSettled=$requireSettled)")
+        fail("Home did not resume and complete startup (requireSettled=$requireSettled)")
     }
 
     private fun assertInflatedAndAttached(home: HomeActivity, expectedView: Int) {

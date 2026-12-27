@@ -5,10 +5,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
+import com.ruben.launcherruby.utils.McuState
 import io.mockk.*
 import android.os.Looper
 import org.robolectric.Shadows.shadowOf
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,7 +27,7 @@ class TripBackgroundLifecycleTest {
         val port = mockk<HomePeriodicTasksController.Port>(relaxed = true)
         var enabled = false
         every { port.shouldUpdateCard() } answers { enabled }
-        val controller = HomePeriodicTasksController(owner, port, { 1000L }, { pulses.receive() }, { true })
+        val controller = HomePeriodicTasksController(owner, port, { 1000L }, { pulses.receive() })
         try {
             owner.lifecycle.currentState = Lifecycle.State.STARTED
             controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
@@ -48,24 +50,24 @@ class TripBackgroundLifecycleTest {
         }
     }
     @Test fun cardTicksWhileStartedOnlyWhenPoweredAndStopsOnDashboardChange() = runTest {
-        var awake = true
+        val power = MutableStateFlow(McuState())
         val pulses = Channel<Unit>(Channel.UNLIMITED)
         val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         val port = mockk<HomePeriodicTasksController.Port>(relaxed = true)
         var enabled = true
         every { port.shouldUpdateCard() } answers { enabled }
-        val controller = HomePeriodicTasksController(owner, port, { 1000L }, { pulses.receive() }, { awake })
+        val controller = HomePeriodicTasksController(owner, port, { 1000L }, { pulses.receive() }, power)
         try {
             owner.lifecycle.currentState = Lifecycle.State.STARTED
             controller.startDashboard(HomePeriodicTasksController.Dashboard.CARD)
             shadowOf(Looper.getMainLooper()).idle()
             verify(exactly = 1) { port.updateCard(1000L) }
 
-            awake = false
-            pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
+            power.value = McuState(powerAwake = false, powerRevision = 1L)
+            shadowOf(Looper.getMainLooper()).idle()
             verify(exactly = 1) { port.updateCard(any()) }
-            awake = true
-            pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
+            power.value = McuState(powerRevision = 1L)
+            shadowOf(Looper.getMainLooper()).idle()
             verify(exactly = 2) { port.updateCard(any()) }
             enabled = false
             pulses.trySend(Unit); shadowOf(Looper.getMainLooper()).idle()
@@ -126,44 +128,52 @@ class TripBackgroundLifecycleTest {
         }
     }
 
-    @Test fun sleepingMcuSkipsWeatherClockAndClassicPeriodicTicks() = runTest {
-        var nowMillis = 1000L
-        var awake = false
-        val weatherPulses = Channel<Unit>(Channel.UNLIMITED)
+    @Test fun sleepingMcuDisarmsTimersAndWakeRestartsOnlyVisibleWork() = runTest {
+        val power = MutableStateFlow(McuState(powerAwake = false))
+        val waits = mutableListOf<Long>()
         val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         val port = mockk<HomePeriodicTasksController.Port>(relaxed = true)
         val controller = HomePeriodicTasksController(
             owner = owner,
             port = port,
-            nowMillis = { nowMillis },
-            waitForNextTick = { weatherPulses.receive() },
-            isPowerAwake = { awake }
+            waitForNextTick = { interval ->
+                waits += interval
+                try { kotlinx.coroutines.awaitCancellation() } finally { waits.remove(interval) }
+            },
+            powerState = power
         )
         try {
             owner.lifecycle.currentState = Lifecycle.State.RESUMED
             controller.startClock()
+            controller.startThermalWatchdog()
             controller.startWeather()
             controller.startDashboard(HomePeriodicTasksController.Dashboard.CLASSIC)
             shadowOf(Looper.getMainLooper()).idle()
-
-            weatherPulses.trySend(Unit); weatherPulses.trySend(Unit); weatherPulses.trySend(Unit)
-            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(waits.isEmpty())
             verify(exactly = 0) { port.updateClockNightModeAndMap() }
             verify(exactly = 0) { port.refreshWeather() }
             verify(exactly = 0) { port.updateClassic(any()) }
 
-            awake = true
-            nowMillis += 1000L
-            weatherPulses.trySend(Unit); weatherPulses.trySend(Unit); weatherPulses.trySend(Unit)
+            power.value = McuState()
             shadowOf(Looper.getMainLooper()).idle()
-            verify(atLeast = 1) { port.updateClockNightModeAndMap() }
-            verify(atLeast = 1) { port.refreshWeather() }
-            verify(atLeast = 1) { port.updateClassic(any()) }
+            assertEquals(listOf(1000L, 10_000L, 30_000L, 60_000L), waits.sorted())
+            power.value = McuState(brakeActive = true, reverseActive = true)
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { port.updateClockNightModeAndMap() }
+            coVerify(exactly = 1) { port.checkThermalHealth() }
+            verify(exactly = 0) { port.refreshWeather() }
+            verify(exactly = 1) { port.updateClassic(any()) }
+            power.value = McuState(powerAwake = false, powerRevision = 1L)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(waits.isEmpty())
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            power.value = McuState(powerRevision = 1L)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(10_000L, 30_000L), waits.sorted())
         } finally {
             controller.detach()
             owner.lifecycle.currentState = Lifecycle.State.DESTROYED
             shadowOf(Looper.getMainLooper()).idle()
-            weatherPulses.close()
         }
     }
 }

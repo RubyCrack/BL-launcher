@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
 import android.content.Context
+import android.location.Location
+import android.location.LocationManager
 import android.widget.ImageView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -62,7 +64,7 @@ class HomeTelemetryTerminalStateTest {
                 val failure = IllegalStateException("Injected ticker cancellation failure")
                 var tickerRemovals = 0
                 val fusion = HomeMapFusionController(
-                    isFusionEnabled = { false }, vehicleSpeedSample = { null },
+                    isFusionEnabled = { true }, vehicleSpeedSample = { null },
                     applyRealLocation = {}, applyPredictedLocation = {},
                     ticker = object : FusionTickerScheduler {
                         override fun postDelayed(task: Runnable, delayMs: Long) = Unit
@@ -70,8 +72,17 @@ class HomeTelemetryTerminalStateTest {
                             tickerRemovals++
                             if (failTicker) throw failure
                         }
-                    }, elapsedRealtimeMs = { 1L }
+                    }, elapsedRealtimeMs = { 1_000L }
                 )
+                fusion.start()
+                fusion.onGpsLocation(Location(LocationManager.GPS_PROVIDER).apply {
+                    latitude = 40.0
+                    longitude = -3.7
+                    accuracy = 5f
+                    speed = 10f
+                    bearing = 0f
+                    elapsedRealtimeNanos = 1_000_000_000L
+                })
                 val observers = listOf(Job(), Job(), Job())
                 try {
                     icons.bindIcons(ImageView(context), ImageView(context))

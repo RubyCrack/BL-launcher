@@ -33,13 +33,13 @@ class HomeTelemetrySpeedContractTest {
         val expected = listOf(
             "repeatOnLifecycle(Lifecycle.State.STARTED)",
             "mediaCoordinator.observeMusic(this)",
-            "viewModel.weatherUiState.collectLatest",
+            "viewModel.weatherUiState.collect",
             "telemetryCoordinator.observeTelemetry(this)",
             "mediaCoordinator.observeArtwork(this)",
             "telemetryCoordinator.observeMcu(this)",
-            "MapSafetyState.state.collectLatest",
-            "NavigationState.state.collectLatest",
-            "DiagnosticRecordingState.status.collectLatest"
+            "MapSafetyState.state.collect",
+            "NavigationState.state.collect",
+            "DiagnosticRecordingState.status.collect"
         )
         var previous = -1
         expected.forEach { marker ->
@@ -52,7 +52,7 @@ class HomeTelemetrySpeedContractTest {
             val observer = media.substringAfter("fun observe$kind(scope: CoroutineScope)").substringBefore("\n    fun ")
             assertTrue("Missing scoped flow $kind", observer.contains("val state = $flow"))
             assertTrue("Missing child collection $kind", observer.contains("scope.launch"))
-            assertTrue("Missing original state collection $kind", observer.contains("state.collectLatest"))
+            assertTrue("Missing original state collection $kind", observer.contains("state.collect"))
         }
         assertTrue(media.contains("musicTextController.setNextTrack(it.nextTrack)"))
         assertTrue(media.contains("if (presentationVisible()) onMusicStateChanged(it)"))
@@ -60,10 +60,10 @@ class HomeTelemetrySpeedContractTest {
         val observeTelemetry = telemetry.substringAfter("fun observeTelemetry(scope: CoroutineScope)")
             .substringBefore("fun observeMcu")
         assertTrue(observeTelemetry.contains("activity?.viewModel?.telemetryUiState ?: return"))
-        assertTrue(observeTelemetry.contains("scope.launch { state.collectLatest { output?.onTelemetryStateChanged?.invoke(it) } }"))
+        assertTrue(observeTelemetry.contains("scope.launch { state.collect { output?.onTelemetryStateChanged?.invoke(it) } }"))
         val observeMcu = telemetry.substringAfter("fun observeMcu(scope: CoroutineScope)")
             .substringBefore("fun bindIcons")
-        assertTrue(observeMcu.contains("scope.launch { JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }"))
+        assertTrue(observeMcu.contains("scope.launch { JancarMcuEventMonitor.state.collect { onMcuStateChanged(it) } }"))
         val reverse = telemetry.substringAfter("private fun onMcuStateChanged(state: McuState)")
             .substringBefore("fun onMapAttached")
         val guard = reverse.indexOf("if (state.reverseActive == reverseActive) return")

@@ -25,7 +25,6 @@ import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
 
 /** Owns Home's media presentation; playback and its lifetime remain with HomeViewModel. */
 internal class HomeMediaCoordinator {
@@ -112,15 +111,15 @@ internal class HomeMediaCoordinator {
     fun observeMusic(scope: CoroutineScope) {
         if (musicObserver?.isActive == true) return
         val state = musicManager.state
-        musicObserver = scope.launch { state.collectLatest { if (presentationVisible()) onMusicStateChanged(it) } }
+        musicObserver = scope.launch { state.collect { if (presentationVisible()) onMusicStateChanged(it) } }
     }
 
     fun observeArtwork(scope: CoroutineScope) {
         if (artworkObserver?.isActive == true) return
         val state = musicManager.artworkPublicationFlow
         artworkObserver = scope.launch {
-            state.collectLatest { publication ->
-                if (!presentationVisible()) return@collectLatest
+            state.collect { publication ->
+                if (!presentationVisible()) return@collect
                 albumArtController.onMusicPublication(publication)
             }
         }

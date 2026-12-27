@@ -127,8 +127,9 @@ class HomeMapFusionController internal constructor(
     }
 
     private fun cancelTick() {
-        tickArmed = false
+        if (!tickArmed) return
         ticker.removeCallbacks(tickRunnable)
+        tickArmed = false
     }
 
     private fun scheduleNextTick(delayMs: Long) {

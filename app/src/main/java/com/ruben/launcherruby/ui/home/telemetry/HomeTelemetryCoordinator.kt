@@ -31,7 +31,6 @@ import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
 
 /** Activity-scoped sensor subscriptions and policies; rendering stays with Home's presentation. */
 internal class HomeTelemetryCoordinator {
@@ -118,12 +117,12 @@ internal class HomeTelemetryCoordinator {
     fun observeTelemetry(scope: CoroutineScope) {
         if (telemetryObserver?.isActive == true) return
         val state = activity?.viewModel?.telemetryUiState ?: return
-        telemetryObserver = scope.launch { state.collectLatest { output?.onTelemetryStateChanged?.invoke(it) } }
+        telemetryObserver = scope.launch { state.collect { output?.onTelemetryStateChanged?.invoke(it) } }
     }
 
     fun observeMcu(scope: CoroutineScope) {
         if (activity == null || mcuObserver?.isActive == true) return
-        mcuObserver = scope.launch { JancarMcuEventMonitor.state.collectLatest { onMcuStateChanged(it) } }
+        mcuObserver = scope.launch { JancarMcuEventMonitor.state.collect { onMcuStateChanged(it) } }
     }
 
     fun bindIcons(gps: ImageView?, bluetooth: ImageView?, renderStatus: ((HomeStatusIconsState) -> Unit)? = null) =
@@ -263,7 +262,7 @@ internal class HomeTelemetryCoordinator {
         )
         radarRuntimeController = runtime
         radarObserver = owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            runtime.state.collectLatest(::onRadarRuntimeStateChanged)
+            runtime.state.collect(::onRadarRuntimeStateChanged)
         }
         applyRadarPreference()
     }

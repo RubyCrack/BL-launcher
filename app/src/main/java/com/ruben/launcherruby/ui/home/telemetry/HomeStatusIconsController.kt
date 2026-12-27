@@ -76,6 +76,7 @@ internal class HomeStatusIconsController(
 
     fun updateStatusIcons() {
         if (!canUpdateStatusIcons()) return
+        lastStatusIconUpdate = SystemClock.elapsedRealtime()
         statusIconGeneration++
         statusIconRefreshPending = true
         if (statusIconJob?.isActive == true) return
@@ -137,10 +138,8 @@ internal class HomeStatusIconsController(
     }
 
     fun updateStatusIconsIfNeeded() {
-        if (!canUpdateStatusIcons()) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastStatusIconUpdate < STATUS_ICONS_REFRESH_MS) return
-        lastStatusIconUpdate = now
+        if (lastStatusIconUpdate != 0L &&
+            SystemClock.elapsedRealtime() - lastStatusIconUpdate < STATUS_ICONS_REFRESH_MS) return
         updateStatusIcons()
     }
 

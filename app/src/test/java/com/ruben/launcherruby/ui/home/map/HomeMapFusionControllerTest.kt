@@ -75,6 +75,30 @@ class HomeMapFusionControllerTest {
     }
 
     @Test
+    fun disablingFusionCancelsOnlyThePendingTickAndKeepsForwardingGps() {
+        val scheduler = RecordingTicker()
+        var enabled = true
+        var realFixes = 0
+        val controller = HomeMapFusionController(
+            isFusionEnabled = { enabled },
+            vehicleSpeedSample = { null },
+            applyRealLocation = { realFixes++ },
+            applyPredictedLocation = { error("Unexpected prediction") },
+            ticker = scheduler,
+            elapsedRealtimeMs = { 1_000L }
+        )
+        controller.start()
+        controller.onGpsLocation(gpsFix(1_000L))
+        assertNotNull(scheduler.pending)
+        enabled = false
+        repeat(5) { controller.onGpsLocation(gpsFix(2_000L + it * 1_000L)) }
+        controller.stop()
+        assertEquals(6, realFixes)
+        assertNull(scheduler.pending)
+        assertEquals(1, scheduler.removals)
+    }
+
+    @Test
     fun oneHzRealGpsFixesDeferPredictionAndNeverEmitSyntheticTicks() {
         var nowMs = 1_000L
         var predictedCount = 0
@@ -188,6 +212,7 @@ class HomeMapFusionControllerTest {
     }
 
     private class RecordingTicker : FusionTickerScheduler {
+        var removals = 0
         var pending: Runnable? = null
         var lastDelayMs: Long = -1L
         private var clockMs = 1_000L
@@ -208,6 +233,7 @@ class HomeMapFusionControllerTest {
         }
 
         override fun removeCallbacks(task: Runnable) {
+            removals++
             if (pending === task) pending = null
         }
 

@@ -1,6 +1,8 @@
 package com.ruben.launcherruby.ui.home.telemetry
 
 import android.app.Application
+import android.location.Location
+import android.location.LocationManager
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.home.HomeViewModel
@@ -381,10 +383,20 @@ class HomeTelemetryCoordinatorTest {
     }
 
     private fun fusion(ticker: FusionTickerScheduler) = HomeMapFusionController(
-        isFusionEnabled = { false }, vehicleSpeedSample = { null },
+        isFusionEnabled = { true }, vehicleSpeedSample = { null },
         applyRealLocation = {}, applyPredictedLocation = {}, ticker = ticker,
-        elapsedRealtimeMs = { 1L }
-    )
+        elapsedRealtimeMs = { 1_000L }
+    ).apply {
+        start()
+        onGpsLocation(Location(LocationManager.GPS_PROVIDER).apply {
+            latitude = 40.0
+            longitude = -3.7
+            accuracy = 5f
+            speed = 10f
+            bearing = 0f
+            elapsedRealtimeNanos = 1_000_000_000L
+        })
+    }
 
     private fun budget() = HomeThermalBudgetController(
         renderStatus = { _, _, _, _ -> }, aplicarNivelesTermicos = {}, calmarDecoraciones = {},

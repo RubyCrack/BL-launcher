@@ -537,13 +537,13 @@ class HomeActivity : AppCompatActivity() {
         observersJob = homeScope.launch(DispatcherProvider.mainImmediate) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 mediaCoordinator.observeMusic(this)
-                launch { viewModel.weatherUiState.collectLatest { dashboardCoordinator.onWeatherUiStateChanged(it) } }
+                launch { viewModel.weatherUiState.collect { dashboardCoordinator.onWeatherUiStateChanged(it) } }
                 telemetryCoordinator.observeTelemetry(this)
                 mediaCoordinator.observeArtwork(this)
                 telemetryCoordinator.observeMcu(this)
-                launch { MapSafetyState.state.collectLatest { onMapSafetyStateChanged(it) } }
-                launch { NavigationState.state.collectLatest { s -> navigationController.render(s) } }
-                launch { com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.status.collectLatest { onRecordingStatusChanged(it) } }
+                launch { MapSafetyState.state.collect { onMapSafetyStateChanged(it) } }
+                launch { NavigationState.state.collect { s -> navigationController.render(s) } }
+                launch { com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.status.collect { onRecordingStatusChanged(it) } }
             }
         }
         obdObserverJob?.cancel()

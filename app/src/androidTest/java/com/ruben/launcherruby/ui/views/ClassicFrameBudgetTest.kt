@@ -113,6 +113,26 @@ class ClassicFrameBudgetTest {
         instrumentation.runOnMainSync { assertEquals(before, probe.frames.size) }
     }
 
+    @Test fun smallMovementsSettleWithoutAnimatorsAndUnitSwitchKeepsTheNeedleRunning() {
+        val view = attach()
+        instrumentation.runOnMainSync {
+            view.layout(0, 0, 300, 160)
+            view.setBearing(359.8f)
+            view.setBearing(0.2f)
+            view.setSpeed(1)
+            assertNull(field(view, "bearingAnimator"))
+            assertNull(field(view, "speedAnimator"))
+            assertEquals(0.2f, field(view, "renderedBearing") as Float, 0.001f)
+            assertEquals(1f / 180f, field(view, "renderedNeedleFraction") as Float, 0f)
+            view.setSpeed(90)
+            val needle = field(view, "speedAnimator") as ValueAnimator
+            view.setSpeedUnit(false)
+            assertSame(needle, field(view, "speedAnimator"))
+            assertTrue(needle.isStarted)
+            parent.removeView(view)
+        }
+    }
+
     @Test fun repeatedUnavailableBearingDoesNotRequestFrames() {
         val view = attach()
         instrumentation.runOnMainSync {

@@ -197,17 +197,9 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     fun setSpeed(speedKmh: Int?) {
         if (this.speedKmh == speedKmh) return
         this.speedKmh = speedKmh
-        updateSpeedState()
-    }
-
-    private fun updateSpeedState() {
         val next = ClassicSpeedometerState.from(speedKmh, speedInKm)
         if (next == state) return
-
-        state = next
-        displayText = next.displayText
-        updateReadoutBounds()
-        updateAccessibilityDescription(next)
+        updateReadout(next)
         if (!isAttachedToWindow) {
             speedAnimator?.cancel()
             speedAnimator = null
@@ -229,10 +221,16 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         unitText = HomeTelemetryFormatter.speedUnit(inKm)
         scaleLabels[1] = HomeTelemetryFormatter.formatSpeed(90, inKm)
         scaleLabels[2] = HomeTelemetryFormatter.formatSpeed(180, inKm)
-        updateSpeedState()
-        updateReadoutBounds()
-        updateAccessibilityDescription(state)
+        // The needle always uses km/h. A unit change only affects text.
+        updateReadout(ClassicSpeedometerState.from(speedKmh, speedInKm))
         frameScheduler.request()
+    }
+
+    private fun updateReadout(next: ClassicSpeedometerState) {
+        state = next
+        displayText = next.displayText
+        updateReadoutBounds()
+        updateAccessibilityDescription(next)
     }
 
     private fun animateNeedleTo(targetFraction: Float, hasData: Boolean) {
@@ -241,7 +239,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
 
         if (!hasData) {
             renderedNeedleFraction = 0f
-            frameScheduler.request()
             return
         }
 
@@ -249,9 +246,9 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             currentFraction = renderedNeedleFraction,
             targetFraction = targetFraction,
         )
-        if (!decision.animate) {
+        val arcPx = radius * NEEDLE_LENGTH_FRACTION * Math.PI.toFloat()
+        if (!decision.animate || (arcPx > 0f && abs(decision.toFraction - decision.fromFraction) * arcPx < 2f)) {
             renderedNeedleFraction = decision.toFraction
-            frameScheduler.request()
             return
         }
 
@@ -260,8 +257,12 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             interpolator = UiMotionInterpolators.automotive
             addUpdateListener { animator ->
                 if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
-                renderedNeedleFraction = decision.fromFraction +
-                    (decision.toFraction - decision.fromFraction) * animator.animatedFraction
+                val fraction = animator.animatedFraction
+                val next = if (fraction == 1f) decision.toFraction else
+                    decision.fromFraction + (decision.toFraction - decision.fromFraction) * fraction
+                if (next == renderedNeedleFraction ||
+                    (fraction != 1f && abs(next - renderedNeedleFraction) * arcPx < 1f)) return@addUpdateListener
+                renderedNeedleFraction = next
                 frameScheduler.request()
             }
             start()
@@ -288,13 +289,25 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             return
         }
 
+        val pxPerDegree = radius * COMPASS_RADIUS_FRACTION * (Math.PI / 180).toFloat()
+        val delta = ClassicCompassTapeResolver.deltaDegrees(normalizedTarget, start)
+        if (pxPerDegree > 0f && abs(delta) * pxPerDegree < 2f) {
+            renderedBearing = normalizedTarget
+            frameScheduler.request()
+            return
+        }
         bearingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 280L
             interpolator = UiMotionInterpolators.automotive
             addUpdateListener { anim ->
                 if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
                 val fraction = anim.animatedFraction
-                renderedBearing = ClassicCompassTapeResolver.interpolate(start, normalizedTarget, fraction)
+                val next = if (fraction == 1f) normalizedTarget else
+                    ClassicCompassTapeResolver.interpolate(start, normalizedTarget, fraction)
+                val current = renderedBearing ?: return@addUpdateListener
+                if (next == current || (fraction != 1f &&
+                    abs(ClassicCompassTapeResolver.deltaDegrees(next, current)) * pxPerDegree < 1f)) return@addUpdateListener
+                renderedBearing = next
                 frameScheduler.request()
             }
             start()
@@ -435,17 +448,18 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     }
 
     private fun drawCompassTape(canvas: Canvas, bearing: Float) {
-        val outerRadius = radius * 0.98f
+        val outerRadius = radius * COMPASS_RADIUS_FRACTION
         val tickMajorInner = outerRadius - radius * 0.024f
         val tickMinorInner = outerRadius - radius * 0.014f
         val labelRadius = radius * 0.90f
 
-        // Draw Subtle Compass Ticks
-        var deg = 0f
-        while (deg < 360f) {
-            val delta = ClassicCompassTapeResolver.deltaDegrees(deg, bearing)
+        // Every third tick and its label share a projection.
+        for (tick in 0 until 36) {
+            val delta = ClassicCompassTapeResolver.deltaDegrees(tick * 10f, bearing)
             ClassicCompassTapeResolver.project(delta) { cosA, sinA, alpha ->
-                val innerR = if (deg % 30f == 0f) tickMajorInner else tickMinorInner
+                if (alpha == 0) return@project
+                val major = tick % 3 == 0
+                val innerR = if (major) tickMajorInner else tickMinorInner
                 compassTickPaint.alpha = alpha
                 canvas.drawLine(
                     centerX + cosA * outerRadius,
@@ -454,26 +468,15 @@ class ClassicSpeedometerView @JvmOverloads constructor(
                     centerY + sinA * innerR,
                     compassTickPaint
                 )
-            }
-            deg += 10f
-        }
-
-        // Draw Subtle Compass Labels (N, 30, 60, E, 120, 150, S, 210, 240, O, 300, 330)
-        val markers = ClassicCompassTapeResolver.MARKERS
-        var markerIndex = 0
-        while (markerIndex < markers.size) {
-            val marker = markers[markerIndex]
-            val delta = ClassicCompassTapeResolver.deltaDegrees(marker.headingDegrees, bearing)
-            val alpha = ClassicCompassTapeResolver.labelAlpha(delta, compassLabelHalfFov)
-            if (alpha != 0) ClassicCompassTapeResolver.project(delta) { cosA, sinA, _ ->
+                if (!major || ClassicCompassTapeResolver.labelAlpha(delta, compassLabelHalfFov) == 0) return@project
+                val marker = ClassicCompassTapeResolver.MARKERS[tick / 3]
                 val textX = centerX + cosA * labelRadius
                 val textY = centerY + sinA * labelRadius
                 val targetPaint = if (marker.isNorth) compassNorthPaint else compassTextPaint
-                targetPaint.alpha = alpha
+                targetPaint.alpha = 255
                 val baseline = textY - if (marker.isNorth) compassNorthBaselineOffset else compassTextBaselineOffset
                 canvas.drawText(marker.label, textX, baseline, targetPaint)
             }
-            markerIndex++
         }
     }
 
@@ -556,6 +559,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         private const val POINTS_PER_LABEL = 2
 
         private const val DIAL_RADIUS_FRACTION = 0.94f
+        private const val COMPASS_RADIUS_FRACTION = 0.98f
         private const val DIAL_BOTTOM_INSET_FRACTION = 0.08f
         private const val SPEED_ARC_FRACTION = 0.82f
         private const val SPEED_LABEL_RADIUS_FRACTION = 0.68f
