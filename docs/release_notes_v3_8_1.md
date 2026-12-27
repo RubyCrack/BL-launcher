@@ -48,6 +48,7 @@ versionCode: 65
 - **Observación OBD unificada en Home:** `HomeActivity.observeDashboardObd()` centraliza la suscripción de FAP y estado OBD para Performance y Classic.
 - **Ajustes y temas:** corregida la restauración de texto al pasar de Claro a Oscuro en `SettingsHierarchyStyler`; `SettingsTabHostController.touchAncestorTabs()` evita que el LRU expulse la pestaña padre visible al ciclar subpestañas de Pantalla; `SettingsObdController` cachea etiquetas de adaptador sin nombre para evitar IPC Binder en el hilo principal y aplica `applyObdIcon()` tras el contraste.
 - **Observadores, tareas periódicas y velocímetro Classic:** observadores síncronos en Home pasan de `collectLatest` a `collect`; `HomePeriodicTasksController` usa un único `launchWhileAwake()` sensible a `powerAwake`/`powerRevision`; `HomeMapFusionController.cancelTick()` evita `removeCallbacks` redundantes; `HomeStatusIconsController` actualiza la marca de tiempo al iniciar; y `ClassicSpeedometerView` omite movimientos subpíxel y reutiliza la proyección de los ticks mayores de brújula.
+- **LEDs físicos de botones (Jancar AC8257):** `ThemeManager.updatePhysicalButtonsColor()` deja de usar los broadcasts inexistentes y escribe directamente `global_ledlight` en `content://com.jancar.settings.provider/settings` (modo `MANUAL = 2`, con `insert` + `update` si falta la fila para notificar al `ContentObserver` de `JANCAR IVI SERVICES`).
 
 ---
 
@@ -88,6 +89,7 @@ versionCode: 65
 - `ffa00e7f` — `refactor(obd): extract C4FapDecoder, validate C0 identity, and share live FAP transport`
 - `0f53a7fa` — `perf(home,views): streamline observers, periodic tasks, and speedometer rendering`
 - `d4db58e8` — `chore(release): bump versionCode to 65`
+- `9a119182` — `fix(theme): write Jancar AC8257 panel LED color via SettingsProvider`
 
 ### Verificación
 - **Transiciones:** 3.633 pruebas unitarias y 28 instrumentadas en el emulador RADIO_C4 superadas. Se verificaron también los botones de Spotify, Brave y Teléfono y el retorno con Atrás. La fluidez en la radio física queda pendiente de medición.
