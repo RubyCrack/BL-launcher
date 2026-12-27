@@ -211,13 +211,33 @@ object ThemeManager {
         )
     }
 
-    private fun colorToHexString(color: Int): String =
-        (color and 0xFFFFFF).toString(16).padStart(6, '0')
+    internal val JANCAR_SETTINGS_URI: android.net.Uri =
+        android.net.Uri.parse("content://com.jancar.settings.provider/settings")
+    internal const val JANCAR_LED_KEY = "global_ledlight"
+    internal const val JANCAR_LED_MODE_MANUAL = 2
 
-    private const val ACTION_XY_LAMP   = "com.xyauto.canbus.ACTION_LAMP_COLOR"
-    private const val ACTION_JAN_LED   = "com.jancar.ivi.ACTION_LED_COLOR"
-    private const val PERM_XY_CANBUS   = "com.xyauto.canbus.PERMISSION_LAMP_COLOR"
-    private const val PERM_JAN_CANBUS  = "com.jancar.canbus.PERMISSION_LED_COLOR"
+    internal fun encodeJancarLedLight(color: Int, mode: Int = JANCAR_LED_MODE_MANUAL): Int =
+        ((mode and 0xFF) shl 24) or (color and 0x00FFFFFF)
+
+    internal fun writeJancarPanelLight(
+        resolver: android.content.ContentResolver,
+        color: Int,
+        mode: Int = JANCAR_LED_MODE_MANUAL
+    ): Boolean {
+        val values = android.content.ContentValues().apply {
+            put("name", JANCAR_LED_KEY)
+            put("value", encodeJancarLedLight(color, mode).toString())
+        }
+        val selection = "name=?"
+        val selectionArgs = arrayOf(JANCAR_LED_KEY)
+        if (resolver.update(JANCAR_SETTINGS_URI, values, selection, selectionArgs) > 0) {
+            return true
+        }
+        val inserted = resolver.insert(JANCAR_SETTINGS_URI, values) ?: return false
+        // insert() notifies CONTENT_URI/<id>; SettingModel observes CONTENT_URI without descendants.
+        resolver.update(JANCAR_SETTINGS_URI, values, selection, selectionArgs)
+        return true
+    }
 
     /**
      * Actualiza el color de los LEDs físicos del head unit.
@@ -227,38 +247,12 @@ object ThemeManager {
      */
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
         val appContext = context.applicationContext
-        val hex = colorToHexString(color)
-
-        // sendBroadcast() es fire-and-forget síncrono: retorna inmediatamente.
-        // Los tres métodos se envían incondicionalmente — el sistema descarta
-        // broadcasts sin receptor. El hardware que entienda cada acción responde;
-        // los demás la ignoran.
         ioScope.launch {
-            runCatching {
-                appContext.sendBroadcast(
-                    android.content.Intent(ACTION_XY_LAMP).putExtra("color", hex),
-                    PERM_XY_CANBUS
-                )
-            }
-            runCatching {
-                appContext.sendBroadcast(
-                    android.content.Intent(ACTION_JAN_LED).putExtra("color", hex),
-                    PERM_JAN_CANBUS
-                )
-            }
-            runCatching {
-                // Solo escribir en Settings.System si tenemos WRITE_SETTINGS: sin el guard,
-                // putString lanza SecurityException (la traga runCatching, pero es ruido).
-                // (Incorporado desde feature/health-diagnostics-batch para que esa rama no
-                // conflicte con los cambios de hoy en ThemeManager.)
-                if (android.provider.Settings.System.canWrite(appContext)) {
-                    android.provider.Settings.System.putString(
-                        appContext.contentResolver, "lamp_color", hex
-                    )
-                }
-            }
+            val written = runCatching {
+                writeJancarPanelLight(appContext.contentResolver, color)
+            }.getOrDefault(false)
             if (Log.isLoggable(TAG, Log.DEBUG)) {
-                Log.d(TAG, "LED color enviado: #$hex")
+                Log.d(TAG, "LED color ${if (written) "enviado" else "no aplicado"}: %08X".format(encodeJancarLedLight(color)))
             }
         }
     }
