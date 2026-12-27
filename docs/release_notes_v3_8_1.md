@@ -20,7 +20,7 @@ versionCode: 64
 - **Presión de rail (`0123`) y velocidad en vivo (`010D`):** sustituido `0111` (mariposa diésel fija al `100%`) por presión de rail en bar en Classic minimal. Tras un primer timeout o `IOException`, `0123` realiza como máximo un reintento a los `30 s` (`2 → 1 → 3`) para evitar bucles de desconexión.
 - **Estimación de marcha:** nuevo `ObdGearEstimator` calibrado para el C4 II HDi de 5 marchas con confirmación de 2 muestras consecutivas.
 - **Autoconexión persistente:** reintento cada `15 s` durante 3 minutos (12 intentos, incluyendo `BLUETOOTH_UNAVAILABLE`) y después cada `60 s`.
-- **FAP / DPF (C4 B7):** `C4FapProbe` ahora admite longitud ISO-TP dinámica de 12 bits (`>= 29 B` de datos en `21CB8001` con rollover SN), hace `82` best-effort sin descartar lecturas válidas, añade `ATAL`/`ATST64` antes de `ATH1`, amplía `readC4Fap()` manual a `10 s` y sondea `22F180`/`22F187`/`22F194`/`22D526`/`22D519` (y `21FE`/`21CB` con `10C0` abierto) cuando `probeUds = true`.
+- **FAP / DPF (C4 B7):** extraído `C4FapDecoder` con validación de `21FE` dentro de `10C0`, longitud ISO-TP dinámica de 12 bits (`>= 29 B` de datos en `21CB8001` con rollover SN en `ObdHexDecoder`), reutilización del transporte OBD vivo en **Leer FAP** manual (`LIVE`/`READING_FAP`) con `ObdTrace` sincronizado y propagación real de errores (`Result<Unit>`), trazas `OBD_FAP` restauradas en grabación automática y visualización de valores crudos `22D5xx` en Ajustes.
 - **Diagnóstico `0101`/`0121` y corte de `0142`:** lectura única por sesión multi-ECU y respaldo automático a `ATRV`.
 
 ### 🏎️ Classic OBD y rendimiento gráfico
@@ -84,6 +84,7 @@ versionCode: 64
 - `09611f64` — `fix(obd): harden C4 FAP BR2/UDS probe, classic transport, and diagnostic recording`
 - `5b9b1a14` — `fix(weather): tighten cache decoding, GPS admission, and network resilience`
 - `9cf7be1e` — `fix(maps,music,bluetooth): harden map lifecycle, album art scaling, and BT generation`
+- `ffa00e7f` — `refactor(obd): extract C4FapDecoder, validate C0 identity, and share live FAP transport`
 
 ### Verificación
 - **Transiciones:** 3.633 pruebas unitarias y 28 instrumentadas en el emulador RADIO_C4 superadas. Se verificaron también los botones de Spotify, Brave y Teléfono y el retorno con Atrás. La fluidez en la radio física queda pendiente de medición.
