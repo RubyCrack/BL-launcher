@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const s = localStorage.getItem('color-scheme');
+      if (s === 'light' || s === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch (_) {}
+  </script>
+  <title>BlackBird Launcher — Tu radio Android, pensada para conducir</title>
+  <meta name="description" content="Launcher Android 9+ para radios de coche de 2 GB, calibrado en un Citroën C4 II (2010–2018). Nueve temas, perfiles por conductor, radares sin mapa abierto, música con vinilo animado, radio FM nativa y actualizaciones sin USB.">
+  <meta property="og:title" content="BlackBird Launcher">
+  <meta property="og:description" content="Salpicaderos Tarjetas, Clásico y Rendimiento para radios Android en Citroën C4 II.">
+  <meta property="og:image" content="https://rubycrack.github.io/BL-launcher/images/c4_hero_cockpit.jpg">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/png" href="images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido principal</a>
+
+  <header class="site-header">
+    <div class="scroll-progress" aria-hidden="true"></div>
+    <div class="container header-inner">
+      <a class="brand" href="#inicio" aria-label="BlackBird Launcher inicio">
+        <img src="images/logo.png" alt="" width="38" height="38">
+        <span>BlackBird<span class="brand-suffix"> Launcher</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Navegación principal">
+        <a href="#temas">Temas</a>
+        <a href="#funciones">Funciones</a>
+        <a href="#salpicaderos">Salpicaderos</a>
+        <a href="#c4">Citroën C4 II</a>
+        <a href="#galeria">Galería</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Cambiar tema">
+          <span class="theme-option-dark">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span class="sr-only">Activar modo oscuro</span>
+          </span>
+          <span class="theme-option-light">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span class="sr-only">Activar modo claro</span>
+          </span>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/RubyCrack/BL-launcher/releases/latest" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Descargar</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <section id="inicio" class="hero" data-active-mode="card">
+      <div class="hero-ambient" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero-copy">
+          <h1 class="hero-enter-lead">Tu Citroën C4 II, rediseñado para conducir.</h1>
+          <p class="hero-subtitle hero-enter-support">
+            Sustituye la interfaz de serie de tu radio Android por una pantalla clara, rápida y hecha para leer de un vistazo al volante.
+          </p>
+          <div class="hero-cta hero-enter-support">
+            <a class="btn btn-accent" href="https://github.com/RubyCrack/BL-launcher/releases/latest" target="_blank" rel="noopener noreferrer">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Descargar versión estable</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-stage-wrap hero-enter-stage">
+          <div class="hero-stage-glow" aria-hidden="true"></div>
+          <div class="hero-stage">
+            <div class="hero-cockpit-canvas">
+              <img
+                class="hero-cockpit-img"
+                src="images/c4_hero_cockpit.jpg"
+                alt="Salpicadero de Citroën C4 II Hatchback (2010–2018) con pantalla Android integrada mostrando BlackBird Launcher"
+                width="1344"
+                height="756"
+                fetchpriority="high"
+              >
+              <div class="hero-screen-overlay" role="region" aria-label="Vista previa interactiva del salpicadero">
+                <img
+                  class="hero-screen-slide is-active"
+                  data-mode-slide="card"
+                  src="images/dashboard_tarjetas.png"
+                  alt="Salpicadero Tarjetas de BlackBird Launcher"
+                  width="1280"
+                  height="720"
+                  fetchpriority="high"
+                >
+                <img
+                  class="hero-screen-slide" aria-hidden="true"
+                  data-mode-slide="classic"
+                  src="images/dashboard_clasico.png"
+                  alt="Salpicadero Clásico Minimalista de BlackBird Launcher"
+                  width="1280"
+                  height="720"
+                  fetchpriority="low"
+                  loading="lazy"
+                >
+                <img
+                  class="hero-screen-slide" aria-hidden="true"
+                  data-mode-slide="performance"
+                  src="images/dashboard_rendimiento.png"
+                  alt="Salpicadero Rendimiento OBD-II de BlackBird Launcher"
+                  width="1280"
+                  height="720"
+                  fetchpriority="low"
+                  loading="lazy"
+                >
+                <img
+                  class="hero-screen-slide" aria-hidden="true"
+                  data-mode-slide="freeform"
+                  src="images/dashboard_tarjetas_freeform.png"
+                  alt="Salpicadero Tarjetas con navegación externa en ventana Freeform"
+                  width="1280"
+                  height="720"
+                  fetchpriority="low"
+                  loading="lazy"
+                >
+                <div class="hero-screen-sheen" aria-hidden="true"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-switcher-bar hero-enter-pill">
+            <div class="hero-switcher" role="radiogroup" aria-label="Cambiar salpicadero mostrado en la pantalla del C4">
+              <button type="button" class="hero-tab" role="radio" aria-checked="true" tabindex="0" data-mode-tab="card">Tarjetas</button>
+              <button type="button" class="hero-tab" role="radio" aria-checked="false" tabindex="-1" data-mode-tab="classic">Clásico</button>
+              <button type="button" class="hero-tab" role="radio" aria-checked="false" tabindex="-1" data-mode-tab="performance">Rendimiento</button>
+              <button type="button" class="hero-tab" role="radio" aria-checked="false" tabindex="-1" data-mode-tab="freeform">Freeform</button>
+            </div>
+          </div>
+
+          <p class="hero-mode-caption" aria-live="polite">
+            <strong id="hero-mode-title">Tarjetas</strong>:
+            <span id="hero-mode-desc">Mapa oscuro que sigue tu tema, el coche centrado, música y avisos de radar.</span>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ecosystem-band" aria-label="Aplicaciones y sistemas compatibles">
+      <div class="container">
+        <div class="ecosystem-grid">
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="#3DDC84"><path d="M17.52 9.48l1.84-3.18a.52.52 0 0 0-.9-.52l-1.88 3.24a11.4 11.4 0 0 0-9.16 0L5.54 5.78a.52.52 0 1 0-.9.52l1.84 3.18A10.4 10.4 0 0 0 2 18h20a10.4 10.4 0 0 0-4.48-8.52zM7.6 15a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm8.8 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg>
+            </span>
+            <span class="eco-name">Android 9+</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <img src="images/ic_spotify.png" alt="" width="24" height="24">
+            </span>
+            <span class="eco-name">Spotify</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <svg width="22" height="24" viewBox="0 0 92.3 132.3">
+                <path fill="#1a73e8" d="M60.2 2.2C55.8.8 51 0 46.1 0 32 0 19.3 6.4 10.8 16.5l21.8 18.3L60.2 2.2z"/>
+                <path fill="#ea4335" d="M10.8 16.5C4.1 24.5 0 34.9 0 46.1c0 8.7 1.7 15.7 4.6 22l28-33.3-21.8-18.3z"/>
+                <path fill="#4285f4" d="M46.2 28.5c9.8 0 17.7 7.9 17.7 17.7 0 4.3-1.6 8.3-4.2 11.4 0 0 13.9-16.6 27.5-32.7-5.6-10.8-15.3-19-27-22.7L32.6 34.8c3.3-3.8 8.1-6.3 13.6-6.3"/>
+                <path fill="#fbbc04" d="M46.2 63.8c-9.8 0-17.7-7.9-17.7-17.7 0-4.3 1.5-8.3 4.1-11.3l-28 33.3c4.8 10.6 12.8 19.2 21 29.9l34.1-40.5c-3.3 3.9-8.1 6.3-13.5 6.3"/>
+                <path fill="#34a853" d="M59.1 109.2c15.4-24.1 33.3-35 33.3-63 0-7.7-1.9-14.9-5.2-21.3L25.6 98c2.6 3.4 5.3 7.3 7.9 11.3 9.4 14.5 6.8 23.1 12.8 23.1s3.4-8.7 12.8-23.2"/>
+              </svg>
+            </span>
+            <span class="eco-name">Google Maps</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24">
+                <path fill="#33ccff" stroke="#0f172a" stroke-width="1.3" stroke-linejoin="round" d="M12.6 3C7.7 3 4 6.5 4 10.9c0 1.9.6 3.1.2 4.2-.2.6-.9 1.1-1.5 1.3 1.2 1.2 2.9 1.8 4.9 1.8h5.7c4.5 0 7.7-3.1 7.7-7.6C21 6.3 17.5 3 12.6 3z"/>
+                <circle cx="9.6" cy="10.2" r="1.15" fill="#0f172a"/>
+                <circle cx="14.7" cy="10.2" r="1.15" fill="#0f172a"/>
+                <path fill="none" stroke="#0f172a" stroke-width="1.3" stroke-linecap="round" d="M9.6 13.1c.9 1.1 2.1 1.6 3.3 1.6 1.2 0 2.3-.5 3.1-1.5"/>
+                <circle cx="8.2" cy="18.7" r="2.1" fill="#0f172a"/>
+                <circle cx="8.2" cy="18.7" r="0.7" fill="#ffffff"/>
+                <circle cx="16.1" cy="18.7" r="2.1" fill="#0f172a"/>
+                <circle cx="16.1" cy="18.7" r="0.7" fill="#ffffff"/>
+              </svg>
+            </span>
+            <span class="eco-name">Waze</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <img class="icon-for-dark" src="images/obd_w.png" alt="" width="24" height="24">
+              <img class="icon-for-light" src="images/obd_b.png" alt="" width="24" height="24">
+            </span>
+            <span class="eco-name">OBD-II</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path stroke="#38bdf8" d="M2 9h4l2.5-3.5L11.5 9h3l2.5-3.5L19.5 9H22"/>
+                <path stroke="#f59e0b" d="M2 15h4l2.5 3.5L11.5 15h3l2.5 3.5L19.5 15H22"/>
+                <circle cx="2" cy="9" r="1.2" fill="#38bdf8" stroke="none"/>
+                <circle cx="22" cy="9" r="1.2" fill="#38bdf8" stroke="none"/>
+                <circle cx="2" cy="15" r="1.2" fill="#f59e0b" stroke="none"/>
+                <circle cx="22" cy="15" r="1.2" fill="#f59e0b" stroke="none"/>
+              </svg>
+            </span>
+            <span class="eco-name">Bus CAN</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="9" width="18" height="11" rx="2.5"/>
+                <path d="M7 9l9-5"/>
+                <circle cx="8" cy="14.5" r="2"/>
+                <path d="M14 13h4M14 16h3"/>
+              </svg>
+            </span>
+            <span class="eco-name">Radio FM/AM</span>
+          </div>
+
+          <div class="eco-card">
+            <span class="eco-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path stroke="#34d399" d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/>
+                <path stroke="#34d399" d="M9 4v13M15 7v13"/>
+                <circle cx="12" cy="10.5" r="2" fill="#34d399" stroke="none"/>
+              </svg>
+            </span>
+            <span class="eco-name">OpenStreetMap</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="temas" class="section section-subtle">
+      <div class="container">
+        <div class="section-header centered">
+          <h2>Nueve temas, tu salpicadero real</h2>
+          <p class="section-lead">
+            Así se ve el modo Clásico Estilizado al cambiar de tema. Prueba los colores, pausa el vinilo, mueve el volumen o acelera la aguja.
+          </p>
+        </div>
+
+        <div class="theme-swatches-wrap">
+          <div class="theme-swatches" id="theme-swatches" role="radiogroup" aria-label="Elegir uno de los 9 temas de BlackBird Launcher">
+            <button type="button" class="swatch-btn" role="radio" aria-checked="true" data-theme="Sport Red" style="--swatch-accent: #FF3B30;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #240808 45%, #FF3B30 45%);"></span>
+              <span>Sport Red</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Rose Dusk" style="--swatch-accent: #FF2A75;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #2A0A18 45%, #FF2A75 45%);"></span>
+              <span>Rose Dusk</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Sky Glass" style="--swatch-accent: #00E5FF;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #0A192F 45%, #00E5FF 45%);"></span>
+              <span>Sky Glass</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Arctic Drive" style="--swatch-accent: #33B5E5;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #15232D 45%, #33B5E5 45%);"></span>
+              <span>Arctic Drive</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Emerald Night" style="--swatch-accent: #00E676;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #05201A 45%, #00E676 45%);"></span>
+              <span>Emerald Night</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Midnight Drive" style="--swatch-accent: #FFAB00;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #1E2124 45%, #FFAB00 45%);"></span>
+              <span>Midnight Drive</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Cyber Purple" style="--swatch-accent: #AF52DE;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #1A0C2E 45%, #AF52DE 45%);"></span>
+              <span>Cyber Purple</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Dark" style="--swatch-accent: #FF3366;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #0A0A0A 45%, #FF3366 45%);"></span>
+              <span>Dark</span>
+            </button>
+            <button type="button" class="swatch-btn" role="radio" aria-checked="false" data-theme="Light" style="--swatch-accent: #2962FF;">
+              <span class="swatch-dot" style="background: linear-gradient(135deg, #E0E5EC 45%, #2962FF 45%);"></span>
+              <span>Light</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="live-demo-grid">
+          <div class="classic-shell" id="mini-launcher" data-playing="true" role="region" aria-label="Vista previa interactiva del salpicadero Clásico Estilizado">
+            <!-- Left vertical dock rail matching dashboard_clasico_estilizado.png -->
+            <aside class="classic-dock" aria-hidden="true">
+              <span class="dock-btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
+              </span>
+              <span class="dock-btn dock-btn-spotify">
+                <img src="images/ic_spotify.png" alt="" width="24" height="24">
+              </span>
+              <span class="dock-btn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24 11.4 11.4 0 0 0 3.58.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.4 11.4 0 0 0 .57 3.58 1 1 0 0 1-.25 1.01l-2.2 2.2z"/></svg>
+              </span>
+              <span class="dock-btn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+              </span>
+              <span class="dock-btn is-active">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5s4.5 2.4 5.8 8.3c.2.9.2 1.8.1 2.7l2.1 2.4-.9 1.6-2.8-.8c-.8.9-1.8 1.6-2.8 2.1v2.7h-3v-2.7c-1-.5-2-1.2-2.8-2.1l-2.8.8-.9-1.6 2.1-2.4c-.1-.9-.1-1.8.1-2.7C7.5 4.9 12 2.5 12 2.5zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+              </span>
+              <span class="dock-avatar" title="Perfil del conductor">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0z"/></svg>
+              </span>
+              <span class="dock-spacer"></span>
+              <span class="dock-btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+              </span>
+              <span class="dock-btn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 10h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 16h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>
+              </span>
+            </aside>
+
+            <!-- Main launcher surface -->
+            <div class="classic-surface">
+              <div class="classic-clock" aria-hidden="true">12:08</div>
+
+              <!-- Row 1: Music Player (with BIG spinning vinyl) + Speedometer -->
+              <div class="classic-row-top">
+                <div class="classic-card classic-music-card">
+                  <div class="classic-music-main">
+                    <div class="vinyl-stage" aria-hidden="true">
+                      <div class="vinyl-record">
+                        <div class="vinyl-label">
+                          <span class="vinyl-label-ring"></span>
+                          <span class="vinyl-label-text">33 RPM</span>
+                          <span class="vinyl-spindle"></span>
+                        </div>
+                      </div>
+                      <div class="vinyl-gloss"></div>
+                    </div>
+
+                    <div class="classic-track-info">
+                      <div class="classic-track-head">
+                        <div class="classic-track-title-row">
+                          <img class="classic-source-icon" src="images/ic_spotify.png" alt="" width="20" height="20">
+                          <strong class="classic-song">Night Drive</strong>
+                        </div>
+                        <div class="classic-track-badges" aria-hidden="true">
+                          <svg class="classic-queue-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h12M3 12h9M3 18h6"/><path d="M19 9v9a2 2 0 1 1-2-2h2V9l3-1v2l-3 1z"/></svg>
+                          <span class="classic-eq-pill">
+                            <span class="classic-eq"><span></span><span></span><span></span></span>
+                          </span>
+                        </div>
+                      </div>
+                      <span class="classic-artist">BlackBird Session</span>
+                      <span class="classic-next">Siguiente · Carretera del Norte</span>
+                    </div>
+                  </div>
+
+                  <div class="classic-progress-block" aria-hidden="true">
+                    <div class="classic-progress-track">
+                      <div class="classic-progress-fill"></div>
+                      <div class="classic-progress-thumb"></div>
+                    </div>
+                    <div class="classic-times">
+                      <span>1:50</span>
+                      <span>7:56</span>
+                    </div>
+                  </div>
+
+                  <div class="classic-controls">
+                    <span class="classic-ctrl-chip" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                    </span>
+                    <div class="classic-transport-center">
+                      <span class="classic-ctrl-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                      </span>
+                      <button type="button" id="demo-play-toggle" class="classic-play-btn" aria-label="Pausar reproducción y animación" aria-pressed="false">
+                        <svg class="icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1"/><rect x="13.5" y="5" width="4.5" height="14" rx="1"/></svg>
+                        <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                      </button>
+                      <span class="classic-ctrl-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zm-10 0 8.5 6L6 18z"/></svg>
+                      </span>
+                    </div>
+                    <span class="classic-ctrl-icon is-muted" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="classic-card classic-speed-card">
+                  <div class="classic-speed-head">
+                    <span>Velocidad</span>
+                    <span class="classic-speed-unit">km/h</span>
+                  </div>
+                  <svg class="classic-speed-svg" viewBox="0 0 280 162" aria-hidden="true">
+                    <path class="speed-arc-base" d="M 38 140 A 102 102 0 0 1 242 140" fill="none" stroke-width="2"/>
+                    <g id="speed-ticks" class="speed-ticks"></g>
+                    <text x="58" y="144" class="speed-scale-lbl">0</text>
+                    <text x="140" y="64" class="speed-scale-lbl" text-anchor="middle">90</text>
+                    <text x="222" y="144" class="speed-scale-lbl" text-anchor="end">180</text>
+                    <g id="tacho-needle" class="speed-needle">
+                      <polygon points="140,136 52,140 140,144" />
+                      <circle cx="140" cy="140" r="6" class="speed-needle-hub"/>
+                    </g>
+                  </svg>
+                  <div class="classic-speed-readout">
+                    <strong id="tacho-rpm-value">92</strong>
+                    <span>km/h</span>
+                  </div>
+                  <div class="classic-speed-actions">
+                    <button type="button" id="tacho-rev-btn" class="classic-mini-btn">Acelerar</button>
+                    <button type="button" id="tacho-idle-btn" class="classic-mini-btn">Parar</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Row 2: Full-width Media Volume Bar -->
+              <div class="classic-card classic-volume-card">
+                <span class="classic-volume-label">Volumen multimedia</span>
+                <button type="button" id="demo-mute-btn" class="classic-vol-icon-btn" aria-label="Silenciar volumen de muestra">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>
+                </button>
+                <div class="classic-slider-wrap">
+                  <input type="range" id="demo-volume" class="classic-volume-slider" min="0" max="100" value="84" aria-label="Volumen multimedia de muestra">
+                </div>
+                <button type="button" id="demo-maxvol-btn" class="classic-vol-icon-btn" aria-label="Subir volumen de muestra">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+                </button>
+              </div>
+
+              <!-- Row 3: Connectivity + Trip Consumption | Weather | Radar -->
+              <div class="classic-row-bottom">
+                <div class="classic-card classic-status-card">
+                  <div class="classic-conn-col">
+                    <div class="classic-conn-item">
+                      <span class="conn-dot">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>
+                      </span>
+                      <div><strong>Bluetooth</strong><span>Conectado</span></div>
+                    </div>
+                    <div class="classic-conn-item">
+                      <span class="conn-dot is-green">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none"/></svg>
+                      </span>
+                      <div><strong>Wi-Fi</strong><span>En línea · Excelente</span></div>
+                    </div>
+                    <div class="classic-conn-item">
+                      <span class="conn-dot">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                      </span>
+                      <div><strong>GPS</strong><span>Fix activo</span></div>
+                    </div>
+                  </div>
+                  <div class="classic-trip-col">
+                    <div class="classic-trip-item"><span>Autonomía</span><strong>640 km</strong></div>
+                    <div class="classic-trip-item"><span>Instantáneo</span><strong>4,8 L/100 km</strong></div>
+                    <div class="classic-trip-item"><span>Media</span><strong>5,2 L/100 km</strong></div>
+                  </div>
+                </div>
+
+                <div class="classic-card classic-weather-card">
+                  <div class="classic-weather-main">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="#facc15" aria-hidden="true"><circle cx="12" cy="12" r="5"/><g stroke="#facc15" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="4.2"/><line x1="12" y1="19.8" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.5" y2="6.5"/><line x1="17.5" y1="17.5" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4.2" y2="12"/><line x1="19.8" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.5" y2="17.5"/><line x1="17.5" y1="6.5" x2="19.1" y2="4.9"/></g></svg>
+                    <strong>14°</strong>
+                  </div>
+                  <span class="classic-city">Madrid</span>
+                  <span class="classic-weather-pill">Tiempo</span>
+                  <span class="classic-weather-sky">Soleado</span>
+                </div>
+
+                <div class="classic-card classic-radar-card">
+                  <span class="classic-radar-kicker">Ruta segura</span>
+                  <strong class="classic-radar-title">Sin datos de radar</strong>
+                  <span class="classic-radar-badge">CAN ACTIVO</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="demo-note">Réplica interactiva del salpicadero Clásico Estilizado con los 9 colores exactos de BlackBird Launcher. El tema también puede pasar a los botones físicos del marco — <a href="#luces-botones">ver cómo funciona</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="funciones" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Funciones y compatibilidad</h2>
+          <p class="section-lead">
+            Los perfiles, temas y accesos rápidos funcionan en Android 9 o superior. La radio FM y la iluminación dependen del equipo. Las lecturas del coche requieren una interfaz CAN o un adaptador OBD compatible.
+          </p>
+        </div>
+
+        <div class="highlights-grid">
+          <article class="highlight-featured">
+            <div class="feature-icon green" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 12l4-4"/><circle cx="12" cy="12" r="2"/></svg>
+            </div>
+            <h3>Avisa de radares sin llevar el mapa abierto</h3>
+            <p>Da igual si estás viendo la música, el modo Clásico o los relojes de motor. El launcher sigue buscando radares cercanos y te avisa cuando te acercas, incluso si pierdes cobertura durante unos minutos.</p>
+          </article>
+
+          <article class="highlight-featured">
+            <div class="feature-icon" aria-hidden="true">
+              <img class="icon-for-dark" src="images/obd_w.png" alt="" width="24" height="24">
+              <img class="icon-for-light" src="images/obd_b.png" alt="" width="24" height="24">
+            </div>
+            <h3>Consumo real, marchas y datos del motor</h3>
+            <p>Muestra consumo instantáneo y medio evitando cifras locas al parar en un semáforo. Con un lector OBD-II conectado añade revoluciones suaves, presión de rail, marcha estimada y lectura del filtro de partículas.</p>
+          </article>
+        </div>
+
+        <div class="details-rows">
+          <div class="detail-row">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div>
+              <h3>Un perfil para cada conductor</h3>
+              <p>Cada persona guarda sus emisoras de radio, su app de música, su salpicadero favorito y sus accesos rápidos sin pisar los del resto.</p>
+            </div>
+          </div>
+
+          <div class="detail-row">
+            <div class="feature-icon green" aria-hidden="true">
+              <img src="images/ic_spotify.png" alt="" width="22" height="22">
+            </div>
+            <div>
+              <h3>Spotify y radio FM sin líos</h3>
+              <p>Si eliges Spotify como reproductor, el coche no vuelve solo al audio del sistema. Al volver de marcha atrás o del reposo recupera la fuente correcta.</p>
+            </div>
+          </div>
+
+          <div class="detail-row">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            </div>
+            <div>
+              <h3>Luces de los botones a juego</h3>
+              <p>El color que eliges en Ajustes (o el de la carátula) pasa a los botones físicos del marco cuando el coche enciende las luces de noche o en túneles. <a href="#luces-botones">Cómo activarlo y qué tener en cuenta →</a></p>
+            </div>
+          </div>
+
+          <div class="detail-row">
+            <div class="feature-icon green" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <div>
+              <h3>Actualizaciones desde la propia pantalla</h3>
+              <p>Descarga nuevas versiones sin usar USB. Si apagas el coche a mitad en el garaje, sigue por donde iba al volver a encenderlo y comprueba la seguridad antes de instalar.</p>
+            </div>
+          </div>
+
+          <div class="detail-row">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v16"/></svg>
+            </div>
+            <div>
+              <h3>Tu navegador en ventana flotante</h3>
+              <p>En el modo Tarjetas puedes abrir Google Maps o Waze dentro del hueco principal sin perder los controles de música, el clima ni la barra inferior. No viene activo de fábrica en Android: <a href="#freeform-nota">ver cómo se activa →</a></p>
+            </div>
+          </div>
+
+          <div class="detail-row">
+            <div class="feature-icon green" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+            </div>
+            <div>
+              <h3>Prioridad a la cámara y al calor</h3>
+              <p>Al meter marcha atrás frena los gráficos al instante para que la cámara vaya fluida. Y si la radio se calienta en verano, baja el ritmo de los efectos antes de que se bloquee.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callouts-grid">
+          <aside id="luces-botones" class="led-callout" aria-labelledby="luces-botones-title">
+            <div class="led-callout-head">
+              <span class="led-callout-badge">Importante</span>
+              <h3 id="luces-botones-title">Luces de los botones físicos</h3>
+            </div>
+            <p class="led-callout-lead">Para evitar sorpresas si ves la botonera del marco apagada durante el día o sin cambiar de color:</p>
+            <ul class="led-callout-list">
+              <li><strong>Actívalo en Ajustes:</strong> entra en <em>Ajustes → Iluminación</em> y elige si siguen el color del tema o la carátula.</li>
+              <li><strong>Solo con las luces del coche:</strong> si llevas luces automáticas, de día irán apagados; se iluminan con posición, cruce o largas (noche o túneles).</li>
+              <li><strong>Compatibilidad:</strong> probado en radios Jancar/AC8257; en otros modelos puede requerir activar el color libre en ajustes de fábrica.</li>
+            </ul>
+          </aside>
+
+          <aside id="freeform-nota" class="led-callout" aria-labelledby="freeform-nota-title">
+            <div class="led-callout-head">
+              <span class="led-callout-badge">Importante</span>
+              <h3 id="freeform-nota-title">Ventanas flotantes en Android</h3>
+            </div>
+            <p class="led-callout-lead">Si el firmware de tu radio admite ventanas flotantes y vienen desactivadas, sigue estos pasos.</p>
+            <ul class="led-callout-list">
+              <li><strong>El propio launcher te guía:</strong> al activar <em>Mapa externo en ventana (Freeform)</em> te indica exactamente qué habilitar (botón directo si tiene permiso o los comandos para copiar sin root).</li>
+              <li><strong>Reinicia la radio:</strong> una vez activado, reinicia para que Android aplique el cambio y vuelva a funcionar la ventana flotante.</li>
+              <li><strong>Solo sin mapa integrado:</strong> está pensado para usarse en el modo Tarjetas cuando desactivas el mapa interno y quieres Waze o Google Maps dentro del hueco principal.</li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="salpicaderos" class="section section-subtle">
+      <div class="container">
+        <div class="section-header centered">
+          <h2>Salpicaderos para cada viaje</h2>
+          <p class="section-lead">
+            Elige el acabado para ver los cuatro salpicaderos de dos en dos. En <strong>Minimalista</strong> puedes alternar el modo Clásico entre <strong>Sin OBD</strong> y <strong>Con OBD</strong>.
+          </p>
+        </div>
+
+        <div class="style-filter-bar">
+          <div class="style-switcher" id="style-switcher" role="radiogroup" aria-label="Filtrar salpicaderos por estilo visual">
+            <button type="button" class="style-tab" role="radio" aria-checked="true" tabindex="0" data-style-tab="normal">Normal</button>
+            <button type="button" class="style-tab" role="radio" aria-checked="false" tabindex="-1" data-style-tab="estilizado">Estilizado</button>
+            <button type="button" class="style-tab" role="radio" aria-checked="false" tabindex="-1" data-style-tab="minimalista">Minimalista</button>
+          </div>
+        </div>
+
+        <div class="showcase-grid showcase-grid-2x2" id="style-showcase-grid" data-active-style="normal" data-classic-obd="off">
+          <article class="showcase-card">
+            <button type="button" class="showcase-media" id="sc-card-btn" data-lightbox-src="images/dash_tarjetas_normal.png" data-lightbox-title="Tarjetas — Normal">
+              <img id="sc-card-img" src="images/dash_tarjetas_normal.png" alt="Salpicadero Tarjetas en estilo Normal" width="1280" height="720" loading="lazy">
+            </button>
+            <div class="showcase-body">
+              <div class="showcase-title-row">
+                <h3>Tarjetas</h3>
+                <span class="showcase-style-tag" id="sc-card-tag">Normal</span>
+              </div>
+              <p id="sc-card-desc">Mapa oscuro que sigue el tema activo, tu coche en el centro, música y avisos de radar.</p>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <button type="button" class="showcase-media" id="sc-freeform-btn" data-lightbox-src="images/dash_freeform_normal.png" data-lightbox-title="Freeform — Normal">
+              <img id="sc-freeform-img" src="images/dash_freeform_normal.png" alt="Salpicadero Tarjetas con ventana Freeform en estilo Normal" width="1280" height="720" loading="lazy">
+            </button>
+            <div class="showcase-body">
+              <div class="showcase-title-row">
+                <h3>Freeform</h3>
+                <span class="showcase-style-tag" id="sc-freeform-tag">Normal</span>
+              </div>
+              <p id="sc-freeform-desc">Abre Waze o Google Maps en ventana flotante sin perder la música ni la barra inferior. El launcher indica qué activar en radios compatibles.</p>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <button type="button" class="showcase-media" id="sc-classic-btn" data-lightbox-src="images/dash_clasico_normal.png" data-lightbox-title="Clásico — Normal">
+              <img id="sc-classic-img" src="images/dash_clasico_normal.png" alt="Salpicadero Clásico en estilo Normal" width="1280" height="720" loading="lazy">
+            </button>
+            <div class="showcase-body">
+              <div class="showcase-title-row">
+                <h3>Clásico</h3>
+                <span class="showcase-style-tag" id="sc-classic-tag">Normal</span>
+                <div class="classic-obd-toggle" id="classic-obd-toggle" role="radiogroup" aria-label="Versión de Clásico minimalista" hidden>
+                  <button type="button" class="obd-pill" role="radio" aria-checked="true" data-obd-mode="off">Sin OBD</button>
+                  <button type="button" class="obd-pill" role="radio" aria-checked="false" data-obd-mode="on">Con OBD</button>
+                </div>
+              </div>
+              <p id="sc-classic-desc">Tarjetas limpias, barra de volumen horizontal y velocímetro semicircular legible de un vistazo.</p>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <button type="button" class="showcase-media" id="sc-perf-btn" data-lightbox-src="images/dash_rendimiento_normal.png" data-lightbox-title="Rendimiento — Normal">
+              <img id="sc-perf-img" src="images/dash_rendimiento_normal.png" alt="Salpicadero Rendimiento en estilo Normal" width="1280" height="720" loading="lazy">
+            </button>
+            <div class="showcase-body">
+              <div class="showcase-title-row">
+                <h3>Rendimiento</h3>
+                <span class="showcase-style-tag" id="sc-perf-tag">Normal</span>
+              </div>
+              <p id="sc-perf-desc">Relojes de motor en tiempo real con un adaptador Bluetooth, filtro de partículas y resumen del viaje.</p>
+            </div>
+          </article>
+        </div>
+
+        <article class="showcase-card wide-showcase">
+          <button type="button" class="showcase-media" data-lightbox-src="images/settings_efectos.png" data-lightbox-title="Estilos visuales en tiempo real">
+            <img src="images/settings_efectos.png" alt="Vista previa en vivo de estilos Normal, Estilizado y Minimalista" width="1280" height="720" loading="lazy">
+          </button>
+          <div class="showcase-body">
+            <h3>Estilos en tiempo real</h3>
+            <p>Prueba Normal, Estilizado y Minimalista desde Ajustes y comprueba cómo cambia todo antes de salir.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="c4" class="section section-tint">
+      <div class="container">
+        <div class="c4-grid">
+          <div>
+            <div class="c4-brand-row">
+              <span class="c4-emblem" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 15 16 7 25 15"/><polyline points="7 24 16 16 25 24"/></svg>
+              </span>
+              <h2>Ajustado para Citroën C4 II (2010–2018)</h2>
+            </div>
+            <p class="section-lead">
+              Las funciones generales y las lecturas básicas del motor sirven en otros coches. Los datos del bus del vehículo, las marchas y el filtro de partículas están hechos a medida para un C4 II 1.6 HDi manual de 5 marchas.
+            </p>
+            <ul class="spec-list">
+              <li>
+                <strong>Consumo y autonomía del coche</strong>
+                <span>Lee nivel de depósito, kilómetros y consumo instantáneo. Cuando el coche va despacio oculta picos poco útiles para que el dato sea fácil de leer.</span>
+              </li>
+              <li>
+                <strong>Diésel de 5 marchas</strong>
+                <span>En lugar de datos propios de gasolina muestra presión de combustible y calcula en qué marcha vas con las relaciones reales de la caja.</span>
+              </li>
+              <li>
+                <strong>Filtro de partículas (FAP)</strong>
+                <span>Consulta el estado del filtro desde Ajustes o durante el viaje cuando el coche y el adaptador lo permiten.</span>
+              </li>
+              <li>
+                <strong>Luces automáticas y botones del marco</strong>
+                <span>Si llevas las luces en automático, de día los botones físicos irán apagados; se encienden con el color del launcher cuando se activan posición, cruce o largas.</span>
+              </li>
+            </ul>
+            <p class="github-spec-note">
+              ¿Quieres ver los detalles técnicos del protocolo CAN y OBD? Están documentados en <a href="https://github.com/RubyCrack/BL-launcher#readme" target="_blank" rel="noopener noreferrer">el README de GitHub</a>.
+            </p>
+          </div>
+
+          <div class="c4-visual-column">
+            <div class="c4-car-showcase" aria-hidden="true">
+              <img class="c4-topdown-img" src="images/ic_c4.png" alt="" width="140" height="256" loading="lazy">
+            </div>
+
+            <aside class="thermal-panel" data-thermal-state="normal" aria-label="Control térmico interactivo">
+              <h3>Cómo se adapta al calor</h3>
+              <p>
+                Elige un estado para ver el ritmo previsto de los efectos. El launcher cambia de estado tras tres lecturas consecutivas y recupera el ritmo normal a 68 °C o menos.
+              </p>
+              <div class="thermal-tiers" role="radiogroup" aria-label="Temperatura de la radio">
+                <button type="button" class="thermal-tier" role="radio" aria-checked="true" data-thermal="normal">
+                  <div class="thermal-tier-head">
+                    <span>Normal</span>
+                    <span class="tier-value tier-normal">30 FPS</span>
+                  </div>
+                  <div class="tier-bar" aria-hidden="true"><span class="fill-normal"></span></div>
+                  <p>Fluidez pensada para dejar margen al mapa, la música y la cámara trasera.</p>
+                </button>
+                <button type="button" class="thermal-tier" role="radio" aria-checked="false" data-thermal="warm">
+                  <div class="thermal-tier-head">
+                    <span>Templado desde 70 °C</span>
+                    <span class="tier-value tier-warm">20 FPS</span>
+                  </div>
+                  <div class="tier-bar" aria-hidden="true"><span class="fill-warm"></span></div>
+                  <p>Suaviza los efectos secundarios para que la radio no se caliente de más.</p>
+                </button>
+                <button type="button" class="thermal-tier" role="radio" aria-checked="false" data-thermal="hot">
+                  <div class="thermal-tier-head">
+                    <span>Caliente desde 75 °C</span>
+                    <span class="tier-value tier-hot">Estático</span>
+                  </div>
+                  <div class="tier-bar" aria-hidden="true"><span class="fill-hot"></span></div>
+                  <p>Pausa los efectos decorativos y actualiza los relojes al cambiar los datos.</p>
+                </button>
+              </div>
+              <div class="thermal-meter" aria-live="polite">
+                <span class="thermal-pulse" aria-hidden="true"></span>
+                <span id="thermal-status-text">Objetivo de los efectos: 30 FPS (~33 ms por fotograma)</span>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="galeria" class="section">
+      <div class="container">
+        <div class="section-header centered">
+          <h2>Perfiles, temas y ajustes</h2>
+          <p class="section-lead">
+            Capturas reales de las pantallas de configuración, perfiles y cajón de aplicaciones.
+          </p>
+        </div>
+
+        <div class="gallery-grid">
+          <button type="button" class="gallery-item" data-lightbox-src="images/screen_main_profiles.png" data-lightbox-title="Selección de perfil">
+            <img src="images/screen_main_profiles.png" alt="Pantalla de selección de perfil de conductor" width="1280" height="720" loading="lazy">
+            <span class="gallery-caption">Perfiles separados por conductor</span>
+          </button>
+          <button type="button" class="gallery-item" data-lightbox-src="images/settings_tema.png" data-lightbox-title="Temas y paletas">
+            <img src="images/settings_tema.png" alt="Configuración de temas claros, oscuros y acentos" width="1280" height="720" loading="lazy">
+            <span class="gallery-caption">9 paletas y modo Claro</span>
+          </button>
+          <button type="button" class="gallery-item" data-lightbox-src="images/settings_iluminacion.png" data-lightbox-title="Color de los botones físicos">
+            <img src="images/settings_iluminacion.png" alt="Ajustes de color de los botones físicos de la radio" width="1280" height="720" loading="lazy">
+            <span class="gallery-caption">Color de los botones del marco</span>
+          </button>
+          <button type="button" class="gallery-item" data-lightbox-src="images/settings_funciones.png" data-lightbox-title="Accesos rápidos">
+            <img src="images/settings_funciones.png" alt="Asignación de apps rápidas para navegación y música" width="1280" height="720" loading="lazy">
+            <span class="gallery-caption">Accesos rápidos a tu gusto</span>
+          </button>
+          <button type="button" class="gallery-item" data-lightbox-src="images/settings_conexiones.png" data-lightbox-title="Conexiones y lector OBD">
+            <img src="images/settings_conexiones.png" alt="Ajustes de conexión Bluetooth y lector OBD" width="1280" height="720" loading="lazy">
+            <span class="gallery-caption">Bluetooth y lector del coche</span>
+          </button>
+          <button type="button" class="gallery-item" data-lightbox-src="images/app_drawer.png" data-lightbox-title="Cajón de aplicaciones">
+            <img src="images/app_drawer.png" alt="Cajón de aplicaciones para pantalla panorámica" width="1280" height="720" loading="lazy">
+            <span class="gallery-caption">Cajón de aplicaciones</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-dark cta-band">
+      <div class="container">
+        <img class="cta-banner-img" src="images/blackbird_design.png" alt="BlackBird Launcher" width="1672" height="941" loading="lazy">
+        <h2>Descarga la versión estable</h2>
+        <p class="section-lead">
+          Elige el archivo APK en GitHub Releases para instalar BlackBird Launcher en tu radio Android 9 o superior. También puedes consultar las <a href="https://github.com/RubyCrack/BL-launcher/releases">versiones preliminares</a> y el código fuente bajo licencia GPLv3.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-inverse" href="https://github.com/RubyCrack/BL-launcher/releases/latest" target="_blank" rel="noopener noreferrer">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Descargar APK en GitHub</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="images/logo.png" alt="" width="28" height="28" loading="lazy">
+        <span>BlackBird Launcher (GPLv3)</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/RubyCrack/BL-launcher" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/RubyCrack/BL-launcher/releases/latest" target="_blank" rel="noopener noreferrer">Notas de la versión estable</a>
+        <a href="https://github.com/RubyCrack/BL-launcher/blob/master/docs/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacidad</a>
+        <a href="https://github.com/RubyCrack/BL-launcher/blob/master/docs/TERMS.md" target="_blank" rel="noopener noreferrer">Términos</a>
+        <a href="https://github.com/RubyCrack/BL-launcher/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">Licencia</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="lightbox-dialog" class="lightbox-dialog" aria-labelledby="lightbox-title">
+    <div class="lightbox-header">
+      <h3 id="lightbox-title" class="lightbox-title">Vista previa</h3>
+      <button type="button" id="lightbox-close" class="lightbox-close">Cerrar</button>
+    </div>
+    <img id="lightbox-img" class="lightbox-img" src="" alt="">
+  </dialog>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
