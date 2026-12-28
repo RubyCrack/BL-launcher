@@ -2,7 +2,7 @@ versionCode: 65
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
-> **Fecha**: 2026-12-27
+> **Fecha**: 2026-12-28
 
 > [!NOTE]
 > **Canal pre-release.** Entrega preliminar de la serie **v3.8.1**, enfocada en consumo instantáneo/medio en Citroën C4 Raise (`> 30 km/h` con respaldo OBD `010D`), diagnósticos OBD-II (`0101`/`0121`/`0123`/`0160`/`017A`/`017C`), marcha estimada, tacómetro amortiguado, reducción de *jank* en Classic minimal, ecualizador de radio, estabilidad de Spotify frente a proxies OEM y mejoras de ciclo de vida y rendimiento de Home.
@@ -49,6 +49,9 @@ versionCode: 65
 - **Ajustes y temas:** corregida la restauración de texto al pasar de Claro a Oscuro en `SettingsHierarchyStyler`; `SettingsTabHostController.touchAncestorTabs()` evita que el LRU expulse la pestaña padre visible al ciclar subpestañas de Pantalla; `SettingsObdController` cachea etiquetas de adaptador sin nombre para evitar IPC Binder en el hilo principal y aplica `applyObdIcon()` tras el contraste.
 - **Observadores, tareas periódicas y velocímetro Classic:** observadores síncronos en Home pasan de `collectLatest` a `collect`; `HomePeriodicTasksController` usa un único `launchWhileAwake()` sensible a `powerAwake`/`powerRevision`; `HomeMapFusionController.cancelTick()` evita `removeCallbacks` redundantes; `HomeStatusIconsController` actualiza la marca de tiempo al iniciar; y `ClassicSpeedometerView` omite movimientos subpíxel y reutiliza la proyección de los ticks mayores de brújula.
 - **LEDs físicos de botones (Jancar AC8257):** `ThemeManager.updatePhysicalButtonsColor()` deja de usar los broadcasts inexistentes y escribe directamente `global_ledlight` en `content://com.jancar.settings.provider/settings` (modo `MANUAL = 2`, con `insert` + `update` si falta la fila para notificar al `ContentObserver` de `JANCAR IVI SERVICES`).
+- **OBD CAN/DTC/Eolys y exportación:** unificado el parseo `ATH1` en `ObdCanReply`, añadidas sondas `ObdDtc` y `C4EolysProbe` (con estado `UNVALIDATED` fail-closed), `SettingsObdDiagnostic`, exportación SAF fuera de `DispatcherProvider.storage`, caché `deviceIconState` en ráfagas BLE y `accessibilityLiveRegion="polite"` en `obdProbeDetail`.
+- **Cajón de apps y dock:** nuevo `DispatcherProvider.iconLoader` (`limitedParallelism(2)`), `AppIconCache` con `allocationByteCount / 1024`, downscale y caché negativa, `launchMode="singleTop"` + `|uiMode`, estado Error/Reintentar, `PAYLOAD_STYLE`, `Collator` y `contentDescription` específico en los 6 botones del dock y celdas de apps.
+- **Ajustes (seguridad, fugas, Wi-Fi/GPS y accesibilidad):** guardia/confirmación en OTA y `btnExit`, aviso en `DrivingActionGuard` para `UNKNOWN`, `btnPreviewPhoneCard` solo en `BuildConfig.DEBUG`, `FLAG_KEEP_SCREEN_ON` en `onResume()`, cierre de fugas (`SettingsImageController`, `SettingsGpsController`, `SettingsAndroidTweaksController`), cabecera Wi-Fi compactada y chequeo de Ubicación en API 28, `windowSoftInputMode="adjustPan|stateHidden"` y `flagNoExtractUi` en GPS, `observeTelemetry()` combinado, `_SC_CLK_TCK` + `resourceSampler` `by lazy`, polling automático solo en `MODO_OSCURO == "auto"` y contraste ON/OFF mejorado en `SwitchCompat`/`SeekBar`.
 
 ---
 
@@ -90,6 +93,9 @@ versionCode: 65
 - `0f53a7fa` — `perf(home,views): streamline observers, periodic tasks, and speedometer rendering`
 - `d4db58e8` — `chore(release): bump versionCode to 65`
 - `9a119182` — `fix(theme): write Jancar AC8257 panel LED color via SettingsProvider`
+- `2353ca34` — `refactor(obd): unify CAN reply parsing, add DTC/Eolys probes, and harden diagnostics`
+- `4c5ef7dc` — `perf(apps,dock): add dedicated icon loader, downscale cache, and harden drawer a11y`
+- `9777a3bd` — `fix(settings): harden driving safety, lifecycle leaks, Wi-Fi/GPS UX, and a11y contrast`
 
 ### Verificación
 - **Transiciones:** 3.633 pruebas unitarias y 28 instrumentadas en el emulador RADIO_C4 superadas. Se verificaron también los botones de Spotify, Brave y Teléfono y el retorno con Atrás. La fluidez en la radio física queda pendiente de medición.
