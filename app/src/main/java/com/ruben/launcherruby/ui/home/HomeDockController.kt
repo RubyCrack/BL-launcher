@@ -69,8 +69,10 @@ internal class HomeDockController(activity: HomeActivity) {
             )
         }
         activity.views.btnApps.setBounceClickListener {
-            activity.viewModel.musicManager.cancelPendingAutoResume()
-            activity.startActivity(Intent(activity, AppsActivity::class.java))
+            val currentHost = host ?: return@setBounceClickListener
+            if (currentHost.isFinishing || currentHost.isDestroyed) return@setBounceClickListener
+            currentHost.viewModel.musicManager.cancelPendingAutoResume()
+            runCatching { currentHost.startActivity(Intent(currentHost, AppsActivity::class.java)) }
         }
         activity.views.btnMusic.setBounceClickListener { activity.mediaCoordinator.musicAppSelectorController.openActiveOrSelector(it) }
         activity.views.btnNav.setBounceClickListener {
@@ -164,12 +166,15 @@ internal class HomeDockController(activity: HomeActivity) {
 
     private fun View.setBounceClickListener(action: (View) -> Unit) {
         setOnClickListener { v ->
-            if (!activity.prefsCache.motion.touch || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            val currentHost = host ?: return@setOnClickListener
+            if (!currentHost.prefsCache.motion.touch || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 action(v)
                 return@setOnClickListener
             }
             v.animate().scaleX(0.85f).scaleY(0.85f).setDuration(80).setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate).withEndAction {
-                v.animate().scaleX(1f).scaleY(1f).setDuration(120).setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate).start()
+                if (v.isAttachedToWindow) {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerate).start()
+                }
             }.start()
             action(v)
         }

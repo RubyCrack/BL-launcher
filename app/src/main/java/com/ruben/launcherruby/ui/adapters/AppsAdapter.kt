@@ -24,7 +24,7 @@ import kotlinx.coroutines.*
  * re-pide los iconos) y los carga a densidad alta (nítidos en la radio real). El adapter
  * vuelve a su único trabajo: enlazar datos y disparar la carga asíncrona por celda.
  *
- * Se retira el preload manual de vecinos: en un grid de 5 columnas position±1 casi siempre
+ * Se retira el preload manual de vecinos: en un grid de 4 columnas position±1 casi siempre
  * ya está en pantalla, y RecyclerView ya prefetch-ea filas fuera de vista. Con la caché de
  * proceso caliente, el read-ahead manual solo añadía churn de corrutinas.
  *
@@ -52,7 +52,7 @@ class AppsAdapter(
     fun updateStyle(style: TileStyle) {
         if (tileStyle == style) return
         tileStyle = style
-        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount, PAYLOAD_STYLE)
     }
 
     // ── ViewHolder ────────────────────────────────────────────────────────
@@ -105,6 +105,26 @@ class AppsAdapter(
                     true
                 }
             }
+            androidx.core.view.ViewCompat.setAccessibilityDelegate(
+                itemView,
+                object : androidx.core.view.AccessibilityDelegateCompat() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = android.widget.Button::class.java.name
+                        if (onAppLongClick != null) {
+                            info.addAction(
+                                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_LONG_CLICK,
+                                    "Información de la aplicación"
+                                )
+                            )
+                        }
+                    }
+                }
+            )
         }
     }
 
@@ -116,16 +136,15 @@ class AppsAdapter(
         return ViewHolder(view)
     }
 
-    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val app = getItem(position)
-        val component = ComponentName(app.packageName, app.activityName)
-        holder.loadJob?.cancel()
-        holder.loadJob = null
-        holder.itemView.animate().cancel()
-        holder.itemView.alpha  = 1f
-        holder.itemView.scaleX = 1f
-        holder.itemView.scaleY = 1f
-        holder.name.text = app.label
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_STYLE }) {
+            applyTileStyle(holder)
+            return
+        }
+        onBindViewHolder(holder, position)
+    }
+
+    private fun applyTileStyle(holder: ViewHolder) {
         tileStyle?.let { style ->
             if (holder.appliedStyle != style) {
                 holder.appliedStyle = style
@@ -140,6 +159,19 @@ class AppsAdapter(
                 holder.icon.background = bg
             }
         }
+    }
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        val app = getItem(position)
+        val component = ComponentName(app.packageName, app.activityName)
+        holder.loadJob?.cancel()
+        holder.loadJob = null
+        holder.itemView.animate().cancel()
+        holder.itemView.alpha  = 1f
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
+        holder.name.text = app.label
+        applyTileStyle(holder)
 
         // Camino rápido: caché de proceso caliente → icono nítido al instante, sin IO ni corrutina.
         val cached = AppIconCache[component]
@@ -151,7 +183,7 @@ class AppsAdapter(
         holder.icon.setImageResource(android.R.drawable.sym_def_app_icon)
 
         val appContext = holder.itemView.context.applicationContext
-        holder.loadJob = scope.launch(DispatcherProvider.telemetry) {
+        holder.loadJob = scope.launch(DispatcherProvider.iconLoader) {
             val drawable = try {
                 AppIconCache.load(appContext, component)
             } catch (e: CancellationException) {
@@ -162,7 +194,6 @@ class AppsAdapter(
 
             if (!isActive) return@launch
             withContext(DispatcherProvider.main) {
-                if (!isActive) return@withContext
                 // FIX-ADAPTER-POS: reverted to adapterPosition for compatibility.
                 @Suppress("DEPRECATION")
                 val currentPos = holder.adapterPosition
@@ -195,5 +226,6 @@ class AppsAdapter(
         private const val APP_PRESS_SCALE   = 0.95f
         private const val APP_PRESS_DOWN_MS = 80L
         private const val APP_PRESS_UP_MS   = 85L
+        private const val PAYLOAD_STYLE     = "style"
     }
 }

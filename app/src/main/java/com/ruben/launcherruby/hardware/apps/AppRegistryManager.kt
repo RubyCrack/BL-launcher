@@ -156,7 +156,9 @@ object AppRegistryManager {
                     (pkg to it.activityInfo.name) in defaultActivities
                 } ?: activities.first()
                 AppInfo(
-                    label = resolved.loadLabel(pm).toString(),
+                    label = runCatching { resolved.loadLabel(pm).toString().trim() }
+                        .getOrDefault(pkg)
+                        .ifEmpty { pkg },
                     packageName = pkg,
                     activityName = resolved.activityInfo.name
                 )
@@ -173,9 +175,10 @@ object AppRegistryManager {
         // varias pantallas); dedupe por paquete se quedaba con una sola y el resto "no aparecía".
         // standardApps ya colapsa a una activity por paquete, así que los extra vienen solo del
         // catálogo OEM, donde cada activity es una superficie distinta a propósito.
+        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault())
         return (standardApps + hiddenJancarApps)
             .distinctBy { it.packageName to it.activityName }
-            .sortedBy { it.label.lowercase() }
+            .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
     private const val TAG = "AppRegistryManager"

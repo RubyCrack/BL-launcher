@@ -47,6 +47,7 @@ class AppsActivity : AppCompatActivity() {
 
     private var appsAdapter: AppsAdapter? = null
     private var lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
+    private var touchMotionEnabled = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +80,7 @@ class AppsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         ScreenBrightnessPolicy.apply(window, profilePrefs)
+        touchMotionEnabled = MotionSettingsManager.config(profilePrefs).touch
         lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
         window.ocultarBarrasSistema()
         val (isLight, styleActual) = syncPresentation()
@@ -131,6 +133,7 @@ class AppsActivity : AppCompatActivity() {
     }
 
     private fun cargarApps() {
+        binding.btnAppsRetry.setOnClickListener { cargarAppsOnce() }
         val cached = AppRegistryManager.getCachedApps()
         if (cached != null) {
             mostrarApps(cached)
@@ -138,6 +141,7 @@ class AppsActivity : AppCompatActivity() {
             binding.progressBarApps.visibility = View.VISIBLE
             binding.rvApps.visibility = View.GONE
             binding.txtAppsEmpty.visibility = View.GONE
+            binding.btnAppsRetry.visibility = View.GONE
         }
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
@@ -150,13 +154,27 @@ class AppsActivity : AppCompatActivity() {
             }
         }
 
+        cargarAppsOnce()
+    }
+
+    private fun cargarAppsOnce() {
+        if (AppRegistryManager.getCachedApps() == null) {
+            binding.progressBarApps.visibility = View.VISIBLE
+            binding.rvApps.visibility = View.GONE
+            binding.txtAppsEmpty.visibility = View.GONE
+            binding.btnAppsRetry.visibility = View.GONE
+        }
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {
             runCatching { AppRegistryManager.loadApps(applicationContext) }
                 .onFailure { error ->
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     android.util.Log.w("AppsActivity", "No se pudieron cargar las aplicaciones", error)
                     if (AppRegistryManager.getCachedApps() == null && !isFinishing && !isDestroyed) {
-                        mostrarApps(emptyList())
+                        binding.progressBarApps.visibility = View.GONE
+                        binding.rvApps.visibility = View.GONE
+                        binding.txtAppsEmpty.setText(R.string.settings_apps_failed)
+                        binding.txtAppsEmpty.visibility = View.VISIBLE
+                        binding.btnAppsRetry.visibility = View.VISIBLE
                     }
                 }
         }
@@ -165,7 +183,9 @@ class AppsActivity : AppCompatActivity() {
     private fun mostrarApps(apps: List<AppInfo>) {
         binding.progressBarApps.visibility = View.GONE
         binding.rvApps.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        binding.txtAppsEmpty.setText(R.string.apps_drawer_empty)
         binding.txtAppsEmpty.visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
+        binding.btnAppsRetry.visibility = View.GONE
 
         val existingAdapter = appsAdapter
         if (existingAdapter != null) {
@@ -174,7 +194,7 @@ class AppsActivity : AppCompatActivity() {
             val adapter = AppsAdapter(
                 apps = apps,
                 scope = lifecycleScope,
-                animationsEnabled = { MotionSettingsManager.config(profilePrefs).transitions },
+                animationsEnabled = { touchMotionEnabled },
                 onAppLongClick = ::abrirInfoApp,
                 initialStyle = currentTileStyle
             ) { app -> lanzarApp(app) }
@@ -243,6 +263,7 @@ class AppsActivity : AppCompatActivity() {
     )
 
     private fun syncPresentation(): Pair<Boolean, String> {
+        ThemeManager.syncAutomaticTheme(profilePrefs)
         val temaActual = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         val styleActual = profilePrefs.dashboardStyle(profilePrefs.getString(Prefs.Key.DASHBOARD_TIPO, Prefs.Default.DASHBOARD_TIPO))
         val signature = ThemeSignature(profilePrefs.activeProfile, temaActual, styleActual)

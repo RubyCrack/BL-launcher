@@ -22,6 +22,7 @@ object DispatcherProvider {
     val artwork: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
     val network: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
     val telemetry: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
+    val iconLoader: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
     // Partition blocking OEM Binder IPC by target process so a wedged daemon cannot starve peers.
     val canBusIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val externCanIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)

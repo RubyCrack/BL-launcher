@@ -30,17 +30,19 @@ object AppIconCache {
     // 8 MB: sizeOf devuelve KB (ancho*alto*4 bytes ARGB_8888 / 1024). Tope conservador para 1 GB RAM.
     private val cache = object : LruCache<String, Drawable>(MAX_CACHE_KB) {
         override fun sizeOf(key: String, value: Drawable): Int {
+            val bitmap = (value as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            if (bitmap != null && !bitmap.isRecycled) {
+                return ((bitmap.allocationByteCount.toLong() + 1023L) / 1024L)
+                    .coerceAtLeast(1L).coerceAtMost(MAX_CACHE_KB + 1L).toInt()
+            }
             val w = value.intrinsicWidth.coerceAtLeast(1)
             val h = value.intrinsicHeight.coerceAtLeast(1)
-            // One KB holds 256 ARGB pixels. Round up so tiny/vector icons never have zero
-            // weight, and use Long so large intrinsic dimensions cannot overflow the budget.
             val pixels = w.toLong() * h
-            // Oversized entries need only exceed the budget. Saturating here also prevents
-            // LruCache's Int total from overflowing when other icons are already retained.
             return ((pixels + 255L) / 256L).coerceAtMost(MAX_CACHE_KB + 1L).toInt()
         }
     }
     private val lock = Any()
+    private val missingKeys = HashSet<String>()
     private class DecodeResult(val drawable: Drawable?, val aliasPackage: String? = null)
     private class PendingLoad(decode: () -> DecodeResult) {
         val task = FutureTask(decode)
@@ -138,6 +140,7 @@ object AppIconCache {
     fun trim() = synchronized(lock) {
         pendingLoads.values.forEach { it.cacheable = false }
         packageAliases.clear()
+        missingKeys.clear()
         cache.evictAll()
     }
 
@@ -147,6 +150,7 @@ object AppIconCache {
             pendingLoads.remove(key)?.invalidated = true
         }
         packageAliases.removeAll(::belongsToPackage)
+        missingKeys.removeAll(::belongsToPackage)
         cache.snapshot().keys.filter(::belongsToPackage)
             .forEach(cache::remove)
     }
@@ -156,15 +160,22 @@ object AppIconCache {
 
     private fun loadCachedOutcome(key: String, decode: () -> DecodeResult): Drawable? {
         var cachedHit: Drawable? = null
+        var knownMissing = false
         val pending = synchronized(lock) {
             val cached = cache[key]
-            if (cached != null) {
-                cachedHit = cached
-                null
-            } else {
-                pendingLoads.getOrPut(key) { PendingLoad(decode) }.also { it.callers++ }
+            when {
+                cached != null -> {
+                    cachedHit = cached
+                    null
+                }
+                key in missingKeys -> {
+                    knownMissing = true
+                    null
+                }
+                else -> pendingLoads.getOrPut(key) { PendingLoad(decode) }.also { it.callers++ }
             }
         }
+        if (knownMissing) return null
         cachedHit?.let { return copia(it) }
         val activePending = requireNotNull(pending)
         try {
@@ -178,10 +189,17 @@ object AppIconCache {
                 Thread.currentThread().interrupt()
                 throw error
             }
-            val drawable = result?.drawable ?: return null
+            val drawable = result?.drawable
+            if (drawable == null) {
+                synchronized(lock) {
+                    if (!activePending.invalidated && activePending.cacheable) missingKeys.add(key)
+                }
+                return null
+            }
             val resolved = synchronized(lock) {
                 if (activePending.invalidated) null else {
                     if (activePending.cacheable) {
+                        missingKeys.remove(key)
                         val aliasPkg = result.aliasPackage
                         if (aliasPkg != null) {
                             packageAliases.add(key)
@@ -205,7 +223,7 @@ object AppIconCache {
         val pm = context.packageManager
         // Al menos XHIGH para no recibir un icono de un bucket de densidad bajo mal configurado.
         val targetDensity = maxOf(context.resources.displayMetrics.densityDpi, DisplayMetrics.DENSITY_XHIGH)
-        return runCatching {
+        val raw = runCatching {
             val appInfo = pm.getApplicationInfo(packageName, 0)
             val iconRes = appInfo.icon
             if (iconRes != 0) {
@@ -219,5 +237,20 @@ object AppIconCache {
             // Apps ocultas/raras (catálogo Jancar) que no resuelven recursos: icono genérico.
             runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
         }
+        return downscaleIfOversized(context, raw)
+    }
+
+    private fun downscaleIfOversized(context: Context, drawable: Drawable?): Drawable? {
+        val bitmapDrawable = drawable as? android.graphics.drawable.BitmapDrawable ?: return drawable
+        val bitmap = bitmapDrawable.bitmap ?: return drawable
+        val maxPx = maxOf((72f * context.resources.displayMetrics.density).toInt(), 192)
+        if (bitmap.width <= maxPx && bitmap.height <= maxPx) return drawable
+        val scale = maxPx.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
+        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        val scaled = runCatching {
+            android.graphics.Bitmap.createScaledBitmap(bitmap, width, height, true)
+        }.getOrNull() ?: return drawable
+        return android.graphics.drawable.BitmapDrawable(context.resources, scaled)
     }
 }
