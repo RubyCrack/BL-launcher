@@ -17,6 +17,12 @@ internal class SettingsThemeMotionController(
     private val applyMotionSettings: () -> Unit,
     private val showInfo: (String, String) -> Unit
 ) {
+    fun applyKeepScreenOn() {
+        val on = profilePrefs.getBoolean(Prefs.Key.PANTALLA_ON, true)
+        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     fun bindScreenOn(binding: TabDisplayScreenBinding) {
         val buttonOff = binding.btnScreenOff
         val buttonOn = binding.btnScreenOn

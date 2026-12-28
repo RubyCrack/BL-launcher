@@ -115,9 +115,15 @@ class SettingsCanLogController(
         }
         // Debug: simula una llamada para previsualizar la phone card en Home sin que llame nadie.
         // Cada toque cicla: entrante -> en llamada -> oculta. Volver a Home para ver el resultado.
-        tabBinding.btnPreviewPhoneCard.setOnClickListener {
-            JancarBluetoothClient.previewCycleCallState()
-            AlertUtils.show(context, "Phone card simulada — vuelve a Home para verla")
+        if (com.ruben.launcherruby.BuildConfig.DEBUG) {
+            tabBinding.btnPreviewPhoneCard.visibility = android.view.View.VISIBLE
+            tabBinding.btnPreviewPhoneCard.setOnClickListener {
+                JancarBluetoothClient.previewCycleCallState()
+                AlertUtils.show(context, "Phone card simulada — vuelve a Home para verla")
+            }
+        } else {
+            tabBinding.btnPreviewPhoneCard.visibility = android.view.View.GONE
+            tabBinding.btnPreviewPhoneCard.setOnClickListener(null)
         }
 
     }

@@ -19,13 +19,15 @@ internal class SettingsOperationalNoticesController(
     private val resolver: SettingsOperationalNoticeResolver = SettingsOperationalNoticeResolver()
 ) {
     private val dismissedIds = mutableSetOf<SettingsOperationalNotice.Id>()
+    private var latestDiagnostics: LauncherDiagnostics.Snapshot? = null
     private var activeDialog: AlertDialog? = null
     private var boundButtonRef: WeakReference<TextView>? = null
 
     fun bind(button: TextView, diagnostics: LauncherDiagnostics.Snapshot) {
+        latestDiagnostics = diagnostics
         boundButtonRef = WeakReference(button)
         updateButtonState(button, resolve(diagnostics))
-        button.setOnClickListener { showList(diagnostics) }
+        button.setOnClickListener { showList(latestDiagnostics ?: diagnostics) }
     }
 
     private fun updateButtonState(button: TextView, notices: List<SettingsOperationalNotice>) {
@@ -81,8 +83,9 @@ internal class SettingsOperationalNoticesController(
         if (notice.dismissible) {
             builder.setNegativeButton("OCULTAR SESIÓN") { _, _ ->
                 dismissedIds += notice.id
-                boundButtonRef?.get()?.let { updateButtonState(it, resolve(diagnostics)) }
-                showList(diagnostics)
+                val current = latestDiagnostics ?: diagnostics
+                boundButtonRef?.get()?.let { updateButtonState(it, resolve(current)) }
+                showList(current)
             }
         } else {
             builder.setNegativeButton("CERRAR", null)
@@ -148,7 +151,7 @@ internal class SettingsOperationalNoticesController(
                 map = diagnostics.maps,
                 locationPermissionGranted = diagnostics.permissionStates
                     .firstOrNull { it.first == LOCATION_PERMISSION_KEY }
-                    ?.second ?: true,
+                    ?.second ?: false,
                 notificationListenerEnabled = diagnostics.notificationListenerEnabled,
                 telemetryStatus = diagnostics.health.telemetryStatus,
                 appStates = diagnostics.appStates,

@@ -90,6 +90,7 @@ internal class SettingsMusicWaveController(
     }
 
     private fun showReactivePopup(onAccept: () -> Unit) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = LauncherDialogBuilder(activity)
             .setView(view)

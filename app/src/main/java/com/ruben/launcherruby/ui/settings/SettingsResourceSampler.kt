@@ -81,6 +81,10 @@ internal class SettingsResourceSampler(
 
 private class AndroidSettingsResourceReader(context: Context) : SettingsResourceReader {
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    private val clockTickMs: Long = runCatching {
+        val ticksPerSecond = android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
+        if (ticksPerSecond > 0L) (1_000L / ticksPerSecond).coerceAtLeast(1L) else 10L
+    }.getOrDefault(10L)
 
     override suspend fun read(): RawSettingsResourceSample {
         val systemMemory = readSettingsResource {
@@ -99,7 +103,7 @@ private class AndroidSettingsResourceReader(context: Context) : SettingsResource
             (runtime.totalMemory() - runtime.freeMemory()) to runtime.maxMemory()
         }.getOrNull()
         val processCpuMs = readSettingsResource {
-            SettingsResourceSampler.parseProcessCpuMs(File("/proc/self/stat").readText())
+            SettingsResourceSampler.parseProcessCpuMs(File("/proc/self/stat").readText(), clockTickMs)
         }.getOrNull()
 
         return RawSettingsResourceSample(

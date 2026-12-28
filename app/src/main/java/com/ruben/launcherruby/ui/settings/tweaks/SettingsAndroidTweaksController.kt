@@ -79,7 +79,15 @@ class SettingsAndroidTweaksController(
         currentBinding.txtTweakBenefit.text = step.benefit
         currentBinding.txtTweakWarning.text = step.warning
         currentBinding.txtTweakDetected.visibility = if (step.id == "animations") View.VISIBLE else View.GONE
-        if (step.id == "animations") currentBinding.txtTweakDetected.text = readAnimationScaleStatus()
+        if (step.id == "animations") {
+            val status = readAnimationScaleStatus()
+            val optimal = status.contains("0.5") && !status.contains("No se puede")
+            currentBinding.txtTweakDetected.text = status
+            currentBinding.txtTweakDetected.tag = if (optimal) "settings_permission_granted" else "settings_permission_pending"
+            currentBinding.txtTweakDetected.setTextColor(
+                if (optimal) 0xFF43A047.toInt() else 0xFFFFB300.toInt()
+            )
+        }
 
         currentBinding.btnOpenAndroidSettings.text = if (!developerOptionsEnabled) {
             activity.getString(R.string.settings_android_tweaks_open_device_info)

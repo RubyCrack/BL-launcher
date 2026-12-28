@@ -28,13 +28,7 @@ internal class SettingsFunctionsSectionController(
     private val onTabChanged: (String) -> Unit
 ) {
     fun show(initialTab: String) {
-        rootContainer.removeAllViews()
-        val section = SectionFunctionsBinding.inflate(
-            activity.layoutInflater,
-            rootContainer,
-            false
-        )
-        val tabs = mapOf(
+        fun tabsOf(section: SectionFunctionsBinding) = mapOf(
             "music" to section.tabFunctionsMusic,
             "apps" to section.tabFunctionsApps,
             "automation" to section.tabFunctionsAutomation,
@@ -42,7 +36,8 @@ internal class SettingsFunctionsSectionController(
             "location" to section.tabFunctionsLocation
         )
 
-        fun select(key: String) {
+        fun select(section: SectionFunctionsBinding, key: String) {
+            val tabs = tabsOf(section)
             val resolved = key.takeIf { it in tabs } ?: "apps"
             tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
             onTabChanged(resolved)
@@ -55,10 +50,16 @@ internal class SettingsFunctionsSectionController(
             }
         }
 
-        tabs.forEach { (key, view) -> view.setOnClickListener { select(key) } }
-        select(initialTab)
-        rootContainer.addView(section.root)
-        styler.applyLightThemeContrast(section.root)
+        tabHost.showSection(
+            container = rootContainer,
+            key = "functions",
+            inflate = { inflater, parent -> SectionFunctionsBinding.inflate(inflater, parent, false) },
+            rootOf = { it.root },
+            bindOnce = { section ->
+                tabsOf(section).forEach { (key, view) -> view.setOnClickListener { select(section, key) } }
+            },
+            select = { section -> select(section, initialTab) }
+        )
     }
 
     private fun showApps(container: FrameLayout) {

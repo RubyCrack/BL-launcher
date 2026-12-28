@@ -234,4 +234,49 @@ class SettingsTabHostControllerTest {
             host.clear()
         }
     }
+
+    @Test fun firstAttachToEmptyContainerSkipsEntryAnimation() {
+        val (host, container) = newHost(capacity = 4)
+        try {
+            host.show(container, "about", R.layout.tab_general_about) {}
+            val shown = container.getChildAt(0)
+            assertEquals(1f, shown.alpha, 0f)
+            assertEquals(0f, shown.translationX, 0f)
+        } finally {
+            host.clear()
+        }
+    }
+
+    @Test fun showSectionReusesShellSelectsBeforeAttachAndClearsOnClear() {
+        val (host, container) = newHost(capacity = 2)
+        val events = mutableListOf<String>()
+        var inflates = 0
+        try {
+            val first = host.showSection(
+                container = container,
+                key = "sec",
+                inflate = { _, _ -> inflates++; FrameLayout(container.context) },
+                rootOf = { it },
+                bindOnce = { events += "bind" },
+                select = { view -> events += "select:${view.parent === container}" }
+            )
+            assertSame(first, host.cachedSection("sec"))
+            assertEquals(listOf("bind", "select:false"), events)
+            assertEquals(1, inflates)
+
+            val second = host.showSection(
+                container = container,
+                key = "sec",
+                inflate = { _, _ -> inflates++; FrameLayout(container.context) },
+                rootOf = { it },
+                select = { events += "reselect" }
+            )
+            assertSame(first, second)
+            assertEquals(1, inflates)
+            host.clear()
+            assertEquals(null, host.cachedSection("sec"))
+        } finally {
+            host.clear()
+        }
+    }
 }

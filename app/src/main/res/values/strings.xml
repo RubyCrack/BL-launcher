@@ -93,7 +93,7 @@
     <string name="settings_obd_settings_unavailable">Los ajustes Bluetooth de Android no están disponibles en esta radio.</string>
     <string name="settings_obd_exported">Registro OBD exportado.</string>
     <string name="settings_obd_export_failed">No se pudo guardar el registro OBD.</string>
-    <string name="settings_obd_c4_fap">Leer FAP</string>
+    <string name="settings_obd_c4_fap">Leer FAP, Eolys y fallos</string>
     <string name="fap_values_title">Valores del filtro de partículas</string>
     <string name="settings_obd_c4_fap_waiting">El FAP se consulta automáticamente cuando responde la centralita.</string>
     <string name="fap_raw_values">Última consulta manual · datos en hexadecimal sin escala confirmada\n%1$s</string>
@@ -114,6 +114,24 @@
     <string name="performance_fap_provisional_time">REGEN FAP (PROV.)\n%1$s</string>
     <string name="performance_fap_regeneration_sample">REGEN FAP · ÚLT. LECTURA</string>
     <string name="settings_obd_c4_fap_last_valid">Lectura anterior · %1$s</string>
+    <string name="settings_obd_c4_fap_additive">Eolys estimado por el motor · %1$d de %2$d mL · %3$s</string>
+    <string name="settings_obd_eolys_low">mínimo alcanzado</string>
+    <string name="settings_obd_eolys_above_min">sin aviso de mínimo</string>
+    <string name="settings_obd_eolys_module">Eolys · módulo CAN 601</string>
+    <string name="settings_obd_not_queried">sin consultar</string>
+    <string name="settings_obd_eolys_unvalidated">referencia no validada</string>
+    <string name="settings_obd_dtc_title">Última consulta manual de fallos (DTC) · %1$s</string>
+    <string name="settings_obd_dtc_pump_memory">Memoria de la bomba</string>
+    <string name="settings_obd_dtc_pump_missing">Memoria de la bomba · sin datos</string>
+    <string name="settings_obd_dtc_engine_memory">Memoria del motor PSA</string>
+    <string name="settings_obd_dtc_confirmed">Confirmados</string>
+    <string name="settings_obd_dtc_pending">Pendientes</string>
+    <string name="settings_obd_dtc_permanent">Permanentes</string>
+    <string name="settings_obd_dtc_empty">sin códigos</string>
+    <string name="settings_obd_dtc_rejected">solicitud rechazada</string>
+    <string name="settings_obd_dtc_incomplete">Consulta de fallos incompleta</string>
+    <string name="settings_obd_dtc_pump">%1$s (revisar bomba de Eolys)</string>
+    <string name="settings_obd_dtc_pump_can">%1$s (revisar bomba de Eolys y comunicación CAN)</string>
     <string name="settings_obd_c4_fap_provisional">Lectura BR2 provisional · pendiente de contrastar en el coche\n%1$s</string>
     <string name="settings_obd_c4_fap_active">Activa</string>
     <string name="settings_obd_c4_fap_inactive">Inactiva</string>
@@ -371,6 +389,7 @@
     <string name="settings_wifi_checking">Comprobando Wi-Fi…</string>
     <string name="settings_wifi_disabled">Wi-Fi desactivado</string>
     <string name="settings_wifi_empty">Sin redes disponibles</string>
+    <string name="settings_wifi_location_off">Activa la ubicación de Android para buscar redes Wi-Fi.</string>
     <string name="settings_wifi_error">No se pudo consultar el Wi-Fi. Revisa los ajustes de Android.</string>
     <string name="settings_wifi_permission">Sin acceso al Wi-Fi. Revisa los permisos de Android.</string>
     <string name="settings_wifi_scan_rejected">No se pudo iniciar la búsqueda. Abre los ajustes de Android.</string>
@@ -437,7 +456,7 @@
     <string name="settings_permission_battery_help">Evita que Android cierre música, GPS y logs</string>
     <string name="settings_permission_overlay">Superposición</string>
     <string name="settings_permission_overlay_help">Mostrar sobre otras apps (widgets y controles globales)</string>
-    <string name="settings_permissions_install_help">Necesarios para el funcionamiento completo de BlackBird. Internet, Wi‑Fi, fondos y reinicio se autorizan automáticamente al instalar la app.</string>
+    <string name="settings_permissions_install_help">Necesarios para el funcionamiento completo de BlackBird. Internet, Wi‑Fi y fondos se autorizan automáticamente al instalar la app.</string>
     <string name="settings_permissions_request_basic">Solicitar básicos</string>
     <string name="settings_permissions_android_settings">Ajustes Android</string>
     <string name="settings_radio_title">Ajustes de la Radio</string>
@@ -449,6 +468,7 @@
     <string name="settings_system_android_settings">Ajustes de Android</string>
     <string name="settings_system_exit">Salir del launcher</string>
     <string name="settings_system_reboot">Reiniciar dispositivo</string>
+    <string name="settings_reboot_unavailable">Esta radio no permite reiniciar desde la aplicación.</string>
     <string name="settings_system_reset">Restablecer ajustes</string>
     <string name="settings_update_installed_version">Versión instalada · %1$s</string>
     <string name="settings_update_beta_help">Beta incluye versiones en prueba y las estables. Puedes volver al canal estable cuando quieras.</string>
@@ -587,8 +607,20 @@
     <!-- Cajón de aplicaciones -->
     <string name="apps_drawer_title">Aplicaciones</string>
     <string name="apps_drawer_close">Cerrar aplicaciones</string>
+    <string name="apps_drawer_loading">Cargando aplicaciones…</string>
     <string name="apps_drawer_empty">No hay aplicaciones disponibles</string>
     <string name="apps_drawer_launch_error">No se pudo abrir %1$s</string>
+    <string name="dock_phone">Teléfono</string>
+    <string name="dock_music">Música</string>
+    <string name="dock_nav">Navegación</string>
+    <string name="dock_web">Buscador</string>
+    <string name="dock_settings">Ajustes</string>
+    <string name="settings_motion_touch">Respuesta táctil</string>
+    <string name="settings_motion_transitions">Transiciones de pantalla</string>
+    <string name="settings_motion_ambient">Animaciones ambientales</string>
+    <string name="settings_motion_canvas">Movimiento del degradado</string>
+    <string name="settings_motion_map">Animaciones de mapa</string>
+    <string name="settings_motion_reduce_driving">Reducir al conducir</string>
     <string name="profile_session_closed">Sesión cerrada</string>
     <string name="settings_title">Ajustes</string>
     <!-- Automatización y selección -->

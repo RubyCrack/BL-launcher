@@ -112,9 +112,10 @@ class SettingsActivity : AppCompatActivity() {
     private val settingsHealthStatusController by lazy {
         SettingsHealthStatusController(this, prefs, profilePrefs, settingsHealthActionsController)
     }
-    private val settingsAndroidTweaksController by lazy {
+    private val settingsAndroidTweaksControllerDelegate = lazy {
         SettingsAndroidTweaksController(this, prefs, ::mostrarPopupInfo)
     }
+    private val settingsAndroidTweaksController by settingsAndroidTweaksControllerDelegate
     private val settingsPermissionsController by lazy {
         SettingsPermissionsController(this, profilePrefs)
     }
@@ -171,7 +172,7 @@ class SettingsActivity : AppCompatActivity() {
         settingsObdExportController.onDocumentCreated(uri)
     }
     private val settingsObdExportController: SettingsObdExportController by lazy {
-        SettingsObdExportController(this, ioDispatcher) { fileName ->
+        SettingsObdExportController(this, DispatcherProvider.io) { fileName ->
             obdDocumentLauncher.launch(fileName)
         }
     }
@@ -182,7 +183,7 @@ class SettingsActivity : AppCompatActivity() {
     }
     private val settingsObdController by settingsObdControllerDelegate
 
-    private val settingsImageController: SettingsImageController by lazy {
+    private val settingsImageControllerDelegate = lazy {
         SettingsImageController(
             this,
             profilePrefs,
@@ -194,6 +195,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         )
     }
+    private val settingsImageController: SettingsImageController by settingsImageControllerDelegate
     private val settingsUiStyler by lazy {
         SettingsUiStyler(this, profilePrefs)
     }
@@ -231,13 +233,14 @@ class SettingsActivity : AppCompatActivity() {
             ::mostrarPopupInfo
         )
     }
-    private val settingsGpsController by lazy {
+    private val settingsGpsControllerDelegate = lazy {
         com.ruben.launcherruby.ui.settings.SettingsGpsController(
             this,
             profilePrefs,
             ::actualizarEstadoBoton
         )
     }
+    private val settingsGpsController by settingsGpsControllerDelegate
     private val settingsThemeController by lazy {
         com.ruben.launcherruby.ui.settings.SettingsThemeController(
             this,
@@ -347,14 +350,7 @@ class SettingsActivity : AppCompatActivity() {
         var enPrimerPlano: Boolean = false
             private set
 
-        // 1s mínimo: coherente con Prefs.Default.GPS_INTERVALO=1000ms. Antes era 2, lo que hacía
-        // que abrir el ajuste y tocar el seekbar reescribiera un mínimo de 2s y deshiciera la mejora
-        // a 1 Hz.
-
         private const val REQ_CAN_LOG_WRITE_STORAGE   = 2010
-        // Tope de re-bind del tab Health: el bind hace ~25 setText + resolve* en Main y health
-        // emite ~1Hz por telemetría → sin esto se repintaba la pestaña entera cada segundo mientras el tab
-        // está abierto. La primera carga sigue siendo inmediata (bind explícito al entrar).
     }
 
     /**
@@ -436,6 +432,7 @@ class SettingsActivity : AppCompatActivity() {
             )
         )
         binding.btnVolverSettings.setOnClickListener { finish() }
+        settingsThemeController.applyStoredTheme()
         permissionCoordinator.restore(savedInstanceState?.getString("permission_action"))
         settingsObdExportController.restorePendingTrace(
             savedInstanceState?.getString("obd_export"),
@@ -495,6 +492,7 @@ class SettingsActivity : AppCompatActivity() {
             )[SettingsSpotifyViewModel::class.java].onSettingsResumed()
         }
         settingsDisplayController.applyStoredBrightness()
+        settingsDisplayController.applyKeepScreenOn()
         settingsThemeController.applyStoredTheme()
         aplicarModoMovimientoSettings()
 
@@ -536,6 +534,13 @@ class SettingsActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.ruben.launcherruby.ui.settings.SettingsDashboardPreviews.clearCache()
+        }
+    }
+
     override fun onDestroy() {
         try {
             if (isFinishing) {
@@ -573,6 +578,21 @@ class SettingsActivity : AppCompatActivity() {
                     {
                         if (settingsHealthActionsControllerDelegate.isInitialized()) {
                             settingsHealthActionsControllerDelegate.value.dismissDialogs()
+                        }
+                    },
+                    {
+                        if (settingsGpsControllerDelegate.isInitialized()) {
+                            settingsGpsControllerDelegate.value.dismissDialogs()
+                        }
+                    },
+                    {
+                        if (settingsImageControllerDelegate.isInitialized()) {
+                            settingsImageControllerDelegate.value.clear()
+                        }
+                    },
+                    {
+                        if (settingsAndroidTweaksControllerDelegate.isInitialized()) {
+                            settingsAndroidTweaksControllerDelegate.value.unbind()
                         }
                     },
                     {
@@ -832,7 +852,6 @@ class SettingsActivity : AppCompatActivity() {
         
         view.findViewById<android.widget.Button>(R.id.btnAccept).setOnClickListener {
             onAccept()
-            mostrarSeccionFunctions("automation")
             dialog.dismiss()
         }
         view.findViewById<android.widget.Button>(R.id.btnCancel).setOnClickListener {
@@ -848,9 +867,15 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun ejecutarReboot() {
         try {
-            (getSystemService(Context.POWER_SERVICE) as PowerManager).reboot(null)
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (powerManager == null) {
+                AlertUtils.show(this, getString(R.string.settings_reboot_unavailable))
+                return
+            }
+            powerManager.reboot(null)
         } catch (e: Exception) {
             android.util.Log.e("Settings", "Reboot fail: ${e.message}")
+            AlertUtils.show(this, getString(R.string.settings_reboot_unavailable))
         }
     }
 

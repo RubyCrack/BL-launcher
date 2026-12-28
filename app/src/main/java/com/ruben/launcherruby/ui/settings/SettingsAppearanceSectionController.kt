@@ -21,7 +21,6 @@ import com.ruben.launcherruby.databinding.TabAppearanceDashboardEffectsBinding
 import com.ruben.launcherruby.databinding.TabFeaturesMusicBinding
 import androidx.activity.result.ActivityResultLauncher
 import com.ruben.launcherruby.databinding.TabFeaturesWallpaperBinding
-import java.lang.ref.WeakReference
 
 internal class SettingsAppearanceSectionController(
     private val activity: AppCompatActivity,
@@ -40,18 +39,10 @@ internal class SettingsAppearanceSectionController(
     private var displaySubtab = "brightness"
     private var themeSubtab = "visual"
     private var effectsSubtab = "motion"
-    private var activeSectionRef: WeakReference<View>? = null
 
     fun show(initialTab: String, nestedTab: String? = null) {
         restoreNestedTab(initialTab, nestedTab)
-        rootContainer.removeAllViews()
-        val section = SectionAppearanceBinding.inflate(
-            activity.layoutInflater,
-            rootContainer,
-            false
-        )
-        activeSectionRef = WeakReference(section.root)
-        val tabs = mapOf(
+        fun tabsOf(section: SectionAppearanceBinding) = mapOf(
             "home" to section.tabAppearanceHome,
             "theme" to section.tabAppearanceTheme,
             "display" to section.tabAppearanceDisplay,
@@ -61,7 +52,8 @@ internal class SettingsAppearanceSectionController(
             "lighting" to section.tabAppearanceLighting
         )
 
-        fun select(key: String) {
+        fun select(section: SectionAppearanceBinding, key: String) {
+            val tabs = tabsOf(section)
             val resolved = key.takeIf { it in tabs } ?: "home"
             activeTab = resolved
             onTabChanged(resolved)
@@ -77,15 +69,21 @@ internal class SettingsAppearanceSectionController(
             }
         }
 
-        tabs.forEach { (key, view) -> view.setOnClickListener { select(key) } }
-        rootContainer.addView(section.root)
-        select(initialTab)
-        styler.applyLightThemeContrast(section.root)
+        tabHost.showSection(
+            container = rootContainer,
+            key = "appearance",
+            inflate = { inflater, parent -> SectionAppearanceBinding.inflate(inflater, parent, false) },
+            rootOf = { it.root },
+            bindOnce = { section ->
+                tabsOf(section).forEach { (key, view) -> view.setOnClickListener { select(section, key) } }
+            },
+            select = { section -> select(section, initialTab) }
+        )
     }
 
     fun onWallpaperSaved() {
         tabHost.invalidate("theme_wall")
-        val current = activeSectionRef?.get()?.let(SectionAppearanceBinding::bind)
+        val current = tabHost.cachedSection("appearance") as? SectionAppearanceBinding
         if (current != null && current.root.parent === rootContainer && activeTab == "backgrounds") {
             showWallpaper(current.appearanceContent)
         }

@@ -90,8 +90,13 @@ class SettingsUserController(
 
     private fun refreshTheme(tabBinding: TabUserProfileBinding) {
         val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
-        tabBinding.cardUserPhoto.strokeColor =
-            SettingsPalettePolicy.forTheme(themeName)?.cardStroke ?: DEFAULT_AVATAR_STROKE
+        val palette = SettingsPalettePolicy.forTheme(themeName)
+        tabBinding.cardUserPhoto.strokeColor = palette?.cardStroke ?: DEFAULT_AVATAR_STROKE
+        tabBinding.cardUserPhoto.setCardBackgroundColor(palette?.cardSurface ?: 0xFF202631.toInt())
+        if (tabBinding.imgUserPhoto.getTag(R.id.settings_image_request) == null) {
+            tabBinding.imgUserPhoto.imageTintList =
+                ColorStateList.valueOf(palette?.textSecondary ?: Color.WHITE)
+        }
     }
 
     private fun profileName(profileId: String): String =
@@ -143,9 +148,11 @@ class SettingsUserController(
     }
 
     private fun applyFallbackIcon(imageView: ImageView) {
+        val themeName = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
+        val tint = SettingsPalettePolicy.forTheme(themeName)?.textSecondary ?: Color.WHITE
         imageView.setTag(R.id.settings_image_request, null)
         imageView.setPadding(dp(28), dp(28), dp(28), dp(28))
-        imageView.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        imageView.imageTintList = ColorStateList.valueOf(tint)
         imageView.setImageResource(R.drawable.ic_sidebar_user)
     }
 

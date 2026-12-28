@@ -352,7 +352,10 @@ class SettingsGeneralController(
                     OtaUpdater.startDownload(activity.applicationContext)
                 }
                 OtaState.Phase.DOWNLOADING -> OtaUpdater.pauseActiveDownload()
-                OtaState.Phase.READY -> confirmInstall(binding.root)
+                OtaState.Phase.READY -> drivingActionGuard.confirmStationaryAction(
+                    "instalar actualización",
+                    "Se abrirá el instalador de Android para actualizar el launcher."
+                ) { confirmInstall(binding.root) }
                 else -> Unit
             }
         }
@@ -454,8 +457,12 @@ class SettingsGeneralController(
                 when (plan) {
                     OtaInstallPlan.Invalid ->
                         AlertUtils.show(activity, "APK no válido. Vuelve a comprobar la actualización")
-                    is OtaInstallPlan.RequireUnknownSources -> activity.startActivity(plan.intent)
-                    is OtaInstallPlan.Launch -> activity.startActivity(plan.intent)
+                    is OtaInstallPlan.RequireUnknownSources ->
+                        if (com.ruben.launcherruby.core.safety.DrivingActionSignals.currentState() !=
+                            com.ruben.launcherruby.core.safety.DrivingState.MOVING) activity.startActivity(plan.intent)
+                    is OtaInstallPlan.Launch ->
+                        if (com.ruben.launcherruby.core.safety.DrivingActionSignals.currentState() !=
+                            com.ruben.launcherruby.core.safety.DrivingState.MOVING) activity.startActivity(plan.intent)
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
@@ -473,7 +480,11 @@ class SettingsGeneralController(
                 AlertUtils.show(activity, "No se pudieron abrir los ajustes de Android")
             }
         }
-        binding.btnExit.setOnClickListener   { finishAffinity() }
+        binding.btnExit.setOnClickListener {
+            drivingActionGuard.confirmStationaryAction(
+                "salir del launcher", "Se cerrará BlackBird Launcher."
+            ) { finishAffinity() }
+        }
         binding.btnReboot.setOnClickListener {
             drivingActionGuard.confirmStationaryAction(
                 "reiniciar la radio", "La radio se reiniciará ahora."

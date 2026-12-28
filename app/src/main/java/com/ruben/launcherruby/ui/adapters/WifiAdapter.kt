@@ -74,13 +74,18 @@ internal class WifiAdapter(
 
         val nivel = WifiManager.calculateSignalLevel(red.level, 5)
         val icono = when (nivel) {
-            1    -> R.drawable.ic_wifi_1_bar
+            0, 1 -> R.drawable.ic_wifi_1_bar
             2    -> R.drawable.ic_wifi_2_bar
             3    -> R.drawable.ic_wifi_3_bar
             4    -> R.drawable.ic_wifi_4_bar
             else -> R.drawable.ic_wifi
         }
         holder.i.setImageResource(icono)
+        holder.itemView.contentDescription = buildString {
+            append(red.SSID)
+            append(", señal ").append(nivel).append(" de 4")
+            if (red.SSID == ssidConectado) append(", conectada")
+        }
     }
 
     fun actualizar(nuevasRedes: List<ScanResult>, nuevaSsid: String) {

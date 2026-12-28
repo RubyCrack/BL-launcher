@@ -153,14 +153,30 @@ class SettingsWifiController(
             val accepted = power?.let {
                 runCatching { wifiManager.setWifiEnabled(it) }.getOrDefault(false)
             } ?: true
+            val missingLocationPermission = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S &&
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    activity, android.Manifest.permission.ACCESS_FINE_LOCATION
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    activity, android.Manifest.permission.ACCESS_COARSE_LOCATION
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            val locationOff = !missingLocationPermission &&
+                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S &&
+                runCatching {
+                    val manager = activity.getSystemService(android.location.LocationManager::class.java)
+                    manager != null && !androidx.core.location.LocationManagerCompat.isLocationEnabled(manager)
+                }.getOrDefault(false)
             val result = runCatching {
                 val enabled = wifiManager.isWifiEnabled
+                val canQueryNetworks = enabled && !missingLocationPermission && !locationOff
                 WifiSnapshot(enabled,
-                    if (enabled) getScanResults(wifiManager) else emptyList(),
-                    if (enabled) getConnectedSsid(wifiManager) else "")
+                    if (canQueryNetworks) getScanResults(wifiManager) else emptyList(),
+                    if (canQueryNetworks) getConnectedSsid(wifiManager) else "")
             }
             val snapshot = result.getOrNull()
-            val scanAccepted = if (scan && snapshot?.enabled == true && updateGate.isActive(generation)) {
+            val scanAccepted = if (scan && snapshot?.enabled == true && !missingLocationPermission &&
+                !locationOff && updateGate.isActive(generation)
+            ) {
                 runCatching { wifiManager.startScan() }.getOrDefault(false)
             } else null
 
@@ -175,9 +191,10 @@ class SettingsWifiController(
                 scanTimeout?.let(uiHandler::removeCallbacks)
                 scanTimeout = null
                 val emptyText = when {
-                    result.exceptionOrNull() is SecurityException -> R.string.settings_wifi_permission
+                    result.exceptionOrNull() is SecurityException || missingLocationPermission -> R.string.settings_wifi_permission
                     snapshot == null -> R.string.settings_wifi_error
                     !snapshot.enabled -> R.string.settings_wifi_disabled
+                    locationOff -> R.string.settings_wifi_location_off
                     scanAccepted == true -> R.string.settings_wifi_searching
                     scanAccepted == false -> R.string.settings_wifi_scan_rejected
                     else -> R.string.settings_wifi_empty

@@ -31,39 +31,60 @@ internal class SettingsSystemSectionController(
     private val onTabChanged: (String) -> Unit
 ) {
     fun showSystem(initialTab: String) {
-        rootContainer.removeAllViews()
-        val section = SectionSystemBinding.inflate(activity.layoutInflater, rootContainer, false)
-        val tabs = mapOf(
-            "permissions" to section.tabSystemPermissions,
-            "update" to section.tabSystemUpdate,
-            "about" to section.tabSystemAbout,
-            "actions" to section.tabSystemActions
-        )
-
-        fun select(key: String) {
-            generalController.cancelInstallRequest()
-            generalController.onErrorViewerHidden()
-            val resolved = key.takeIf { it in tabs } ?: "about"
-            onTabChanged(resolved)
-            tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
-            when (resolved) {
-                "permissions" -> showPermissions(section.systemContent)
-                "update" -> showUpdate(section.systemContent)
-                "actions" -> showActions(section.systemContent)
-                else -> showAbout(section.systemContent)
+        tabHost.showSection(
+            container = rootContainer,
+            key = "system",
+            inflate = { inflater, parent -> SectionSystemBinding.inflate(inflater, parent, false) },
+            rootOf = { it.root },
+            bindOnce = { section ->
+                tabsOf(section).forEach { (key, view) ->
+                    view.setOnClickListener { selectSystem(section, key) }
+                }
+            },
+            select = { section ->
+                fun select(key: String) {
+                    generalController.cancelInstallRequest()
+                    generalController.onErrorViewerHidden()
+                    val tabs = tabsOf(section)
+                    val resolved = key.takeIf { it in tabs } ?: "about"
+                    onTabChanged(resolved)
+                    tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
+                    when (resolved) {
+                        "permissions" -> showPermissions(section.systemContent)
+                        "update" -> showUpdate(section.systemContent)
+                        "actions" -> showActions(section.systemContent)
+                        else -> showAbout(section.systemContent)
+                    }
+                }
+                select(initialTab)
             }
-        }
+        )
+    }
 
-        tabs.forEach { (key, view) -> view.setOnClickListener { select(key) } }
-        select(initialTab)
-        rootContainer.addView(section.root)
-        styler.applyLightThemeContrast(section.root)
+    private fun tabsOf(section: SectionSystemBinding) = mapOf(
+        "permissions" to section.tabSystemPermissions,
+        "update" to section.tabSystemUpdate,
+        "about" to section.tabSystemAbout,
+        "actions" to section.tabSystemActions
+    )
+
+    private fun selectSystem(section: SectionSystemBinding, key: String) {
+        generalController.cancelInstallRequest()
+        generalController.onErrorViewerHidden()
+        val tabs = tabsOf(section)
+        val resolved = key.takeIf { it in tabs } ?: "about"
+        onTabChanged(resolved)
+        tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
+        when (resolved) {
+            "permissions" -> showPermissions(section.systemContent)
+            "update" -> showUpdate(section.systemContent)
+            "actions" -> showActions(section.systemContent)
+            else -> showAbout(section.systemContent)
+        }
     }
 
     fun showAdvanced(initialTab: String) {
-        rootContainer.removeAllViews()
-        val section = SectionAdvancedBinding.inflate(activity.layoutInflater, rootContainer, false)
-        val tabs = mapOf(
+        fun tabsOf(section: SectionAdvancedBinding) = mapOf(
             "status" to section.tabAdvancedStatus,
             "telemetry" to section.tabAdvancedTelemetry,
             "logs" to section.tabAdvancedLogs,
@@ -71,7 +92,8 @@ internal class SettingsSystemSectionController(
             "tweaks" to section.tabAdvancedTweaks
         )
 
-        fun select(key: String) {
+        fun select(section: SectionAdvancedBinding, key: String) {
+            val tabs = tabsOf(section)
             val resolved = key.takeIf { it in tabs } ?: "status"
             onTabChanged(resolved)
             tabs.forEach { (tabKey, view) -> updateTab(view, tabKey == resolved) }
@@ -84,10 +106,16 @@ internal class SettingsSystemSectionController(
             }
         }
 
-        tabs.forEach { (key, view) -> view.setOnClickListener { select(key) } }
-        select(initialTab)
-        rootContainer.addView(section.root)
-        styler.applyLightThemeContrast(section.root)
+        tabHost.showSection(
+            container = rootContainer,
+            key = "advanced",
+            inflate = { inflater, parent -> SectionAdvancedBinding.inflate(inflater, parent, false) },
+            rootOf = { it.root },
+            bindOnce = { section ->
+                tabsOf(section).forEach { (key, view) -> view.setOnClickListener { select(section, key) } }
+            },
+            select = { section -> select(section, initialTab) }
+        )
     }
 
     private fun showAbout(container: FrameLayout) {

@@ -273,6 +273,7 @@ internal class SettingsMusicBackgroundController(
         }
 
     private fun showDynamicAlbumPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = LauncherDialogBuilder(activity)
             .setView(view)
@@ -300,6 +301,7 @@ internal class SettingsMusicBackgroundController(
     }
 
     private fun showMusicCanvasPopup(onAccept: () -> Unit, onCancel: () -> Unit) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val view = activity.layoutInflater.inflate(R.layout.dialog_warning, null)
         val dialog = LauncherDialogBuilder(activity)
             .setView(view)

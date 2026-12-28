@@ -53,6 +53,10 @@ class SettingsDisplayController(
         brightnessController.applyStoredBrightness()
     }
 
+    fun applyKeepScreenOn() {
+        themeMotionController.applyKeepScreenOn()
+    }
+
     fun bindNoche(binding: TabDisplayNocheBinding) {
         nightModeController.bind(binding)
     }

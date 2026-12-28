@@ -303,10 +303,10 @@ class SettingsPermissionsController(
 
     private fun isIgnoringBatteryOptimizations(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        val powerManager = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        val powerManager = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return runCatching {
             powerManager.isIgnoringBatteryOptimizations(activity.packageName)
-        }.getOrDefault(true)
+        }.getOrDefault(false)
     }
 
     private fun openBatteryOptimizationSettings() {

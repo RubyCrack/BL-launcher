@@ -21,7 +21,10 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -32,6 +35,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsDashboardPreviewsTest {
+    @Before fun resetCacheBefore() { SettingsDashboardPreviews.clearCache() }
+    @After fun resetCacheAfter() { SettingsDashboardPreviews.clearCache() }
     @Test fun changingSelectionSettlesTheUnchangedThumbnails() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
@@ -69,6 +74,48 @@ class SettingsDashboardPreviewsTest {
             advanceUntilIdle()
 
             assertTrue(thumbnails.keys.all { it.drawable is BitmapDrawable })
+        } finally {
+            host.pause().stop().destroy()
+            runCurrent()
+            unmockkObject(DispatcherProvider)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun rebindingNewInstanceReusesCachedBitmaps() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.artwork } returns dispatcher
+        val host = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val activity = host.get()
+        activity.setTheme(R.style.Theme_LauncherRuby)
+        host.setup()
+        try {
+            val prefs = ProfilePrefsManager(activity).apply {
+                putString(Prefs.Key.UI_THEME, "Dark")
+                putString(Prefs.Key.DASHBOARD_TIPO, "classic")
+                putString(Prefs.Key.MOTION_MODE, "high")
+                putBoolean(Prefs.Key.CARD_MAP_ENABLED, false)
+            }
+            val firstRoot = LinearLayout(activity)
+            val firstThumbnails = listOf("classic", "card", "performance").associateBy { ImageView(activity) }
+            firstThumbnails.keys.forEach(firstRoot::addView)
+            activity.setContentView(firstRoot)
+            SettingsDashboardPreviews(activity, prefs).bind(firstRoot, firstThumbnails)
+            runCurrent()
+            val firstBitmaps = firstThumbnails.values.zip(firstThumbnails.keys)
+                .associate { (dashboard, view) -> dashboard to (view.drawable as BitmapDrawable).bitmap }
+
+            val secondRoot = LinearLayout(activity)
+            val secondThumbnails = listOf("classic", "card", "performance").associateBy { ImageView(activity) }
+            secondThumbnails.keys.forEach(secondRoot::addView)
+            activity.setContentView(secondRoot)
+            SettingsDashboardPreviews(activity, prefs).bind(secondRoot, secondThumbnails)
+            runCurrent()
+            secondThumbnails.forEach { (view, dashboard) ->
+                assertSame(firstBitmaps[dashboard], (view.drawable as BitmapDrawable).bitmap)
+            }
         } finally {
             host.pause().stop().destroy()
             runCurrent()

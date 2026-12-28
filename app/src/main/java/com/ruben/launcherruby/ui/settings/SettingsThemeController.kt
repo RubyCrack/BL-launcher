@@ -7,7 +7,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -38,25 +38,45 @@ class SettingsThemeController(
     private val previews = SettingsDashboardPreviews(activity, profilePrefs)
     private var themeFade: ValueAnimator? = null
     private var appliedThemeSignature: Pair<String, String>? = null
+    private var autoThemeJob: Job? = null
 
     init {
         activity.lifecycle.addObserver(this)
-        activity.lifecycleScope.launch {
-            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                refreshAutomaticTheme()
-                while (isActive) {
-                    delay(30_000)
-                    refreshAutomaticTheme()
-                }
-            }
-        }
+    }
+
+    override fun onResume(owner: LifecycleOwner) { syncAutoThemePolling() }
+
+    override fun onPause(owner: LifecycleOwner) {
+        autoThemeJob?.cancel()
+        autoThemeJob = null
     }
 
     override fun onStop(owner: LifecycleOwner) { themeFade?.end() }
 
-    override fun onDestroy(owner: LifecycleOwner) { themeFade?.end() }
+    override fun onDestroy(owner: LifecycleOwner) {
+        autoThemeJob?.cancel()
+        autoThemeJob = null
+        themeFade?.end()
+    }
+
+    private fun syncAutoThemePolling() {
+        val isAuto = profilePrefs.getNullableString(Prefs.Key.MODO_OSCURO) == "auto"
+        if (!isAuto) {
+            autoThemeJob?.cancel()
+            autoThemeJob = null
+            return
+        }
+        if (autoThemeJob?.isActive == true || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        autoThemeJob = activity.lifecycleScope.launch {
+            while (isActive) {
+                delay(30_000)
+                refreshAutomaticTheme()
+            }
+        }
+    }
 
     fun applyStoredTheme() {
+        syncAutoThemePolling()
         val previous = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         ThemeManager.syncAutomaticTheme(profilePrefs)
         val current = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
@@ -215,6 +235,7 @@ class SettingsThemeController(
                 settingsUiStyler.applyThemeSample(this, tema, tema == temaActual)
                 setOnClickListener {
                     profilePrefs.putString(Prefs.Key.MODO_OSCURO, if (tema == "Light") "light" else "dark")
+                    syncAutoThemePolling()
                     aplicarCambioTema(tema)
                     actualizarThemeChips(container)
                 }
@@ -245,6 +266,7 @@ class SettingsThemeController(
         }
         buttons.forEach { (mode, button) -> button.setOnClickListener {
             profilePrefs.putString(Prefs.Key.MODO_OSCURO, mode)
+            syncAutoThemePolling()
             if (mode == "auto") refreshAutomaticTheme() else aplicarCambioTema(if (mode == "light") "Light" else "Dark")
             render()
         } }

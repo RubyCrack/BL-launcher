@@ -270,7 +270,7 @@ class SettingsTeardownCoordinatorTest {
         )
         listOf(
             "settingsDisplayController",
-            "settingsImageController",
+            "settingsImageController.",
             "settingsThemeController",
             "settingsUiStyler"
         ).forEach { controller ->

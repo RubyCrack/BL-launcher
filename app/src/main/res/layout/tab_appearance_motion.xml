@@ -107,11 +107,13 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
                 <TextView
+                    android:id="@+id/labelMotionTouch"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
-                    android:text="Feedback táctil"
+                    android:labelFor="@+id/switchMotionTouch"
+                    android:text="@string/settings_motion_touch"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
@@ -135,6 +137,7 @@
                     android:id="@+id/switchMotionTouch"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:contentDescription="@string/settings_motion_touch"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
@@ -146,11 +149,13 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
                 <TextView
+                    android:id="@+id/labelMotionTransitions"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
-                    android:text="Transiciones de pantalla"
+                    android:labelFor="@+id/switchMotionTransitions"
+                    android:text="@string/settings_motion_transitions"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
@@ -174,6 +179,7 @@
                     android:id="@+id/switchMotionTransitions"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:contentDescription="@string/settings_motion_transitions"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
@@ -185,11 +191,13 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
                 <TextView
+                    android:id="@+id/labelMotionAmbient"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
-                    android:text="Animaciones ambientales"
+                    android:labelFor="@+id/switchMotionAmbient"
+                    android:text="@string/settings_motion_ambient"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
@@ -213,6 +221,7 @@
                     android:id="@+id/switchMotionAmbient"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:contentDescription="@string/settings_motion_ambient"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
@@ -224,11 +233,13 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
                 <TextView
+                    android:id="@+id/labelMotionCanvas"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
-                    android:text="Movimiento del degradado"
+                    android:labelFor="@+id/switchMotionCanvas"
+                    android:text="@string/settings_motion_canvas"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
@@ -252,6 +263,7 @@
                     android:id="@+id/switchMotionCanvas"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:contentDescription="@string/settings_motion_canvas"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
@@ -263,11 +275,13 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
                 <TextView
+                    android:id="@+id/labelMotionMap"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
-                    android:text="Animaciones de mapa"
+                    android:labelFor="@+id/switchMotionMap"
+                    android:text="@string/settings_motion_map"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:fontFamily="@font/inter"
@@ -291,6 +305,7 @@
                     android:id="@+id/switchMotionMap"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:contentDescription="@string/settings_motion_map"
                     android:minWidth="@dimen/settings_info_touch_size"
                     android:minHeight="@dimen/settings_info_touch_size"
                     android:theme="@style/Theme.AppCompat" />
@@ -301,13 +316,16 @@
             style="@style/Widget.BL.Settings.Row"
             android:layout_marginBottom="12dp">
             <TextView
+                android:id="@+id/labelReduceMotionDriving"
                 style="@style/Text.BL.Settings.RowTitle"
+                android:labelFor="@+id/switchReduceMotionDriving"
                 android:text="Reducir al conducir"
                 android:textSize="16sp" />
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switchReduceMotionDriving"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:contentDescription="@string/settings_motion_reduce_driving"
                 android:minWidth="@dimen/settings_info_touch_size"
                 android:minHeight="@dimen/settings_info_touch_size"
                 android:theme="@style/Theme.AppCompat" />

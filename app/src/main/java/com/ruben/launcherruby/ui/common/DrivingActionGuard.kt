@@ -11,13 +11,25 @@ class DrivingActionGuard(private val activity: Activity) {
 
     fun runWhenStationary(proceed: () -> Unit) {
         if (canProceed()) proceed()
+        else if (!activity.isFinishing && !activity.isDestroyed) {
+            AlertUtils.show(activity, "Disponible con el vehículo detenido")
+        }
     }
 
     fun confirmStationaryAction(action: String, message: String, proceed: () -> Unit) {
-        if (!canProceed() || activeDialog?.isShowing == true) return
+        if (!canProceed()) {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                AlertUtils.show(activity, "Disponible con el vehículo detenido")
+            }
+            return
+        }
+        if (activeDialog?.isShowing == true) return
+        val fullMessage = if (DrivingActionSignals.currentState() == DrivingState.UNKNOWN) {
+            "$message\n\nNo se pudo confirmar que el vehículo esté detenido."
+        } else message
         val dialog = LauncherDialogBuilder(activity)
             .setTitle("Confirmar: $action")
-            .setMessage(message)
+            .setMessage(fullMessage)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Confirmar") { _, _ -> runWhenStationary(proceed) }
             .create()

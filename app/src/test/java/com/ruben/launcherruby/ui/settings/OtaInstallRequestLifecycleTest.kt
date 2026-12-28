@@ -61,6 +61,7 @@ class OtaInstallRequestLifecycleTest {
         every { OtaUpdater.canInstall(any()) } returns true
         every { OtaUpdater.installIntent(any(), any()) } returns Intent("audit.INSTALL_INTERCEPTED")
         val guard = mockk<DrivingActionGuard>(relaxUnitFun = true)
+        every { guard.confirmStationaryAction(any(), any(), any()) } answers { thirdArg<() -> Unit>().invoke() }
         val controller = SettingsGeneralController(activity, {}, {}, {}, "test", guard,
             SettingsUiStyler(activity, ProfilePrefsManager(activity)))
         try {

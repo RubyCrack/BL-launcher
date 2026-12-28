@@ -10,6 +10,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.util.Log
+import android.util.LruCache
 import android.view.View
 import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
@@ -148,11 +149,10 @@ internal class SettingsDashboardPreviews(
                     val decoded = decodePreviews(changed, targets)
                     val transitions = mutableListOf<Pair<ImageView, TransitionDrawable>>()
                     val updatedSpecs = lastSpecs.toMutableMap()
-                    var publishedCount = 0
                     try {
                         for ((view, spec, bitmap) in decoded) {
                             val drawable = bitmap?.let { BitmapDrawable(view.resources, it) }
-                            val previous = view.drawable
+                            val previous = (view.drawable as? TransitionDrawable)?.getDrawable(1) ?: view.drawable
                             val transition = if (previous != null && drawable != null && themeTransitionsEnabled(prefs)) {
                                 TransitionDrawable(arrayOf(previous, drawable)).apply {
                                     isCrossFadeEnabled = true
@@ -160,9 +160,8 @@ internal class SettingsDashboardPreviews(
                                 }
                             } else null
                             view.setImageDrawable(transition ?: drawable)
-                            publishedCount++
                             if (drawable == null) updatedSpecs.remove(view) else updatedSpecs[view] = spec
-                            view.contentDescription = spec.description
+                            view.contentDescription = if (drawable == null) null else spec.description
                             if (transition != null) transitions.add(view to transition)
                         }
                         lastSpecs = updatedSpecs
@@ -171,7 +170,6 @@ internal class SettingsDashboardPreviews(
                         for ((view, transition) in transitions) {
                             if (view.drawable === transition) view.setImageDrawable(transition.getDrawable(1))
                         }
-                        for (index in publishedCount until decoded.size) decoded[index].bitmap?.recycle()
                     }
                 }
             } finally {
@@ -179,6 +177,8 @@ internal class SettingsDashboardPreviews(
             }
         }
     }
+
+    private data class PreviewCacheKey(val spec: PreviewSpec, val fullSize: Boolean)
 
     private data class DecodedPreview(
         val view: ImageView,
@@ -190,38 +190,52 @@ internal class SettingsDashboardPreviews(
         changed: Map<ImageView, PreviewSpec>,
         targets: Map<ImageView, String?>
     ): List<DecodedPreview> {
-        val pendingBitmaps = java.util.Collections.synchronizedList(mutableListOf<Bitmap>())
-        var published = false
-        try {
-            val results = coroutineScope {
-                changed.map { (view, spec) ->
-                    val fullSize = targets[view] == null
-                    async(DispatcherProvider.artwork) {
-                        val bitmap = try {
-                            val options = BitmapFactory.Options().apply {
-                                inScaled = false
-                                inSampleSize = if (fullSize) 1 else 2
-                            }
-                            val base = activity.assets.open(spec.assetPath).use {
-                                BitmapFactory.decodeStream(it, null, options)
-                            } ?: throw IOException("Invalid dashboard preview: ${spec.assetPath}")
-                            if (spec.showCardMap) composeCardMapPreview(base) else base
-                        } catch (error: IOException) {
-                            currentCoroutineContext().ensureActive()
-                            Log.w("Settings", "Cannot load dashboard preview", error)
-                            null
-                        }
-                        bitmap?.let(pendingBitmaps::add)
-                        DecodedPreview(view, spec, bitmap)
-                    }
-                }.awaitAll()
+        val cached = mutableListOf<DecodedPreview>()
+        val misses = mutableListOf<Triple<ImageView, PreviewSpec, PreviewCacheKey>>()
+        for ((view, spec) in changed) {
+            val key = PreviewCacheKey(spec, fullSize = targets[view] == null)
+            val hit = previewCache.get(key)
+            if (hit != null) {
+                cached += DecodedPreview(view, spec, hit)
+            } else {
+                misses += Triple(view, spec, key)
             }
-            published = true
-            return results
-        } finally {
-            // coroutineScope has joined all decoders, including children cancelled during decodeStream.
-            if (!published) pendingBitmaps.forEach(Bitmap::recycle)
         }
+        if (misses.isEmpty()) return cached
+        val appContext = activity.applicationContext
+        val loaded = coroutineScope {
+            misses.map { (view, spec, key) ->
+                async(DispatcherProvider.artwork) {
+                    val bitmap = try {
+                        val options = BitmapFactory.Options().apply {
+                            inScaled = false
+                            inSampleSize = if (key.fullSize) 1 else 2
+                        }
+                        val base = appContext.assets.open(spec.assetPath).use {
+                            BitmapFactory.decodeStream(it, null, options)
+                        } ?: throw IOException("Invalid dashboard preview: ${spec.assetPath}")
+                        val composed = if (spec.showCardMap) composeCardMapPreview(appContext, base) else base
+                        try {
+                            currentCoroutineContext().ensureActive()
+                            previewCache.put(key, composed)
+                            composed
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            composed.recycle()
+                            throw cancelled
+                        }
+                    } catch (error: IOException) {
+                        currentCoroutineContext().ensureActive()
+                        Log.w("Settings", "Cannot load dashboard preview", error)
+                        null
+                    } catch (oom: OutOfMemoryError) {
+                        Log.w("Settings", "Out of memory loading dashboard preview", oom)
+                        null
+                    }
+                    DecodedPreview(view, spec, bitmap)
+                }
+            }.awaitAll()
+        }
+        return cached + loaded
     }
 
     private fun readPreferences(): PreviewPreferences {
@@ -236,10 +250,14 @@ internal class SettingsDashboardPreviews(
         )
     }
 
-    private fun composeCardMapPreview(source: Bitmap): Bitmap {
-        val mapDrawable = ContextCompat.getDrawable(activity, com.ruben.launcherruby.R.drawable.dashboard_preview_map)
-            ?: return source
-        val preview = source.copy(Bitmap.Config.ARGB_8888, true) ?: return source
+    private fun composeCardMapPreview(context: android.content.Context, source: Bitmap): Bitmap {
+        val mapDrawable = ContextCompat.getDrawable(context, com.ruben.launcherruby.R.drawable.dashboard_preview_map)
+            ?.mutate() ?: return source
+        val preview = try {
+            source.copy(Bitmap.Config.ARGB_8888, true)
+        } catch (_: OutOfMemoryError) {
+            null
+        } ?: return source
         val width = preview.width.toFloat()
         val height = preview.height.toFloat()
         val panel = RectF(
@@ -261,7 +279,13 @@ internal class SettingsDashboardPreviews(
         return preview
     }
 
-    private companion object {
+    internal companion object {
+        const val MAX_CACHED_PREVIEW_KB = 12 * 1024
+        private val previewCache = object : LruCache<PreviewCacheKey, Bitmap>(MAX_CACHED_PREVIEW_KB) {
+            override fun sizeOf(key: PreviewCacheKey, value: Bitmap): Int =
+                (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+        internal fun clearCache() = previewCache.evictAll()
         val DASHBOARDS = setOf("classic", "card", "performance")
         const val MAP_PREVIEW_LEFT = 0.005f
         const val MAP_PREVIEW_TOP = 0.008f

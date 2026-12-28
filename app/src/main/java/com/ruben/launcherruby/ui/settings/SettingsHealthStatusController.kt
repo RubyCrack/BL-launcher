@@ -205,8 +205,9 @@ class SettingsHealthStatusController internal constructor(
         binding.rowRenderLoadValue.setTextIfChanged(text.renderLoad)
     }
 
+    private val resourceSampler by lazy { SettingsResourceSampler(activity) }
+
     private fun resourceSnapshots() = flow {
-        val resourceSampler = SettingsResourceSampler(activity)
         val monitorSession = PerfProbe.startSettingsResourceMonitoring(displayRefreshRate())
         try {
             while (currentCoroutineContext().isActive) {
@@ -229,10 +230,17 @@ class SettingsHealthStatusController internal constructor(
         }
     }
 
+    @OptIn(FlowPreview::class)
     fun observeTelemetry(binding: TabAdvancedTelemetryBinding): Job = activity.lifecycleScope.launch {
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             bindTelemetry(binding)
-            collectHealth { renderTelemetry(binding) }
+            renderTelemetry(binding)
+            kotlinx.coroutines.flow.merge(
+                LauncherEventBus.health,
+                JancarCanBusClient.state,
+                JancarCarServiceClient.state,
+                JancarMcuEventMonitor.state
+            ).sample(HEALTH_BIND_THROTTLE_MS).collect { renderTelemetry(binding) }
         }
     }
 

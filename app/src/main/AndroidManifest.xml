@@ -125,8 +125,9 @@
         <activity
             android:name=".ui.activities.AppsActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:theme="@style/Theme.LauncherRuby"
             tools:ignore="LockedOrientationActivity" />
 
@@ -147,6 +148,7 @@
             android:theme="@style/Theme.LauncherRuby"
             android:screenOrientation="landscape"
             android:exported="false"
+            android:windowSoftInputMode="adjustPan|stateHidden"
             android:configChanges="orientation|screenSize|uiMode" />
 
         <activity

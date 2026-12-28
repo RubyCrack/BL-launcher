@@ -143,7 +143,9 @@ class SettingsGpsController(
             Prefs.Default.CARD_FREEFORM_MAP_ENABLED
         ) && FreeformMapWindowLauncher.isFreeformSupported(activity)
         binding.switchCardFreeformMap.isChecked = freeformInitial
+        var revertingFreeform = false
         binding.switchCardFreeformMap.setOnCheckedChangeListener { buttonView, enabled ->
+            if (revertingFreeform) return@setOnCheckedChangeListener
             if (!enabled) {
                 profilePrefs.putBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, false)
                 return@setOnCheckedChangeListener
@@ -151,7 +153,9 @@ class SettingsGpsController(
             if (FreeformMapWindowLauncher.isFreeformSupported(activity)) {
                 profilePrefs.putBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, true)
             } else {
+                revertingFreeform = true
                 buttonView.isChecked = false
+                revertingFreeform = false
                 profilePrefs.putBoolean(Prefs.Key.CARD_FREEFORM_MAP_ENABLED, false)
                 showFreeformSetupDialog()
             }
@@ -188,10 +192,18 @@ class SettingsGpsController(
         }
     }
 
+    private var activeDialog: androidx.appcompat.app.AlertDialog? = null
+
+    fun dismissDialogs() {
+        activeDialog?.dismiss()
+        activeDialog = null
+    }
+
     private fun showFreeformSetupDialog() {
         if (activity.isFinishing || activity.isDestroyed) return
         if (FreeformMapWindowLauncher.canWriteSecureSettings(activity)) {
-            LauncherDialogBuilder(activity)
+            activeDialog?.dismiss()
+            val dialog = LauncherDialogBuilder(activity)
                 .setTitle(R.string.card_freeform_map_dialog_title)
                 .setMessage(R.string.card_freeform_map_dialog_grant_message)
                 .setPositiveButton(R.string.card_freeform_map_enable_now) { _, _ ->
@@ -203,7 +215,10 @@ class SettingsGpsController(
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null)
-                .show()
+                .create()
+            dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+            activeDialog = dialog
+            dialog.show()
         } else {
             showFreeformAdbInstructionsDialog()
         }
@@ -212,7 +227,8 @@ class SettingsGpsController(
     private fun showFreeformAdbInstructionsDialog() {
         if (activity.isFinishing || activity.isDestroyed) return
         val commands = FreeformMapWindowLauncher.ADB_ENABLE_COMMANDS
-        LauncherDialogBuilder(activity)
+        activeDialog?.dismiss()
+        val dialog = LauncherDialogBuilder(activity)
             .setTitle(R.string.card_freeform_map_dialog_title)
             .setMessage(activity.getString(R.string.card_freeform_map_dialog_adb_message, commands))
             .setPositiveButton(R.string.card_freeform_map_copy_commands) { _, _ ->
@@ -221,7 +237,10 @@ class SettingsGpsController(
                 AlertUtils.show(activity, activity.getString(R.string.card_freeform_map_commands_copied))
             }
             .setNegativeButton(android.R.string.ok, null)
-            .show()
+            .create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
     }
 
     private fun setupIntervalSeek(binding: TabDisplayGpsBinding) {
@@ -299,8 +318,8 @@ class SettingsGpsController(
     }
 
     private fun guardarCoords(etLat: EditText, etLon: EditText) {
-        val lat = etLat.text.toString().trim().toDoubleOrNull()
-        val lon = etLon.text.toString().trim().toDoubleOrNull()
+        val lat = etLat.text.toString().trim().replace(',', '.').toDoubleOrNull()
+        val lon = etLon.text.toString().trim().replace(',', '.').toDoubleOrNull()
 
         when {
             lat == null || lon == null ->

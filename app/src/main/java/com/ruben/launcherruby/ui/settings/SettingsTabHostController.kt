@@ -21,6 +21,7 @@ internal class SettingsTabHostController(
     private val cacheCapacity: Int = DEFAULT_CACHE_CAPACITY
 ) {
     private data class CachedTab(val content: View, val host: View, var styledTheme: String? = null)
+    private data class CachedSection(val binding: Any, val root: View, var styledTheme: String? = null)
 
     private val tabs = object : LinkedHashMap<String, CachedTab>(cacheCapacity, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedTab>): Boolean {
@@ -29,6 +30,7 @@ internal class SettingsTabHostController(
             return true
         }
     }
+    private val sections = mutableMapOf<String, CachedSection>()
     private val activeJobOwner = SettingsTabJobOwner()
     private var jobGeneration = 0L
     private var styledTheme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
@@ -70,10 +72,21 @@ internal class SettingsTabHostController(
         tabs[cacheKey] = entry
         val host = entry.host
         if (host.parent !== container) {
+            val shouldAnimate = container.childCount > 0 && container.isAttachedToWindow
             (host.parent as? ViewGroup)?.removeView(host)
             container.removeAllViews()
             container.addView(host)
-            animateEntry(host)
+            if (shouldAnimate) {
+                animateEntry(host)
+            } else {
+                host.animate().cancel()
+                host.alpha = 1f
+                host.translationX = 0f
+            }
+        } else if (!host.isAttachedToWindow) {
+            host.animate().cancel()
+            host.alpha = 1f
+            host.translationX = 0f
         }
         if (entry.styledTheme != styledTheme) {
             styler.applyLightThemeContrast(host)
@@ -82,11 +95,46 @@ internal class SettingsTabHostController(
         host.setTag(R.id.tag_settings_tab_style_owner, true)
     }
 
+    internal fun <B : Any> showSection(
+        container: FrameLayout,
+        key: String,
+        inflate: (LayoutInflater, ViewGroup) -> B,
+        rootOf: (B) -> View,
+        bindOnce: (B) -> Unit = {},
+        select: (B) -> Unit
+    ): B {
+        refreshThemeIfChanged()
+        val entry = sections[key] ?: inflate(LayoutInflater.from(context), container).let { binding ->
+            bindOnce(binding)
+            CachedSection(binding, rootOf(binding)).also { sections[key] = it }
+        }
+        @Suppress("UNCHECKED_CAST")
+        val binding = entry.binding as B
+        // Select before attaching so top-level section switches never trigger nested tab entry animations.
+        select(binding)
+        if (entry.root.parent !== container) {
+            (entry.root.parent as? ViewGroup)?.removeView(entry.root)
+            container.removeAllViews()
+            container.addView(entry.root)
+        }
+        if (entry.styledTheme != styledTheme) {
+            styler.applyLightThemeContrast(entry.root)
+            entry.styledTheme = styledTheme
+        }
+        return binding
+    }
+
+    internal fun cachedSection(key: String): Any? = sections[key]?.binding
+
     fun refreshThemeIfChanged() {
         val theme = profilePrefs.getString(Prefs.Key.UI_THEME, Prefs.Default.UI_THEME)
         if (theme == styledTheme) return
         tabs.values.forEach { entry ->
             styler.applyLightThemeContrast(entry.host)
+            entry.styledTheme = theme
+        }
+        sections.values.forEach { entry ->
+            styler.applyLightThemeContrast(entry.root)
             entry.styledTheme = theme
         }
         styledTheme = theme
@@ -97,13 +145,17 @@ internal class SettingsTabHostController(
     }
 
     fun cancelActiveJob() {
+        jobGeneration++
         activeJobOwner.clear()
     }
 
     fun clear() {
+        jobGeneration++
         activeJobOwner.clear()
         tabs.values.forEach(::evictEntry)
         tabs.clear()
+        sections.values.forEach { detach(it.root) }
+        sections.clear()
     }
 
     private fun touchAncestorTabs(container: FrameLayout) {
@@ -117,7 +169,6 @@ internal class SettingsTabHostController(
 
     private fun evictEntry(entry: CachedTab) {
         detach(entry.host)
-        detach(entry.content)
     }
 
     private fun detach(view: View) {
@@ -163,20 +214,19 @@ internal class SettingsTabHostController(
     }
 
     private fun animateEntry(host: View) {
+        host.animate().cancel()
         if (!MotionSettingsManager.config(profilePrefs).transitions || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            host.animate().cancel()
             host.alpha = 1f
             host.translationX = 0f
             return
         }
         host.alpha = 0f
-        host.translationX = 80f
+        host.translationX = 18f
         host.animate()
             .alpha(1f)
             .translationX(0f)
-            .setDuration(300)
+            .setDuration(160)
             .setInterpolator(com.ruben.launcherruby.ui.common.UiMotionInterpolators.decelerateStrong)
-            .withLayer()
             .start()
     }
 
@@ -193,6 +243,6 @@ internal class SettingsTabHostController(
     }
 
     private companion object {
-        const val DEFAULT_CACHE_CAPACITY = 3
+        const val DEFAULT_CACHE_CAPACITY = 10
     }
 }

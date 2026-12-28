@@ -32,6 +32,7 @@ internal class SettingsControlStyler(
     private val context: Context,
     private val profilePrefs: ProfilePrefsManager
 ) {
+    private val infoImageIds = HashMap<Int, Boolean>()
     fun applySettingsChrome(
         animatedBackground: AnimatedGradientView,
         sidebarContainer: MaterialCardView,
@@ -199,28 +200,16 @@ internal class SettingsControlStyler(
     private fun styleSwitch(switch: SwitchCompat) {
         val palette = activePalette()
         switch.setTextColor(palette?.textPrimary ?: Color.WHITE)
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
         if (palette != null) {
-            val thumbStates = arrayOf(
-                intArrayOf(android.R.attr.state_checked),
-                intArrayOf(-android.R.attr.state_checked)
-            )
-            val thumbColors = intArrayOf(
-                palette.textPrimary,
-                0xFF8E95A2.toInt()
-            )
-            val trackStates = arrayOf(
-                intArrayOf(android.R.attr.state_checked),
-                intArrayOf(-android.R.attr.state_checked)
-            )
-            val trackColors = intArrayOf(
-                0x66000000,
-                0x22000000
-            )
-            switch.thumbTintList = ColorStateList(thumbStates, thumbColors)
-            switch.trackTintList = ColorStateList(trackStates, trackColors)
+            switch.thumbTintList = ColorStateList(states, intArrayOf(palette.textPrimary, 0xFF5C6473.toInt()))
+            switch.trackTintList = ColorStateList(states, intArrayOf(0x88000000.toInt(), 0x55000000))
         } else {
-            switch.thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            switch.trackTintList = ColorStateList.valueOf(0x40FFFFFF)
+            switch.thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, 0xFFB0B8C4.toInt()))
+            switch.trackTintList = ColorStateList(states, intArrayOf(0x88FFFFFF.toInt(), 0x33FFFFFF))
         }
     }
 
@@ -239,7 +228,9 @@ internal class SettingsControlStyler(
         val isInfoBtn = imageView.contentDescription == "Información" ||
             imageView.id == R.id.btnGlobalDynamicInfo ||
             imageView.id == R.id.infoMotionPresets ||
-            (imageView.id != View.NO_ID && runCatching { imageView.resources.getResourceEntryName(imageView.id).contains("Info", ignoreCase = true) }.getOrDefault(false))
+            (imageView.id != View.NO_ID && infoImageIds.getOrPut(imageView.id) {
+                runCatching { imageView.resources.getResourceEntryName(imageView.id).contains("Info", ignoreCase = true) }.getOrDefault(false)
+            })
         if (!isInfoBtn) return
         val palette = activePalette()
         if (palette != null) {
@@ -255,7 +246,7 @@ internal class SettingsControlStyler(
         if (seekBar.id == R.id.seekLedR || seekBar.id == R.id.seekLedG || seekBar.id == R.id.seekLedB) return
         val palette = activePalette()
         val tintColor = palette?.textPrimary ?: Color.WHITE
-        val trackBgColor = palette?.cardStroke ?: 0x33FFFFFF
+        val trackBgColor = if (palette != null) 0xFF7A8392.toInt() else 0x55FFFFFF
         val tintList = ColorStateList.valueOf(tintColor)
         val trackBgList = ColorStateList.valueOf(trackBgColor)
         seekBar.progressTintList = tintList

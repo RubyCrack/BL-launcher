@@ -145,6 +145,7 @@ class SettingsImageController(
                     reservation = OwnedImages.reserve(targetFiles, imageGeneration)
                 }
                 if (reservation == null) return@launch
+                var shouldApplyWallpaper: String? = null
                 wallpaperMutex.withLock {
                     if (request != wallpaperGeneration) return@withLock
                     path = FileUtils.guardarImagenLocal(context.applicationContext, uri, uniqueName)
@@ -169,11 +170,15 @@ class SettingsImageController(
                     LauncherBackgrounds.invalidateWallpaperCache()
                     // A profile switch during decoding must not apply the old profile to this screen.
                     if (isCurrentWallpaper(profile, request)) {
-                        applyWallpaper(prepared ?: path!!, profile, request)
-                        if (isCurrentWallpaper(profile, request)) {
-                            AlertUtils.show(context, "Imagen guardada ✓")
-                            onWallpaperSaved()
-                        }
+                        shouldApplyWallpaper = prepared ?: path!!
+                    }
+                }
+                // Run blocking WallpaperManager IPC outside wallpaperMutex so resets cannot deadlock.
+                shouldApplyWallpaper?.let { targetPath ->
+                    applyWallpaper(targetPath, profile, request)
+                    if (isCurrentWallpaper(profile, request)) {
+                        AlertUtils.show(context, "Imagen guardada ✓")
+                        onWallpaperSaved()
                     }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
@@ -201,24 +206,42 @@ class SettingsImageController(
     }
 
     private val pendingAttachListeners = WeakHashMap<ImageView, View.OnAttachStateChangeListener>()
+    private val pendingDecodeJobs = WeakHashMap<ImageView, Job>()
+
+    fun clear() {
+        pendingAttachListeners.entries.toList().forEach { (view, listener) ->
+            view.removeOnAttachStateChangeListener(listener)
+        }
+        pendingAttachListeners.clear()
+        pendingDecodeJobs.values.forEach { it.cancel() }
+        pendingDecodeJobs.clear()
+    }
 
     fun loadImageAsync(path: String, imageView: ImageView?) {
         imageView ?: return
         pendingAttachListeners.remove(imageView)?.let(imageView::removeOnAttachStateChangeListener)
+        pendingDecodeJobs.remove(imageView)?.cancel()
         val request = Any()
         imageView.setTag(R.id.settings_image_request, request)
+        val viewRef = java.lang.ref.WeakReference(imageView)
         fun launchDecode() {
-            lifecycleScope.launch {
+            val target = viewRef.get() ?: return
+            val job = lifecycleScope.launch {
                 val bitmap = decodeSampledBitmap(path)
-                if (bitmap != null && !isActivityDestroyed() && imageView.isAttachedToWindow &&
-                    imageView.getTag(R.id.settings_image_request) === request) {
+                val currentView = viewRef.get()
+                if (bitmap != null && currentView != null && !isActivityDestroyed() && currentView.isAttachedToWindow &&
+                    currentView.getTag(R.id.settings_image_request) === request) {
                     // Keep caller's fallback icon/tint/padding intact when decode returns null.
-                    imageView.imageTintList = null
-                    imageView.setPadding(0, 0, 0, 0)
-                    imageView.setImageBitmap(bitmap)
+                    currentView.imageTintList = null
+                    currentView.setPadding(0, 0, 0, 0)
+                    currentView.setImageBitmap(bitmap)
                 } else {
                     bitmap?.recycle()
                 }
+            }
+            pendingDecodeJobs[target] = job
+            job.invokeOnCompletion {
+                if (pendingDecodeJobs[target] === job) pendingDecodeJobs.remove(target)
             }
         }
         if (imageView.isAttachedToWindow) {
@@ -228,10 +251,11 @@ class SettingsImageController(
         val listener = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 v.removeOnAttachStateChangeListener(this)
-                if (pendingAttachListeners[imageView] === this) {
-                    pendingAttachListeners.remove(imageView)
+                val currentView = viewRef.get() ?: return
+                if (pendingAttachListeners[currentView] === this) {
+                    pendingAttachListeners.remove(currentView)
                 }
-                if (!isActivityDestroyed() && imageView.getTag(R.id.settings_image_request) === request) {
+                if (!isActivityDestroyed() && currentView.getTag(R.id.settings_image_request) === request) {
                     launchDecode()
                 }
             }
