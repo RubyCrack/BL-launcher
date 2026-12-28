@@ -482,7 +482,7 @@ class ObdProbeTest {
     }
     @Test fun liveTraceObserverReceivesSanitizedEventsWithoutReplayingOldEntries() {
         val forwarded = mutableListOf<String>()
-        val trace = ObdTrace(forwarded::add)
+        val trace = ObdTrace(onEvent = forwarded::add)
         trace.event("GATT 00:11:22:33:44:55\nconnected")
         trace.record("TX", "ATI\r".toByteArray())
         trace.snapshot()

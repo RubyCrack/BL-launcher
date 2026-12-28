@@ -41,6 +41,7 @@ class SettingsObdExportTest {
         Dispatchers.setMain(dispatcher)
         mockkObject(DispatcherProvider)
         every { DispatcherProvider.storage } returns dispatcher
+        every { DispatcherProvider.io } returns dispatcher
         val intent = Intent(RuntimeEnvironment.getApplication(), SettingsActivity::class.java)
             .putExtra("settings_section", "connections").putExtra("settings_tab", "obd")
         val owner = Robolectric.buildActivity(SettingsActivity::class.java, intent).setup()

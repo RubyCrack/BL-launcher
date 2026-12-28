@@ -228,6 +228,8 @@ class ObdDashboardSessionTest {
         power.value = power.value.copy(powerRevision = 2)
         assertNull(fap.current())
         assertEquals(true, fap.canReadAutomatically("ELM", 2))
+        assertTrue(fap.publish("ELM", 2, C4FapResult.Unavailable, automatic = false, trace = ObdTrace()))
+        assertNull(fap.current()?.diagnostics)
     }
 
     @Test fun overlappingPausePollingKeepsPollingStoppedUntilLastCallerFinishes() = runTest {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +27,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class SettingsObdExportControllerTest {
+
+    @Test
+    fun expandedTraceKeepsLastRepliesAndCompleteDiagnosticWithinPickerLimit() {
+        val trace = "RX 01 02 03\n".repeat(7_000) + "last reply\n"
+        val summary = "Eolys · módulo CAN 601 · 0 %\nCAN 688 · P1435 [0x27]\n"
+        val report = SettingsObdExportController.composeDiagnostic(trace, summary)
+        assertTrue(report.length <= 64 * 1024)
+        assertTrue(report.contains("head omitted"))
+        assertTrue(report.endsWith("last reply\n$summary"))
+    }
+
+    @Test
+    fun oversizedSingleLineTraceDropsFragmentAndKeepsSummary() {
+        val trace = "X".repeat(70_000)
+        val summary = "Eolys · módulo CAN 601 · 89 %\n"
+        val report = SettingsObdExportController.composeDiagnostic(trace, summary)
+        assertTrue(report.length <= 64 * 1024)
+        assertEquals("BL OBD adapter probe; head omitted\n$summary", report)
+    }
+
+    @Test
+    fun oversizedSummaryNeverExceedsBundleLimitAndMissingNewlineIsSeparated() {
+        val report = SettingsObdExportController.composeDiagnostic("last line", "S".repeat(70_000))
+        assertTrue(report.length <= 64 * 1024)
+        val joined = SettingsObdExportController.composeDiagnostic("last line", "summary\n")
+        assertEquals("last line\nsummary\n", joined)
+    }
 
     @Before
     fun setUp() {

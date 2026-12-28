@@ -9,10 +9,15 @@ internal data class C4FapReading(
     val ashPercent: Int,
     val estimatedReplacementDistanceKm: Int,
     val readAtMillis: Long = 0L,
-    val format: C4FapFormat = C4FapFormat.PSA_RE
+    val format: C4FapFormat = C4FapFormat.PSA_RE,
+    val additive: C4FapAdditive? = null
 )
 
-internal enum class C4FapFormat { PSA_RE, BR2_C0_PROVISIONAL }
+internal data class C4FapAdditive(val remainingMl: Int, val capacityMl: Int, val minimumReached: Boolean)
+
+internal enum class C4FapFormat(val provisional: Boolean) {
+    PSA_RE(false), BR2_C0_PROVISIONAL(true), BR2_C0_FF_PROVISIONAL(true)
+}
 
 internal sealed interface C4FapResult {
     data class Success(val reading: C4FapReading) : C4FapResult
@@ -23,7 +28,7 @@ internal sealed interface C4FapResult {
 
     val diagnosticLabel: String
         get() = when (this) {
-            is Success -> if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) "Provisional" else "Success"
+            is Success -> if (reading.format.provisional) "Provisional" else "Success"
             Unvalidated -> "Unvalidated"
             Unavailable -> "Unavailable"
             Transient -> "Transient"
@@ -42,10 +47,9 @@ internal object C4FapProbe {
         onDecoded: (C4FapResult) -> Unit = {},
         exchange: suspend (String) -> String
     ): C4FapResult {
-        val protocol = exchange("ATDPN").trim()
-        if (protocol != "6" && !protocol.equals("A6", ignoreCase = true)) return C4FapResult.Unavailable
+        if (!ObdHexDecoder.isCan11BitProtocol(exchange("ATDPN"))) return C4FapResult.Unavailable
         for (command in setup) {
-            if (!exchange(command).trim().equals("OK", ignoreCase = true)) return C4FapResult.Unavailable
+            if (!ObdHexDecoder.isOkReply(exchange(command))) return C4FapResult.Unavailable
         }
 
         val raw = exchange("21FE")
@@ -55,7 +59,7 @@ internal object C4FapProbe {
             return readBr2(probeUds, trace, onDecoded, exchange)
         }
         return when (C4FapDecoder.identity(raw, headers = false)) {
-            C4FapDecoder.Identity.B7 -> readRecord(false, false, trace, exchange)
+            C4FapDecoder.Identity.B7, C4FapDecoder.Identity.B7_V9 -> readRecord(false, false, trace, exchange)
             C4FapDecoder.Identity.UNKNOWN -> C4FapResult.Unvalidated
             C4FapDecoder.Identity.INVALID -> {
                 trace?.event("C4_FAP_REPLY command=21FE ${replyStatus(raw, 0x21)}")
@@ -67,20 +71,21 @@ internal object C4FapProbe {
 
     private suspend fun readRecord(
         headers: Boolean, br2: Boolean, trace: ObdTrace?, request: suspend (String) -> String,
-        inC0: Boolean = false
+        c0Identity: C4FapDecoder.Identity? = null
     ): C4FapResult {
         val command = if (br2) "21CB8001" else "21CB"
-        val format = if (br2) C4FapFormat.BR2_C0_PROVISIONAL else C4FapFormat.PSA_RE
         val raw = request(command)
-        val reading = C4FapDecoder.reading(raw, headers, format)
+        val reading = C4FapDecoder.reading(raw, headers, br2, c0Identity)
         val status = when {
-            reading != null -> "status=complete format=$format"
-            headers && ObdHexDecoder.parseFrames(raw).any { it.firstOrNull() == 0x10 } -> "status=invalid_multiframe"
+            reading != null -> "status=complete format=${reading.format}"
+            headers && ObdHexDecoder.parseFrames(raw).any { (it.firstOrNull() ?: 0) and 0xF0 == 0x10 } -> "status=invalid_multiframe"
             else -> replyStatus(raw, 0x21)
         }
         trace?.event("C4_FAP_REPLY command=$command $status")
         if (reading != null) return C4FapResult.Success(reading)
-        if (inC0 && unsupported(raw)) return readRecord(headers, true, trace, request)
+        if (!br2 && c0Identity != null && unsupported(raw)) {
+            return readRecord(headers, true, trace, request, c0Identity)
+        }
         return failure(raw, 0x21)
     }
 
@@ -92,15 +97,18 @@ internal object C4FapProbe {
     ): C4FapResult {
         exchange("ATAL")
         exchange("ATST64")
-        val headers = exchange("ATH1").trim().equals("OK", ignoreCase = true)
+        val headers = ObdHexDecoder.isOkReply(exchange("ATH1"))
         trace?.event("C4_FAP_BR2_CAN headers=$headers")
         suspend fun request(command: String): String {
             val reply = exchange(command)
             if (!headers) return reply
+            val rows = reply.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+            if (ObdHexDecoder.hasFatalAdapterStatus(rows)) return reply
             // ATH1 exposes the PCI bytes. Keep only the engine ECU's CAN frames and adapter status lines.
-            return reply.lineSequence().map(String::trim).mapNotNull { line ->
+            return rows.mapNotNull { line ->
                 when {
-                    line.startsWith("688", ignoreCase = true) -> line.drop(3)
+                    ObdCanReply.matchesSource(line, ObdDtc.SOURCE_ENGINE) ->
+                        ObdCanReply.stripSource(line, ObdDtc.SOURCE_ENGINE)
                     line.equals("NO DATA", ignoreCase = true) -> line
                     else -> null
                 }
@@ -116,13 +124,16 @@ internal object C4FapProbe {
         val session = request("10C0")
         val sessionOpen = hasShortReply(session, 0x50, 0xC0)
         var triedBr2 = false
+        var knownV9 = false
         val result = if (sessionOpen) {
             // Several petrol profiles also answer 21CB8001 on 688. Never override a conflicting identity.
             val raw = request("21FE")
             val identity = C4FapDecoder.identity(raw, headers)
+            knownV9 = headers && identity == C4FapDecoder.Identity.B7_V9
             trace?.event("C4_FAP_C0 identity=$identity")
             when (identity) {
-                C4FapDecoder.Identity.B7 -> readRecord(headers, false, trace, ::request, inC0 = true)
+                C4FapDecoder.Identity.B7, C4FapDecoder.Identity.B7_V9 ->
+                    readRecord(headers, false, trace, ::request, identity)
                 C4FapDecoder.Identity.UNKNOWN -> C4FapResult.Unvalidated
                 C4FapDecoder.Identity.INVALID -> {
                     if (unsupported(raw)) {
@@ -137,7 +148,10 @@ internal object C4FapProbe {
         }
         // Save the result before optional traffic. A missing prompt must abort the whole transport.
         onDecoded(result)
-        if (probeUds && sessionOpen && result !is C4FapResult.Success) {
+        // V9 uses KWP for faults and rejects the optional UDS reads, even if the FAP record fails.
+        if (probeUds && knownV9) {
+            trace?.addDtcs(listOf(ObdDtc.decodePsa(ObdDtc.SOURCE_ENGINE, exchange("17FF00"))))
+        } else if (probeUds && sessionOpen && result !is C4FapResult.Success) {
             if (triedBr2) request("21CB")
             diagnostics(true, headers, trace, exchange)
         }

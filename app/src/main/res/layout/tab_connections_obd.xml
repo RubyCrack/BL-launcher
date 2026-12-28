@@ -89,6 +89,7 @@
             android:id="@+id/obdProbeDetail"
             style="@style/Text.BL.Settings.Help"
             android:layout_width="match_parent"
+            android:accessibilityLiveRegion="polite"
             android:fontFamily="@font/inter"
             android:visibility="gone" />
         <TextView

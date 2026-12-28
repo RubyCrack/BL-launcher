@@ -55,7 +55,7 @@ internal data class C4FapSnapshot(
     val result: C4FapResult,
     val atMillis: Long,
     val lastReading: C4FapReading?,
-    val diagnosticValues: Map<String, String> = emptyMap()
+    val diagnostics: ObdManualDiagnostics? = null
 )
 
 internal class C4FapState(
@@ -120,10 +120,13 @@ internal class C4FapState(
         powerRevision: Long,
         result: C4FapResult,
         automatic: Boolean = false,
-        diagnosticValues: Map<String, String> = emptyMap()
+        trace: ObdTrace? = null
     ): Boolean {
         val now = System.currentTimeMillis()
         val reading = (result as? C4FapResult.Success)?.reading?.copy(readAtMillis = now)
+        val diagnostics = if (automatic) null else trace?.diagnosticsSnapshot()
+            ?.takeIf { it.diagnosticValues.isNotEmpty() || it.dtcs.isNotEmpty() || it.eolys != null }
+            ?.copy(atMillis = now)
         var accepted = false
         entry.update { previous ->
             accepted = false
@@ -139,9 +142,9 @@ internal class C4FapState(
                 else -> sameCycle?.retryAtMs
             }
             val retained = sameCycle?.snapshot?.lastReading?.takeUnless {
-                result == C4FapResult.Unvalidated && it.format == C4FapFormat.BR2_C0_PROVISIONAL
+                result == C4FapResult.Unvalidated && it.format.provisional
             }
-            val extras = if (automatic) sameCycle?.snapshot?.diagnosticValues.orEmpty() else diagnosticValues
+            val extras = if (automatic) sameCycle?.snapshot?.diagnostics else diagnostics
             Entry(adapter, powerRevision, C4FapSnapshot(result, now, reading ?: retained, extras),
                 attempts, retryAtMs)
         }

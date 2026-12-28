@@ -2,6 +2,7 @@ package com.ruben.launcherruby.ui.settings
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** Owns OBD trace export, including document-picker handoff and bounded saved state. */
 internal class SettingsObdExportController(
@@ -22,9 +24,15 @@ internal class SettingsObdExportController(
 ) {
     private var pendingTrace: String? = null
     private var pickerPending = false
+    private var pickerJob: Job? = null
     private var exportJob: Job? = null
 
-    fun pendingTrace(): String? = pendingTrace?.takeIf { it.length <= MAX_BUNDLE_TRACE_CHARS }
+    fun pendingTrace(): String? = pendingTrace?.let { raw ->
+        if (raw.length <= MAX_BUNDLE_TRACE_CHARS) return@let raw
+        val split = raw.lastIndexOf("\n$DIAGNOSTIC_SUMMARY_PREFIX")
+        if (split >= 0) composeDiagnostic(raw.substring(0, split + 1), raw.substring(split + 1))
+        else composeDiagnostic(raw, "")
+    }
 
     fun pickerPending(): Boolean = pickerPending
 
@@ -53,7 +61,11 @@ internal class SettingsObdExportController(
     fun onDocumentCreated(uri: Uri?) {
         val snapshot = pendingTrace
         pendingTrace = null
-        if (uri == null || snapshot == null) return
+        if (uri == null) return
+        if (snapshot == null) {
+            AlertUtils.show(activity, activity.getString(R.string.settings_obd_export_failed))
+            return
+        }
         val appContext = activity.applicationContext
         exportJob = runExport(
             work = { DiagnosticLogStorage.exportObdTraceToUri(appContext, uri, snapshot) },
@@ -67,10 +79,11 @@ internal class SettingsObdExportController(
     private fun <T> runExport(work: () -> T, onComplete: (T?) -> Unit): Job =
         activity.lifecycleScope.launch {
             val result = try {
-                withContext(ioDispatcher) { work() }
+                withTimeout(EXPORT_TIMEOUT_MS) { withContext(ioDispatcher) { work() } }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.w("SettingsObdExport", "OBD export failed", error)
                 null
             }
             if (!activity.isFinishing && !activity.isDestroyed) {
@@ -85,21 +98,47 @@ internal class SettingsObdExportController(
     }
 
     private fun scheduleDocumentPicker() {
+        pickerJob?.cancel()
         pickerPending = true
-        activity.lifecycleScope.launch {
+        pickerJob = activity.lifecycleScope.launch {
             activity.lifecycle.withStarted {
                 pickerPending = false
                 try {
                     launchCreateDocument("bl-obd-${System.currentTimeMillis()}.txt")
                 } catch (_: ActivityNotFoundException) {
-                    pendingTrace = null
-                    AlertUtils.show(activity, activity.getString(R.string.settings_obd_export_failed))
+                    clearPendingWithError()
+                } catch (_: SecurityException) {
+                    clearPendingWithError()
                 }
             }
         }
     }
 
-    private companion object {
-        const val MAX_BUNDLE_TRACE_CHARS = 64 * 1024
+    private fun clearPendingWithError() {
+        pendingTrace = null
+        AlertUtils.show(activity, activity.getString(R.string.settings_obd_export_failed))
+    }
+
+    companion object {
+        private const val MAX_BUNDLE_TRACE_CHARS = 64 * 1024
+        private const val EXPORT_TIMEOUT_MS = 10_000L
+        private const val DIAGNOSTIC_SUMMARY_PREFIX = "BL OBD diagnostic utc="
+
+        internal fun joinDiagnostic(trace: String, summary: String): String =
+            if (summary.isEmpty() || trace.isEmpty() || trace.endsWith('\n')) trace + summary
+            else "$trace\n$summary"
+
+        // Keep the full summary when possible; never exceed the Bundle limit (64K UTF-16 chars).
+        fun composeDiagnostic(trace: String, summary: String): String {
+            val combined = joinDiagnostic(trace, summary)
+            if (combined.length <= MAX_BUNDLE_TRACE_CHARS) return combined
+            val marker = "BL OBD adapter probe; head omitted\n"
+            if (marker.length + summary.length > MAX_BUNDLE_TRACE_CHARS) {
+                return (marker + summary).take(MAX_BUNDLE_TRACE_CHARS)
+            }
+            val available = (MAX_BUNDLE_TRACE_CHARS - marker.length - summary.length).coerceAtLeast(0)
+            val tail = trace.takeLast(available).substringAfter('\n', "")
+            return marker + joinDiagnostic(tail, summary)
+        }
     }
 }

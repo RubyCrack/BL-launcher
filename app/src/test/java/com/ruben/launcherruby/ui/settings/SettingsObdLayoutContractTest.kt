@@ -17,6 +17,9 @@ import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.hardware.obd.ObdConnectionKind
+import com.ruben.launcherruby.hardware.obd.C4EolysReport
+import com.ruben.launcherruby.hardware.obd.C4FapAdditive
+import com.ruben.launcherruby.hardware.obd.C4FapFormat
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.C4FapResult
 import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
@@ -25,6 +28,9 @@ import com.ruben.launcherruby.hardware.obd.ObdLiveState
 import com.ruben.launcherruby.hardware.obd.ObdDashboardSession
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.ObdDevice
+import com.ruben.launcherruby.hardware.obd.ObdDtcCode
+import com.ruben.launcherruby.hardware.obd.ObdDtcReport
+import com.ruben.launcherruby.hardware.obd.ObdDtcStatus
 import com.ruben.launcherruby.hardware.obd.ObdTrace
 import com.ruben.launcherruby.hardware.obd.ObdProbe
 import com.ruben.launcherruby.hardware.obd.ObdProbeResult
@@ -426,7 +432,8 @@ class SettingsObdLayoutContractTest {
             val activity = fixture.get()
             val sp = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE).also { prefs = it }
             val view = TabConnectionsObdBinding.inflate(activity.layoutInflater)
-            val obdController = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, {},
+            var exported = ""
+            val obdController = SettingsObdController(activity, SettingsUiStyler(activity, ProfilePrefsManager(activity)), {}, { exported = it },
                 StandardTestDispatcher(testScheduler)).also { controller = it }
             val samples = MutableStateFlow(ObdLiveState.unavailable)
             var collectors = 0
@@ -452,11 +459,34 @@ class SettingsObdLayoutContractTest {
             assertTrue(session.fap.publish(
                 "BLE|00:11:22:33:44:55",
                 power.value.powerRevision,
-                C4FapResult.Success(C4FapReading(true, 226, 224, 4.045, 5, 12, 12000))
+                C4FapResult.Success(C4FapReading(true, 226, 224, 4.045, 5, 12, 12000,
+                    format = C4FapFormat.BR2_C0_FF_PROVISIONAL, additive = C4FapAdditive(914, 1020, false))),
+                trace = ObdTrace().apply {
+                    setEolys(C4EolysReport("9685749780", 0, ObdDtcStatus.OK,
+                        ObdDtcReport("17", "601", listOf(ObdDtcCode("B1811", 0x27)), ObdDtcStatus.OK)))
+                    addDtcs(listOf(
+                        ObdDtcReport("17", "688", listOf(ObdDtcCode("P1435", 0x21)), ObdDtcStatus.OK),
+                        ObdDtcReport("03", "7E8", emptyList(), ObdDtcStatus.OK),
+                        ObdDtcReport("07", "7E8", listOf(ObdDtcCode("P0401")), ObdDtcStatus.OK),
+                        ObdDtcReport("0A", null, emptyList(), ObdDtcStatus.NO_DATA)
+                    ))
+                }
             ))
             obdController.bind(view)
             runCurrent()
             assertTrue(view.obdC4FapReading.text.contains("226"))
+            assertTrue(view.obdC4FapReading.text.contains("provisional"))
+            assertTrue(view.obdC4FapReading.text.contains("914 de 1020 mL"))
+            val summary = view.obdC4FapReading.text.toString()
+            assertTrue(summary.contains("sin aviso de mínimo"))
+            assertTrue(summary.contains("Eolys · módulo CAN 601 · 9685749780 · 0 %"))
+            assertTrue(summary.contains("CAN 601 · Memoria de la bomba (17) · B1811 [0x27]"))
+            assertTrue(summary.contains("CAN 688 · Memoria del motor PSA (17) · P1435 [0x21]"))
+            assertTrue(summary.contains("CAN 7E8 · Confirmados (03) · sin códigos"))
+            assertTrue(summary.contains("CAN 7E8 · Pendientes (07) · P0401"))
+            assertTrue(summary.contains("Permanentes (0A) · sin datos"))
+            view.btnObdExport.performClick()
+            assertTrue(exported.contains(summary))
             assertEquals(1, collectors)
             assertTrue(view.obdStatus.text.contains(activity.getString(R.string.settings_obd_transport_ble)))
             assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_live_unavailable)))
@@ -496,14 +526,20 @@ class SettingsObdLayoutContractTest {
             runCurrent()
             assertEquals(1, collectors)
             val request = requireNotNull(session.fap.takeRequest("BLE|00:11:22:33:44:55", power.value.powerRevision))
-            assertTrue(session.fap.publish(request.adapter, request.revision, C4FapResult.Unavailable,
-                diagnosticValues = mapOf("22D57F" to "01 20")))
+            request.trace.putFapValue("22D57F", "01 20")
+            request.trace.addDtcs(listOf(ObdDtcReport("03", "7E8", emptyList(), ObdDtcStatus.REJECTED)))
+            assertTrue(session.fap.publish(request.adapter, request.revision, C4FapResult.Unavailable, trace = request.trace))
             request.done.complete(Result.success(Unit))
             runCurrent()
             assertTrue(view.btnObdC4Fap.isEnabled)
             assertEquals(View.VISIBLE, view.obdFapExtra.visibility)
             assertTrue(view.obdFapExtra.text.contains("Eolys (22D57F) · 01 20"))
             assertTrue(view.obdC4FapReading.text.contains("226"))
+            view.btnObdExport.performClick()
+            assertTrue(exported.contains("Eolys · módulo CAN 601 · sin consultar"))
+            assertTrue(exported.contains("Confirmados (03) · solicitud rechazada"))
+            assertTrue(exported.contains("Consulta de fallos incompleta"))
+            assertFalse(exported.contains("B1811"))
 
             view.btnObdC4Fap.performClick()
             runCurrent()

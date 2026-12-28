@@ -66,6 +66,7 @@ internal class SettingsObdController(
     private var latestLive = ObdLiveState.unavailable
     private var generation = 0
     private val devices = linkedMapOf<String, TextView>()
+    private val deviceIconState = mutableMapOf<String, Int>()
     private val identifiedDevices = mutableSetOf<String>()
 
     fun bind(view: TabConnectionsObdBinding): Job {
@@ -76,6 +77,7 @@ internal class SettingsObdController(
         adapterLabel = null
         preserveStatusUntilLiveChange = false
         devices.clear()
+        deviceIconState.clear()
         view.obdDevices.removeAllViews()
         view.obdEmpty.setText(R.string.settings_obd_no_devices)
         view.obdEmpty.visibility = android.view.View.VISIBLE
@@ -102,15 +104,15 @@ internal class SettingsObdController(
         view.btnObdExport.setOnClickListener {
             val live = latestLive
             val details = compilePidDetails(live, SystemClock.elapsedRealtime())
-            val fap = fapSummary()
-            export(buildString {
-                append(trace.snapshot())
+            val fap = ObdDashboardTelemetry.live(activity).fap.current()
+            val summary = buildString {
                 if (details.isNotEmpty() || live.stage != ObdLiveStage.UNAVAILABLE || live.failure != null || fap != null) {
                     appendLine("BL OBD diagnostic utc=${Instant.now()} stage=${live.stage} failure=${live.failure ?: "--"}")
                     if (details.isNotEmpty()) appendLine(details)
-                    if (fap != null) appendLine("FAP $fap")
+                    if (fap != null) appendLine("FAP ${activity.formatObdDiagnostic(fap)}")
                 }
-            })
+            }
+            export(SettingsObdExportController.joinDiagnostic(trace.snapshot(), summary))
         }
         styleKind(view)
         applyEnabled(view, obdEnabled())
@@ -378,6 +380,7 @@ internal class SettingsObdController(
     fun refreshTheme() {
         val view = binding ?: return
         val lightTheme = styler.isLightThemeActive()
+        deviceIconState.clear()
         styleKind(view)
         for (i in 0 until view.obdDevices.childCount) {
             val row = view.obdDevices.getChildAt(i) as? TextView ?: continue
@@ -465,7 +468,12 @@ internal class SettingsObdController(
             styler.applyCommonTabStyle(row)
             styler.applyLightThemeContrast(row)
         }
-        applyObdIcon(row, hasObdIcon, styler.isLightThemeActive())
+        val lightTheme = styler.isLightThemeActive()
+        val iconState = (if (hasObdIcon) 1 else 0) or (if (lightTheme) 2 else 0)
+        if (existing == null || deviceIconState[device.address] != iconState) {
+            applyObdIcon(row, hasObdIcon, lightTheme)
+            deviceIconState[device.address] = iconState
+        }
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -513,13 +521,13 @@ internal class SettingsObdController(
             if (!obdEnabled() || prefs.getString(Prefs.Key.OBD_DASHBOARD_ADAPTER, null) != saved) return@runOperation
             view.obdC4FapReading.setText(R.string.settings_obd_c4_fap_checking)
             // Keep manual ECU replies local to Export diagnostic, even during a combined recording.
-            val sessionTrace = ObdTrace().apply { event("PROBE operation=fap utc=${Instant.now()}") }
+            val sessionTrace = ObdTrace(maxLines = 300).apply { event("PROBE operation=fap utc=${Instant.now()}") }
             val session = ObdDashboardTelemetry.live(activity)
             val fapState = session.fap
             trace = sessionTrace
             view.obdStatus.setText(R.string.settings_obd_checking_ecu)
             fun publish(result: C4FapResult): Boolean {
-                if (!fapState.publish(saved, powerRevision, result, diagnosticValues = sessionTrace.fapValuesSnapshot())) return false
+                if (!fapState.publish(saved, powerRevision, result, trace = sessionTrace)) return false
                 sessionTrace.event("FAP_RESULT utc=${Instant.now()} result=${result.diagnosticLabel}")
                 return true
             }
@@ -528,11 +536,16 @@ internal class SettingsObdController(
                 sessionTrace.event("SESSION transport=$selectedKind shared=true")
                 try {
                     fapState.requestRead(saved, powerRevision, sessionTrace)
+                } catch (timeout: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    publish(C4FapResult.TimedOut)
+                    throw timeout
                 } finally {
                     if (binding === view) resetC4FapReading(view)
                 }
                 return@runOperation
             }
+            var publishedProbeResult = false
             try {
                 session.pausePolling {
                     currentCoroutineContext().ensureActive()
@@ -545,23 +558,25 @@ internal class SettingsObdController(
                             else -> C4FapResult.Unavailable
                         }
                         if (publish(outcome) && binding === view) {
-                            showProbeResult(view, activity.getString(R.string.settings_obd_unnamed), result)
+                            publishedProbeResult = true
+                            val label = selectedAdapterLabel() ?: activity.getString(R.string.settings_obd_unnamed)
+                            showProbeResult(view, label, result)
                         }
                     }
                 }
             } catch (timeout: ObdWriteTimeoutException) {
                 currentCoroutineContext().ensureActive()
-                publish(C4FapResult.TimedOut)
+                if (!publishedProbeResult) publish(C4FapResult.TimedOut)
                 throw timeout
             } catch (timeout: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                publish(C4FapResult.TimedOut)
+                if (!publishedProbeResult) publish(C4FapResult.TimedOut)
                 throw timeout
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 currentCoroutineContext().ensureActive()
-                publish(C4FapResult.Unavailable)
+                if (!publishedProbeResult) publish(C4FapResult.Unavailable)
                 throw failure
             } finally {
                 if (binding === view) resetC4FapReading(view)
@@ -580,60 +595,13 @@ internal class SettingsObdController(
     }
 
     private fun resetC4FapReading(view: TabConnectionsObdBinding) {
-        view.obdC4FapReading.text = fapSummary()
+        val attempt = ObdDashboardTelemetry.live(activity).fap.current()
+        view.obdC4FapReading.text = attempt?.let { activity.formatObdDiagnostic(it) }
             ?: activity.getString(if (ObdDashboardTelemetry.hasConfiguredAdapter(prefs))
                 R.string.settings_obd_c4_fap_waiting else R.string.settings_obd_c4_fap_ready)
-        val values = ObdDashboardTelemetry.live(activity).fap.current()?.diagnosticValues.orEmpty()
+        val values = attempt?.diagnostics?.diagnosticValues.orEmpty()
         view.obdFapExtra.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
-        view.obdFapExtra.text = values.entries.joinToString("\n") { (command, value) ->
-            val label = when (command) {
-                "22D519" -> R.string.fap_distance
-                "22D520" -> R.string.fap_pressure
-                "22D521" -> R.string.fap_regeneration
-                "22D525" -> R.string.fap_average
-                "22D526" -> R.string.fap_mass
-                "22D528" -> R.string.fap_authorized
-                "22D52F" -> R.string.fap_clogging
-                "22D530" -> R.string.fap_replacement
-                "22D57F" -> R.string.fap_additive
-                else -> return@joinToString "$command · $value"
-            }
-            "${activity.getString(label)} ($command) · $value"
-        }.let { if (it.isEmpty()) it else activity.getString(R.string.fap_raw_values, it) }
-    }
-
-    private fun fapSummary(): String? {
-        val attempt = ObdDashboardTelemetry.live(activity).fap.current() ?: return null
-        val dateFormat = java.text.DateFormat.getDateTimeInstance()
-        val date = dateFormat.format(java.util.Date(attempt.atMillis))
-        val result = when (val outcome = attempt.result) {
-            is C4FapResult.Success -> return "$date · ${formatC4FapReading(outcome.reading)}"
-            C4FapResult.Unvalidated -> activity.getString(R.string.settings_obd_c4_fap_unvalidated)
-            C4FapResult.Transient, C4FapResult.Unavailable -> activity.getString(R.string.settings_obd_c4_fap_unavailable)
-            C4FapResult.TimedOut -> activity.getString(R.string.settings_obd_timeout)
-        }
-        val reading = attempt.lastReading ?: return "$date · $result"
-        val previousDate = dateFormat.format(java.util.Date(reading.readAtMillis))
-        val previous = activity.getString(R.string.settings_obd_c4_fap_last_valid, previousDate)
-        return "$date · $result\n$previous\n${formatC4FapReading(reading)}"
-    }
-
-    private fun formatC4FapReading(reading: C4FapReading): String {
-        val regeneration = if (reading.regenerationActive) R.string.settings_obd_c4_fap_active
-            else R.string.settings_obd_c4_fap_inactive
-        val values = activity.getString(
-            R.string.settings_obd_c4_fap_reading,
-            activity.getString(regeneration),
-            reading.distanceSinceRegenerationKm,
-            reading.averageRegenerationIntervalKm,
-            reading.sootGramsPerLitre,
-            reading.differentialPressureMbar,
-            reading.ashPercent,
-            reading.estimatedReplacementDistanceKm
-        )
-        return if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) {
-            activity.getString(R.string.settings_obd_c4_fap_provisional, values)
-        } else values
+        view.obdFapExtra.text = activity.formatObdExtraValues(values)
     }
 
     private fun startOperation(
@@ -709,7 +677,8 @@ internal class SettingsObdController(
     }
 
     internal fun showProbeResult(view: TabConnectionsObdBinding, name: String, result: ObdProbeResult) {
-        val partial = result.failureReason != null || !result.ecuConnected
+        val fapFailed = result.c4FapResult != null && result.c4FapResult !is C4FapResult.Success
+        val partial = result.failureReason != null || !result.ecuConnected || fapFailed
         view.obdStatus.setText(if (partial) R.string.settings_obd_live_unavailable else R.string.settings_obd_ecu_responded)
         view.obdStatus.visibility = View.VISIBLE
         view.obdProbeDetail.text = if (partial) formatProbeResult(name, result) else ""

@@ -162,7 +162,7 @@ internal object ObdHexDecoder {
                 payloadStart = 2
                 availableBytes = frame.size - 2
             }
-            frame.size >= 3 && frame[0] in 1..7 && frame[1] == service && frame[2] == identifier -> {
+            frame.size in 3..8 && frame[0] in 1..7 && frame[1] == service && frame[2] == identifier -> {
                 val pciLength = frame[0]
                 if (frame.size < 1 + pciLength) return null
                 val pciDataBytes = pciLength - 2
@@ -192,6 +192,28 @@ internal object ObdHexDecoder {
 
     fun isPidSupported(mask: Int?, pid: Int): Boolean =
         mask != null && pid in 1..32 && (mask and (1 shl (32 - pid))) != 0
+
+    internal fun hasFatalAdapterStatus(lines: List<String>): Boolean = lines.any { raw ->
+        val upper = raw.uppercase(Locale.US)
+        "CAN ERROR" in upper ||
+            "BUFFER FULL" in upper ||
+            "STOPPED" in upper ||
+            "UNABLE TO CONNECT" in upper ||
+            "LV RESET" in upper ||
+            "DATA ERROR" in upper ||
+            BUS_INIT_ERROR.containsMatchIn(upper)
+    }
+
+    internal fun isOkReply(raw: String): Boolean =
+        raw.lineSequence().any { it.trim().equals("OK", ignoreCase = true) }
+
+    internal fun isCan11BitProtocol(raw: String): Boolean {
+        val line = raw.lineSequence()
+            .map(String::trim)
+            .filterNot { it.isEmpty() || it.equals("ATDPN", ignoreCase = true) }
+            .lastOrNull() ?: return false
+        return line == "6" || line.equals("A6", ignoreCase = true)
+    }
 
     fun detectEcuFailureReason(raw: String): EcuFailureReason {
         val upper = raw.uppercase(Locale.US)
@@ -289,11 +311,33 @@ internal object ObdHexDecoder {
         return frames
     }
 
+    // Exactly one ISO-TP response from one CAN ID, with PCI bytes still present (ATH1).
+    internal fun assembleCanPayload(frames: List<List<Int>>): List<Int>? {
+        val first = frames.firstOrNull() ?: return null
+        val pci = first.firstOrNull() ?: return null
+        if (pci in 1..7) {
+            if (frames.size != 1 || first.size !in (pci + 1)..8) return null
+            return first.subList(1, pci + 1)
+        }
+        if (first.size != 8 || (pci and 0xF0) != 0x10) return null
+        val length = ((pci and 0x0F) shl 8) or first[1]
+        if (length <= 7) return null
+        val payload = first.drop(2).toMutableList()
+        for ((index, frame) in frames.drop(1).withIndex()) {
+            val remaining = length - payload.size
+            if (remaining <= 0 || frame.size !in (minOf(7, remaining) + 1)..8 ||
+                frame[0] != (0x20 + ((index + 1) and 0x0F))) return null
+            payload.addAll(frame.drop(1).take(remaining))
+        }
+        return payload.takeIf { it.size == length }
+    }
+
     internal fun parseHexLine(str: String): List<Int>? {
-        val bytes = ArrayList<Int>(str.length / 2)
+        val clean = str.trimEnd().removeSuffix(">")
+        val bytes = ArrayList<Int>(clean.length / 2)
         var high: Int? = null
-        for (ch in str) {
-            if (ch.isWhitespace() || ch == '>') {
+        for (ch in clean) {
+            if (ch.isWhitespace()) {
                 if (high != null) return null
                 continue
             }

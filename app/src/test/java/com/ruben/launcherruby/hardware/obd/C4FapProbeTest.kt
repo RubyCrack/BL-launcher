@@ -19,6 +19,10 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class C4FapProbeTest {
+    private val restoreReplies = List(5) { "OK>" } + "41 00 00 10 00 00>"
+    private val dtcReplies = listOf("A6>", "OK>", "7E8 04 43 01 14 35>", "7E8 02 47 00>", "NO DATA>")
+    private val manualReplies = restoreReplies + dtcReplies + "OK>"
+
     @Test fun c4FapReadsKnownSoftwareAndPublishesOnlyAfterClosing() = runTest {
         val port = c4FapPort(fap = elmRecord(0xCB, IntArray(37).apply {
             this[9] = 0x0F
@@ -31,10 +35,11 @@ class C4FapProbeTest {
             this[27] = 0x04
             this[29] = 226
             this[31] = 224
-        }))
+        }), restore = manualReplies)
 
+        val trace = ObdTrace()
         var result: ObdProbeResult? = null
-        ObdProbe.run(port, ObdTrace(), queryC4Fap = true) {
+        ObdProbe.run(port, trace, queryC4Fap = true) {
             assertTrue(port.closed)
             result = it
         }
@@ -43,12 +48,16 @@ class C4FapProbeTest {
         assertFalse(port.sent.contains("ATRV\r"))
         assertEquals(listOf("ATDPN", "ATSH6A8", "ATCRA688", "ATCAF1", "ATCFC1",
             "ATFCSH6A8", "ATFCSD300000", "ATFCSM1", "21FE", "21CB"),
-            port.sent.drop(6).map(String::trim))
+            port.sent.drop(6).take(10).map(String::trim))
+        assertEquals(listOf("ATDPN", "ATH1", "03", "07", "0A", "ATH0"), port.sent.takeLast(6).map(String::trim))
+        val reports = trace.diagnosticsSnapshot().dtcs
+        assertEquals(listOf("P1435"), reports.first().codes.map { it.code })
+        assertEquals(listOf(ObdDtcStatus.OK, ObdDtcStatus.OK, ObdDtcStatus.NO_DATA), reports.map { it.status })
     }
 
     @Test fun c4FapStopsAtUnknownSoftwareAndRejectsTruncatedRecords() = runTest {
-        val unknown = c4FapPort(softwareReference = 0xABCDEF, fap = "NO DATA>")
-        val incomplete = c4FapPort(fap = elmRecord(0xCB, IntArray(37)).replace("2:", "3:"))
+        val unknown = c4FapPort(softwareReference = 0xABCDEF, fap = null, restore = manualReplies)
+        val incomplete = c4FapPort(fap = elmRecord(0xCB, IntArray(37)).replace("2:", "3:"), restore = manualReplies)
         val wrongProtocol = c4FapPort(fap = "NO DATA>", protocol = "A8>")
         for (port in listOf(unknown, incomplete, wrongProtocol)) {
             var result: ObdProbeResult? = null
@@ -59,8 +68,9 @@ class C4FapProbeTest {
             assertNull((result?.c4FapResult as? C4FapResult.Success)?.reading)
             assertEquals(if (port === unknown) C4FapResult.Unvalidated else C4FapResult.Unavailable, result?.c4FapResult)
         }
-        assertEquals("21FE\r", unknown.sent.last())
-        assertEquals("21CB\r", incomplete.sent.last())
+        assertEquals(listOf("21FE\r"), unknown.sent.filter { it.startsWith("21") })
+        assertEquals(listOf("21FE\r", "21CB\r"), incomplete.sent.filter { it.startsWith("21") })
+        assertTrue(listOf(unknown, incomplete).all { "03\r" in it.sent && "ATSH6C1\r" !in it.sent })
         assertEquals("ATDPN\r", wrongProtocol.sent.last())
     }
 
@@ -96,7 +106,7 @@ class C4FapProbeTest {
         }
         val result = ObdProbe.withSession(port) {
             ObdProbe.exchange(port, null, "0100")
-            val result = ObdProbe.readC4FapDuringPolling(port, ObdTrace())
+            val result = ObdProbe.readC4FapOnTransport(port, ObdTrace())
             assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
             result
         }
@@ -175,6 +185,126 @@ class C4FapProbeTest {
         assertEquals("Provisional", result.diagnosticLabel)
     }
 
+    // 2026-12-28 C4 B7, including the BLE split inside the fourth CAN frame.
+    private val v9Record = listOf(
+        "688 10 27 61 FF 00 00 00 00 \r688 21 00 00 02 00 00 04 A2 \r688 22 60 00 1B F8 00 00 03 \r688 23 FC 03 ",
+        "92 00 03 FF FF \r688 24 00 06 02 00 6C 02 A2 \r688 25 00 48 03 52 60 \r", "\r>"
+    )
+
+    private val v9Start = listOf("A6>", *Array(7) { "OK>" }, "7F 21 11 \r", "\r>", "OK>", "OK>", "OK>",
+        "688 03 C1 D0 8F \r", "\r>", "688 02 50 C0 \r", "\r>",
+        "688 10 1A 61 FE 88 7B 00 00 \r688 21 03 41 0F 02 0C 09 04 \r688 22 B3 01 0F 02 0C FE 02 \r688 23 00 00 ",
+        "01 77 80 44 \r", "\r>", "688 03 7F 21 12 \r", "\r>")
+
+    // Synthetic KWP and EOBD replies after the captured record.
+    private val v9Manual = listOf("688 05 57 01 14 34 27>", "688 01 C2>") + restoreReplies + dtcReplies +
+        List(7) { "OK>" } + listOf("601 02 50 C0>", "601 07 61 D7 96 85 74 97 80>", "601 03 61 D4 59>",
+            "601 02 57 00>", "601 02 50 81>") + restoreReplies
+
+    @Test fun capturedB7V9UsesFullPsaOffsetsAndRestoresLivePids() = runTest {
+        for (manual in listOf(false, true)) {
+            val tail = if (manual) v9Manual else listOf("688 01 C2>") + restoreReplies
+            val port = Port(*(v9Start + v9Record + tail + "41 0C 0E 10>").toTypedArray())
+            val trace = ObdTrace(maxLines = 300)
+            val result = ObdProbe.readC4FapOnTransport(port, trace, manual)
+            val reading = (result as C4FapResult.Success).reading
+            assertEquals(C4FapReading(false, 108, 674, 1.186, 0, 96, 7160,
+                format = C4FapFormat.BR2_C0_FF_PROVISIONAL, additive = C4FapAdditive(914, 1020, false)), reading)
+            assertEquals("Provisional", result.diagnosticLabel)
+            assertTrue(trace.snapshot().contains("command=21CB8001 status=complete format=BR2_C0_FF_PROVISIONAL"))
+            val reports = trace.diagnosticsSnapshot()
+            if (manual) {
+                assertEquals(listOf("17", "03", "07", "0A"), reports.dtcs.map { it.mode })
+                assertEquals("688", reports.dtcs.first().source)
+                assertEquals(ObdDtcCode("P1434", 0x27), reports.dtcs.first().codes.single())
+                assertEquals(89, reports.eolys?.percent)
+                assertEquals("601", reports.eolys?.faults?.source)
+                assertTrue(trace.snapshot().contains("FAP_RAW command=21FE reply=688"))
+                assertEquals(listOf("17FF00", "82", "ATD", "ATE0", "ATL0", "ATH0", "ATSP0", "0100",
+                    "ATDPN", "ATH1", "03", "07", "0A", "ATSH6C1", "ATCRA601", "ATCAF1", "ATCFC1",
+                    "ATFCSH6C1", "ATFCSD300000", "ATFCSM1", "10C0", "21D7", "21D4", "17FF00", "1081"),
+                    port.sent.map(String::trim).dropWhile { it != "17FF00" }.dropLast(6))
+            } else {
+                assertTrue(reports.dtcs.isEmpty())
+                assertNull(reports.eolys)
+                assertTrue(port.sent.none { it in listOf("17FF00\r", "ATSH6C1\r", "03\r") })
+            }
+            assertEquals(listOf("ATD", "ATE0", "ATL0", "ATH0", "ATSP0", "0100"), port.sent.takeLast(6).map(String::trim))
+            assertEquals(900f, ObdMode01Pid.RPM.decode(ObdProbe.exchange(port, null, "010C")))
+        }
+    }
+
+    @Test fun missingFapRecordDoesNotBlockIdentifiedV9FaultAndPumpReads() = runTest {
+        val port = Port(*(v9Start + "NO DATA>" + v9Manual).toTypedArray())
+        val trace = ObdTrace()
+        assertEquals(C4FapResult.Transient, ObdProbe.readC4FapOnTransport(port, trace, manual = true))
+        assertTrue(port.sent.none { it.startsWith("22") })
+        assertEquals(89, trace.diagnosticsSnapshot().eolys?.percent)
+    }
+
+    @Test fun rejectedAth1SkipsAth0AndEolysProbeInManualDiagnostics() = runTest {
+        val port = Port(*(v9Start + v9Record + "688 05 57 01 14 34 27>" + "688 01 C2>" + restoreReplies + "A6>" + "?>").toTypedArray())
+        val trace = ObdTrace()
+        val result = ObdProbe.readC4FapOnTransport(port, trace, manual = true)
+        assertTrue(result is C4FapResult.Success)
+        assertEquals(listOf("ATDPN", "ATH1"), port.sent.takeLast(2).map(String::trim))
+        assertFalse("ATH0\r" in port.sent.takeLast(2))
+        assertFalse("ATSH6C1\r" in port.sent)
+        assertNull(trace.diagnosticsSnapshot().eolys)
+    }
+
+    @Test fun missingPumpFaultPromptPreservesLevelAndEngineFaultsWithoutMoreWrites() = runTest {
+        val port = Port(*(v9Start + v9Record + v9Manual.takeWhile { it != "601 02 57 00>" } + "601 02").toTypedArray())
+        val trace = ObdTrace()
+        val failure = runCatching { ObdProbe.readC4FapOnTransport(port, trace, manual = true) }
+        assertTrue(failure.exceptionOrNull() is TimeoutCancellationException)
+        assertEquals("17FF00\r", port.sent.last())
+        val reports = trace.diagnosticsSnapshot()
+        assertEquals(89, reports.eolys?.percent)
+        assertNull(reports.eolys?.faults)
+        assertEquals(4, reports.dtcs.size)
+        assertTrue(trace.snapshot().contains("EOLYS_INCOMPLETE command=17FF00 reply=601 02"))
+    }
+
+    @Test fun missingPumpSessionPromptKeepsExclusiveFapAndMarksPumpAsAttempted() = runTest {
+        val startup = listOf("ELM327 v2.3>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>")
+        val port = Port(*(startup + v9Start + v9Record + v9Manual.takeWhile { it != "601 02 50 C0>" }).toTypedArray())
+        val trace = ObdTrace(maxLines = 300)
+        var outcome: C4FapResult? = null
+        ObdProbe.run(port, trace, queryC4Fap = true) { outcome = it.c4FapResult }
+        assertTrue(port.closed)
+        assertEquals("10C0\r", port.sent.last())
+        assertTrue(outcome is C4FapResult.Success)
+        assertEquals(ObdDtcStatus.NO_DATA, trace.diagnosticsSnapshot().eolys?.status)
+        assertTrue(trace.snapshot().contains("EOLYS_INCOMPLETE command=10C0"))
+    }
+
+    @Test fun echoedAtRepliesAndUnvalidatedResultSurviveSubsequentFailures() = runTest {
+        val echoed = listOf("ATDPN\rA6>") + List(7) { "OK>" } + listOf("7F 21 11>", "OK>", "OK>", "ATH1\rOK>",
+            "688 03 C1 D0 8F>", "688 02 50 C0>",
+            "688 10 1A 61 FE 88 7B 00 00 \r688 21 03 41 0F 02 0C 09 04 \r688 22 B3 01 0F 02 0C FE 02 \r688 23 00 00 01 99 99 99>")
+        val port = Port(*echoed.toTypedArray())
+        val trace = ObdTrace()
+        var decoded: C4FapResult? = null
+        val failure = runCatching { ObdProbe.readC4FapOnTransport(port, trace, manual = true) { decoded = it } }
+        assertTrue(failure.exceptionOrNull() is TimeoutCancellationException)
+        assertEquals(C4FapResult.Unvalidated, decoded)
+    }
+
+    @Test fun ffRecordRequiresTheObservedSoftwareRequestAndExactLength() {
+        val raw = v9Record.joinToString("").substringBefore('>').replace("688 ", "")
+        val v9 = C4FapDecoder.Identity.B7_V9
+        assertEquals(true, C4FapDecoder.reading(raw.replace("06 02 00", "06 03 00"), true, true, v9)?.additive?.minimumReached)
+        assertNull(C4FapDecoder.reading(raw, true, true, null))
+        assertNull(C4FapDecoder.reading(raw, true, true, C4FapDecoder.Identity.B7))
+        assertNull(C4FapDecoder.reading(raw, true, false, v9))
+        assertNull(C4FapDecoder.reading(raw.replace("10 27", "10 26"), true, true, v9))
+        assertNull(C4FapDecoder.reading(raw.substringBefore("25 00"), true, true, v9))
+        assertNull(C4FapDecoder.reading(raw.replace("23 FC", "24 FC"), true, true, v9))
+        val badVolume = raw.replace("FC 03 92", "FC FF FF")
+        assertNull(requireNotNull(C4FapDecoder.reading(badVolume, true, true, v9)).additive)
+    }
+
     private fun br2Port(
         vararg extra: String,
         record: String = br2BenchFrames.joinToString("\r", postfix = ">")
@@ -190,8 +320,7 @@ class C4FapProbeTest {
         val fap = C4FapState(MutableStateFlow("ELM"), power) { "ELM" }
         fap.publish("ELM", 1, C4FapResult.Success(C4FapReading(false, 0, 0, 0.0, 0, 0, 0)))
         val trace = ObdTrace()
-        val port = br2Port("68801C2>",
-            "OK>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>", "41 0C 0E 10>")
+        val port = br2Port("68801C2>", *manualReplies.toTypedArray(), "41 0C 0E 10>")
         ObdProbe.withSession(port) {
             ObdProbe.exchange(port, null, "0100")
             val refresh = launch { fap.requestRead("ELM", 1, trace) }
@@ -206,6 +335,12 @@ class C4FapProbeTest {
         assertEquals(1, port.sent.count { it == "ATZ\r" })
         val snapshot = requireNotNull(fap.current())
         assertEquals(100, snapshot.lastReading?.distanceSinceRegenerationKm)
+        assertEquals(listOf("03", "07", "0A"), snapshot.diagnostics?.dtcs?.map { it.mode })
+        fap.publish("ELM", 1, C4FapResult.Unavailable, automatic = true)
+        assertSame(snapshot.diagnostics, fap.current()?.diagnostics)
+        power.value = McuState(powerRevision = 2)
+        fap.publish("ELM", 2, C4FapResult.Unavailable, automatic = true)
+        assertNull(fap.current()?.diagnostics)
         assertTrue(port.sent.none { it.startsWith("22") })
         assertTrue(trace.snapshot().contains("FAP_RESULT result=Provisional"))
     }
@@ -221,7 +356,7 @@ class C4FapProbeTest {
             every { ObdDiagnosticRecording.log("recording", any()) } answers { events += secondArg<String>() }
             for (manual in listOf(false, true)) {
                 events.clear()
-                val port = br2Port("68801C2>", "OK>", "OK>", "OK>", "OK>", "OK>", "41 00 00 10 00 00>")
+                val port = br2Port("68801C2>", *(if (manual) manualReplies else restoreReplies).toTypedArray())
                 ObdProbe.withSession(port) {
                     ObdProbe.exchange(port, null, "0100")
                     val refresh = if (manual) launch { fap.requestRead("ELM", 1, trace) } else null
@@ -234,6 +369,8 @@ class C4FapProbeTest {
                 assertEquals(!manual, events.any { it.startsWith("OBD_FAP ") && it.contains(" RX ") })
                 assertEquals(!manual, events.any { it.startsWith("OBD_FAP ") && it.contains("C4_FAP_REPLY") })
                 assertTrue(events.any { it.startsWith("OBD_FAP_RESULT result=Provisional") })
+                assertEquals(manual, "03\r" in port.sent)
+                assertTrue(events.none { "P1435" in it || "TX_ATTEMPT 03" in it })
             }
             assertTrue(trace.snapshot().contains("TX_ATTEMPT 21CB8001"))
         } finally {
@@ -302,7 +439,7 @@ class C4FapProbeTest {
         val failure = runCatching {
             ObdProbe.withSession(port) {
                 ObdProbe.exchange(port, null, "0100")
-                ObdProbe.readC4FapDuringPolling(port, null) { results += it }
+                ObdProbe.readC4FapOnTransport(port, null) { results += it }
             }
         }
         assertTrue(failure.exceptionOrNull() is TimeoutCancellationException)
@@ -336,7 +473,7 @@ class C4FapProbeTest {
         }
         assertEquals(C4FapResult.Transient, result)
         val export = trace.snapshot()
-        val values = trace.fapValuesSnapshot()
+        val values = trace.diagnosticsSnapshot().diagnosticValues
         trace.putFapValue("22D526", "00 00")
         assertEquals(mapOf("22D526" to "01 00"), values)
         assertTrue(export.contains("session=direct units=raw"))
@@ -584,7 +721,7 @@ class C4FapProbeTest {
         val result = runCatching {
             ObdProbe.withSession(port) {
                 ObdProbe.exchange(port, null, "0100")
-                ObdProbe.readC4FapDuringPolling(port, ObdTrace())
+                ObdProbe.readC4FapOnTransport(port, ObdTrace())
                 ObdProbe.exchange(port, null, "010C")
             }
         }

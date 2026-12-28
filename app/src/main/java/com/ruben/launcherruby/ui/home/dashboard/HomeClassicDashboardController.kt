@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
-import com.ruben.launcherruby.hardware.obd.C4FapFormat
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
 import com.ruben.launcherruby.hardware.obd.ObdLiveState
@@ -571,7 +570,7 @@ class HomeClassicDashboardController(
         val unavailable = context.getString(R.string.classic_reading_unavailable)
         panel.txtClassicFapTitle.setTextIfChanged(if (reading != null && reading.readAtMillis > 0) {
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(reading.readAtMillis))
-            val label = if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) {
+            val label = if (reading.format.provisional) {
                 R.string.classic_fap_provisional_time
             } else R.string.classic_fap_title_time
             context.getString(label, time)

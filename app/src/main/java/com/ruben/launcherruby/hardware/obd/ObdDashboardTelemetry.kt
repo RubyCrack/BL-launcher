@@ -344,10 +344,10 @@ internal object ObdDashboardTelemetry {
                         }
                         reportFailure(ObdLiveFailure.ECU_UNAVAILABLE, unsupportedPids.toMap())
                     }
-                } catch (_: FapInterrupted) {
+                } catch (interrupted: FapInterrupted) {
                     logConnection("FAP_INTERRUPTED")
                     power.first { it.powerAwake && !it.reverseActive }
-                    delay(AUTO_CONNECT_RETRY_MS)
+                    if (!interrupted.retryImmediately) delay(AUTO_CONNECT_RETRY_MS)
                     continue
                 } catch (failure: OptionalPidFailure) {
                     reportFailure(failure.reason, unsupportedPids.toMap(), detail = "optional_pid")
@@ -402,7 +402,7 @@ internal object ObdDashboardTelemetry {
             true
         } ?: false
 
-    private class FapInterrupted : IOException("FAP interrupted by vehicle state")
+    private class FapInterrupted(val retryImmediately: Boolean = false) : IOException("FAP interrupted by vehicle state")
     private class OptionalPidFailure(val reason: ObdLiveFailure, cause: Exception) :
         IOException("Optional PID query failed", cause)
 
@@ -434,12 +434,15 @@ internal object ObdDashboardTelemetry {
                     power.first { !it.powerAwake || it.reverseActive || it.powerRevision != revision }
                 }
                 val exchange = async(start = CoroutineStart.LAZY) {
-                    ObdProbe.readC4FapDuringPolling(port, trace, manual = manual != null) { result = it }
+                    ObdProbe.readC4FapOnTransport(port, trace, manual = manual != null) { result = it }
                 }
                 try {
                     select<Unit> {
                         interrupted.onAwait { throw FapInterrupted() }
-                        manual?.done?.onJoin { throw FapInterrupted() }
+                        manual?.done?.onJoin {
+                            val current = power.value
+                            throw FapInterrupted(retryImmediately = current.powerAwake && !current.reverseActive)
+                        }
                         exchange.onAwait { }
                     }
                 } finally {
@@ -457,7 +460,7 @@ internal object ObdDashboardTelemetry {
                 throw failure
             }
             requestFailure = failure
-            if (result !is C4FapResult.Success) {
+            if (result !is C4FapResult.Success && result != C4FapResult.Unvalidated) {
                 result = if (failure is TimeoutCancellationException || failure is ObdWriteTimeoutException) {
                     C4FapResult.TimedOut
                 } else C4FapResult.Unavailable
@@ -470,7 +473,7 @@ internal object ObdDashboardTelemetry {
                     withContext(publishContext + NonCancellable) {
                         if (manual != null && !manual.done.isActive) return@withContext
                         val accepted = fap.publish(adapter, revision, outcome, automatic = manual == null,
-                            diagnosticValues = manual?.trace?.fapValuesSnapshot().orEmpty())
+                            trace = manual?.trace)
                         if (accepted && recording != null) {
                             val suffix = completedAtMs?.let { " sampleElapsedMs=$it" }.orEmpty()
                             ObdDiagnosticRecording.log(recording, "OBD_FAP_RESULT result=${outcome.diagnosticLabel}$suffix")

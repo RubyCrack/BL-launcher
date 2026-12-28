@@ -6,7 +6,6 @@ import com.ruben.launcherruby.core.diagnostics.performance.FrameSectionPolicy
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
-import com.ruben.launcherruby.hardware.obd.C4FapFormat
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
 import com.ruben.launcherruby.ui.home.WeatherUiState
@@ -354,7 +353,7 @@ class HomePerformanceDashboardController(
         val label = if (reading != null && reading.readAtMillis > 0) {
             val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                 .format(java.util.Date(reading.readAtMillis))
-            val title = if (reading.format == C4FapFormat.BR2_C0_PROVISIONAL) {
+            val title = if (reading.format.provisional) {
                 R.string.performance_fap_provisional_time
             } else R.string.performance_fap_regeneration_time
             root.context.getString(title, time)
