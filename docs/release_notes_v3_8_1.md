@@ -17,7 +17,8 @@ versionCode: 65
 - **Herramientas de telemetría:** `scripts/analyze-fuel-telemetry.py` alineado al umbral `> 30 km/h` y nuevo analizador CAN PSA.
 
 ### 🔌 OBD2, FAP/DPF, DTC y Eolys
-- **Parseo CAN unificado y nuevas sondas C4:** Unificado el parseo `ATH1` y añadidas las sondas de códigos de avería (DTC) y nivel/identificación Eolys, conservando el estado sin validar cuando el adaptador o la ECU no confirman la respuesta.
+- **Parseo CAN unificado y códigos de avería (DTC):** Unificado el parseo `ATH1` y añadida la lectura de DTC PSA mediante `ObdDtc`.
+- **Sonda de aditivo Eolys (Citroën C4 II):** Nueva sonda `C4EolysProbe` para las bombas `PADDGO_E5` y `PADDGO_TI_E6` (`6C1`/`601`): valida la referencia de pieza tras abrir sesión `10C0`, lee el porcentaje de nivel, consulta sus averías con `17FF00` y cierra la sesión con `1081`. Si la referencia no está validada, conserva la referencia detectada en estado `UNVALIDATED` (*fail-closed*) sin dar un nivel falso ni lanzar la lectura de fallos.
 - **Presión de rail (`0123`) y velocidad en vivo (`010D`):** Sustituye `0111` (mariposa diésel fija al `100%`) en Classic minimal. Tras un primer timeout o error de E/S, `0123` realiza como máximo un reintento a los `30 s` para evitar bucles de desconexión.
 - **Marcha estimada:** Nuevo `ObdGearEstimator` calibrado para el C4 II HDi de 5 marchas con confirmación de 2 muestras consecutivas.
 - **FAP / DPF (C4 B7):** Validación de `21FE` dentro de `10C0`, longitud ISO-TP dinámica de 12 bits (`>= 29 B` en `21CB8001`), reutilización del transporte OBD vivo en **Leer FAP**, trazas `OBD_FAP` en grabación automática y visualización de valores crudos `22D5xx` en Ajustes.
@@ -58,7 +59,7 @@ versionCode: 65
 <summary>Ver implementación y límites</summary>
 
 ### 🔌 OBD2, diagnóstico y exportación
-- **Parseo CAN `ATH1` y sondas C4:** `ObdCanReply` centraliza la coincidencia de cabecera (`ATS0`/espaciado), filtro de eco y rechazo *fail-closed* ante estados fatales del adaptador. `ObdDtc` y `C4EolysProbe` reutilizan este núcleo; `ObdDtcStatus.UNVALIDATED` conserva la referencia parcial sin marcarla como válida.
+- **Parseo CAN `ATH1` y sondas C4:** `ObdCanReply` centraliza la coincidencia de cabecera (`ATS0`/espaciado), filtro de eco y rechazo *fail-closed* ante estados fatales del adaptador. `ObdDtc` y `C4EolysProbe` (`ATSH6C1`, `ATCRA601`, `ATCAF1`, `ATCFC1`) reutilizan este núcleo; `ObdDtcStatus.UNVALIDATED` conserva la referencia parcial sin marcarla como válida ni consultar `17FF00`.
 - **Exportación SAF:** `SettingsObdExportController` pasa de `DispatcherProvider.storage` (1 hilo) a `DispatcherProvider.io` con `withTimeout(10_000L)`, evitando que un USB/SD lento bloquee perfiles, wallpapers o caché.
 - **Caché de iconos OBD:** `SettingsObdController` rastrea `deviceIconState` por dirección y limpia el mapa en `bind()`/`refreshTheme()` para evitar recargar drawables y forzar `requestLayout()` en cada ráfaga BLE.
 
