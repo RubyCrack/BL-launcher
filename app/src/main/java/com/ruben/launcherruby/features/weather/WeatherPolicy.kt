@@ -8,9 +8,11 @@ object WeatherPolicy {
         ((900_000L shl (failures - 1).coerceIn(0, 2)) + jitterMs.coerceIn(0L, 60_000L))
             .coerceAtMost(3_600_000L)
 
-    /** Un timestamp está caduco si no existe (<=0) o si supera [staleAfterMs] respecto a [now]. */
-    fun isStale(now: Long, timestampMs: Long, staleAfterMs: Long, toleranceMs: Long = ClockSanity.DEFAULT_TOLERANCE_MS): Boolean =
-        timestampMs <= 0L || isSignificantlyFuture(now, timestampMs, toleranceMs) || now - timestampMs > staleAfterMs
+    /** Un timestamp está caduco si no es plausible o si supera [staleAfterMs] respecto a [now]. */
+    fun isStale(now: Long, timestampMs: Long, staleAfterMs: Long, toleranceMs: Long = ClockSanity.DEFAULT_TOLERANCE_MS): Boolean {
+        val ageMs = ClockSanity.plausibleAgeMs(timestampMs, now, toleranceMs) ?: return true
+        return ageMs > staleAfterMs
+    }
 
     /** Convert the newest valid persisted activity to the elapsed clock once, on restore.
      * Zero is valid and a negative result denotes activity before this boot.
@@ -20,11 +22,10 @@ object WeatherPolicy {
         nowElapsedMs: Long,
         lastOkMs: Long,
         lastAttemptMs: Long
-    ): Long? = listOf(lastOkMs, lastAttemptMs)
-        .filter { it > 0L && !isSignificantlyFuture(nowWallMs, it, ClockSanity.DEFAULT_TOLERANCE_MS) }
-        .maxOrNull()
-        ?.let { nowElapsedMs - (nowWallMs - it).coerceAtLeast(0L) }
-
-    private fun isSignificantlyFuture(now: Long, timestampMs: Long, toleranceMs: Long): Boolean =
-        timestampMs > now && timestampMs - now > toleranceMs
+    ): Long? {
+        val ages = listOf(lastOkMs, lastAttemptMs).mapNotNull {
+            ClockSanity.plausibleAgeMs(it, nowWallMs, ClockSanity.DEFAULT_TOLERANCE_MS)
+        }
+        return ages.minOrNull()?.let { nowElapsedMs - it }
+    }
 }

@@ -139,7 +139,7 @@ class HomeMapPresentationController(
         mapInitializationQueued = false
         if (detached || mapWorkCancelled) return@Runnable
         mapStartupJob = host.homeScope.launch(DispatcherProvider.main) {
-            sdkPreparation?.join()
+            kotlinx.coroutines.withTimeoutOrNull(SDK_PREPARATION_WAIT_MS) { sdkPreparation?.join() }
             host.lifecycle.withResumed {
                 initializationPending = true
                 initializeIfSafe()
@@ -772,5 +772,6 @@ class HomeMapPresentationController(
 
     private companion object {
         const val MAP_LOAD_CONFIRMATION_TIMEOUT_MS = 12_000L
+        const val SDK_PREPARATION_WAIT_MS = 2_000L
     }
 }

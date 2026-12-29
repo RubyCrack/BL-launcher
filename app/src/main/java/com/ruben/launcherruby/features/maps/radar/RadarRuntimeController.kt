@@ -146,8 +146,7 @@ internal class RadarRuntimeController(
                     nowWallMs = nowWall
                 )?.let { hit ->
                     val coverage = canonicalizer.coverageWithFreshness(hit, sample.latitude, sample.longitude) { zone ->
-                        val ts = zone.fetchedAtWallMs
-                        ts == null || ClockSanity.isImplausible(ts) || nowWall - ts >= RadarCacheStore.STALE_AFTER_MS
+                        RadarCacheStore.resolveAge(zone.fetchedAtWallMs, nowWall).status != RadarCacheAgeStatus.FRESH
                     }
                     PreparedCacheHit(hit, coverage.records, coverage.hasSurvivingStaleZone)
                 }

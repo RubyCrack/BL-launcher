@@ -276,7 +276,7 @@ class WeatherNetworkResilienceTest {
     }
 
     private class Fixture(test: TestScope, cached: Boolean = false, futureAttempt: Boolean = false) : AutoCloseable {
-        var wall = 100_000_000L
+        var wall = com.ruben.launcherruby.core.time.ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 100_000_000L
         var elapsed = 100_000L
         var online = true
         var fail = false

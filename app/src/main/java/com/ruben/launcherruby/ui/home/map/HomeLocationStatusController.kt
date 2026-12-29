@@ -309,23 +309,17 @@ class HomeLocationStatusController(
 
     private fun removeSelectedLocationProvider(manager: LocationManager) {
         stopNetworkFallback(manager)
-        val listener = locationListener
-        listener?.active = false
-        try {
-            listener?.let(manager::removeUpdates)
-        } catch (_: Exception) {
-            // Ignorado — algunas ROM no desregistran el proveedor activo.
-        }
+        val listener = locationListener?.also { it.active = false }
         locationListener = null
         selectedProvider = null
         val callback = gnssCallback?.also { it.active = false }
         if (callback != null) {
             gnssCallback = null
             gnssRegistrationAttempts = 0
-            val release = releaseGpsResources
-            gpsIoScope.launch { runCatching { release(manager, null, callback) } }
         }
         if (listener != null || callback != null) {
+            val release = releaseGpsResources
+            gpsIoScope.launch { runCatching { release(manager, listener, callback) } }
             cancelGpsFixExpiry()
             publishGpsSpeed(null)
             clearGnssSignal()
@@ -425,6 +419,7 @@ class HomeLocationStatusController(
     }
 
     private fun cleanupGpsResources(notifyFixExpired: Boolean = true) {
+        if (agpsJob?.isActive == true) agpsNeedsRefresh = true
         agpsJob?.cancel()
         agpsJob = null
         gpsSessionActive = false

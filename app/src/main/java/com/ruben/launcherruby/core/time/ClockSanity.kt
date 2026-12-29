@@ -37,6 +37,17 @@ object ClockSanity {
     fun isImplausible(wallMs: Long): Boolean =
         wallMs < MIN_PLAUSIBLE_EPOCH_MS || wallMs > MAX_PLAUSIBLE_EPOCH_MS
 
+    /** Returns non-negative wall-clock age, or null if either clock is implausible or skewed future. */
+    fun plausibleAgeMs(
+        timestampWallMs: Long?,
+        nowWallMs: Long,
+        futureToleranceMs: Long = 0L
+    ): Long? {
+        if (timestampWallMs == null || isImplausible(timestampWallMs) || isImplausible(nowWallMs)) return null
+        if (timestampWallMs > nowWallMs && timestampWallMs - nowWallMs > futureToleranceMs) return null
+        return (nowWallMs - timestampWallMs).coerceAtLeast(0L)
+    }
+
     /**
      * Cuánto se ha desviado el reloj de pared respecto a lo que predice el reloj
      * monotónico desde [baseline]. Negativo = el reloj ha retrocedido.

@@ -533,7 +533,7 @@ class WeatherGpsAdmissionTest {
             { _, _ -> WeatherCityResolver.City("Test") }
     ) {
         var elapsed = 100_000L
-        var now = 10_000_000L
+        var now = com.ruben.launcherruby.core.time.ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 10_000_000L
         var hold = false
         var online = true
         var networkChecks = 0

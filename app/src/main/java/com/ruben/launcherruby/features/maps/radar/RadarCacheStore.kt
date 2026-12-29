@@ -169,7 +169,7 @@ internal class RadarCacheStore(
         }
 
         decode(recoveryFile)?.let { decoded ->
-            restoreRecovery()
+            restoreRecovery(verifyDecode = false)
             deleteQuietly(temporaryFile)
             deleteQuietly(recoveryStagingFile)
             return decoded
@@ -187,10 +187,23 @@ internal class RadarCacheStore(
                 output.write(bytes)
                 output.fd.sync()
             }
-            if (!prepareRecovery()) return@runCatching false
-            if (!moveReplace(temporaryFile, primaryFile)) {
-                restoreRecovery()
-                return@runCatching false
+            val atomicMoved = try {
+                Files.move(
+                    temporaryFile.toPath(),
+                    primaryFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+                true
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                false
+            }
+            if (!atomicMoved) {
+                if (!prepareRecovery()) return@runCatching false
+                if (!moveReplace(temporaryFile, primaryFile)) {
+                    restoreRecovery()
+                    return@runCatching false
+                }
             }
             syncDirectory()
             deleteQuietly(recoveryFile)
@@ -222,8 +235,9 @@ internal class RadarCacheStore(
         }.getOrDefault(false)
     }
 
-    private fun restoreRecovery() {
+    private fun restoreRecovery(verifyDecode: Boolean = true) {
         if (!recoveryFile.isFile) return
+        val expectedLength = recoveryFile.length()
         val moved = runCatching {
             Files.copy(
                 recoveryFile.toPath(),
@@ -234,7 +248,9 @@ internal class RadarCacheStore(
             moveReplace(temporaryFile, primaryFile)
         }.getOrDefault(false)
         if (moved) syncDirectory()
-        if (decode(primaryFile) != null) deleteQuietly(recoveryFile)
+        val restoredOk = if (verifyDecode) decode(primaryFile) != null
+            else moved && primaryFile.isFile && primaryFile.length() == expectedLength
+        if (restoredOk) deleteQuietly(recoveryFile)
     }
 
     private fun syncDirectory() {
@@ -270,29 +286,17 @@ internal class RadarCacheStore(
         true
     }.getOrDefault(false)
 
-    private fun resolveAge(fetchedAtWallMs: Long?, nowWallMs: Long): RadarCacheAge {
-        if (
-            fetchedAtWallMs == null ||
-            ClockSanity.isImplausible(fetchedAtWallMs) ||
-            ClockSanity.isImplausible(nowWallMs) ||
-            nowWallMs < fetchedAtWallMs
-        ) {
-            return RadarCacheAge(RadarCacheAgeStatus.UNKNOWN, null)
-        }
-        val ageMs = nowWallMs - fetchedAtWallMs
-        val status = if (ageMs > STALE_AFTER_MS) {
-            RadarCacheAgeStatus.STALE
-        } else {
-            RadarCacheAgeStatus.FRESH
-        }
-        return RadarCacheAge(status, ageMs)
-    }
-
     private fun deleteQuietly(file: File) {
         if (file.exists()) runCatching { file.delete() }
     }
 
     companion object {
+        internal fun resolveAge(fetchedAtWallMs: Long?, nowWallMs: Long): RadarCacheAge {
+            val ageMs = ClockSanity.plausibleAgeMs(fetchedAtWallMs, nowWallMs)
+                ?: return RadarCacheAge(RadarCacheAgeStatus.UNKNOWN, null)
+            val status = if (ageMs > STALE_AFTER_MS) RadarCacheAgeStatus.STALE else RadarCacheAgeStatus.FRESH
+            return RadarCacheAge(status, ageMs)
+        }
         // Home instances share the primary, staging and recovery files.
         private val storageLock = Any()
         // Home recreation shares recency without writing to eMMC on cache hits.

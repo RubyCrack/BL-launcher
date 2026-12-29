@@ -3,6 +3,7 @@ package com.ruben.launcherruby.features.weather
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.time.ClockSanity
 import android.content.Context
 import android.content.SharedPreferences
 import android.location.Location
@@ -526,7 +527,9 @@ class WeatherManager internal constructor(
                     }
                     registrarIntento(target)
                 }
-                cacheStore.recordAttempt(attemptedAt, coordinates, requestProfile)
+                if (!ClockSanity.isImplausible(attemptedAt)) {
+                    cacheStore.recordAttempt(attemptedAt, coordinates, requestProfile)
+                }
             }) return
 
         // La lectura se obtiene antes de geocodificar; un fallo de red evita esa consulta.
@@ -540,7 +543,7 @@ class WeatherManager internal constructor(
             weathercode = rawData.weatherCode,
             cityName = cityResolver.cachedCity(lat, lon) ?: "--",
             fahrenheit = usarFahrenheit,
-            nowMs = nowMs()
+            nowMs = nowMs().takeUnless(ClockSanity::isImplausible) ?: 0L
         )
 
         var generation = 0L
