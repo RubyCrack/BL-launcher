@@ -146,11 +146,26 @@ internal object FreeformMapWindowLauncher {
                 Log.w(TAG, "No navigation launch intent found")
                 return LaunchResult.APP_NOT_FOUND
             }
-        val optionsBundle = buildFreeformOptionsBundle(bounds) ?: return LaunchResult.FAILED
+        val pkg = intent.component?.packageName ?: intent.`package`
+        val launchBounds = if (
+            FreeformCaptionCollapseService.isActive &&
+            pkg == "com.waze" &&
+            bounds.width() > FreeformCaptionCollapseService.LAUNCH_LEFT_OFFSET_PX * 4
+        ) {
+            Rect(
+                bounds.left + FreeformCaptionCollapseService.LAUNCH_LEFT_OFFSET_PX,
+                bounds.top,
+                bounds.right,
+                bounds.bottom
+            )
+        } else {
+            bounds
+        }
+        val optionsBundle = buildFreeformOptionsBundle(launchBounds) ?: return LaunchResult.FAILED
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         val feature = runCatching { pm.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT) }.getOrNull()
         val forceResizable = runCatching { Settings.Global.getInt(context.contentResolver, SETTING_FORCE_RESIZABLE, 0) }.getOrNull()
-        Log.i(TAG, "Requesting navigation package=${intent.component?.packageName ?: intent.`package`} bounds=$bounds freeformFeature=$feature forceResizable=$forceResizable")
+        Log.i(TAG, "Requesting navigation package=$pkg bounds=$launchBounds freeformFeature=$feature forceResizable=$forceResizable")
         return try {
             context.startActivity(intent, optionsBundle)
             Log.i(TAG, "Navigation launch request accepted; window placement is unverified")

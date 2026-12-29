@@ -1,11 +1,13 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
 import android.content.Context
+import android.view.View
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
+import com.ruben.launcherruby.features.maps.FreeformCaptionCollapseService
 import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
 import com.ruben.launcherruby.features.maps.FreeformTapExclusion
 import com.ruben.launcherruby.ui.activities.HomeActivity
@@ -17,6 +19,8 @@ internal class HomeFreeformController {
     private var tapExclusion: FreeformTapExclusion? = null
     private var restoreOnResume = false
     private var pendingRestore: PendingRestore? = null
+    private var pendingNudgeView: View? = null
+    private var pendingNudgeRunnable: Runnable? = null
 
     private class PendingRestore {
         lateinit var listener: OneShotPreDrawListener
@@ -34,7 +38,14 @@ internal class HomeFreeformController {
         pendingRestore = null
     }
 
+    private fun cancelPendingCaptionNudge() {
+        pendingNudgeRunnable?.let { pendingNudgeView?.removeCallbacks(it) }
+        pendingNudgeRunnable = null
+        pendingNudgeView = null
+    }
+
     fun clearTapExclusion() {
+        cancelPendingCaptionNudge()
         tapExclusion?.stop()
         tapExclusion = null
     }
@@ -86,6 +97,7 @@ internal class HomeFreeformController {
             restoreOnResume = false
             cancelPendingRestore()
             card.clearFreeformLaunchFailure()
+            scheduleCaptionCollapse(host, card.mapContainerView)
         } else {
             card.showFreeformLaunchFailure()
             clearTapExclusion()
@@ -139,7 +151,33 @@ internal class HomeFreeformController {
         map.postInvalidateOnAnimation()
     }
 
+    private fun scheduleCaptionCollapse(host: HomeActivity, map: View, retried: Boolean = false) {
+        cancelPendingCaptionNudge()
+        if (!FreeformCaptionCollapseService.isActive) return
+        val delayMs = if (retried) CAPTION_COLLAPSE_RETRY_DELAY_MS else CAPTION_COLLAPSE_DELAY_MS
+        val runnable = Runnable {
+            pendingNudgeRunnable = null
+            pendingNudgeView = null
+            if (!canRunCaptionNudge(host)) return@Runnable
+            val target = FreeformMapWindowLauncher.computeTargetBounds(map) ?: return@Runnable
+            if (!FreeformCaptionCollapseService.collapseWazeCaptionIfNeeded(target) && !retried) {
+                scheduleCaptionCollapse(host, map, retried = true)
+            }
+        }
+        pendingNudgeView = map
+        pendingNudgeRunnable = runnable
+        map.postDelayed(runnable, delayMs)
+    }
+
+    private fun canRunCaptionNudge(host: HomeActivity): Boolean {
+        val mcu = JancarMcuEventMonitor.state.value
+        return mcu.powerAwake && !mcu.reverseActive &&
+            !host.isFinishing && !host.isDestroyed && hasTapExclusion
+    }
+
     companion object {
+        internal const val CAPTION_COLLAPSE_DELAY_MS = 1800L
+        internal const val CAPTION_COLLAPSE_RETRY_DELAY_MS = 1000L
         @Volatile private var pendingDismissAfterRecreate = false
 
         fun clearPendingDismissAfterRecreate() {
