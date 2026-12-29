@@ -418,13 +418,22 @@ class HomeAlbumArtController(
         backdropHostObserver.sync(views.musicBackdropHost)
     }
 
+    fun onUiHidden() {
+        // Deliberately bypasses blurResourceOwner.onUiHidden() so the 5 cached palette colors survive.
+        asyncCoordinator.onTrimMemory()
+        backdropController.onTrimMemory()
+        visualEffectsController.cancelPalette()
+    }
+
     fun onTrimMemory() {
         asyncCoordinator.onTrimMemory()
         blurResourceOwner.onUiHidden()
-        paletteController.resetDynamicPalette()
-        suppressedArtworkAccentIdentity = null
-        paletteController.clearArtworkThemeColors()
-        onApplyCanvasMode()
+        if (!presentationLifecycle.allowsDecorativeWork) {
+            paletteController.resetDynamicPalette()
+            suppressedArtworkAccentIdentity = null
+            paletteController.clearArtworkThemeColors()
+            onApplyCanvasMode()
+        }
     }
 
     fun onLowMemory() {
@@ -434,6 +443,7 @@ class HomeAlbumArtController(
         paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()
+        if (presentationLifecycle.allowsDecorativeWork) onApplyTheme()
         onApplyCanvasMode()
     }
 

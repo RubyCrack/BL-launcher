@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.GridLayoutManager
 import com.ruben.launcherruby.ui.adapters.AppsAdapter
 import com.ruben.launcherruby.databinding.ActivityAppsBinding
 import com.ruben.launcherruby.models.AppInfo
-import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -33,7 +32,6 @@ import com.ruben.launcherruby.features.music.session.NativeRadioContinuityProces
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class AppsActivity : AppCompatActivity() {
@@ -80,12 +78,13 @@ class AppsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         ScreenBrightnessPolicy.apply(window, profilePrefs)
-        touchMotionEnabled = MotionSettingsManager.config(profilePrefs).touch
+        val motion = MotionSettingsManager.config(profilePrefs)
+        touchMotionEnabled = motion.touch
         lastLaunchElapsedMs = NO_LAUNCH_ELAPSED_MS
         window.ocultarBarrasSistema()
         val (isLight, styleActual) = syncPresentation()
         binding.backgroundGradient.visibility = View.GONE
-        if (!isLight && styleActual != "minimal" && MotionSettingsManager.config(profilePrefs).ambient) {
+        if (!isLight && styleActual != "minimal" && motion.ambient) {
             binding.animatedBackground.reanudarAnimador()
         } else {
             binding.animatedBackground.pausarAnimador()
@@ -114,17 +113,6 @@ class AppsActivity : AppCompatActivity() {
         if (hasFocus) window.ocultarBarrasSistema()
     }
 
-    // FIX-C: liberar la caché de iconos cuando el sistema notifica presión de memoria.
-    // En 1 GB de RAM el LowMemoryKiller mata procesos en background; si antes
-    // pasa por TRIM_MEMORY_RUNNING_LOW, vaciamos la LruCache para darle margen.
-    @Suppress("DEPRECATION")
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
-            AppIconCache.trim()
-        }
-    }
-
     override fun onDestroy() {
         binding.btnCerrarApps.setOnClickListener(null)
         binding.rvApps.adapter = null
@@ -137,11 +125,6 @@ class AppsActivity : AppCompatActivity() {
         val cached = AppRegistryManager.getCachedApps()
         if (cached != null) {
             mostrarApps(cached)
-        } else {
-            binding.progressBarApps.visibility = View.VISIBLE
-            binding.rvApps.visibility = View.GONE
-            binding.txtAppsEmpty.visibility = View.GONE
-            binding.btnAppsRetry.visibility = View.GONE
         }
 
         lifecycleScope.launch(DispatcherProvider.mainImmediate) {

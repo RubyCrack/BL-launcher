@@ -19,7 +19,6 @@ import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.HomePrefsCache
 import com.ruben.launcherruby.ui.home.HomeViewModel
-import com.ruben.launcherruby.ui.home.dashboard.HomeDashboardCoordinator
 import com.ruben.launcherruby.ui.home.music.HomeMediaCoordinator
 import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryCoordinator
 import com.ruben.launcherruby.ui.home.startup.HomeStartupTasks
@@ -28,7 +27,6 @@ import com.ruben.launcherruby.ui.home.startup.StartupPermissionFollowUpGate
 import com.ruben.launcherruby.ui.legal.LegalNoticeController
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchPolicy
 import com.ruben.launcherruby.ui.main.profile.MainProfileLaunchTarget
-import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
 import android.content.pm.PackageManager
 import android.view.View
@@ -47,7 +45,6 @@ import com.ruben.launcherruby.ui.home.startup.HomeStartupHealthController
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.ui.home.telemetry.HomeThermalBudgetController
 import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
-import com.ruben.launcherruby.core.diagnostics.performance.FrameMetricsLogger
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingTransitions
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher
@@ -56,7 +53,6 @@ import com.ruben.launcherruby.features.maps.location.GpsFixAdmissionGate
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
 import com.ruben.launcherruby.features.spotify.SpotifyServices
 import com.ruben.launcherruby.hardware.apps.AppIconCache
-import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.canbus.state.InstantConsumptionReading
 import com.ruben.launcherruby.hardware.obd.ObdLiveStage
@@ -65,7 +61,6 @@ import com.ruben.launcherruby.ui.home.map.HomeMapPresentationController
 import com.ruben.launcherruby.ui.home.navigation.HomeNavigationController
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import com.ruben.launcherruby.ui.activities.SettingsActivity
 import com.ruben.launcherruby.ui.home.dashboard.*
 import com.ruben.launcherruby.features.maps.BestEffortCleanupRunner
 
@@ -108,7 +103,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     internal val autoLaunchController by autoLaunchDelegate
-    internal fun cancelAutoLaunch() { if (autoLaunchDelegate?.isInitialized() == true) autoLaunchController.destroy() }
+    internal fun cancelAutoLaunch() { if (autoLaunchDelegate.isInitialized()) autoLaunchController.destroy() }
 
     internal val viewModel: HomeViewModel by lazy {
         ViewModelProvider(this)[HomeViewModel::class.java]
@@ -261,10 +256,11 @@ class HomeActivity : AppCompatActivity() {
                 dashboardCoordinator.onGpsStatusChanged(it)
             },
             onRadarRecordsUpdated = { mapManager?.updateRadarRecords(it) },
-            onRadarLocation = { mapManager?.animateNearbyRadar(it) },
+            onRadarSelection = { mapManager?.updateRadarSelection(it) },
             onPowerChanged = { awake ->
                 if (!awake) {
-                    com.ruben.launcherruby.features.maps.BestEffortCleanupRunner.run(
+                    BestEffortCleanupRunner.run(
+                        { dock.cancelMemoryOptimization() },
                         { mapPresentationController.releaseParkedMap() },
                         { dashboardCoordinator.cancelDecorativeTransitions() },
                         { mediaCoordinator.pauseLibrary() },
@@ -792,6 +788,7 @@ class HomeActivity : AppCompatActivity() {
             !SettingsActivity.enPrimerPlano
 
     override fun onPause() {
+        dock.cancelMemoryOptimization()
         if (!dashboardCoordinator.isAttached || dashboardCoordinator.destructionPrepared) { super.onPause(); return }
         dashboardCoordinator.freeformController.cancelPendingRestore()
         val keepVisibleCardMusic = dashboardCoordinator.isCardFreeformActive &&
@@ -856,13 +853,11 @@ class HomeActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!dashboardCoordinator.isAttached) return
-        if (HomeMemoryPressurePolicy.shouldReleaseUiResources(level)) {
-            if (HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
-                mapPresentationController.releaseParkedMap()
-                mapManager?.bajaMemoria()
-                AppIconCache.trim()
-                SpotifyServices.trimArtworkMemoryIfInitialized()
-            }
+        if (level == TRIM_MEMORY_UI_HIDDEN) {
+            mediaCoordinator.onArtworkUiHidden()
+        } else if (HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
+            mapPresentationController.releaseParkedMap()
+            mapManager?.bajaMemoria()
             mediaCoordinator.trimArtworkMemoryIfInitialized(
                 HomeMemoryPressurePolicy.shouldReleaseLowMemory(level)
             )

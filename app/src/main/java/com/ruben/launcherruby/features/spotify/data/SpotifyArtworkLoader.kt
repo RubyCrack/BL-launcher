@@ -46,6 +46,7 @@ internal class SpotifyArtworkLoader(
     private data class ProfileDiskClient(val disk: Cache, val client: OkHttpClient)
     private val application = context.applicationContext
     private val lock = Any()
+    private var memoryRevision = 0L
     private val epochs = mutableMapOf<String, Long>()
     private val calls = mutableMapOf<String, MutableSet<Call>>()
     private val purges = mutableMapOf<String, Job>()
@@ -55,13 +56,17 @@ internal class SpotifyArtworkLoader(
         override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
     }
 
+    // `generation` scopes cached entries to the caller's Spotify account session.
     suspend fun load(profileId: String, generation: Long, url: String, sizePx: Int): Bitmap? {
         if (!ProfilePrefsManager.PROFILES.contains(profileId) || sizePx <= 0) return null
         val address = allowedUrl(url) ?: return null
-        val key = synchronized(lock) {
-            Key(profileId, generation, epochs[profileId] ?: 0L, address.toString(), sizePx.coerceAtMost(512))
+        val key: Key
+        val revision: Long
+        synchronized(lock) {
+            key = Key(profileId, generation, epochs[profileId] ?: 0L, address.toString(), sizePx.coerceAtMost(512))
+            memory.get(key)?.let { return it }
+            revision = memoryRevision
         }
-        synchronized(lock) { memory.get(key)?.let { return it } }
         return withContext(DispatcherProvider.network) {
             try {
                 permits.withPermit {
@@ -80,7 +85,8 @@ internal class SpotifyArtworkLoader(
                         currentCoroutineContext().ensureActive()
                         synchronized(lock) {
                             if (!current(key)) return@withPermit null
-                            memory.put(key, image)
+                            // Deliver to the waiting view, but respect a trim that ran during decode.
+                            if (revision == memoryRevision) memory.put(key, image)
                             image.also { decoded = null }
                         }
                     } finally { decoded?.recycle() }
@@ -97,7 +103,10 @@ internal class SpotifyArtworkLoader(
         }
     }
 
-    fun trimMemory() = synchronized(lock) { memory.evictAll() }
+    fun trimMemory() = synchronized(lock) {
+        memoryRevision++
+        memory.evictAll()
+    }
 
     fun invalidate(profileId: String) {
         val pending = synchronized(lock) {
@@ -121,6 +130,7 @@ internal class SpotifyArtworkLoader(
         synchronized(lock) { purges[key.profile] }?.join()
         callFactory?.let { return it }
         return withContext(DispatcherProvider.storage) {
+            // Single-threaded DispatcherProvider.storage serializes DiskLruCache creation with invalidate().
             if (!synchronized(lock) { current(key) }) return@withContext null
             diskClients[key.profile]?.let { return@withContext it.client }
             val cacheDir = File(File(application.cacheDir, "spotify-artwork"), key.profile)

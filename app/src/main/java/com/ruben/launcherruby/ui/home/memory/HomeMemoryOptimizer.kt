@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 
 internal enum class HomeMemoryOptimizationStatus {
     COMPLETED,
+    LOCAL_ONLY,
     USAGE_ACCESS_REQUIRED,
     NOTIFICATION_ACCESS_REQUIRED,
     UNSUPPORTED
@@ -88,6 +89,9 @@ internal class HomeMemoryOptimizer(
         inactivityOptionId: String
     ): HomeMemoryOptimizationResult {
         currentCoroutineContext().ensureActive()
+        if (backend.apiLevel >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return stopped(HomeMemoryOptimizationStatus.LOCAL_ONLY).also { lastResult = it }
+        }
         val memoryBefore = readAvailableMemory()
         val context = when (val prep = prepareDiscovery(inactivityOptionId)) {
             is DiscoveryState.Failed -> {
@@ -234,17 +238,19 @@ internal class HomeMemoryOptimizer(
         } else {
             MemoryDiscoveryMode.LIMITED_COMPATIBILITY
         }
-        suspend fun readNotificationAccessOrFail(): Boolean? {
-            val access = memoryOperation(backend::hasNotificationAccess).getOrElse { return null }
-            return access
-        }
         var notificationAccess = false
-        if (checkNotificationAccessBeforeUsage) {
-            notificationAccess = readNotificationAccessOrFail()
-                ?: return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-            if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
-                return DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
+        suspend fun checkNotificationAccess(): DiscoveryState.Failed? {
+            notificationAccess = memoryOperation(backend::hasNotificationAccess).getOrElse {
+                return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
             }
+            return if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
+                DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
+            } else {
+                null
+            }
+        }
+        if (checkNotificationAccessBeforeUsage) {
+            checkNotificationAccess()?.let { return it }
         }
 
         val now = memoryOperation(backend::nowEpochMs).getOrElse {
@@ -260,11 +266,7 @@ internal class HomeMemoryOptimizer(
         if (lastUsed.isNullOrEmpty()) return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
 
         if (!checkNotificationAccessBeforeUsage) {
-            notificationAccess = readNotificationAccessOrFail()
-                ?: return DiscoveryState.Failed(HomeMemoryOptimizationStatus.UNSUPPORTED, mode)
-            if (mode == MemoryDiscoveryMode.LIMITED_COMPATIBILITY && !notificationAccess) {
-                return DiscoveryState.Failed(HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED, mode)
-            }
+            checkNotificationAccess()?.let { return it }
         }
         val notifying = if (notificationAccess) {
             memoryOperation(backend::activeNotificationPackages).getOrElse {
@@ -354,10 +356,10 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
 
     private val appContext = context.applicationContext
     private val activityManager =
-        appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    private val appOpsManager = appContext.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    private val appOpsManager = appContext.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
     private val usageStatsManager =
-        appContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        appContext.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
     private val packageManager = appContext.packageManager
 
     override val cachedImportanceThreshold: Int =
@@ -367,7 +369,7 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
     override val securityPatch: String = Build.VERSION.SECURITY_PATCH.orEmpty()
 
     override fun runningProcesses(): List<ProcessSnapshot> =
-        activityManager.runningAppProcesses.orEmpty().map { process ->
+        checkNotNull(activityManager).runningAppProcesses.orEmpty().map { process ->
             ProcessSnapshot(process.pkgList?.toList().orEmpty(), process.importance)
         }
 
@@ -380,12 +382,12 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
         packageManager.getInstalledApplications(0).map { it.toSnapshot() }
 
     override fun lastUsedByPackage(startEpochMs: Long, endEpochMs: Long): Map<String, Long>? =
-        usageStatsManager.queryAndAggregateUsageStats(startEpochMs, endEpochMs)
-            .mapValues { (_, stats) -> stats.lastTimeUsed }
+        usageStatsManager?.queryAndAggregateUsageStats(startEpochMs, endEpochMs)
+            ?.mapValues { (_, stats) -> stats.lastTimeUsed }
 
     @Suppress("DEPRECATION")
     override fun hasUsageAccess(): Boolean =
-        appOpsManager.checkOpNoThrow(
+        appOpsManager?.checkOpNoThrow(
             AppOpsManager.OPSTR_GET_USAGE_STATS,
             Process.myUid(),
             launcherPackageName
@@ -396,8 +398,8 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
 
     override fun activeNotificationPackages(): Set<String> =
         NotificationReceiver.notificationSnapshot().let { snapshot ->
-            check(snapshot.connected) {
-                "Notification listener is not connected"
+            check(snapshot.inventoryReady) {
+                "Notification inventory is unavailable"
             }
             snapshot.activePackages
         }
@@ -406,12 +408,12 @@ internal class AndroidHomeMemoryOptimizationBackend(context: Context) :
 
     override fun availableMemoryBytes(): Long {
         val memoryInfo = ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
+        checkNotNull(activityManager).getMemoryInfo(memoryInfo)
         return memoryInfo.availMem
     }
 
     override fun requestCleanup(packageName: String) {
-        activityManager.killBackgroundProcesses(packageName)
+        checkNotNull(activityManager).killBackgroundProcesses(packageName)
     }
 
     override suspend fun awaitReclaim() {

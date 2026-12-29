@@ -136,6 +136,53 @@ class HomeMemoryOptimizerControllerTest {
         assertFalse(message.contains("cerrada"))
     }
 
+    @Test fun leavingHomeStopsCleanupWithoutCancellingOtherWorkAndAllowsNextTap() {
+        val gate = CompletableDeferred<Unit>()
+        var attempts = 0
+        val feedback = mutableListOf<String>()
+        val controller = controller(
+            optimize = {
+                if (++attempts == 1) gate.await()
+                HomeMemoryOptimizationResult(1, 0L)
+            },
+            protectedPackages = { emptySet() },
+            feedback = feedback::add
+        )
+        controller.optimize()
+        controller.cancel()
+        assertTrue(gate.isActive)
+        gate.complete(Unit)
+        assertTrue(feedback.isEmpty())
+        controller.optimize()
+        assertEquals(2, attempts)
+        assertEquals(1, feedback.size)
+    }
+
+    @Test fun cancelledRunStillUnwindingBlocksOverlappingTapUntilCompleted() {
+        val unwinding = CompletableDeferred<Unit>()
+        var attempts = 0
+        val controller = controller(
+            optimize = {
+                val run = ++attempts
+                try {
+                    if (run == 1) kotlinx.coroutines.awaitCancellation()
+                    HomeMemoryOptimizationResult(1, 0L)
+                } finally {
+                    if (run == 1) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { unwinding.await() }
+                }
+            },
+            protectedPackages = { emptySet() },
+            feedback = {}
+        )
+        controller.optimize()
+        controller.cancel()
+        controller.optimize()
+        assertEquals(1, attempts)
+        unwinding.complete(Unit)
+        controller.optimize()
+        assertEquals(2, attempts)
+    }
+
     @Test fun cancellationProducesNoFeedback() {
         val feedback = mutableListOf<String>()
         val controller = controller(
@@ -185,6 +232,8 @@ class HomeMemoryOptimizerControllerTest {
 
         assertEquals(
             linkedSetOf(
+                "com.spotify.music",
+                "com.spotify.lite",
                 "launcher",
                 "active.music",
                 "preferred.music",

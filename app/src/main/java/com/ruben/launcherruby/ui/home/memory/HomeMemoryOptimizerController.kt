@@ -1,7 +1,8 @@
 package com.ruben.launcherruby.ui.home.memory
 
 import com.ruben.launcherruby.core.events.DispatcherProvider
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -16,27 +17,33 @@ internal class HomeMemoryOptimizerController(
     private val inactivityOption: () -> String = { HomeMemoryInactivityPolicy.DEFAULT_ID },
     private val beforeOptimize: () -> Unit = {},
     private val feedback: (String) -> Unit,
-    private val dispatcher: CoroutineDispatcher = DispatcherProvider.telemetry
+    private val dispatcher: CoroutineDispatcher = DispatcherProvider.io
 ) {
-    private val running = AtomicBoolean(false)
+    private var cleanup: Job? = null
+
+    @Synchronized
+    fun cancel() {
+        cleanup?.cancel()
+    }
 
     fun optimize() {
-        if (!running.compareAndSet(false, true)) return
-        scope.launch(dispatcher) {
-            try {
-                beforeOptimize()
-                val result = optimizeAction(protectedPackages, inactivityOption())
-                currentCoroutineContext().ensureActive()
-                feedback(HomeMemoryOptimizationFeedback.message(result))
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                feedback(HomeMemoryOptimizationFeedback.ERROR_MESSAGE)
-            } finally {
-                running.set(false)
-            }
+        val job = synchronized(this) {
+            if (cleanup?.isCompleted == false) return
+            scope.launch(dispatcher, start = CoroutineStart.LAZY) {
+                try {
+                    beforeOptimize()
+                    val result = optimizeAction(protectedPackages, inactivityOption())
+                    currentCoroutineContext().ensureActive()
+                    feedback(HomeMemoryOptimizationFeedback.message(result))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    feedback(HomeMemoryOptimizationFeedback.ERROR_MESSAGE)
+                }
+            }.also { cleanup = it }
         }
+        job.start()
     }
 }
 
@@ -46,6 +53,8 @@ internal object HomeMemoryOptimizationFeedback {
 
     fun message(result: HomeMemoryOptimizationResult): String {
         when (result.status) {
+            HomeMemoryOptimizationStatus.LOCAL_ONLY ->
+                return "Caché de iconos liberada · Android limita el cierre de otras apps"
             HomeMemoryOptimizationStatus.USAGE_ACCESS_REQUIRED ->
                 return "Concede acceso de uso para analizar aplicaciones inactivas"
             HomeMemoryOptimizationStatus.NOTIFICATION_ACCESS_REQUIRED ->
@@ -88,9 +97,10 @@ internal object HomeMemoryProtectedPackages {
         dynamicPackages: Iterable<String>,
         oemPackages: Iterable<String>
     ): Set<String> = buildSet {
-        dynamicPackages
-            .mapTo(this) { packageName -> packageName.trim() }
-        oemPackages
-            .mapTo(this) { packageName -> packageName.trim() }
-    }.filterTo(linkedSetOf()) { packageName -> packageName.isNotBlank() }
+        // The OEM radio can replace Spotify as the active session during a source handoff.
+        add("com.spotify.music")
+        add("com.spotify.lite")
+        for (pkg in dynamicPackages) if (pkg.isNotBlank()) add(pkg.trim())
+        for (pkg in oemPackages) if (pkg.isNotBlank()) add(pkg.trim())
+    }
 }

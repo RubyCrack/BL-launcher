@@ -144,14 +144,14 @@ class BlackBirdApplication : Application() {
         PerfProbe.mark("App.deferredClients.pending")
 
         if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG)) {
-            com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger.startSession(
+            CanBusDiagnosticLogger.startSession(
                 this,
                 silent = true,
                 onStarted = { started ->
                     if (!started) return@startSession
                     // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        com.ruben.launcherruby.ui.common.AlertUtils.show(this, "Registro CAN Auto-Iniciado")
+                    mainHandler.postDelayed({
+                        AlertUtils.show(this, "Registro CAN Auto-Iniciado")
                     }, 5000)
                 }
             )
@@ -162,10 +162,16 @@ class BlackBirdApplication : Application() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
+        if (com.ruben.launcherruby.ui.home.HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
             AppIconCache.trim()
             com.ruben.launcherruby.features.spotify.SpotifyServices.trimArtworkMemoryIfInitialized()
         }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        AppIconCache.trim()
+        com.ruben.launcherruby.features.spotify.SpotifyServices.trimArtworkMemoryIfInitialized()
     }
 
     /** Called from Home only after its initial frame has been submitted to the renderer. */

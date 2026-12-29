@@ -30,6 +30,7 @@ class HomeLifecycleContractTest {
     fun onPause_preservesControllerOrderingAroundSuper() {
         JavapBytecode.assertInOrder(
             homeMethod("protected void onPause();"),
+            JavapBytecode.invocation("HomeDockController.cancelMemoryOptimization:"),
             JavapBytecode.invocation("pauseHomePresentation:"),
             JavapBytecode.invocation("HomeStagedStartupController.onPaused:"),
             JavapBytecode.invocation("MusicManager.onHomeForegroundChanged:"),
@@ -76,14 +77,14 @@ class HomeLifecycleContractTest {
         JavapBytecode.assertInOrder(
             method,
             JavapBytecode.invocation("AppCompatActivity.onTrimMemory:"),
-            JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldReleaseUiResources:"),
-            JavapBytecode.branch("ifeq"),
+            JavapBytecode.invocation("HomeMediaCoordinator.onArtworkUiHidden\$app:"),
             JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldTrimMapMemory:"),
             JavapBytecode.invocation("MapManager.bajaMemoria:"),
-            JavapBytecode.invocation("AppIconCache.trim:"),
             JavapBytecode.invocation("HomeMemoryPressurePolicy.shouldReleaseLowMemory:"),
             JavapBytecode.invocation("HomeMediaCoordinator.trimArtworkMemoryIfInitialized\$app:")
         )
+        assertFalse(method.contains("AppIconCache.trim:"))
+        assertFalse(method.contains("SpotifyServices\$Companion.trimArtworkMemoryIfInitialized:"))
         assertFalse(method.contains("BlurUtils.release:"))
         assertFalse(method.contains("HomeMediaCoordinator.getAlbumArtController:"))
     }
@@ -178,6 +179,7 @@ class HomeLifecycleContractTest {
         val method = homeMethod("public void onLowMemory();")
         JavapBytecode.assertInOrder(method, JavapBytecode.invocation("AppCompatActivity.onLowMemory:"),
             JavapBytecode.invocation("MapManager.bajaMemoria:"), JavapBytecode.invocation("AppIconCache.trim:"),
+            JavapBytecode.invocation("SpotifyServices\$Companion.trimArtworkMemoryIfInitialized:"),
             JavapBytecode.invocation("HomeMediaCoordinator.trimArtworkMemoryIfInitialized\$app:"))
         assertFalse(method.contains("HomeMediaCoordinator.getAlbumArtController:"))
     }

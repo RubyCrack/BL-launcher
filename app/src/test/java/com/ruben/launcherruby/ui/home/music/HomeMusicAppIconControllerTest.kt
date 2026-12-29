@@ -87,6 +87,19 @@ class HomeMusicAppIconControllerTest {
         assertNull(port.pendingRetry)
     }
 
+    @Test fun trimmedCacheAfterPausedSuccessReloadsWithoutCooldown() {
+        val port = FakePort()
+        val controller = HomeMusicAppIconController(port, port::recordDefaultTheme)
+        controller.render("player")
+        controller.pausePresentation()
+        port.complete("player", loaded = true)
+        assertEquals(1, port.loadRequests.size)
+
+        controller.resumePresentation("player")
+        assertEquals(listOf("player", "player"), port.loadRequests)
+        assertNull(port.pendingRetry)
+    }
+
     @Test
     fun spotifyThemeRefreshReplacesTheLogoWithoutAnotherMusicPackageEmission() {
         val port = FakePort()

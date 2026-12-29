@@ -107,15 +107,6 @@ class AppsActivityLaunchGuardTest {
         val activity = controller.get()
         try {
             // appsAdapter is naturally null while loadApps is suspended.
-            AppIconCache.loadCached("com.example.icon") { ColorDrawable(Color.GREEN) }
-            assertNotNull(AppIconCache["com.example.icon"])
-
-            activity.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-            assertNotNull(AppIconCache["com.example.icon"])
-
-            activity.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-            assertNull(AppIconCache["com.example.icon"])
-
             val missing = AppInfo("Missing", "missing.pkg", "missing.Activity")
             shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
             invokeLaunch(activity, missing)

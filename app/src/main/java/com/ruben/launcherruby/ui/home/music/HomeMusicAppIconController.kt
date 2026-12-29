@@ -44,18 +44,7 @@ internal class HomeMusicAppIconController(
         scope: CoroutineScope,
         context: Context,
         views: HomeViews,
-        onDefaultIconRendered: () -> Unit
-    ) : this(
-        port = AndroidHomeMusicAppIconPort(scope, context.applicationContext, views),
-        onDefaultIconRendered = onDefaultIconRendered,
-        currentTheme = { DEFAULT_THEME }
-    )
-
-    constructor(
-        scope: CoroutineScope,
-        context: Context,
-        views: HomeViews,
-        currentTheme: () -> String,
+        currentTheme: () -> String = { DEFAULT_THEME },
         onDefaultIconRendered: () -> Unit
     ) : this(
         port = AndroidHomeMusicAppIconPort(scope, context.applicationContext, views),
@@ -151,7 +140,12 @@ internal class HomeMusicAppIconController(
             return
         }
         if (result != null) {
-            applyLoadResult(packageName, result)
+            if (result && !port.renderCached(packageName)) {
+                currentPackage = null
+                render(packageName)
+            } else {
+                applyLoadResult(packageName, result)
+            }
             return
         }
         scheduleAutomaticRetry(packageName)
@@ -196,11 +190,13 @@ private class AndroidHomeMusicAppIconPort(
 ) : HomeMusicAppIconPort {
     private var job: Job? = null
     private var retryJob: Job? = null
+    private var lastLoaded: Pair<String, android.graphics.drawable.Drawable>? = null
     private val defaultDockTint = views.btnMusic.imageTintList
     private val defaultHeaderTint = views.imgAppActual?.imageTintList
 
     override fun renderCached(packageName: String): Boolean {
-        val dockIcon = AppIconCache[packageName] ?: return false
+        val loaded = lastLoaded?.takeIf { it.first == packageName }?.second.also { lastLoaded = null }
+        val dockIcon = AppIconCache[packageName] ?: loaded ?: return false
         views.imgAppActual?.apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             imageTintList = null
@@ -218,20 +214,23 @@ private class AndroidHomeMusicAppIconPort(
 
     override fun load(packageName: String, onLoaded: (Boolean) -> Unit) {
         job = scope.launch {
-            val loaded = withContext(DispatcherProvider.telemetry) {
+            val drawable = withContext(DispatcherProvider.iconLoader) {
                 try {
-                    AppIconCache.load(context, packageName) != null
+                    AppIconCache.load(context, packageName)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    false
+                    null
                 }
             }
-            onLoaded(loaded)
+            // Keep the decoded drawable for the immediate render if trim() evicted the cache in-flight.
+            lastLoaded = drawable?.let { packageName to it }
+            onLoaded(drawable != null)
         }
     }
 
     override fun cancelPending() {
+        lastLoaded = null
         job?.cancel()
         job = null
     }

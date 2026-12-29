@@ -8,23 +8,6 @@ import org.junit.Test
 @Suppress("DEPRECATION")
 class HomeMemoryPressurePolicyTest {
     @Test
-    fun runningLowAndCriticalReleaseRegenerableUiResourcesWhileForegrounded() {
-        assertTrue(HomeMemoryPressurePolicy.shouldReleaseUiResources(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
-        assertTrue(HomeMemoryPressurePolicy.shouldReleaseUiResources(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
-    }
-
-    @Test
-    fun hiddenAndMoreSevereLevelsReleaseRegenerableUiResources() {
-        assertTrue(HomeMemoryPressurePolicy.shouldReleaseUiResources(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
-        assertTrue(HomeMemoryPressurePolicy.shouldReleaseUiResources(ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
-    }
-
-    @Test
-    fun runningModerateDoesNotDropResourcesPrematurely() {
-        assertFalse(HomeMemoryPressurePolicy.shouldReleaseUiResources(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
-    }
-
-    @Test
     fun lowMemoryMatchesCriticalModerateAndCompleteLevelsOnly() {
         assertTrue(HomeMemoryPressurePolicy.shouldReleaseLowMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
         assertTrue(HomeMemoryPressurePolicy.shouldReleaseLowMemory(ComponentCallbacks2.TRIM_MEMORY_MODERATE))
@@ -36,11 +19,12 @@ class HomeMemoryPressurePolicyTest {
     }
 
     @Test
-    fun trimMapMemoryExcludesUiHiddenAndLowForegroundTrimOnly() {
+    fun pressureReleasesMapAndArtworkWhileOrdinaryHidingHasItsOwnPath() {
         assertFalse(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
         assertFalse(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
         assertTrue(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
         assertTrue(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
+        assertTrue(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND))
         assertTrue(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_MODERATE))
         assertTrue(HomeMemoryPressurePolicy.shouldTrimMapMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
     }

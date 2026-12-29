@@ -231,6 +231,43 @@ class HomeAlbumArtPublicationTest {
         assertTrue(controller.isMusicCanvasActivo())
     }
 
+    @Test fun uiHiddenReleasesBackdropWhileKeepingCachedSongColorsForResume() {
+        queueCurrentPalette()
+        scheduler.runCurrent()
+        assertEquals(listOf(Color.RED), appliedColors)
+        appliedColors.clear()
+
+        val backdropBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        val backdropView = ImageView(RuntimeEnvironment.getApplication()).apply {
+            setImageBitmap(backdropBitmap)
+            visibility = android.view.View.VISIBLE
+        }
+        views.musicAlbumBackdrop = backdropView
+        try {
+            controller.onPause()
+            controller.onUiHidden()
+            org.junit.Assert.assertNull(backdropView.drawable)
+            assertEquals(android.view.View.GONE, backdropView.visibility)
+
+            controller.onResume()
+            val effects = field(controller, "visualEffectsController") as HomeAlbumArtVisualEffectsController
+            val state = field(effects, "state") as HomeAlbumArtVisualEffectsState
+            val identity = ArtworkIdentity(System.identityHashCode(bitmap), bitmap.generationId)
+            assertTrue(state.beginPalette(identity) is HomeAlbumArtPaletteRequest.Cached)
+            controller.reaplicarFondoMusicalActual()
+            scheduler.runCurrent()
+            assertEquals(listOf(Color.RED), appliedColors)
+
+            controller.onTrimMemory()
+            assertTrue(state.beginPalette(identity) is HomeAlbumArtPaletteRequest.Start)
+            val palette = field(controller, "paletteController") as HomeArtworkPaletteController
+            assertTrue(palette.dynamicMusicPaletteApplied)
+        } finally {
+            views.musicAlbumBackdrop = null
+            if (!backdropBitmap.isRecycled) backdropBitmap.recycle()
+        }
+    }
+
     private fun queueCurrentPalette() {
         // Seed the existing cache so delivery can be held on Main without racing a real worker.
         val effects = field(controller, "visualEffectsController") as HomeAlbumArtVisualEffectsController

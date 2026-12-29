@@ -203,6 +203,7 @@ internal class HomeMediaCoordinator {
 
     fun onDrivingStateChanged() { spotifyLibraryControllerRef?.onDrivingStateChanged() }
     fun pauseLibrary() { spotifyLibraryControllerRef?.onPause() }
+    internal fun onArtworkUiHidden() { albumArtControllerRef?.onUiHidden() }
     internal fun trimArtworkMemoryIfInitialized(lowMemory: Boolean) {
         val controller = albumArtControllerRef ?: return
         if (lowMemory) controller.onLowMemory() else controller.onTrimMemory()

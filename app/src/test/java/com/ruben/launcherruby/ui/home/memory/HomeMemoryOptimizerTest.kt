@@ -8,6 +8,36 @@ import org.junit.Test
 
 class HomeMemoryOptimizerTest {
 
+    @Test fun carPlaySpotifyAndObdHostSurviveWithNoVisibleMusicSessionOrNotifications() = runTest {
+        val packages = listOf(LAUNCHER_PACKAGE, "com.spotify.music", "com.spotify.lite", "com.zjinnova.zlink", "stale.app")
+        for (strict in listOf(false, true)) {
+            val backend = FakeMemoryOptimizationBackend(
+                processReads = mutableListOf(if (strict) packages.map { ProcessSnapshot(listOf(it), 400) } else emptyList()),
+                applications = packages.associateWith(::application),
+                lastUsed = packages.associateWith { 1_000L }
+            )
+            HomeMemoryOptimizer(backend).optimize({
+                HomeMemoryProtectedPackages.collect(
+                    listOf(LAUNCHER_PACKAGE, "com.jancar.radio"),
+                    com.ruben.launcherruby.hardware.apps.JancarAppCatalog.memoryProtectedPackages
+                )
+            }, "1m")
+            assertEquals(listOf("stale.app"), backend.requestedPackages)
+        }
+    }
+
+    @Test fun android14SkipsProcessDiscoveryAndThirdPartyRequests() = runTest {
+        val backend = staleLimitedBackend("stale.app")
+        backend.apiLevel = 34
+        var queries = 0
+        backend.afterUsageRead = { queries++ }
+        val result = HomeMemoryOptimizer(backend).optimize(emptySet())
+        assertEquals(0, queries)
+        assertEquals(HomeMemoryOptimizationStatus.LOCAL_ONLY, result.status)
+        assertEquals(0, result.requestedPackageCount)
+        assertEquals(emptyList<String>(), backend.requestedPackages)
+    }
+
     @Test fun missingUsageAccessStopsBeforeThirdPartyRequests() = runTest {
         val backend = FakeMemoryOptimizationBackend(hasUsageAccess = false)
         val result = HomeMemoryOptimizer(backend).optimize({ emptySet() }, "1h")
@@ -452,7 +482,7 @@ class HomeMemoryOptimizerTest {
 
         override val cachedImportanceThreshold = 400
         override val launcherPackageName = LAUNCHER_PACKAGE
-        override val apiLevel = 28
+        override var apiLevel = 28
         override val securityPatch = "2020-01-01"
 
         override fun runningProcesses(): List<ProcessSnapshot> =

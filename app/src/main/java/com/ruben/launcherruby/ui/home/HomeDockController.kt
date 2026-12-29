@@ -22,7 +22,6 @@ import kotlinx.coroutines.*
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.ui.activities.AppsActivity
 import com.ruben.launcherruby.ui.activities.SettingsActivity
-import com.ruben.launcherruby.ui.home.dashboard.*
 
 
 /** Binds Home dock gestures, app choices and diagnostic recording actions. */
@@ -34,6 +33,7 @@ internal class HomeDockController(activity: HomeActivity) {
     fun detach() {
         recordingJob?.cancel()
         recordingJob = null
+        cancelMemoryOptimization()
         memoryOptimizerControllerRef = null
         host = null
     }
@@ -60,7 +60,11 @@ internal class HomeDockController(activity: HomeActivity) {
         }.also { memoryOptimizerControllerRef = it }
 
     fun bind() {
-        activity.views.btnHome.setBounceClickListener { memoryOptimizerController.optimize() }
+        activity.views.btnHome.setBounceClickListener {
+            if (com.ruben.launcherruby.utils.JancarMcuEventMonitor.state.value.powerAwake) {
+                memoryOptimizerController.optimize()
+            }
+        }
         activity.views.btnPhone.setBounceClickListener {
             activity.appFallbackController.launchOrSelect(
                 title = "Seleccionar teléfono",
@@ -103,6 +107,10 @@ internal class HomeDockController(activity: HomeActivity) {
         activity.mediaCoordinator.bindControls()
         configurarCanBusLogToggle()
         activity.mediaCoordinator.bindWidgetAccess()
+    }
+
+    fun cancelMemoryOptimization() {
+        memoryOptimizerControllerRef?.cancel()
     }
 
     internal fun memoryOptimizationProtectedPackages(): Set<String> {

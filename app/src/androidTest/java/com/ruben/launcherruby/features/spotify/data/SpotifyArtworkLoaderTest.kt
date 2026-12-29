@@ -121,6 +121,31 @@ class SpotifyArtworkLoaderTest {
         try { assertEquals(2, transport.requests.size) } finally { bitmap.recycle() }
     }
 
+    @Test fun inFlightArtworkCanStillDisplayButCannotRefillTrimmedCache() = runBlocking {
+        val transport = Transport(image(16, 16), manual = true)
+        val loader = SpotifyArtworkLoader(context, transport)
+        var displayed: Bitmap? = null
+        var refreshed: Bitmap? = null
+        try {
+            val first = async { loader.load("PAPA", 1L, URL, 128) }
+            val pending = withTimeout(2_000L) { transport.pending.receive() }
+            loader.trimMemory()
+            transport.reply(pending)
+            displayed = first.await()!!
+            assertFalse(displayed.isRecycled)
+            val second = async { loader.load("PAPA", 1L, URL, 128) }
+            transport.reply(withTimeout(2_000L) { transport.pending.receive() })
+            refreshed = second.await()!!
+            assertNotSame(displayed, refreshed)
+            assertSame(refreshed, loader.load("PAPA", 1L, URL, 128))
+            assertEquals(2, transport.requests.size)
+            assertFalse(displayed.isRecycled)
+        } finally {
+            displayed?.takeUnless(Bitmap::isRecycled)?.recycle()
+            refreshed?.takeUnless(Bitmap::isRecycled)?.recycle()
+        }
+    }
+
     @Test fun memoryEvictionDoesNotRecycleImagesStillHeldByTheUi() = runBlocking {
         val transport = Transport(image(512, 512))
         val loader = SpotifyArtworkLoader(context, transport)

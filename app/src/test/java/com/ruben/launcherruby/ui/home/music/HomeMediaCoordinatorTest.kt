@@ -222,14 +222,17 @@ class HomeMediaCoordinatorTest {
     @Test fun trimArtworkMemoryIfInitializedDoesNotCreateControllerWhenMissing() {
         val fixture = fixture()
         val coordinator = HomeMediaCoordinator().apply { attach(fixture.home) }
+        coordinator.onArtworkUiHidden()
         coordinator.trimArtworkMemoryIfInitialized(lowMemory = false)
         coordinator.trimArtworkMemoryIfInitialized(lowMemory = true)
         assertNull(field(coordinator, "albumArtControllerRef"))
 
         val albumArt = mockk<HomeAlbumArtController>(relaxed = true)
         setField(coordinator, "albumArtControllerRef", albumArt)
+        coordinator.onArtworkUiHidden()
         coordinator.trimArtworkMemoryIfInitialized(lowMemory = false)
         coordinator.trimArtworkMemoryIfInitialized(lowMemory = true)
+        io.mockk.verify(exactly = 1) { albumArt.onUiHidden() }
         io.mockk.verify(exactly = 1) { albumArt.onTrimMemory() }
         io.mockk.verify(exactly = 1) { albumArt.onLowMemory() }
         coordinator.detach()
