@@ -2,7 +2,7 @@ versionCode: 65
 
 # BlackBird Launcher v3.8.1 — Pre-release
 
-> **Fecha**: 2026-12-28
+> **Fecha**: 2026-12-29
 
 > [!NOTE]
 > **Canal pre-release.** Entrega preliminar de la serie **v3.8.1**, enfocada en diagnósticos OBD-II / C4 (FAP, DTC, Eolys, presión de rail y marcha estimada), consumo instantáneo filtrado (`> 30 km/h`), fluidez de Classic minimal y Home, seguridad en marcha en Ajustes, accesibilidad del cajón de aplicaciones/dock y control directo de LEDs físicos en radios Jancar AC8257.
@@ -50,6 +50,9 @@ versionCode: 65
 - **Transiciones de pantalla:** Home conserva el vinilo, el fondo y los indicadores al abrir Ajustes, Aplicaciones o apps externas, pausando la presentación al quedar cubierto y recuperándola al volver. Ajustes usa ventana opaca.
 - **Observadores y tareas periódicas:** Observadores síncronos migrados de `collectLatest` a `collect`; `HomePeriodicTasksController` usa un único `launchWhileAwake()` sensible a `powerAwake`/`powerRevision`; y `ClassicSpeedometerView` omite movimientos subpíxel.
 - **LEDs físicos (Jancar AC8257):** `ThemeManager.updatePhysicalButtonsColor()` escribe directamente `global_ledlight` en `content://com.jancar.settings.provider/settings` (modo `MANUAL = 2`, con `insert` + `update` si falta la fila para notificar al servicio OEM).
+- **Memoria, Spotify/ZLink y retorno a Home:** `Spotify` (`com.spotify.music` y `com.spotify.lite`) y `ZLink` quedan siempre protegidos frente al optimizador de memoria aunque cambie la fuente a radio sin notificaciones; la limpieza activa se cancela en `onPause()`, `ACC_OFF` y `detach()`; y en Android 14+ se devuelve `LOCAL_ONLY` sin consultar ni detener apps de terceros. `BlackBirdApplication.onTrimMemory()`/`onLowMemory()` unifican el vaciado de cachés de iconos y carátulas; `SpotifyArtworkLoader` evita rellenar la caché tras un `trimMemory()` en vuelo; y al volver de Spotify o ZLink se conservan los colores cacheados de la canción liberando el fondo grande en `TRIM_MEMORY_UI_HIDDEN`.
+- **Radares, GPS y `SafeRouteView`:** `RadarCanonicalizer` respeta `ClockSanity` (evitando que relojes AC8257 de 2018 o futuros borren radares válidos) y aplica el techo de 2.000 registros con deduplicación entre zonas; `HomeTelemetryCoordinator` mantiene vivo el vencimiento del mapa bajo GPS impreciso continuo; `MapManager.expireLocation()` y el filtro de precisión protegen el overlay; `RadarRelevancePolicy` detecta radares a `0 m` en rumbo sur; `RadarRuntimeController` conserva `queryAnchor` tras `ACC_OFF` y evita degradar `READY / NETWORK` a `STALE_CACHE` a los 5 km; y `SafeRouteView` escala sus textos de estado sin truncarlos en modo compacto.
+- **Notificaciones de navegación y despertar STR:** `NotificationReceiver` garantiza la resincronización tras despertar (`onPowerChanged(true)` y `ACTION_SCREEN_ON`), protege `registerScreenOnReceiver()`, preserva la ventana de gracia de 15 s si el propietario activo sigue malformado e invalida `inventoryReady` solo cuando falla la lectura.
 
 ---
 
@@ -69,7 +72,7 @@ versionCode: 65
 
 ### 📱 Cajón de apps y verificación
 - **Concurrencia de iconos:** `DispatcherProvider.iconLoader` (`Dispatchers.IO.limitedParallelism(2)`) aísla las cargas de `PackageManager` y decodificación de bitmaps respecto a `DispatcherProvider.telemetry`.
-- **Verificación:** Batería dirigida reciente de `1.792` pruebas (OBD, Ajustes, Cajón, Home) con contratos restaurados en verde; único fallo preexistente y ajeno a estos cambios: `SettingsPalettePolicyTest` (`ThemeManager.<clinit>` / `Uri.parse not mocked`). Suite previa completa: `3.633/3.633` pruebas unitarias de debug, `28` instrumentadas en RADIO_C4, `12/12` en `scripts/test_benchmark_music.py` y `43/43` en `test_analyze_fuel_telemetry.py`.
+- **Verificación:** Revisión EGM de 3 rondas (`8/8` auditores) y aplicación de todos los `PROPOSE FIX` aprobados. Suite completa `testDebugUnitTest`: `3.713` pruebas (`3.711` verdes + `2` fallos menores corregidos y re-verificados junto con `compileDebugAndroidTestKotlin`, `exit 0`). Suite previa completa: `3.633/3.633` pruebas unitarias de debug, `28` instrumentadas en RADIO_C4, `12/12` en `scripts/test_benchmark_music.py` y `43/43` en `test_analyze_fuel_telemetry.py`.
 - **Pendiente en hardware real:** Validación en radio Android 9 física (`1024×600` / `800×480 hdpi`, PowerVR GE8300, `fontScale=1.3`, contraste al sol, ACC/audio real y ELM327/BLE en coche).
 
 </details>
