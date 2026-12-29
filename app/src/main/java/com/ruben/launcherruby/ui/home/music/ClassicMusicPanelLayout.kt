@@ -112,7 +112,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         if(time.textSize!=timeSize || total.textSize!=timeSize) {
             time.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); total.setTextSize(TypedValue.COMPLEX_UNIT_PX,timeSize); changed=true
         }
-        val reservedForWave=if(waveInline) dp(32) else 0
+        val reservedForWave=if(waveInline) dp(if(compactTransport) 20 else 32) else 0
         val barHeight=dp(if(compactTransport) 6 else if(panoramic) 18 else 14)
         val barTop=if(compactTransport || panoramic) 0 else dp(6)
         val lineLp=lineProgress.layoutParams as android.widget.FrameLayout.LayoutParams
@@ -130,7 +130,7 @@ class ClassicMusicPanelLayout @JvmOverloads constructor(
         } else {
             title.lineHeight.toFloat()
         }
-        val targetTitleSize=if(compact && seek.visibility==VISIBLE && estimatedLineHeight+laneHeight+reservedForWave>topSpace) {
+        val targetTitleSize=if(compact && (seek.visibility==VISIBLE || waveInline) && estimatedLineHeight+laneHeight+reservedForWave>topSpace) {
             val budget=(topSpace-laneHeight-reservedForWave).coerceAtLeast(1)
             (baseTitleSize*((budget-1).coerceAtLeast(1).toFloat()/estimatedLineHeight.coerceAtLeast(1f))).coerceAtLeast(13f*resources.displayMetrics.density)
         } else {

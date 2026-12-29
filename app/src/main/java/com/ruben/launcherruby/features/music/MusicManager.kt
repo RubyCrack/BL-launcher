@@ -568,6 +568,7 @@ class MusicManager(
         val ctrl = controladorActivo ?: return false
         if (ctrl.packageName != packageName) return false
         if (isSesionActiva(ctrl)) return true
+        if (!profilePrefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)) return false
         val actions = sessionConnectionController.snapshot.playback?.actions ?: return false
         if (actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE) == 0L) return false
         return runCatching {
@@ -965,71 +966,20 @@ class MusicManager(
         true
     }
 
-    private suspend inline fun <T> onMainThread(crossinline block: () -> T): T =
-        if (Looper.myLooper() == Looper.getMainLooper()) block()
-        else withContext(DispatcherProvider.mainImmediate) { block() }
-
-    private class SeekPreflight(
-        val ctrl: MediaController,
-        val contextRevision: Long,
-        val powerRevision: Long,
-        val generation: Long,
-        val profile: String,
-        val source: Int,
-        @Volatile var sessionRevision: Long,
-        val callbackSequence: Long
+    private val seekCoordinator = MusicSeekCoordinator(
+        sessionConnection = { sessionConnectionController },
+        transportController = { transportController },
+        profilePrefs = profilePrefs,
+        lifecycleGeneration = lifecycleGeneration,
+        synchronizePlaybackContext = ::synchronizePlaybackContext,
+        playbackContextRevision = { playbackContextRevision },
+        playbackProfileId = { playbackProfileId },
+        playbackMediaSource = { playbackMediaSource },
+        invalidatePerfilCache = ::invalidatePerfilCache,
+        publicarEstado = ::publicarEstado,
+        currentState = { _state.value }
     )
 
-    internal suspend fun seekTo(positionMs: Long, expectedState: MusicState): Boolean {
-        val connection = sessionConnectionController
-        val preflight = onMainThread {
-            synchronizePlaybackContext()
-            val contextRevision = expectedState.playbackContextRevision
-            if (contextRevision != playbackContextRevision) return@onMainThread null
-            val ctrl = controladorActivo ?: return@onMainThread null
-            val power = JancarMcuEventMonitor.state.value
-            if (!power.powerAwake) return@onMainThread null
-            SeekPreflight(
-                ctrl = ctrl, contextRevision = contextRevision, powerRevision = power.powerRevision,
-                generation = lifecycleGeneration.get(), profile = playbackProfileId, source = playbackMediaSource,
-                sessionRevision = connection.seekRevision, callbackSequence = connection.currentCallbackSequence()
-            )
-        } ?: return false
-        fun isCurrent(): Boolean {
-            val livePower = JancarMcuEventMonitor.state.value
-            return preflight.generation == lifecycleGeneration.get() &&
-                preflight.sessionRevision == connection.seekRevision &&
-                preflight.ctrl === connection.activeController &&
-                preflight.contextRevision == playbackContextRevision &&
-                profilePrefs.activeProfile == preflight.profile &&
-                JancarMediaSourceClient.source.value == preflight.source &&
-                livePower.powerAwake && livePower.powerRevision == preflight.powerRevision
-        }
-
-        // Publication is sampled; query the live track before sending to the captured controller.
-        val live = connection.read { preflight.ctrl.metadata to preflight.ctrl.playbackState } ?: return false
-        val command = onMainThread {
-            if (!isCurrent()) return@onMainThread null
-            val updatedRevision = connection.applyLiveSeekSnapshot(
-                preflight.ctrl, preflight.sessionRevision, preflight.callbackSequence, live.first, live.second
-            ) ?: return@onMainThread null
-            if (updatedRevision != preflight.sessionRevision) {
-                preflight.sessionRevision = updatedRevision
-                invalidatePerfilCache()
-            }
-            publicarEstado(preflight.generation)
-            val state = _state.value
-            if (!isCurrent() || !state.soportaSeek || expectedState.playbackIdentity() != state.playbackIdentity()) {
-                return@onMainThread null
-            }
-            // Capture the validated session's controls in the same Main turn as state.soportaSeek check.
-            transportController.prepareSeek(positionMs, state.duracion)
-        } ?: return false
-        val job = currentCoroutineContext()[Job]
-        return transportController.dispatchSeek(command) { send ->
-            connection.read {
-                job?.isActive != false && isCurrent() && preflight.ctrl.playbackState.seekAction() != 0L && send()
-            } == true
-        }
-    }
+    internal suspend fun seekTo(positionMs: Long, expectedState: MusicState): Boolean =
+        seekCoordinator.seekTo(positionMs, expectedState)
 }

@@ -14,7 +14,7 @@ class HomeAlbumArtTransitionCompletionTest {
         val owner = HomeAlbumArtTransitionCompletion<Presentation>(
             current = { drawable },
             render = { drawable = it; renders++ },
-            schedule = { callback, _ -> callbacks.add(callback) },
+            schedule = { callback, _ -> callbacks.add(callback); true },
             unschedule = { callbacks.remove(it) }
         )
         fun complete() {
@@ -85,5 +85,21 @@ class HomeAlbumArtTransitionCompletionTest {
         assertTrue(host.callbacks.isEmpty())
         host.owner.settle()
         assertEquals(0, host.renders)
+    }
+
+    @Test fun rejectedScheduleSettlesImmediatelyWithoutLeakingLayers() {
+        val transition = Presentation(listOf(Any(), Any()))
+        val fresh = Presentation(listOf(Any()))
+        var current: Presentation? = transition
+        var renders = 0
+        val owner = HomeAlbumArtTransitionCompletion<Presentation>(
+            current = { current },
+            render = { current = it; renders++ },
+            schedule = { _, _ -> false },
+            unschedule = {}
+        )
+        owner.start(transition, fresh, 350L)
+        assertSame(fresh, current)
+        assertEquals(1, renders)
     }
 }

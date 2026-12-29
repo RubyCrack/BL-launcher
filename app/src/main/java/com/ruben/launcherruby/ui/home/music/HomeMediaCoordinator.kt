@@ -12,11 +12,14 @@ import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.core.diagnostics.recording.ChangedOrHeartbeatGate
 import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticGraphicsContext
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
+import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.core.thermal.ThermalLevel
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.features.music.policy.PlaybackStatus
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.ui.activities.HomeActivity
+import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.AnimatorScaleMonitor
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.MusicUiState
@@ -192,8 +195,12 @@ internal class HomeMediaCoordinator {
                 musicState.playbackStatus != PlaybackStatus.IDLE
             val showAccessGuidance = !hasActiveMedia && !musicManager.tienePermisoNotificaciones()
             if (showAccessGuidance) {
-                runCatching {
-                    host.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                if (DrivingActionSignals.currentState() == DrivingState.MOVING) {
+                    AlertUtils.show(host, "Disponible con el vehículo detenido")
+                } else {
+                    runCatching {
+                        host.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                    }
                 }
             } else if (musicManager.esRadioActiva() && !musicManager.estaReproduciendo()) {
                 musicManager.togglePlayPause()
@@ -314,6 +321,7 @@ internal class HomeMediaCoordinator {
             audioSessionId = { musicManager.getAudioSessionId() },
             requestAudioPermissionOnce = {
                 if (
+                    DrivingActionSignals.currentState() != DrivingState.MOVING &&
                     host.startupPermissionFollowUpGate.canRequestAudioPermission() &&
                     !prefs.getBoolean(Prefs.Key.MUSICA_PERMISO_PEDIDO, false)
                 ) {

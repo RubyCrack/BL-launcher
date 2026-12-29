@@ -246,6 +246,27 @@ class MusicManagerSourceTransitionsTest {
         assertFalse(controller.hasPendingRequests())
     }
 
+    @Test fun disabledAutoResumeDoesNotSendPlayToAPausedSession() = onMain {
+        val context = instrumentation.targetContext
+        val prefs = ProfilePrefsManager(context)
+        val enabled = prefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)
+        val session = MediaSession(context, "startup-paused")
+        try {
+            session.setPlaybackState(PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY)
+                .setState(PlaybackState.STATE_PAUSED, 0L, 0f).build())
+            val connection = (field(manager, "sessionConnectionController\$delegate") as Lazy<*>).value!!
+            activateSession(connection, MediaController(context, session.sessionToken))
+            prefs.putBoolean(Prefs.Key.AUTO_RESUME, false)
+            assertFalse(manager.tryResumePackageInBackground(context.packageName))
+            prefs.putBoolean(Prefs.Key.AUTO_RESUME, true)
+            assertTrue(manager.tryResumePackageInBackground(context.packageName))
+        } finally {
+            prefs.putBoolean(Prefs.Key.AUTO_RESUME, enabled)
+            session.release()
+        }
+    }
+
     @Test fun openingDrawerCancelsOldPlaybackRequestsAndLateReadiness() = onMain {
         val prefs = ProfilePrefsManager(instrumentation.targetContext)
         val hadAutoResume = prefs.getBoolean(Prefs.Key.AUTO_RESUME, Prefs.Default.AUTO_RESUME)

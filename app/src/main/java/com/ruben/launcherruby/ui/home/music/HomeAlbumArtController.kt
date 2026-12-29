@@ -77,7 +77,7 @@ class HomeAlbumArtController(
     private val albumTransition = HomeAlbumArtTransitionCompletion<Drawable>(
         current = { views.imgAlbum?.drawable },
         render = { views.imgAlbum?.setImageDrawable(it) },
-        schedule = { runnable, delay -> views.imgAlbum?.postDelayed(runnable, delay) },
+        schedule = { runnable, delay -> views.imgAlbum?.postDelayed(runnable, delay) == true },
         unschedule = { views.imgAlbum?.removeCallbacks(it) }
     )
     private val backdropController = HomeMusicBackdropController(
@@ -406,6 +406,7 @@ class HomeAlbumArtController(
         albumTransition.cancel()
         backdropHostObserver.onDestroy()
         views.imgAlbum?.setImageDrawable(null)
+        lastRenderedArtwork = null
         presentationLifecycle.pause()
         fallbackLifecycle.pause()
         asyncCoordinator.onDestroy()
@@ -440,6 +441,11 @@ class HomeAlbumArtController(
         asyncCoordinator.onTrimMemory()
         blurResourceOwner.onLowMemory()
         backdropController.onFallback()
+        if (!presentationLifecycle.allowsDecorativeWork) {
+            albumTransition.cancel()
+            views.imgAlbum?.setImageDrawable(null)
+            lastRenderedArtwork = null
+        }
         paletteController.resetDynamicPalette()
         suppressedArtworkAccentIdentity = null
         paletteController.clearArtworkThemeColors()
@@ -723,7 +729,7 @@ class HomeAlbumArtController(
 internal class HomeAlbumArtTransitionCompletion<T : Any>(
     private val current: () -> T?,
     private val render: (T) -> Unit,
-    private val schedule: (Runnable, Long) -> Unit,
+    private val schedule: (Runnable, Long) -> Boolean,
     private val unschedule: (Runnable) -> Unit
 ) {
     private var completion: Runnable? = null
@@ -742,7 +748,11 @@ internal class HomeAlbumArtTransitionCompletion<T : Any>(
         }
         settleAction = settle
         completion = callback
-        schedule(callback, durationMs)
+        if (!schedule(callback, durationMs)) {
+            completion = null
+            settleAction = null
+            settle()
+        }
     }
 
     fun settle() {

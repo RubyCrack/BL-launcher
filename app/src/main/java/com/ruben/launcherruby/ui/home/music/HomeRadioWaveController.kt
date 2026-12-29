@@ -29,6 +29,7 @@ interface HomeRadioWavePort {
     fun areAnimatorsEnabled(): Boolean = true
     fun startSimulated()
     fun startVisualizer(audioSessionId: Int)
+    fun setThermalGlow(enabled: Boolean) = Unit
     fun scheduleDelayedStop(delayMs: Long, onExpired: () -> Unit)
     fun cancelDelayedStop()
     fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) = Unit
@@ -136,6 +137,7 @@ class HomeRadioWaveController(
     fun setThermalLevel(level: ThermalLevel) {
         if (destroyed || thermalLevel == level) return
         thermalLevel = level
+        port.setThermalGlow(level == ThermalLevel.NORMAL)
         if (level == ThermalLevel.HOT) {
             ocultar()
         } else if (resumed) {
@@ -234,6 +236,9 @@ private class AndroidHomeRadioWavePort(
     override fun startSimulated() { wave()?.iniciar() }
     override fun startVisualizer(audioSessionId: Int) {
         wave()?.iniciarConVisualizer(audioSessionId)
+    }
+    override fun setThermalGlow(enabled: Boolean) {
+        wave()?.setThermalGlow(enabled)
     }
     override fun setAnimatorScaleChangeListener(listener: ((Boolean) -> Unit)?) {
         animatorScaleChangeListener = listener
