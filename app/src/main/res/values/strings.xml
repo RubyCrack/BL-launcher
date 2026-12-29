@@ -516,7 +516,7 @@
     <string name="settings_logs_help">Elige las fuentes que quieres grabar y dónde guardar los archivos.</string>
     <string name="settings_logs_can_placeholder">Registro CAN: --</string>
     <string name="settings_logs_destination_default">Destino: Descargas/BlackBird/CanBusLogs</string>
-    <string name="settings_logs_auto_start">Iniciar registro automáticamente al arrancar</string>
+    <string name="settings_logs_auto_start">Grabar OBD automáticamente al iniciar</string>
     <string name="settings_logs_start_can">REGISTRO FPS</string>
     <string name="settings_logs_stop_save">DETENER Y GUARDAR</string>
     <string name="recording_title">Registros</string>

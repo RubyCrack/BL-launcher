@@ -24,6 +24,10 @@ import com.ruben.launcherruby.core.notifications.NotificationReceiver
 import com.ruben.launcherruby.core.diagnostics.performance.MainThreadWatchdog
 import com.ruben.launcherruby.core.diagnostics.performance.PerfProbe
 import com.ruben.launcherruby.core.diagnostics.performance.StartupMilestone
+import com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording
+import com.ruben.launcherruby.core.diagnostics.recording.CombinedRecordingCoordinator
+import com.ruben.launcherruby.core.diagnostics.recording.DiagnosticSource
+import com.ruben.launcherruby.core.theme.LauncherBackgrounds
 import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.core.startup.DeferredClientStartupController
 import com.ruben.launcherruby.core.startup.DeferredClientStep
@@ -143,18 +147,22 @@ class BlackBirdApplication : Application() {
         // cuando Home ya ha enviado su primer dibujo para no competir con la pantalla inicial.
         PerfProbe.mark("App.deferredClients.pending")
 
-        if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG)) {
-            CanBusDiagnosticLogger.startSession(
-                this,
-                silent = true,
-                onStarted = { started ->
-                    if (!started) return@startSession
-                    // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
-                    mainHandler.postDelayed({
-                        AlertUtils.show(this, "Registro CAN Auto-Iniciado")
-                    }, 5000)
-                }
-            )
+        if (prefs.getBoolean(Prefs.Key.AUTO_START_CAN_LOG, Prefs.Default.AUTO_START_CAN_LOG) &&
+            CombinedDiagnosticRecording.obdAvailable(this)
+        ) {
+            val started = CombinedDiagnosticRecording.start(this, setOf(DiagnosticSource.OBD))
+            val sessionId = CombinedDiagnosticRecording.state.value.session?.id
+            if (started && sessionId != null) {
+                // Retrasar el Toast 5 segundos para asegurar que el WindowManager de la radio ha cargado y no crashee
+                mainHandler.postDelayed({
+                    val current = CombinedDiagnosticRecording.state.value
+                    if (current.phase == CombinedRecordingCoordinator.Phase.RECORDING &&
+                        current.session?.id == sessionId
+                    ) {
+                        AlertUtils.show(this, "Registro OBD Auto-Iniciado")
+                    }
+                }, 5000)
+            }
         }
         PerfProbe.mark("App.onCreate.end")
     }
@@ -164,6 +172,7 @@ class BlackBirdApplication : Application() {
         super.onTrimMemory(level)
         if (com.ruben.launcherruby.ui.home.HomeMemoryPressurePolicy.shouldTrimMapMemory(level)) {
             AppIconCache.trim()
+            LauncherBackgrounds.trimCache()
             com.ruben.launcherruby.features.spotify.SpotifyServices.trimArtworkMemoryIfInitialized()
         }
     }
@@ -171,6 +180,7 @@ class BlackBirdApplication : Application() {
     override fun onLowMemory() {
         super.onLowMemory()
         AppIconCache.trim()
+        LauncherBackgrounds.trimCache()
         com.ruben.launcherruby.features.spotify.SpotifyServices.trimArtworkMemoryIfInitialized()
     }
 
