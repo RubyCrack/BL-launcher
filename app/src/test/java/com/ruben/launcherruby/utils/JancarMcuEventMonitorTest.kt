@@ -203,4 +203,45 @@ class JancarMcuEventMonitorTest {
             JancarMcuEventMonitor.stop(context)
         }
     }
+
+    @Test fun invalidBrakeAndMalformedOtherBroadcastsKeepCurrentStateWithoutCrashing() {
+        val brakeAction = "com.jancar.services.action.brake"
+        val off = McuState(brakeActive = false, lastKeyEventCode = 7)
+        val on = McuState(brakeActive = true, lastKeyEventCode = 7)
+        val invalidBrake = listOf(
+            Intent(brakeAction),
+            Intent(brakeAction).putExtra("brake", "1"),
+            Intent(brakeAction).putExtra("brake", -1),
+            Intent(brakeAction).putExtra("brake", 2),
+            Intent(brakeAction).putExtra("brake", null as String?)
+        ) + listOf(BadParcelableException("bad brake"), RuntimeException("bad parcel")).map { failure ->
+            object : Intent(brakeAction) { override fun getExtras(): Bundle = throw failure }
+        }
+        for (current in listOf(off, on)) {
+            for (intent in invalidBrake) {
+                assertEquals(McuIntentUpdate(current), JancarMcuEventMonitor.reduceMcuIntent(current, intent))
+            }
+            val expected = current.copy(brakeActive = !current.brakeActive)
+            assertEquals(expected, JancarMcuEventMonitor.reduceMcuIntent(current, Intent(brakeAction).putExtra("brake", !current.brakeActive)).state)
+            assertEquals(expected, JancarMcuEventMonitor.reduceMcuIntent(current, Intent(brakeAction).putExtra("brake", if (!current.brakeActive) 1 else 0)).state)
+        }
+        for (action in listOf("com.jancar.services.action.key.event", "com.percherry.roundadas.LOOK_AROUND_360_CAN")) {
+            val bad = object : Intent(action) { override fun getExtras(): Bundle = throw BadParcelableException("bad") }
+            assertEquals(McuIntentUpdate(on), JancarMcuEventMonitor.reduceMcuIntent(on, bad))
+        }
+    }
+
+    @Test fun autochipsCanExtrasAreControlCharStrippedAndLengthCapped() {
+        val malicious = "ok\r\nFAKE_LINE\t" + "X".repeat(200)
+        val update = JancarMcuEventMonitor.reduceMcuIntent(
+            McuState(),
+            Intent("com.percherry.roundadas.LOOK_AROUND_360_CAN").putExtra("power", malicious)
+        )
+        val event = update.diagnosticEvent!!
+        assertFalse(event.contains('\r'))
+        assertFalse(event.contains('\n'))
+        assertFalse(event.contains('\t'))
+        assertTrue(event.length < 100)
+        assertFalse(event.contains("X".repeat(40)))
+    }
 }

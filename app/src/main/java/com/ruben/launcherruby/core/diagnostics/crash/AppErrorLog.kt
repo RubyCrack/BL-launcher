@@ -1,8 +1,13 @@
 package com.ruben.launcherruby.core.diagnostics.crash
 
 import android.content.Context
+import java.io.BufferedWriter
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStreamWriter
 import java.io.PrintWriter
+import java.io.Writer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,10 +94,25 @@ object AppErrorLog {
         stack.forEach { pw.println("\tat $it") }
     }
 
-    private fun writeEntry(
+    private fun openSyncedWriter(file: File): Pair<Writer, () -> Unit> {
+        val fos = FileOutputStream(file)
+        val bw = try {
+            BufferedWriter(OutputStreamWriter(fos, Charsets.UTF_8))
+        } catch (t: Throwable) {
+            runCatching { fos.close() }
+            throw t
+        }
+        return bw to {
+            runCatching { fos.fd.sync() }
+            Unit
+        }
+    }
+
+    internal fun writeEntry(
         dir: File,
         prefix: String,
         nowMs: Long,
+        writerFactory: (File) -> Pair<Writer, () -> Unit> = ::openSyncedWriter,
         writeBody: (PrintWriter, String) -> Unit
     ): File? = synchronized(writeLock) {
         runCatching {
@@ -100,17 +120,21 @@ object AppErrorLog {
             val timestamp = SimpleDateFormat(FILE_DATE_PATTERN, Locale.US).format(Date(nowMs))
             val file = allocateUniqueFile(dir, prefix, timestamp)
             try {
-                file.bufferedWriter().use { bw ->
-                    PrintWriter(bw).use { pw ->
-                        writeBody(pw, timestamp)
-                        pw.flush()
+                val (writer, sync) = writerFactory(file)
+                writer.use { w ->
+                    val pw = PrintWriter(w)
+                    writeBody(pw, timestamp)
+                    // PrintWriter.checkError() flushes internally once when out != null.
+                    if (pw.checkError()) {
+                        throw IOException("Failed writing $prefix log")
                     }
+                    sync()
                 }
             } catch (t: Throwable) {
                 runCatching { file.delete() }
                 throw t
             }
-            pruneOldLogs(dir, prefix)
+            pruneOldLogs(dir, prefix, keepFile = file)
             file
         }.getOrNull()
     }
@@ -130,11 +154,11 @@ object AppErrorLog {
         }
     }
 
-    private fun pruneOldLogs(dir: File, prefix: String) {
-        val logs = dir.listFiles { file -> file.isFile && file.name.startsWith(prefix) }
+    private fun pruneOldLogs(dir: File, prefix: String, keepFile: File) {
+        val logs = dir.listFiles { file -> file.isFile && file.name.startsWith(prefix) && file != keepFile }
             ?.sortedByDescending { it.name }
             ?: return
-        logs.drop(MAX_FILES_PER_KIND).forEach { file ->
+        logs.drop((MAX_FILES_PER_KIND - 1).coerceAtLeast(0)).forEach { file ->
             runCatching { file.delete() }
         }
     }

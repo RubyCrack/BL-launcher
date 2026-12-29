@@ -95,4 +95,18 @@ class LeakTraceStoreTest {
         val report = LeakTraceStore.buildReportSection(dir, maxFiles = 3, maxCharsPerFile = 100)
         assertTrue(report.contains("sin leaks registrados"))
     }
+
+    @Test
+    fun `record conserva la nueva traza aunque el reloj retroceda a 2018`() {
+        val dir = tmp.newFolder()
+        repeat(LeakTraceStore.MAX_FILES) { i ->
+            LeakTraceStore.record(dir, "leak 2026 $i", ts(i))
+        }
+        val coldBoot2018 = LocalDateTime.of(2018, 6, 3, 10, 0, 0)
+        LeakTraceStore.record(dir, "leak 2018", coldBoot2018)
+
+        val names = dir.listFiles()!!.map { it.name }
+        assertEquals(LeakTraceStore.MAX_FILES, names.size)
+        assertTrue(names.any { it.startsWith("leak_20180603_100000") })
+    }
 }

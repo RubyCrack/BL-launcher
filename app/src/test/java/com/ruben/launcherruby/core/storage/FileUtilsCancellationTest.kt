@@ -56,6 +56,7 @@ class FileUtilsCancellationTest {
         val uri = Uri.parse("content://noncold-audit/blocked-image")
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val closedLatch = CountDownLatch(1)
         val storageProbeEntered = CountDownLatch(1)
         val closed = AtomicBoolean()
         shadowOf(context.contentResolver).registerInputStream(uri, object : InputStream() {
@@ -64,7 +65,7 @@ class FileUtilsCancellationTest {
                 check(release.await(5, TimeUnit.SECONDS)) { "Test provider was not released" }
                 return -1
             }
-            override fun close() { closed.set(true); release.countDown() }
+            override fun close() { closed.set(true); closedLatch.countDown(); release.countDown() }
         })
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val copy = scope.launch { FileUtils.guardarImagenLocal(context, uri, "audit.jpg") }
@@ -74,9 +75,10 @@ class FileUtilsCancellationTest {
             copy.cancel()
             probe = scope.launch(DispatcherProvider.storage) { storageProbeEntered.countDown() }
             val responsive = storageProbeEntered.await(400, TimeUnit.MILLISECONDS)
+            val closedAsync = closedLatch.await(1, TimeUnit.SECONDS)
             println("After cancellation: copyCompleted=${copy.isCompleted}, providerClosed=${closed.get()}, storageProbeEntered=$responsive")
             assertTrue("Cancelled image provider still monopolizes the shared storage lane", responsive)
-            assertTrue("Cancellation must close the provider stream", closed.get())
+            assertTrue("Cancellation must close the provider stream", closedAsync && closed.get())
         } finally {
             release.countDown()
             runBlocking { copy.join(); probe?.join() }
@@ -96,6 +98,16 @@ class FileUtilsCancellationTest {
             for (badName in listOf("", " ", ".", "..", "../escape.jpg", "sub/file.jpg", "sub\\file.jpg")) {
                 assertNull("Must reject $badName", FileUtils.guardarImagenLocal(context, Uri.fromFile(validSrc), badName))
             }
+            val outsideDir = File(target.cacheDir, "outside-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val outsideTarget = File(outsideDir, "secret.jpg")
+                val link = File(directory, "link.jpg")
+                java.nio.file.Files.createSymbolicLink(link.toPath(), outsideTarget.toPath())
+                assertNull("Must reject symlink escaping filesDir", FileUtils.guardarImagenLocal(context, Uri.fromFile(validSrc), "link.jpg"))
+                assertFalse(outsideTarget.exists())
+            } finally {
+                outsideDir.deleteRecursively()
+            }
 
             val hugeUri = Uri.parse("content://bounds-audit/huge")
             val limitPlusOne = FileUtils.MAX_IMPORT_BYTES + 1L
@@ -114,6 +126,98 @@ class FileUtilsCancellationTest {
             assertFalse(directory.listFiles()!!.any { it.extension == "tmp" })
         } finally {
             directory.deleteRecursively()
+        }
+    }
+
+    @Test fun cancellingWhileOpenBlocksFiresCancellationSignalAndReleasesStorageLane() {
+        val application = RuntimeEnvironment.getApplication()
+        val folder = File(application.cacheDir, "open-cancel-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : ContextWrapper(application) { override fun getFilesDir() = folder }
+        val uri = Uri.parse("content://open-cancel/stalled")
+        val enteredOpen = CountDownLatch(1)
+        val signalFired = CountDownLatch(1)
+        val storageProbeEntered = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val copy = scope.launch {
+            FileUtils.guardarImagenLocal(context, uri, "open.jpg") { _, _, signal ->
+                signal.setOnCancelListener { signalFired.countDown() }
+                enteredOpen.countDown()
+                check(signalFired.await(5, TimeUnit.SECONDS)) { "CancellationSignal was not fired" }
+                null
+            }
+        }
+        var probe: kotlinx.coroutines.Job? = null
+        try {
+            assertTrue(enteredOpen.await(3, TimeUnit.SECONDS))
+            copy.cancel()
+            assertTrue("Cancellation must trigger CancellationSignal during open", signalFired.await(1, TimeUnit.SECONDS))
+            probe = scope.launch(DispatcherProvider.storage) { storageProbeEntered.countDown() }
+            assertTrue("Storage lane must stay responsive", storageProbeEntered.await(1, TimeUnit.SECONDS))
+        } finally {
+            signalFired.countDown()
+            runBlocking { copy.join(); probe?.join() }
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun stalledCloseOnFirstCancelledImportDoesNotBlockSecondClose() {
+        val application = RuntimeEnvironment.getApplication()
+        val folder = File(application.cacheDir, "two-closes-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : ContextWrapper(application) { override fun getFilesDir() = folder }
+        val uri1 = Uri.parse("content://two-closes/first")
+        val uri2 = Uri.parse("content://two-closes/second")
+        val read1 = CountDownLatch(1)
+        val read2 = CountDownLatch(1)
+        val close1Entered = CountDownLatch(1)
+        val releaseClose1 = CountDownLatch(1)
+        val close2Done = CountDownLatch(1)
+        val releaseRead2 = CountDownLatch(1)
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val copy1 = scope.launch {
+            FileUtils.guardarImagenLocal(context, uri1, "first.jpg") { _, _, _ ->
+                object : InputStream() {
+                    override fun read(): Int {
+                        read1.countDown()
+                        check(releaseClose1.await(5, TimeUnit.SECONDS)) { "first read blocked" }
+                        return -1
+                    }
+                    override fun close() {
+                        close1Entered.countDown()
+                        releaseClose1.await(5, TimeUnit.SECONDS)
+                    }
+                }
+            }
+        }
+        val copy2 = scope.launch {
+            FileUtils.guardarImagenLocal(context, uri2, "second.jpg") { _, _, _ ->
+                object : InputStream() {
+                    override fun read(): Int {
+                        read2.countDown()
+                        check(releaseRead2.await(5, TimeUnit.SECONDS)) { "second read blocked" }
+                        return -1
+                    }
+                    override fun close() {
+                        releaseRead2.countDown()
+                        close2Done.countDown()
+                    }
+                }
+            }
+        }
+        try {
+            assertTrue(read1.await(3, TimeUnit.SECONDS))
+            assertTrue(read2.await(3, TimeUnit.SECONDS))
+            copy1.cancel()
+            assertTrue("First close must start", close1Entered.await(2, TimeUnit.SECONDS))
+            copy2.cancel()
+            assertTrue("Second close must not queue behind stalled first close", close2Done.await(2, TimeUnit.SECONDS))
+        } finally {
+            releaseClose1.countDown()
+            releaseRead2.countDown()
+            runBlocking { copy1.join(); copy2.join() }
+            scope.cancel()
+            folder.deleteRecursively()
         }
     }
 }

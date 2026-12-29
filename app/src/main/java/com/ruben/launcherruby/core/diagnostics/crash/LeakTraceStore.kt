@@ -34,14 +34,22 @@ object LeakTraceStore {
         record(dir(context), analysisText, LocalDateTime.now())
 
     internal fun record(dir: File, analysisText: String, timestamp: LocalDateTime) {
+        val target = File(dir, "leak_${timestamp.format(FILE_DATE_FORMAT)}.txt")
         runCatching {
             dir.mkdirs()
-            File(dir, "leak_${timestamp.format(FILE_DATE_FORMAT)}.txt").writeText(analysisText)
-            // El nombre fechado ordena cronológicamente: se podan los más antiguos.
-            dir.listFiles { f -> f.name.startsWith("leak_") }
+            try {
+                target.writeText(analysisText)
+            } catch (t: Throwable) {
+                runCatching { target.delete() }
+                throw t
+            }
+            // Conserva siempre el archivo recién escrito aunque el reloj AC8257 arranque en 2018.
+            dir.listFiles { f -> f.isFile && f.name.startsWith("leak_") && f != target }
                 ?.sortedByDescending { it.name }
-                ?.drop(MAX_FILES)
+                ?.drop((MAX_FILES - 1).coerceAtLeast(0))
                 ?.forEach { file -> deleteOldTrace(file) }
+        }.onFailure { error ->
+            Log.w("LeakTraceStore", "No se pudo guardar la traza ${target.name}", error)
         }
     }
 
@@ -61,7 +69,7 @@ object LeakTraceStore {
     ): String = buildString {
         require(maxCharsPerFile >= 0)
         appendLine("[leaks]")
-        val traces = dir.listFiles { f -> f.name.startsWith("leak_") }
+        val traces = dir.listFiles { f -> f.isFile && f.name.startsWith("leak_") }
             ?.sortedByDescending { it.name }
             .orEmpty()
         if (traces.isEmpty()) {

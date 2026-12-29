@@ -143,6 +143,102 @@ class AndroidCertificateChainValidatorTest {
         assertEquals("debe reintentar tras fallo y cachear cuando hay anclas", 2, calls)
     }
 
+    @Test
+    fun `rechaza cadena firmada por raiz caducada antes de 2025`() {
+        val expiredRootKeys = ecKeyPair()
+        val interKeys = ecKeyPair()
+        val leafKeys = ecKeyPair()
+
+        val expiredRoot = cert("CN=Expired Root", "CN=Expired Root", expiredRootKeys.public, expiredRootKeys.private,
+            date("2010-01-01"), date("2021-09-30"), isCa = true, serial = 1)
+        val inter = cert("CN=Valid Inter", "CN=Expired Root", interKeys.public, expiredRootKeys.private,
+            date("2022-01-01"), date("2030-01-01"), isCa = true, ekuOids = listOf(SERVER_AUTH_OID), serial = 2)
+        val leaf = cert("CN=api.open-meteo.com", "CN=Valid Inter", leafKeys.public, interKeys.private,
+            date("2025-02-01"), date("2027-02-01"), isCa = false, ekuOids = listOf(SERVER_AUTH_OID), serial = 3)
+
+        val validator = AndroidCertificateChainValidator { setOf(TrustAnchor(expiredRoot, null)) }
+        assertRejected(validator, arrayOf(leaf, inter), "raiz caducada pre-2025 debe rechazarse")
+    }
+
+    @Test
+    fun `acepta cadena cross-signed y con intermedios desordenados`() {
+        val oldOuterKeys = ecKeyPair()
+        val validRootKeys = ecKeyPair()
+        val inter1Keys = ecKeyPair()
+        val inter2Keys = ecKeyPair()
+        val leafKeys = ecKeyPair()
+
+        val validRoot = cert("CN=ISRG Root X1", "CN=ISRG Root X1", validRootKeys.public, validRootKeys.private,
+            date("2020-01-01"), date("2035-01-01"), isCa = true, serial = 1)
+        val expiredCrossRoot = cert("CN=ISRG Root X1", "CN=DST Root X3", validRootKeys.public, oldOuterKeys.private,
+            date("2020-01-01"), date("2024-09-30"), isCa = true, serial = 2)
+        val inter1 = cert("CN=Inter 1", "CN=ISRG Root X1", inter1Keys.public, validRootKeys.private,
+            date("2022-01-01"), date("2030-01-01"), isCa = true, ekuOids = listOf(SERVER_AUTH_OID), serial = 3)
+        val inter2 = cert("CN=Inter 2", "CN=Inter 1", inter2Keys.public, inter1Keys.private,
+            date("2023-01-01"), date("2030-01-01"), isCa = true, ekuOids = listOf(SERVER_AUTH_OID), serial = 4)
+        val leaf = cert("CN=overpass-api.de", "CN=Inter 2", leafKeys.public, inter2Keys.private,
+            date("2025-02-01"), date("2027-02-01"), isCa = false, ekuOids = listOf(SERVER_AUTH_OID), serial = 5)
+
+        val validator = AndroidCertificateChainValidator { setOf(TrustAnchor(validRoot, null)) }
+        val crossVerified = validator.validateIgnoringValidityWindow(arrayOf(leaf, inter2, inter1, expiredCrossRoot), "EC")
+        assertEquals(listOf(leaf, inter2, inter1, validRoot), crossVerified)
+
+        val unorderedVerified = validator.validateIgnoringValidityWindow(arrayOf(leaf, inter1, inter2), "EC")
+        assertEquals(listOf(leaf, inter2, inter1, validRoot), unorderedVerified)
+    }
+
+    @Test
+    fun `filtra anclas caducadas tras 2025 o aun no vigentes respecto a validationDate`() {
+        val oldRootKeys = ecKeyPair()
+        val futureRootKeys = ecKeyPair()
+        val leafKeys = ecKeyPair()
+
+        // Both anchors share the same DN/key material; expiredPost2025 ends before leaf.notBefore.
+        val expiredPost2025 = cert("CN=Renewed Root", "CN=Renewed Root", oldRootKeys.public, oldRootKeys.private,
+            date("2020-01-01"), date("2025-06-01"), isCa = true, serial = 1)
+        val validRoot = cert("CN=Renewed Root", "CN=Renewed Root", oldRootKeys.public, oldRootKeys.private,
+            date("2020-01-01"), date("2035-01-01"), isCa = true, serial = 2)
+        val leaf = cert("CN=api.example", "CN=Renewed Root", leafKeys.public, oldRootKeys.private,
+            date("2026-01-01"), date("2027-01-01"), isCa = false, ekuOids = listOf(SERVER_AUTH_OID), serial = 3)
+
+        val soleExpired = AndroidCertificateChainValidator { setOf(TrustAnchor(expiredPost2025, null)) }
+        assertRejected(soleExpired, arrayOf(leaf), "raiz caducada antes de leaf.notBefore debe rechazarse")
+
+        val bothAnchors = AndroidCertificateChainValidator {
+            setOf(TrustAnchor(expiredPost2025, null), TrustAnchor(validRoot, null))
+        }
+        val verified = bothAnchors.validateIgnoringValidityWindow(arrayOf(leaf), "EC")
+        assertEquals(listOf(leaf, validRoot), verified)
+
+        val futureRoot = cert("CN=Future Root", "CN=Future Root", futureRootKeys.public, futureRootKeys.private,
+            date("2028-01-01"), date("2035-01-01"), isCa = true, serial = 4)
+        val futureLeaf = cert("CN=future.example", "CN=Future Root", leafKeys.public, futureRootKeys.private,
+            date("2026-01-01"), date("2027-01-01"), isCa = false, ekuOids = listOf(SERVER_AUTH_OID), serial = 5)
+        val notYetValid = AndroidCertificateChainValidator { setOf(TrustAnchor(futureRoot, null)) }
+        assertRejected(notYetValid, arrayOf(futureLeaf), "raiz aun no vigente en validationDate debe rechazarse")
+    }
+
+    @Test
+    fun `rechaza anyExtendedKeyUsage en hoja pero lo permite en intermedio`() {
+        val rootKeys = ecKeyPair()
+        val interKeys = ecKeyPair()
+        val leafKeys = ecKeyPair()
+        val anyEkuOid = "2.5.29.37.0"
+
+        val root = cert("CN=Test Root", "CN=Test Root", rootKeys.public, rootKeys.private,
+            date("2020-01-01"), date("2035-01-01"), isCa = true, serial = 1)
+        val interAny = cert("CN=Any Inter", "CN=Test Root", interKeys.public, rootKeys.private,
+            date("2022-01-01"), date("2030-01-01"), isCa = true, ekuOids = listOf(anyEkuOid), serial = 2)
+        val leafServer = cert("CN=server.example", "CN=Any Inter", leafKeys.public, interKeys.private,
+            date("2025-02-01"), date("2027-02-01"), isCa = false, ekuOids = listOf(SERVER_AUTH_OID), serial = 3)
+        val leafAny = cert("CN=any.example", "CN=Any Inter", leafKeys.public, interKeys.private,
+            date("2025-02-01"), date("2027-02-01"), isCa = false, ekuOids = listOf(anyEkuOid), serial = 4)
+
+        val validator = AndroidCertificateChainValidator { setOf(TrustAnchor(root, null)) }
+        assertEquals(listOf(leafServer, interAny, root), validator.validateIgnoringValidityWindow(arrayOf(leafServer, interAny), "EC"))
+        assertRejected(validator, arrayOf(leafAny, interAny), "anyExtendedKeyUsage en hoja debe rechazarse")
+    }
+
     private fun assertRejected(validator: AndroidCertificateChainValidator, chain: Array<X509Certificate>, msg: String) {
         try {
             validator.validateIgnoringValidityWindow(chain, "EC")

@@ -2,12 +2,14 @@ package com.ruben.launcherruby.core.net
 
 import com.ruben.launcherruby.core.time.ClockSanity
 import java.security.KeyStore
-import java.security.cert.CertPathValidator
+import java.security.cert.CertPathBuilder
+import java.security.cert.CertStore
 import java.security.cert.CertificateException
-import java.security.cert.CertificateFactory
-import java.security.cert.PKIXCertPathValidatorResult
-import java.security.cert.PKIXParameters
+import java.security.cert.CollectionCertStoreParameters
+import java.security.cert.PKIXBuilderParameters
+import java.security.cert.PKIXCertPathBuilderResult
 import java.security.cert.TrustAnchor
+import java.security.cert.X509CertSelector
 import java.security.cert.X509Certificate
 import java.util.Date
 
@@ -30,34 +32,40 @@ class AndroidCertificateChainValidator(
         val anchors = anchors()
         if (anchors.isEmpty()) throw CertificateException("Sin anclas de confianza del sistema")
 
-        for (cert in chain) {
-            if (cert.notAfter.time < ClockSanity.MIN_PLAUSIBLE_EPOCH_MS) {
-                throw CertificateException("Certificado históricamente caducado: ${cert.subjectX500Principal}")
-            }
+        val leaf = chain[0]
+        if (leaf.notAfter.time < ClockSanity.MIN_PLAUSIBLE_EPOCH_MS) {
+            throw CertificateException("Certificado históricamente caducado: ${leaf.subjectX500Principal}")
         }
-        validateServerAuthEku(chain)
+        val validationDate = Date(maxOf(leaf.notBefore.time, ClockSanity.MIN_PLAUSIBLE_EPOCH_MS))
 
-        // La hoja es chain[0]; solo las raíces autofirmadas en índices > 0 salen del CertPath.
-        val pathCerts = chain.filterIndexed { index, cert -> index == 0 || !isSelfSignedRoot(cert) }
-        val validationDate = Date(maxOf(chain[0].notBefore.time, ClockSanity.MIN_PLAUSIBLE_EPOCH_MS))
+        val validAnchors = anchors.filter { anchor ->
+            val root = anchor.trustedCert ?: return@filter true
+            runCatching { root.checkValidity(validationDate) }.isSuccess
+        }.toSet()
+        if (validAnchors.isEmpty()) throw CertificateException("Sin anclas de confianza vigentes")
 
-        val params = PKIXParameters(anchors).apply {
+        val selector = X509CertSelector().apply { certificate = leaf }
+        val params = PKIXBuilderParameters(validAnchors, selector).apply {
             isRevocationEnabled = false // Sin reloj fiable, OCSP/CRL tampoco son evaluables.
             date = validationDate
+            addCertStore(CertStore.getInstance("Collection", CollectionCertStoreParameters(chain.toList())))
         }
 
-        val certPath = CertificateFactory.getInstance("X.509").generateCertPath(pathCerts)
         val result = try {
-            CertPathValidator.getInstance("PKIX").validate(certPath, params)
+            CertPathBuilder.getInstance("PKIX").build(params) as PKIXCertPathBuilderResult
         } catch (e: Exception) {
             throw CertificateException("Validación PKIX sin ventana temporal falló: ${e.message}", e)
         }
-        val verified = certPath.certificates.filterIsInstance<X509Certificate>()
-        val anchorCert = (result as? PKIXCertPathValidatorResult)?.trustAnchor?.trustedCert
-        return if (anchorCert != null) verified + anchorCert else verified
+        val verifiedPath = result.certPath.certificates.filterIsInstance<X509Certificate>()
+        if (verifiedPath.isEmpty()) throw CertificateException("Ruta PKIX vacía")
+        val anchorCert = result.trustAnchor?.trustedCert
+        val fullChain = if (anchorCert != null) verifiedPath + anchorCert else verifiedPath
+
+        validateServerAuthEku(verifiedPath)
+        return fullChain
     }
 
-    private fun validateServerAuthEku(chain: Array<out X509Certificate>) {
+    private fun validateServerAuthEku(chain: List<X509Certificate>) {
         chain.forEachIndexed { index, cert ->
             val eku = cert.extendedKeyUsage ?: return@forEachIndexed
             val allowed = SERVER_AUTH_EKU in eku || (index > 0 && ANY_EKU in eku)
@@ -76,9 +84,6 @@ class AndroidCertificateChainValidator(
             }
         }
     }
-
-    private fun isSelfSignedRoot(cert: X509Certificate): Boolean =
-        cert.subjectX500Principal == cert.issuerX500Principal
 
     private companion object {
         const val SERVER_AUTH_EKU = "1.3.6.1.5.5.7.3.1"

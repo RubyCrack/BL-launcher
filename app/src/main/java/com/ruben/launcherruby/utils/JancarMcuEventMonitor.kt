@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -37,6 +38,8 @@ object JancarMcuEventMonitor {
     private const val TAG = "JancarMcuEventMonitor"
     internal const val MAX_EXTRA_ENTRIES = 8
     private const val MAX_LOG_LINES = 20
+    private const val MAX_LOG_LINE_LENGTH = 512
+    private const val MAX_CAN_STRING_LENGTH = 32
 
     private val _state = MutableStateFlow(McuState())
     val state: StateFlow<McuState> = _state.asStateFlow()
@@ -73,9 +76,15 @@ object JancarMcuEventMonitor {
             val action = intent.action ?: return
 
             var diagnosticEvent: String? = null
-            val previous = _state.value
-            val current = _state.updateAndGet { state ->
-                reduceMcuIntent(state, intent).also { diagnosticEvent = it.diagnosticEvent }.state
+            var previous: McuState? = null
+            val current = try {
+                _state.updateAndGet { state ->
+                    previous = state
+                    reduceMcuIntent(state, intent).also { diagnosticEvent = it.diagnosticEvent }.state
+                }
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Ignoring malformed MCU broadcast action=$action", e)
+                return
             }
 
             val acceptingDiagnostics = CanBusDiagnosticLogger.isAcceptingEvents
@@ -83,7 +92,7 @@ object JancarMcuEventMonitor {
             if (acceptingDiagnostics || debugLoggable) {
                 val extrasDump = dumpExtrasSafely(intent)
                 val detail = diagnosticEvent?.let { "$it | extras: $extrasDump" } ?: "extras: $extrasDump"
-                val logLine = "[${System.currentTimeMillis()}] $action | $detail"
+                val logLine = "[${System.currentTimeMillis()}] $action | $detail".take(MAX_LOG_LINE_LENGTH)
                 if (debugLoggable) {
                     Log.d(TAG, logLine)
                 }
@@ -97,7 +106,7 @@ object JancarMcuEventMonitor {
             }
 
             // Process-owned: Home may be stopped behind another app during ACC/QuickBoot.
-            if (previous.powerAwake != current.powerAwake) {
+            if (previous != null && previous.powerAwake != current.powerAwake) {
                 onPowerChanged(current.powerAwake)
             }
         }
@@ -118,22 +127,15 @@ object JancarMcuEventMonitor {
                 )
             }
             ACTION_BRAKE -> {
-                val active = getBrakeState(intent)
+                val active = getBrakeState(intent) ?: return McuIntentUpdate(current)
                 McuIntentUpdate(current.copy(brakeActive = active), "MCU_BRAKE active=$active")
             }
             ACTION_KEY_EVENT -> {
+                val extras = safeExtras(intent) ?: return McuIntentUpdate(current)
                 // FIX-AUDIT-2: la extracción real de la radio usa `keycode`; `key_event_id` es solo
                 // una variante. Sin el fallback, lastKeyEventCode quedaba en -1 y se perdían los botones.
-                val type = if (intent.hasExtra("key_event_type")) {
-                    intent.getIntExtra("key_event_type", -1)
-                } else {
-                    intent.getIntExtra("keytype", -1)
-                }
-                val code = if (intent.hasExtra("keycode")) {
-                    intent.getIntExtra("keycode", -1)
-                } else {
-                    intent.getIntExtra("key_event_id", -1)
-                }
+                val type = readIntExtraSafely(extras, "key_event_type", "keytype")
+                val code = readIntExtraSafely(extras, "keycode", "key_event_id")
                 McuIntentUpdate(
                     state = current.copy(lastKeyEventType = type, lastKeyEventCode = code),
                     diagnosticEvent = "MCU_KEY type=$type code=$code name=${keyName(code)}"
@@ -144,11 +146,12 @@ object JancarMcuEventMonitor {
             ACTION_ZLINK_POWER_OFF ->
                 McuIntentUpdate(current.copy(zlinkPowerOn = false), "MCU_ZLINK_POWER active=false")
             ACTION_AUTOCHIPS_CAN -> {
-                val power = intent.getStringExtra(EXTRA_POWER).orEmpty().ifBlank { "--" }
-                val gearBox = intent.getStringExtra(EXTRA_GEAR_BOX).orEmpty().ifBlank { "--" }
-                val light = intent.getStringExtra(EXTRA_LIGHT).orEmpty().ifBlank { "--" }
-                val speed = intent.getStringExtra(EXTRA_SPEED).orEmpty().ifBlank { "--" }
-                val steering = intent.getStringExtra(EXTRA_STEERING_WHEEL).orEmpty().ifBlank { "--" }
+                val extras = safeExtras(intent) ?: return McuIntentUpdate(current)
+                val power = readStringExtraSafely(extras, EXTRA_POWER)
+                val gearBox = readStringExtraSafely(extras, EXTRA_GEAR_BOX)
+                val light = readStringExtraSafely(extras, EXTRA_LIGHT)
+                val speed = readStringExtraSafely(extras, EXTRA_SPEED)
+                val steering = readStringExtraSafely(extras, EXTRA_STEERING_WHEEL)
                 McuIntentUpdate(
                     state = current,
                     diagnosticEvent = "CEM_CAN power=$power gearBox=$gearBox light=$light speed=$speed steering=$steering"
@@ -200,12 +203,18 @@ object JancarMcuEventMonitor {
         }
     }
 
+    private fun safeExtras(intent: Intent): Bundle? = try {
+        intent.extras?.also { it.containsKey("") }
+    } catch (_: RuntimeException) {
+        // Older Android versions can throw plain RuntimeException / BadParcelableException when decoding extras.
+        null
+    }
+
     @Suppress("DEPRECATION")
-    private fun getAccState(intent: Intent): Boolean? {
+    private fun readBooleanOrBitExtra(intent: Intent, key: String): Boolean? {
         val value = try {
-            intent.extras?.get("acc")
+            safeExtras(intent)?.get(key)
         } catch (_: RuntimeException) {
-            // Older Android versions can throw a plain RuntimeException when decoding extras.
             return null
         }
         return when (value) {
@@ -215,10 +224,36 @@ object JancarMcuEventMonitor {
         }
     }
 
-    private fun getBrakeState(intent: Intent): Boolean {
-        val brakeState = intent.getIntExtra("brake", -1)
-        return if (brakeState != -1) brakeState == 1 else intent.getBooleanExtra("brake", false)
+    private fun readIntExtraSafely(extras: Bundle, primaryKey: String, fallbackKey: String): Int = try {
+        when {
+            extras.containsKey(primaryKey) -> extras.getInt(primaryKey, -1)
+            extras.containsKey(fallbackKey) -> extras.getInt(fallbackKey, -1)
+            else -> -1
+        }
+    } catch (_: RuntimeException) {
+        -1
     }
+
+    private fun readStringExtraSafely(extras: Bundle, key: String): String = try {
+        val raw = extras.getString(key).orEmpty()
+        val out = StringBuilder(MAX_CAN_STRING_LENGTH)
+        for (i in 0 until raw.length) {
+            val ch = raw[i]
+            val normalized = if (ch < ' ' || ch.code == 0x7F) ' ' else ch
+            if (out.isEmpty() && normalized == ' ') continue
+            out.append(normalized)
+            if (out.length == MAX_CAN_STRING_LENGTH) break
+        }
+        var end = out.length
+        while (end > 0 && out[end - 1] == ' ') end--
+        if (end == 0) "--" else out.substring(0, end)
+    } catch (_: RuntimeException) {
+        "--"
+    }
+
+    private fun getAccState(intent: Intent): Boolean? = readBooleanOrBitExtra(intent, "acc")
+
+    private fun getBrakeState(intent: Intent): Boolean? = readBooleanOrBitExtra(intent, "brake")
 
     fun start(context: Context, onPowerChanged: ((Boolean) -> Unit)? = null) {
         val appContext = context.applicationContext ?: context
@@ -246,6 +281,7 @@ object JancarMcuEventMonitor {
             val thread = HandlerThread("JancarMcuEventMonitor").apply { start() }
             val handler = Handler(thread.looper)
             try {
+                // Trust boundary: Jancar/Autochips OEM head-unit broadcasts are unpermissioned on Android 9.
                 ContextCompat.registerReceiver(
                     appContext,
                     receiver,
@@ -268,17 +304,17 @@ object JancarMcuEventMonitor {
 
     fun stop(context: Context? = null) {
         val threadToQuit: HandlerThread?
-        val ctxToUnregister: Context?
         synchronized(this) {
             onPowerChanged = {}
             if (!initialized) return
             initialized = false
-            ctxToUnregister = context?.applicationContext ?: context ?: registeredContext
+            val ctxToUnregister = context?.applicationContext ?: context ?: registeredContext
             registeredContext = null
             threadToQuit = handlerThread
             handlerThread = null
+            // Unregister under lock so a concurrent start() cannot lose its newly registered receiver.
+            ctxToUnregister?.let { runCatching { it.unregisterReceiver(receiver) } }
         }
-        ctxToUnregister?.let { runCatching { it.unregisterReceiver(receiver) } }
         threadToQuit?.quitSafely()
     }
 

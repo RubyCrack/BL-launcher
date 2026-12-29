@@ -101,4 +101,49 @@ class AppErrorLogTest {
         assertEquals(2, AppErrorLog.clear(dir))
         assertEquals(0, AppErrorLog.count(dir))
     }
+
+    @Test
+    fun writerIoErrorDeletesPartialFileAndDoesNotPruneExistingLogs() {
+        val dir = tmp.newFolder()
+        repeat(AppErrorLog.MAX_FILES_PER_KIND) { index ->
+            assertNotNull(
+                AppErrorLog.writeCrash(dir, Thread.currentThread(), RuntimeException("e$index"), nowMs = 1_770_000_000_000L + index)
+            )
+        }
+        val existingBefore = dir.listFiles()!!.map { it.name }.toSet()
+        val failing = AppErrorLog.writeEntry(
+            dir = dir,
+            prefix = "crash_",
+            nowMs = 1_770_000_001_000L,
+            writeBody = { pw, _ -> pw.println("boom") },
+            writerFactory = {
+                object : java.io.Writer() {
+                    override fun write(cbuf: CharArray, off: Int, len: Int) {
+                        throw java.io.IOException("ENOSPC")
+                    }
+                    override fun flush() {
+                        throw java.io.IOException("ENOSPC")
+                    }
+                    override fun close() = Unit
+                } to {}
+            }
+        )
+        assertEquals(null, failing)
+        assertEquals(existingBefore, dir.listFiles()!!.map { it.name }.toSet())
+    }
+
+    @Test
+    fun backwardsClockJumpPreservesNewlyWrittenCrashFile() {
+        val dir = tmp.newFolder()
+        // 10 logs in 2026 followed by 1 cold-boot crash with AC8257 clock at 2018-06-03.
+        val ts2026 = 1_770_000_000_000L
+        val ts2018 = 1_528_000_000_000L
+        repeat(AppErrorLog.MAX_FILES_PER_KIND) { index ->
+            assertNotNull(AppErrorLog.writeCrash(dir, Thread.currentThread(), RuntimeException("2026-$index"), nowMs = ts2026 + index))
+        }
+        val crash2018 = AppErrorLog.writeCrash(dir, Thread.currentThread(), RuntimeException("cold-boot-2018"), nowMs = ts2018)
+        assertNotNull(crash2018)
+        assertTrue("Newly written 2018 crash must survive pruning", crash2018!!.exists())
+        assertEquals(AppErrorLog.MAX_FILES_PER_KIND, AppErrorLog.count(dir))
+    }
 }
