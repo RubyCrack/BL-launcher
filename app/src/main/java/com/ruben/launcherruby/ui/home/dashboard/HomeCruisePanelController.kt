@@ -27,9 +27,8 @@ class HomeCruisePanelController(
     private val binding: ActivityHomePerformanceBinding,
     private val musicManager: MusicManager,
 ) {
-    private var cacheText: String? = null
-    private var cacheWeather: String? = null
-    private var cacheExtras: String? = null
+    private var lastStatus: HomeStatusIconsState? = null
+    private var cacheExtrasMask: Int = -1
     private var onMusicStripVisibilityChanged: (() -> Unit)? = null
 
     fun setMusicStripVisibilityListener(listener: (() -> Unit)?) {
@@ -62,9 +61,8 @@ class HomeCruisePanelController(
 
     fun unbind() {
         onMusicStripVisibilityChanged = null
-        cacheText = null
-        cacheWeather = null
-        cacheExtras = null
+        lastStatus = null
+        cacheExtrasMask = -1
         binding.cruiseMusicStripPerf.setOnClickListener(null)
         binding.btnPrevCruise.setOnClickListener(null)
         binding.btnNextCruise.setOnClickListener(null)
@@ -76,13 +74,10 @@ class HomeCruisePanelController(
 
     /** Título/artista desde el mismo MusicUiState que el widget card. */
     fun onMusicUi(uiState: MusicUiState) {
-        val key = "${uiState.tituloMostrable}|${uiState.subtituloMostrable}"
-        if (key == cacheText) return
-        binding.txtTitleCruise.text = uiState.tituloMostrable.ifBlank { "--" }
-        binding.txtArtistCruise.text = uiState.subtituloMostrable
+        binding.txtTitleCruise.setTextIfChanged(uiState.tituloMostrable.ifBlank { "--" })
+        binding.txtArtistCruise.setTextIfChanged(uiState.subtituloMostrable)
         binding.txtArtistCruise.visibility =
             if (uiState.subtituloMostrable.isBlank()) View.GONE else View.VISIBLE
-        cacheText = key
     }
 
     /**
@@ -94,9 +89,13 @@ class HomeCruisePanelController(
         val esRadio = state.esRadio
         val mostrarShuffle = !esRadio && state.soportaShuffle
         val mostrarRepeat = !esRadio && state.soportaRepeat
-        val key = "$esRadio|$mostrarShuffle|$mostrarRepeat|${state.shuffleOn}|" +
-            "${state.repeatMode}|${state.radioSeeking}"
-        if (key == cacheExtras) return
+        val mask = (if (esRadio) 1 else 0) or
+            (if (mostrarShuffle) 2 else 0) or
+            (if (mostrarRepeat) 4 else 0) or
+            (if (state.shuffleOn) 8 else 0) or
+            (if (state.radioSeeking) 16 else 0) or
+            ((state.repeatMode and 0xF) shl 5)
+        if (mask == cacheExtrasMask) return
 
         binding.musicExtraControlsCruise.visibility =
             if (mostrarShuffle || mostrarRepeat) View.VISIBLE else View.GONE
@@ -126,22 +125,17 @@ class HomeCruisePanelController(
         val stationButtonAlpha = if (stationButtonsEnabled) 1f else SEEKING_BUTTON_ALPHA
         binding.btnPrevCruise.alpha = stationButtonAlpha
         binding.btnNextCruise.alpha = stationButtonAlpha
-        cacheExtras = key
+        cacheExtrasMask = mask
     }
 
     /** Tiempo + fuente desde el mismo WeatherUiState que el widget card. */
     fun onWeatherUi(uiState: WeatherUiState) {
-        val key = "${uiState.tempStr}|${uiState.weatherDesc}|" +
-            "${uiState.cityName}|${uiState.sourceLabel}|${uiState.sourceColor}|${uiState.staleAlpha}"
-        if (key != cacheWeather) {
-            binding.txtWeatherTempCruise.text = uiState.tempStr
-            binding.txtWeatherDescCruise.text = uiState.weatherDesc
-            binding.txtWeatherCityCruise.text = uiState.cityName
-            binding.txtWeatherSourceCruise.text = uiState.sourceLabel   // API / CACHE / CANBUS
-            binding.txtWeatherSourceCruise.setTextColor(uiState.sourceColor)
-            binding.cruiseWeatherStripPerf.alpha = uiState.staleAlpha
-            cacheWeather = key
-        }
+        binding.txtWeatherTempCruise.setTextIfChanged(uiState.tempStr)
+        binding.txtWeatherDescCruise.setTextIfChanged(uiState.weatherDesc)
+        binding.txtWeatherCityCruise.setTextIfChanged(uiState.cityName)
+        binding.txtWeatherSourceCruise.setTextIfChanged(uiState.sourceLabel)
+        binding.txtWeatherSourceCruise.setTextColorIfChanged(uiState.sourceColor)
+        binding.cruiseWeatherStripPerf.setAlphaIfChanged(uiState.staleAlpha)
     }
 
     /** Música y tiempo comparten el gating de safety-mode con el SafeRouteView. */
@@ -158,15 +152,26 @@ class HomeCruisePanelController(
 
     /** Receives the shared off-main sample; weather rendering never queries services. */
     internal fun renderStatusIcons(state: HomeStatusIconsState) {
-        binding.iconWifiCruise.imageTintList = ColorStateList.valueOf(if (state.wifiConnected) ACCENT else OFF)
-        binding.iconBtCruise.setImageResource(if (state.bluetooth == BluetoothConnectionState.CONNECTED)
-            R.drawable.ic_bluetooth_connected else R.drawable.ic_bluetooth)
+        val previous = lastStatus
+        lastStatus = state
+        if (previous?.gpsEnabled != state.gpsEnabled) {
+            binding.iconGpsCruise.imageTintList = ColorStateList.valueOf(if (state.gpsEnabled) ACCENT else OFF)
+        }
+        if (previous?.wifiConnected != state.wifiConnected) {
+            binding.iconWifiCruise.imageTintList = ColorStateList.valueOf(if (state.wifiConnected) ACCENT else OFF)
+        }
+        if (previous?.bluetooth == state.bluetooth) return
+        val connected = state.bluetooth == BluetoothConnectionState.CONNECTED
+        if (previous == null || (previous.bluetooth == BluetoothConnectionState.CONNECTED) != connected) {
+            binding.iconBtCruise.setImageResource(
+                if (connected) R.drawable.ic_bluetooth_connected else R.drawable.ic_bluetooth
+            )
+        }
         binding.iconBtCruise.imageTintList = ColorStateList.valueOf(when (state.bluetooth) {
             BluetoothConnectionState.CONNECTED -> ACCENT
             BluetoothConnectionState.AVAILABLE -> DIM
             BluetoothConnectionState.OFF, BluetoothConnectionState.UNKNOWN -> OFF
         })
-        binding.iconGpsCruise.imageTintList = ColorStateList.valueOf(if (state.gpsEnabled) ACCENT else OFF)
     }
 
     private companion object {

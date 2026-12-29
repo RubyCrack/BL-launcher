@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.getSafeNullableString
 import com.ruben.launcherruby.core.prefs.replaceStringsSync
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.ui.activities.HomeActivity
@@ -55,7 +56,7 @@ internal class MainProfileLaunchController(
                         profilePrefs.setActiveProfileAndSession(profile, BootSessionPolicy.leerBootIdActual())
                     } else profilePrefs.setActiveProfile(profile)
                     if (!saved) throw IOException("Cannot save profile selection")
-                    prefs.getString(preferenceKey, null)
+                    prefs.getSafeNullableString(preferenceKey)
                 }
                 when (val target = MainProfileLaunchPolicy.resolveTarget(configuredPackage, activity.packageName)) {
                     MainProfileLaunchTarget.InternalHome -> launchHome(reuseHome)

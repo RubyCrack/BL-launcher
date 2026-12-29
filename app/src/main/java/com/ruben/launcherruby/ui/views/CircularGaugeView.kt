@@ -77,7 +77,7 @@ class CircularGaugeView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
-            invalidate()
+            if (canRender()) frameScheduler.request()
         }
 
     // FIX-M (v12.1): flag para distinguir "nunca configurado" de "configurado con el mismo color".
@@ -251,8 +251,8 @@ class CircularGaugeView @JvmOverloads constructor(
         if (thermalLevel == level) return
         val glowChanged = isMetalGlowEnabled && (thermalLevel == ThermalLevel.NORMAL || level == ThermalLevel.NORMAL)
         thermalLevel = level
-        syncMotionVisibility()
         frameScheduler.updateInterval(ThermalRenderBudget.intervalMs(level))
+        syncMotionVisibility()
         if (level == ThermalLevel.HOT || glowChanged) frameScheduler.request()
     }
 

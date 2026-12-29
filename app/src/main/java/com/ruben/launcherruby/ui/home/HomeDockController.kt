@@ -115,19 +115,29 @@ internal class HomeDockController(activity: HomeActivity) {
 
     internal fun memoryOptimizationProtectedPackages(): Set<String> {
         val currentHost = host ?: return emptySet()
+        var preferredNav = ""
+        val basePackages = listOf(
+            currentHost.packageName,
+            currentHost.viewModel.musicManager.state.value.paqueteApp,
+            currentHost.viewModel.musicManager.paquetePreferido.orEmpty(),
+            currentHost.profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, ""),
+            currentHost.profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV).also { preferredNav = it },
+            currentHost.prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE),
+            currentHost.prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH),
+            currentHost.profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_1, ""),
+            currentHost.profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_2, ""),
+            JancarSystemClient.memoryAppPackage.value.orEmpty()
+        )
+        val freeformNav = if (currentHost.dashboardCoordinator.isCardFreeformActive) {
+            com.ruben.launcherruby.features.maps.FreeformMapWindowLauncher.resolveNavigationIntent(preferredNav) { pkg ->
+                currentHost.packageManager.getLaunchIntentForPackage(pkg)
+            }?.component?.packageName.orEmpty()
+        } else ""
+        val activeNavPackages = if (com.ruben.launcherruby.features.maps.navigation.NavigationState.state.value.active) {
+            listOf("com.waze", "com.google.android.apps.maps")
+        } else emptyList()
         return HomeMemoryProtectedPackages.collect(
-            dynamicPackages = listOf(
-                currentHost.packageName,
-                currentHost.viewModel.musicManager.state.value.paqueteApp,
-                currentHost.viewModel.musicManager.paquetePreferido.orEmpty(),
-                currentHost.profilePrefs.getString(Prefs.Key.MUSICA_PKG_PREF, ""),
-                currentHost.profilePrefs.getString(Prefs.Key.PKG_NAV, Prefs.Default.PKG_NAV),
-                currentHost.prefs.getSafeString(Prefs.Key.PKG_PHONE, Prefs.Default.PKG_PHONE),
-                currentHost.prefs.getSafeString(Prefs.Key.PKG_SEARCH, Prefs.Default.PKG_SEARCH),
-                currentHost.profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_1, ""),
-                currentHost.profilePrefs.getString(Prefs.Key.AUTO_LAUNCH_APP_2, ""),
-                JancarSystemClient.memoryAppPackage.value.orEmpty()
-            ),
+            dynamicPackages = basePackages + freeformNav + activeNavPackages,
             oemPackages = JancarAppCatalog.memoryProtectedPackages
         )
     }

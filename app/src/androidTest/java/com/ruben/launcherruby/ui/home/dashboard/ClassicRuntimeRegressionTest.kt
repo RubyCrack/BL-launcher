@@ -152,10 +152,10 @@ class ClassicRuntimeRegressionTest {
                 assertEquals(50L, field(view, "frameIntervalMs"))
                 view.setSpeed(42)
                 view.setBearing(90f)
-                assertNotNull(field(view, "speedAnimator"))
+                assertEquals(true, field(view, "speedAnimActive"))
                 view.setThermalLevel(ThermalLevel.HOT)
-                assertNull(field(view, "speedAnimator"))
-                assertNull(field(view, "bearingAnimator"))
+                assertEquals(false, field(view, "speedAnimActive"))
+                assertEquals(false, field(view, "bearingAnimActive"))
             }
             instrumentation.waitForIdleSync()
             instrumentation.runOnMainSync {
@@ -178,9 +178,9 @@ class ClassicRuntimeRegressionTest {
                 view.setThermalLevel(ThermalLevel.NORMAL)
                 assertEquals(33L, field(view, "frameIntervalMs"))
                 view.setSpeed(100)
-                assertNotNull(field(view, "speedAnimator"))
+                assertEquals(true, field(view, "speedAnimActive"))
                 fixture.controller.pause()
-                assertNull(field(view, "speedAnimator"))
+                assertEquals(false, field(view, "speedAnimActive"))
             }
         } finally {
             instrumentation.runOnMainSync {

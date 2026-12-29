@@ -46,14 +46,14 @@ internal class AutoResumeOverlayReturnController(
             Event.RETURN -> {
                 val manual = isManual
                 cancel()
-                if (canReturnHome()) returnHome(manual)
+                if (canReturnHome()) returnHome(manual) else onCancel()
             }
             Event.UNAVAILABLE -> {
                 val wasManual = isManual
                 cancel()
                 // Losing the window must not undo the user's choice to stay.
                 isManual = wasManual
-                if (!wasManual && canReturnHome()) fallback()
+                if (!wasManual && canReturnHome()) fallback() else onCancel()
             }
         }
     }

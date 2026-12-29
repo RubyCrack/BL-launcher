@@ -2,7 +2,6 @@ package com.ruben.launcherruby.ui.home.dashboard
 
 import com.ruben.launcherruby.features.maps.RadarPosition
 import android.view.View
-import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.maps.MapSafetyState
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 import com.ruben.launcherruby.hardware.canbus.CarTelemetryManager
@@ -49,6 +48,7 @@ class HomePerformanceSafetyController(
     }
 
     fun onRange(rangeKm: Int) {
+        if (this.rangeKm == rangeKm) return
         this.rangeKm = rangeKm
         renderLatest()
     }
@@ -85,7 +85,7 @@ class HomePerformanceSafetyController(
 }
 
 class AndroidHomePerformanceSafetyRenderer(
-    private val performanceBinding: () -> ActivityHomePerformanceBinding?,
+    private val performanceDashboard: () -> HomePerformanceDashboardController?,
     private val views: HomeViews,
     private val cardDashboard: () -> HomeCardDashboardController?,
     private val cruisePanel: () -> HomeCruisePanelController?
@@ -93,10 +93,11 @@ class AndroidHomePerformanceSafetyRenderer(
 
     override fun setMode(active: Boolean, showSpeed: Boolean) {
         cardDashboard()?.setSafetyMode(active)
-        performanceBinding()?.tachoViewPerformance?.visibility = visibility(!active)
         views.safeRouteViewPerformance?.visibility = visibility(active)
-        if (performanceBinding() != null) cruisePanel()?.setSafetyMode(active)
-        performanceBinding()?.let { binding ->
+        performanceDashboard()?.let { performance ->
+            performance.setTachoVisible(!active)
+            cruisePanel()?.setSafetyMode(active)
+            val binding = performance.binding
             val telemetryVisibility = visibility(!active)
             binding.txtRpmPerf.visibility = telemetryVisibility
             binding.txtRpmLabel.visibility = telemetryVisibility

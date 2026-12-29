@@ -110,7 +110,7 @@ class SafeRouteView @JvmOverloads constructor(
     }
     private val paintBadgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        color = Color.WHITE
+        color = COLOR_PRIMARY_LIGHT
         typeface = Typeface.DEFAULT_BOLD
     }
 
@@ -640,7 +640,7 @@ class SafeRouteView @JvmOverloads constructor(
         private const val COLOR_IDLE = 0xFFFF7043.toInt()
         private const val COLOR_AHEAD = 0xFFFFA726.toInt()    // ámbar: radar en tu camino
         private const val COLOR_RANGE = 0xFF64D2FF.toInt()
-        private const val LOG_BADGE_TOUCH_PADDING_DP = 10f  // agranda el objetivo táctil del badge
+        private const val LOG_BADGE_TOUCH_PADDING_DP = 14f  // objetivo táctil mínimo 48dp en compacto
         private const val UNKNOWN_RANGE_KM = CarTelemetryManager.UNKNOWN_INT
         private const val RANGE_MIN_KM = 0
         private const val RANGE_MAX_KM = 2_000

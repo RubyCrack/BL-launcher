@@ -18,6 +18,8 @@ import com.ruben.launcherruby.databinding.TabUserProfileBinding
 import com.ruben.launcherruby.core.startup.BootSessionPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.getSafeNullableString
+import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.ui.common.AlertUtils
 import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -101,16 +103,19 @@ class SettingsUserController(
 
     private fun profileName(profileId: String): String =
         when (profileId) {
-            ProfilePrefsManager.PROFILE_RUBEN ->
-                prefs.getString(Prefs.Key.NOMBRE_RUBEN, context.getString(R.string.nombre_ruben_default))
-            else ->
-                prefs.getString(Prefs.Key.NOMBRE_PAPA, context.getString(R.string.nombre_papa_default))
-        } ?: profileId
+            ProfilePrefsManager.PROFILE_RUBEN -> {
+                val defaultName = context.getString(R.string.nombre_ruben_default)
+                prefs.getSafeString(Prefs.Key.NOMBRE_RUBEN, defaultName).ifBlank { defaultName }
+            }
+            else -> {
+                val defaultName = context.getString(R.string.nombre_papa_default)
+                prefs.getSafeString(Prefs.Key.NOMBRE_PAPA, defaultName).ifBlank { defaultName }
+            }
+        }
 
     private fun profilePhotoPath(profileId: String): String? =
-        prefs.getString(
-            if (profileId == ProfilePrefsManager.PROFILE_RUBEN) Prefs.Key.FOTO_RUBEN else Prefs.Key.FOTO_PAPA,
-            null
+        prefs.getSafeNullableString(
+            if (profileId == ProfilePrefsManager.PROFILE_RUBEN) Prefs.Key.FOTO_RUBEN else Prefs.Key.FOTO_PAPA
         )
 
     private fun loadProfilePhoto(profileId: String, imageView: ImageView) {

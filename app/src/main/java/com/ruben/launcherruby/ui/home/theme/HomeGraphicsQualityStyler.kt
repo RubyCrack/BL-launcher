@@ -252,8 +252,10 @@ internal object HomeGraphicsQualityStyler {
         clock?.setTextColor(if (artworkAccentApplied) decorativeAccent else Color.WHITE)
         // Keep the capped music palette opaque, including over custom wallpaper.
         root.findViewById<View>(R.id.musicAnimatedBackground)?.alpha = 1f
-        root.findViewById<View>(R.id.phoneAnimatedBackground)?.alpha =
-            if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f
+        root.findViewById<com.ruben.launcherruby.ui.views.AnimatedGradientView>(R.id.phoneAnimatedBackground)?.apply {
+            alpha = 1f
+            setColorIntensity(if (enhanced) MEDIA_BACKGROUND_ALPHA else 1f)
+        }
         root.findViewById<MaterialCardView>(R.id.mapContainer)
             ?.takeIf { it.tag != "freeform_hidden" }
             ?.let {

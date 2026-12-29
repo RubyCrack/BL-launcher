@@ -20,6 +20,12 @@ class ProfilePrefsManager(context: Context) {
     val activeProfile: String
         get() = normalizeProfile(globalPrefs.getSafeNullableString(Prefs.Key.PERFIL_ACTIVO))
 
+    // Only a missing preference gets the factory default. A malformed choice needs the selector.
+    val defaultProfile: String
+        get() = if (globalPrefs.contains(Prefs.Key.PERFIL_POR_DEFECTO)) {
+            normalizeDefaultProfile(globalPrefs.getSafeNullableString(Prefs.Key.PERFIL_POR_DEFECTO))
+        } else Prefs.Default.PERFIL_POR_DEFECTO
+
     @WorkerThread
     fun setActiveProfile(profileId: String): Boolean {
         val normalized = normalizeProfile(profileId)

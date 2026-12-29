@@ -1,7 +1,6 @@
 package com.ruben.launcherruby.ui.settings
 
 import android.view.View
-import android.widget.SeekBar
 import android.widget.TextView
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -49,17 +48,10 @@ internal class SettingsNightModeController(
     }
 
     private fun createSeekBarListener(txt: TextView, key: String) =
-        object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                txt.text = TIME_FORMAT.format(progress)
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                profilePrefs.putInt(key, seekBar?.progress ?: 0)
-            }
-        }
+        SettingsSliderListener(
+            preview = { progress, _ -> txt.text = TIME_FORMAT.format(progress) },
+            save = { progress -> profilePrefs.putInt(key, progress) }
+        )
 
     private companion object {
         const val TIME_FORMAT = "%02d:00"

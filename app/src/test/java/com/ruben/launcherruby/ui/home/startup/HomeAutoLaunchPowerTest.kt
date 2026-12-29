@@ -6,6 +6,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +41,45 @@ class HomeAutoLaunchPowerTest {
             assertEquals(1, f.overlayStops)
             assertEquals(0, f.startupReadyReads)
         }
+    }
+
+    @Test fun callBlocksLaunchImmediatelyAndRetiresReturnUntilHangup() = runTest {
+        Fixture(true, testScheduler).use { f ->
+            f.overlay.start {}
+            f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = JancarBluetoothClient.CALL_INCOMING)
+            assertFalse(f.hostAvailable())
+            testScheduler.runCurrent()
+            assertTrue(f.launch.isCancelled)
+            assertTrue(f.returnJob.isCancelled)
+            assertNull(f.field("selectionTarget"))
+            assertEquals(1, f.overlayStops)
+            f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = JancarBluetoothClient.CALL_TALKING)
+            testScheduler.runCurrent()
+            assertEquals(0, f.startupReadyReads)
+            f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = 0)
+            testScheduler.runCurrent()
+            assertTrue(f.hostAvailable())
+            assertEquals(1, f.startupReadyReads)
+            assertNull(f.field("selectionTarget"))
+        }
+    }
+
+    @Test fun callHangupDoesNotScheduleWhenHomeIsBackgroundOrDestroyed() = runTest {
+        Fixture(true, testScheduler, launcherForeground = false).use { f ->
+            f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = JancarBluetoothClient.CALL_INCOMING)
+            testScheduler.runCurrent()
+            f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = 0)
+            testScheduler.runCurrent()
+            assertEquals(0, f.startupReadyReads)
+        }
+        val f = Fixture(true, testScheduler, launcherForeground = true)
+        f.controller.destroy()
+        f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = JancarBluetoothClient.CALL_INCOMING)
+        testScheduler.runCurrent()
+        f.bluetooth.value = JancarBluetoothClient.BtSnapshot(callStatus = 0)
+        testScheduler.runCurrent()
+        assertEquals(0, f.startupReadyReads)
+        f.close()
     }
 
     @Test fun conflatedOffOnRetiresTheOldSessionAndRetriesThroughStartupReadiness() = runTest {
@@ -150,9 +190,11 @@ class HomeAutoLaunchPowerTest {
     private class Fixture(
         countdown: Boolean,
         val scheduler: TestCoroutineScheduler,
-        initialState: McuState = McuState()
+        initialState: McuState = McuState(),
+        launcherForeground: Boolean = true
     ) : AutoCloseable {
         val power = MutableStateFlow(initialState)
+        val bluetooth = MutableStateFlow(JancarBluetoothClient.BtSnapshot())
         val launch = Job()
         val returnJob = Job()
         var overlayStops = 0
@@ -173,8 +215,10 @@ class HomeAutoLaunchPowerTest {
             isActivityUnavailable = { false },
             isPackagePlaybackActive = { false },
             isUserBusyInSettings = { false },
+            isLauncherForeground = { launcherForeground },
             isStartupUiReady = { startupReadyReads++; false },
-            powerState = power
+            powerState = power,
+            bluetoothState = bluetooth
         )
         init {
             for ((name, value) in listOf(

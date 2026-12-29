@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.views
 
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.SystemClock
 import android.view.View
@@ -36,7 +35,7 @@ class ClassicFrameBudgetTest {
 
     @After fun closeHost() = instrumentation.runOnMainSync { activity.finish() }
 
-    @Test fun realAnimatorsAndSettersShareOneBudgetAndDeliverTheirFinalValues() {
+    @Test fun realAnimationsAndSettersShareOneBudgetAndDeliverTheirFinalValues() {
         for ((level, interval, fps) in listOf(Triple(ThermalLevel.NORMAL, 34L, 30), Triple(ThermalLevel.WARM, 50L, 20))) {
             val view = attach()
             lateinit var probe: Probe
@@ -45,14 +44,17 @@ class ClassicFrameBudgetTest {
                 probe = Probe(view)
                 view.setThermalLevel(level)
                 view.viewTreeObserver.addOnDrawListener {
-                    if (field(view, "displayText") == "214" && field(view, "renderedNeedleFraction") == 1f &&
-                        field(view, "renderedBearing") == 1f) finalValueDrawn = true
+                    // The view advances the needle inside onDraw, after this listener.
+                    view.post {
+                        if (field(view, "displayText") == "214" && field(view, "renderedNeedleFraction") == 1f &&
+                            field(view, "renderedBearing") == 1f) finalValueDrawn = true
+                    }
                 }
                 view.setSpeed(60)
                 view.setBearing(359f)
                 view.setBearing(1f)
-                assertTrue((field(view, "speedAnimator") as ValueAnimator).isStarted)
-                assertTrue((field(view, "bearingAnimator") as ValueAnimator).isStarted)
+                assertEquals(true, field(view, "speedAnimActive"))
+                assertEquals(true, field(view, "bearingAnimActive"))
             }
             repeat(20) { index ->
                 instrumentation.runOnMainSync {
@@ -70,7 +72,8 @@ class ClassicFrameBudgetTest {
                 view.setBearing(1f)
             }
             await { finalValueDrawn && probe.pending.isEmpty() &&
-                probe.frames.lastOrNull()?.let { it.speed == "214" && it.needle == 1f && it.bearing == 1f } == true }
+                probe.frames.lastOrNull()?.speed == "214" && field(view, "speedAnimActive") == false &&
+                field(view, "bearingAnimActive") == false }
             instrumentation.runOnMainSync {
                 for ((before, after) in probe.frames.zipWithNext()) assertTrue("$level exceeded interval", after.time - before.time >= interval)
                 for (frame in probe.frames) assertTrue("$level exceeded $fps FPS",
@@ -91,8 +94,8 @@ class ClassicFrameBudgetTest {
             probe.scheduler.request()
             assertFalse(probe.pending.isEmpty())
             view.setThermalLevel(ThermalLevel.HOT)
-            assertNull(field(view, "speedAnimator"))
-            assertNull(field(view, "bearingAnimator"))
+            assertEquals(false, field(view, "speedAnimActive"))
+            assertEquals(false, field(view, "bearingAnimActive"))
             assertTrue(probe.pending.isEmpty())
             view.setSpeed(214)
             view.setBearing(null)
@@ -102,9 +105,9 @@ class ClassicFrameBudgetTest {
             assertTrue(probe.pending.isEmpty())
             view.setThermalLevel(ThermalLevel.WARM)
             view.setSpeed(99)
-            assertTrue((field(view, "speedAnimator") as ValueAnimator).isStarted)
+            assertEquals(true, field(view, "speedAnimActive"))
             view.setMotionActive(false)
-            assertNull(field(view, "speedAnimator"))
+            assertEquals(false, field(view, "speedAnimActive"))
             assertTrue(probe.pending.isEmpty())
         }
         var before = 0
@@ -120,15 +123,15 @@ class ClassicFrameBudgetTest {
             view.setBearing(359.8f)
             view.setBearing(0.2f)
             view.setSpeed(1)
-            assertNull(field(view, "bearingAnimator"))
-            assertNull(field(view, "speedAnimator"))
+            assertEquals(false, field(view, "bearingAnimActive"))
+            assertEquals(false, field(view, "speedAnimActive"))
             assertEquals(0.2f, field(view, "renderedBearing") as Float, 0.001f)
             assertEquals(1f / 180f, field(view, "renderedNeedleFraction") as Float, 0f)
             view.setSpeed(90)
-            val needle = field(view, "speedAnimator") as ValueAnimator
+            val startedAt = field(view, "speedAnimStartMs")
             view.setSpeedUnit(false)
-            assertSame(needle, field(view, "speedAnimator"))
-            assertTrue(needle.isStarted)
+            assertEquals(startedAt, field(view, "speedAnimStartMs"))
+            assertEquals(true, field(view, "speedAnimActive"))
             parent.removeView(view)
         }
     }

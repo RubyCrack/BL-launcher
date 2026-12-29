@@ -64,7 +64,13 @@ class HomeNightModeController(
 
     fun onLocation(location: Location) {
         val previous = lastLocation
-        if (previous != null && distanceTo(location, previous) < LOCATION_REFRESH_DISTANCE_M) return
+        if (previous != null && distanceTo(location, previous) < LOCATION_REFRESH_DISTANCE_M) {
+            // A cold GNSS fix can carry the firmware date until the receiver gets UTC.
+            val recoveredTime = !ClockSanity.isImplausible(location.time) &&
+                (ClockSanity.isImplausible(previous.time) ||
+                    (previous.elapsedRealtimeNanos <= 0L && location.elapsedRealtimeNanos > 0L))
+            if (!recoveredTime) return
+        }
         lastLocation = copyLocation(location)
         applyIfAutomatic()
     }

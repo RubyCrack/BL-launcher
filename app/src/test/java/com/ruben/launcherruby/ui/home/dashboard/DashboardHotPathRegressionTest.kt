@@ -9,6 +9,7 @@ import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
 import com.ruben.launcherruby.ui.home.TelemetryUiState
 import com.ruben.launcherruby.ui.home.telemetry.TripComputer
+import com.ruben.launcherruby.core.events.LauncherEventBus
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.hardware.obd.C4FapResult
 import com.ruben.launcherruby.hardware.obd.ObdConnectionKind
@@ -16,7 +17,13 @@ import com.ruben.launcherruby.hardware.obd.ObdDashboardTelemetry
 import com.ruben.launcherruby.hardware.obd.C4FapReading
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
+import com.ruben.launcherruby.hardware.obd.ObdDashboardReading
+import com.ruben.launcherruby.ui.home.MusicUiState
+import com.ruben.launcherruby.ui.home.telemetry.HomeTelemetryFormatter
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -58,6 +65,127 @@ class DashboardHotPathRegressionTest {
             assertEquals("2000", performance.txtRpmPerf.text.toString())
         } finally {
             performanceController.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun cardDefersHiddenRpmUntilSafetyClosesWithoutLosingSpeedOrBorder() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val card = ActivityHomeCardBinding.inflate(host.get().layoutInflater)
+        val views = HomeViews()
+        val controller = HomeCardDashboardController(card, views, {}, {}, {}, {}, {})
+        try {
+            controller.bindShell()
+            controller.renderTelemetry(TelemetryUiState(rpm = 900, rpmText = "900"), 0L)
+            controller.setSafetyMode(true)
+            repeat(20) {
+                val rpm = 2000 + it
+                controller.renderTelemetry(TelemetryUiState(rpm = rpm, rpmText = rpm.toString(),
+                    speed = 42, rpmBorderColor = android.graphics.Color.RED), it.toLong())
+            }
+            assertEquals("900", card.txtRpmCard.text.toString())
+            assertEquals(900f, field(card.tachoViewCard, "rpmTarget") as Float, 0f)
+            assertEquals("42", views.txtVelocidad!!.text.toString())
+            assertEquals(android.graphics.Color.RED, card.rpmWidget.strokeColorStateList?.defaultColor)
+            controller.setSafetyMode(false)
+            assertEquals("2019", card.txtRpmCard.text.toString())
+            assertEquals(2019f, field(card.tachoViewCard, "rpmTarget") as Float, 0f)
+            // Pending RPM must be cleared so closing safety mode again cannot replay stale 2019.
+            controller.renderTelemetry(TelemetryUiState(rpm = 3000, rpmText = "3000"), 25L)
+            controller.setSafetyMode(false)
+            assertEquals("3000", card.txtRpmCard.text.toString())
+        } finally {
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun safetyKeepsVisibleGaugesLiveAndRestoresLatestObdWithoutAnotherSample() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        try {
+            controller.bindShell()
+            controller.onObdReading(ObdDashboardReading(rpm = 900, mapKpa = 110, barometricKpa = 100))
+            controller.setTachoVisible(false)
+            controller.onObdReading(ObdDashboardReading(rpm = 2200, mapKpa = 180, barometricKpa = 100))
+            assertEquals("900", binding.txtRpmPerf.text.toString())
+            assertEquals("0.1 bar", binding.txtBoostPerf.text.toString())
+            assertEquals(0.8f, field(binding.gaugeTurbo, "targetValue") as Float, 0f)
+            controller.setTachoVisible(true)
+            assertEquals("2200", binding.txtRpmPerf.text.toString())
+            assertEquals("0.8 bar", binding.txtBoostPerf.text.toString())
+            assertEquals(2200f, field(binding.tachoViewPerformance, "rpmTarget") as Float, 0f)
+        } finally {
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun performanceFormatsBoostOnlyOnPressureChangesAndRestoresFallback() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        mockkObject(HomeTelemetryFormatter)
+        try {
+            val obd = ObdDashboardReading(mapKpa = 180, barometricKpa = 100)
+            repeat(20) { controller.onObdReading(obd.copy(rpm = 1000 + it)) }
+            assertEquals("1019", binding.txtRpmPerf.text.toString())
+            assertEquals("0.8 bar", binding.txtBoostPerf.text.toString())
+            verify(exactly = 1) { HomeTelemetryFormatter.formatBoost(0.8f) }
+            controller.onObdReading(obd.copy(barometricKpa = 90))
+            assertEquals("0.9 bar", binding.txtBoostPerf.text.toString())
+            controller.onObdReading(null)
+            assertEquals("-- bar", binding.txtBoostPerf.text.toString())
+            controller.onObdReading(obd)
+            assertEquals("0.8 bar", binding.txtBoostPerf.text.toString())
+        } finally {
+            unmockkObject(HomeTelemetryFormatter)
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun performanceSkipsBoostFormattingWhileTachoHiddenAndRendersInitialUnknownStatus() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val controller = HomePerformanceDashboardController(binding, HomeViews(), TripComputer())
+        mockkObject(HomeTelemetryFormatter)
+        try {
+            controller.bindShell()
+            controller.onStatus(LauncherEventBus.TelemetryStatus.UNKNOWN)
+            assertEquals("CANBUS --", binding.txtTelemetryStatusPerf.text.toString())
+            binding.txtTelemetryStatusPerf.text = ""
+            controller.invalidateTelemetryCache()
+            controller.onStatus(LauncherEventBus.TelemetryStatus.UNKNOWN)
+            assertEquals("CANBUS --", binding.txtTelemetryStatusPerf.text.toString())
+
+            controller.setTachoVisible(false)
+            controller.onObdReading(ObdDashboardReading(rpm = 2100, mapKpa = 180, barometricKpa = 100))
+            verify(exactly = 0) { HomeTelemetryFormatter.formatBoost(any()) }
+            assertEquals(0.8f, field(binding.gaugeTurbo, "targetValue") as Float, 0f)
+        } finally {
+            unmockkObject(HomeTelemetryFormatter)
+            controller.destroy()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun cruiseTitleAndArtistCanContainSeparators() {
+        val host = Robolectric.buildActivity(MapSettingsTestActivity::class.java).setup()
+        val binding = ActivityHomePerformanceBinding.inflate(host.get().layoutInflater)
+        val panel = HomeCruisePanelController(binding, mockk(relaxed = true))
+        try {
+            panel.onMusicUi(MusicUiState("A|B", "C"))
+            panel.onMusicUi(MusicUiState("A", "B|C"))
+            assertEquals("A", binding.txtTitleCruise.text.toString())
+            assertEquals("B|C", binding.txtArtistCruise.text.toString())
+        } finally {
             host.pause().stop().destroy()
         }
     }

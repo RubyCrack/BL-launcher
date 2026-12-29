@@ -8,6 +8,7 @@ import com.ruben.launcherruby.databinding.ActivityHomePerformanceBinding
 import com.ruben.launcherruby.features.maps.radar.RadarRuntimeStatus
 import com.ruben.launcherruby.testing.MapSettingsTestActivity
 import com.ruben.launcherruby.ui.home.HomeViews
+import com.ruben.launcherruby.ui.home.telemetry.TripComputer
 import com.ruben.launcherruby.ui.views.SafeRouteLogBadgeState
 import com.ruben.launcherruby.ui.views.SafeRouteView
 import io.mockk.mockk
@@ -37,8 +38,9 @@ class AndroidHomePerformanceSafetyRendererTest {
         }
         val cardDashboard = mockk<HomeCardDashboardController>(relaxed = true)
         val cruisePanel = mockk<HomeCruisePanelController>(relaxed = true)
+        val performance = HomePerformanceDashboardController(binding, views, TripComputer())
         val renderer = AndroidHomePerformanceSafetyRenderer(
-            performanceBinding = { binding },
+            performanceDashboard = { performance },
             views = views,
             cardDashboard = { cardDashboard },
             cruisePanel = { cruisePanel }
@@ -71,8 +73,9 @@ class AndroidHomePerformanceSafetyRendererTest {
         }
         val cardDashboard = mockk<HomeCardDashboardController>(relaxed = true)
         val cruisePanel = mockk<HomeCruisePanelController>(relaxed = true)
+        val performance = HomePerformanceDashboardController(binding, views, TripComputer())
         val renderer = AndroidHomePerformanceSafetyRenderer(
-            performanceBinding = { binding },
+            performanceDashboard = { performance },
             views = views,
             cardDashboard = { cardDashboard },
             cruisePanel = { cruisePanel }
@@ -109,7 +112,7 @@ class AndroidHomePerformanceSafetyRendererTest {
             safeRouteViewClassic = classicView
         }
         val renderer = AndroidHomePerformanceSafetyRenderer(
-            performanceBinding = { null },
+            performanceDashboard = { null },
             views = views,
             cardDashboard = { null },
             cruisePanel = { null }

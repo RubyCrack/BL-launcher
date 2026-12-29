@@ -215,7 +215,7 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         get() = performanceSafetyControllerRef ?: run {
             HomePerformanceSafetyController(
                 renderer = AndroidHomePerformanceSafetyRenderer(
-                    performanceBinding = { perfDashboard?.binding },
+                    performanceDashboard = { perfDashboard },
                     views = views,
                     cardDashboard = { cardDashboard },
                     cruisePanel = { cruisePanel }
@@ -392,7 +392,11 @@ internal class HomeDashboardCoordinator(private val uptimeMillis: () -> Long = S
         host.mapManager?.setZoomDinamico(dynamicMapZoom)
         val root = activeDashboard?.root ?: return
         val dashboard = dashboardActual ?: Prefs.Default.DASHBOARD_TIPO
-        val normalizedQuality = profilePrefs.dashboardStyle(dashboard)
+        val thermalLevel = output?.thermalLevel?.invoke() ?: ThermalLevel.NORMAL
+        val storedQuality = profilePrefs.dashboardStyle(dashboard)
+        val normalizedQuality = if (storedQuality == "enhanced" && thermalLevel != ThermalLevel.NORMAL) {
+            "standard"
+        } else storedQuality
         val classicMinimal = dashboard == "classic" && normalizedQuality == "minimal"
         val hasObd = ObdDashboardTelemetry.hasConfiguredAdapter(prefs)
         val wasMinimal = classicDashboard?.isMinimal == true

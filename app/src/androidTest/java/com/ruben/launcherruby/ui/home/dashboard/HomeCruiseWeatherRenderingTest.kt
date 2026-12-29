@@ -23,6 +23,11 @@ class HomeCruiseWeatherRenderingTest {
         val connected = com.ruben.launcherruby.ui.home.telemetry.HomeStatusIconsState(null,
             com.ruben.launcherruby.hardware.jancar.bluetooth.BluetoothConnectionState.CONNECTED)
         panel.renderStatusIcons(connected)
+        val bluetooth = requireNotNull(binding.iconBtCruise.drawable)
+        panel.renderStatusIcons(connected.copy(wifiConnected = true, gpsEnabled = true))
+        assertSame(bluetooth, binding.iconBtCruise.drawable)
+        assertEquals(android.graphics.Color.WHITE, binding.iconWifiCruise.imageTintList!!.defaultColor)
+        assertEquals(android.graphics.Color.WHITE, binding.iconGpsCruise.imageTintList!!.defaultColor)
         assertEquals(android.graphics.Color.WHITE, binding.iconBtCruise.imageTintList!!.defaultColor)
         panel.onWeatherUi(WeatherUiState())
         panel.setSafetyMode(true)
@@ -59,6 +64,8 @@ class HomeCruiseWeatherRenderingTest {
         panel.onWeatherUi(first)
         assertEquals(1, writes)
         repeat(20) { panel.onWeatherUi(first) }
+        assertEquals(1, writes)
+        panel.onWeatherUi(first.copy(sourceColor = 0xFFFFAB40.toInt()))
         assertEquals(1, writes)
         val changed = first.copy(tempStr = "68°", weatherDesc = "Nubes · guardado", cityName = "Toledo",
             sourceLabel = "Último dato", staleAlpha = 0.62f, sourceColor = 0xFFFFAB40.toInt())

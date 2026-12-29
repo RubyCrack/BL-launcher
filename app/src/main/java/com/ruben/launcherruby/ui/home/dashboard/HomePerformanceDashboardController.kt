@@ -57,6 +57,8 @@ class HomePerformanceDashboardController(
     private var speedInKm = true
     private var tripResetDialog: AlertDialog? = null
     private var vehicleTelemetry: TelemetryUiState? = null
+    private var lastObdBoostBar: Float = Float.NaN
+    private var lastObdBoostText: String? = null
     private var obdReading: ObdDashboardReading? = null
     private var readingFap = false
     private var lastTelemetryStatus: LauncherEventBus.TelemetryStatus = LauncherEventBus.TelemetryStatus.UNKNOWN
@@ -126,11 +128,14 @@ class HomePerformanceDashboardController(
     }
 
     internal fun onObdReading(reading: ObdDashboardReading?, readingFap: Boolean = false) {
-        if (obdReading == reading && this.readingFap == readingFap) return
+        val previous = obdReading
+        val readingChanged = previous != reading
+        if (!readingChanged && this.readingFap == readingFap) return
+        val statusChanged = previous?.hasEcuData != reading?.hasEcuData || this.readingFap != readingFap
         obdReading = reading
         this.readingFap = readingFap
-        renderTelemetryStatus()
-        renderCurrentTelemetry(vehicleTelemetry ?: TelemetryUiState())
+        if (statusChanged) renderTelemetryStatus()
+        if (readingChanged) renderCurrentTelemetry(vehicleTelemetry ?: TelemetryUiState())
     }
 
     internal fun setSweepActive(active: Boolean) {
@@ -139,18 +144,41 @@ class HomePerformanceDashboardController(
 
     internal fun currentMergedRpm(): Int = obdReading?.rpm ?: vehicleTelemetry?.rpm ?: 0
 
-    private fun renderCurrentTelemetry(vehicle: TelemetryUiState) {
-        val state = mergePerformanceTelemetry(vehicle, obdReading)
-        if (!sweepActive) {
-            binding.tachoViewPerformance.setRpm(state.rpm)
+    internal fun setTachoVisible(visible: Boolean) {
+        val visibility = if (visible) View.VISIBLE else View.GONE
+        if (binding.tachoViewPerformance.visibility == visibility) return
+        if (visible) renderCurrentTelemetry(vehicleTelemetry ?: TelemetryUiState(), forceTacho = true)
+        binding.tachoViewPerformance.visibility = visibility
+    }
+
+    private fun renderCurrentTelemetry(vehicle: TelemetryUiState, forceTacho: Boolean = false) {
+        val obd = obdReading
+        if (forceTacho || binding.tachoViewPerformance.visibility == View.VISIBLE) {
+            val state = if (obd == null) {
+                vehicle
+            } else {
+                val boost = obd.boostBar
+                val cachedBoost = lastObdBoostText
+                val boostText = when {
+                    boost == null -> vehicle.boostText
+                    boost == lastObdBoostBar && cachedBoost != null -> cachedBoost
+                    else -> HomeTelemetryFormatter.formatBoost(boost).also {
+                        lastObdBoostBar = boost
+                        lastObdBoostText = it
+                    }
+                }
+                mergePerformanceTelemetry(vehicle, obd, preformattedBoostText = boostText)
+            }
+            if (!sweepActive) binding.tachoViewPerformance.setRpm(state.rpm)
+            onTelemetry(state)
+        } else {
+            renderGauges(vehicle, obd)
         }
-        onTelemetry(state)
     }
 
     override fun renderWeather(state: WeatherUiState) = renderCruiseWeather(state)
 
     override fun invalidateTelemetryCache() {
-        cacheBoost = null
         cacheTelemetry = null
         cacheFap = null
         cacheTripDist = null
@@ -166,7 +194,6 @@ class HomePerformanceDashboardController(
     private var lastFapReading: C4FapReading? = null
 
     // Dirty-check caches: evitan relayout por tick cuando el texto no cambia.
-    private var cacheBoost: String? = null
     private var cacheTelemetry: String? = null
     private var cacheFap: Pair<C4FapReading?, Boolean>? = null
     private var cacheTripDist: String? = null
@@ -288,23 +315,24 @@ class HomePerformanceDashboardController(
 
     fun onTelemetry(state: TelemetryUiState) {
         binding.txtRpmPerf.setTextIfChanged(state.rpmText)
+        binding.txtBoostPerf.setTextIfChanged(state.boostText)
+        renderGauges(state, obd = null)
+    }
 
-        if (state.boostText != cacheBoost) {
-            binding.txtBoostPerf.text = state.boostText
-            cacheBoost = state.boostText
-        }
-
+    private fun renderGauges(state: TelemetryUiState, obd: ObdDashboardReading?) {
         // Valor desconocido → NaN → el gauge muestra "--" en vez de un cero falso pegado al mínimo
         // (antes aceite desconocido se veía como 40°C y voltaje como 10V).
         // El arco mantiene su color fijo por gauge; SOLO el texto del valor cambia de
         // color según la zona (frío/normal/precaución/peligro), calibrado para el C4 1.6 HDi.
-        val turbo   = HomeTelemetryFormatter.floatValueOrNaN(state.turboBoost)
-        val coolant = HomeTelemetryFormatter.intValueOrNaN(state.coolantTemp)
-        val load    = HomeTelemetryFormatter.floatValueOrNaN(state.engineLoad)
-        val intake  = HomeTelemetryFormatter.intValueOrNaN(state.intakeTemp)
-        val adapterVoltage = obdReading?.adapterVoltage.takeIf { state.batteryVoltage.isNaN() }
-        val voltage = adapterVoltage ?: HomeTelemetryFormatter.floatValueOrNaN(state.batteryVoltage)
-        val oil     = if (state.oilTemp == -40) Float.NaN else HomeTelemetryFormatter.intValueOrNaN(state.oilTemp)
+        val turbo   = HomeTelemetryFormatter.floatValueOrNaN(obd?.boostBar ?: state.turboBoost)
+        val coolant = HomeTelemetryFormatter.intValueOrNaN(obd?.coolantC ?: state.coolantTemp)
+        val load    = HomeTelemetryFormatter.floatValueOrNaN(obd?.loadPercent ?: state.engineLoad)
+        val intake  = HomeTelemetryFormatter.intValueOrNaN(obd?.intakeC ?: state.intakeTemp)
+        val rawBattery = obd?.moduleVoltage ?: state.batteryVoltage
+        val adapterVoltage = obdReading?.adapterVoltage.takeIf { rawBattery.isNaN() }
+        val voltage = adapterVoltage ?: HomeTelemetryFormatter.floatValueOrNaN(rawBattery)
+        val rawOil  = obd?.oilC ?: state.oilTemp
+        val oil     = if (rawOil == -40) Float.NaN else HomeTelemetryFormatter.intValueOrNaN(rawOil)
 
         binding.gaugeTurbo.apply { updateValue(turbo); setValueColor(GaugeThresholds.boost(turbo)) }
         binding.gaugeCoolant.apply { updateValue(coolant); setValueColor(GaugeThresholds.coolant(coolant)) }
@@ -324,8 +352,8 @@ class HomePerformanceDashboardController(
         binding.gaugeOil.apply { updateValue(oil); setValueColor(GaugeThresholds.oil(oil)) }
 
         // Sin coloreado de zona: no son métricas de seguridad, igual que LOAD.
-        val throttle = HomeTelemetryFormatter.floatValueOrNaN(state.throttlePosition)
-        val map      = HomeTelemetryFormatter.floatValueOrNaN(state.mapPressure)
+        val throttle = HomeTelemetryFormatter.floatValueOrNaN(obd?.throttlePercent ?: state.throttlePosition)
+        val map      = HomeTelemetryFormatter.floatValueOrNaN(obd?.mapKpa?.toFloat() ?: state.mapPressure)
         binding.gaugeThrottle.updateValue(throttle)
         binding.gaugeMap.updateValue(map)
 
@@ -400,6 +428,7 @@ class HomePerformanceDashboardController(
     }
 
     fun onStatus(status: LauncherEventBus.TelemetryStatus) {
+        if (lastTelemetryStatus == status && cacheTelemetry != null) return
         lastTelemetryStatus = status
         renderTelemetryStatus()
     }
@@ -458,7 +487,8 @@ class HomePerformanceDashboardController(
 
         internal fun mergePerformanceTelemetry(
             vehicle: TelemetryUiState,
-            obd: ObdDashboardReading?
+            obd: ObdDashboardReading?,
+            preformattedBoostText: String? = null
         ): TelemetryUiState {
             if (obd == null) return vehicle
             val rpm = obd.rpm ?: vehicle.rpm
@@ -472,7 +502,8 @@ class HomePerformanceDashboardController(
                     else -> 0x24FFFFFF
                 },
                 turboBoost = boost ?: vehicle.turboBoost,
-                boostText = boost?.let(HomeTelemetryFormatter::formatBoost) ?: vehicle.boostText,
+                boostText = boost?.let { preformattedBoostText ?: HomeTelemetryFormatter.formatBoost(it) }
+                    ?: vehicle.boostText,
                 coolantTemp = obd.coolantC ?: vehicle.coolantTemp,
                 engineLoad = obd.loadPercent ?: vehicle.engineLoad,
                 intakeTemp = obd.intakeC ?: vehicle.intakeTemp,

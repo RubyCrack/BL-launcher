@@ -187,7 +187,6 @@ class AngularTachoView @JvmOverloads constructor(
     private var renderVisible = false
     private var calibrationStarted = false
     private var demoAllowed = true
-    private var demoRequested = false
 
     private val smoothInterpolator = UiMotionInterpolators.automotive
 
@@ -203,30 +202,21 @@ class AngularTachoView @JvmOverloads constructor(
         }
     }
 
-    private var demoAnimator: ValueAnimator? = null
-    private var demoActive = false
-
     private var scheduledPeakWakeAtMs = 0L
     private val peakDecayWakeRunnable = Runnable {
         scheduledPeakWakeAtMs = 0L
         if (canAnimate()) frameScheduler.request() else syncMotionVisibility()
     }
 
-    private val demoModeRunnable = Runnable {
-        if (canAnimate() && demoRequested && demoAllowed && dynamics.targetRpm == 0f && !demoActive) {
-            startDemoMode()
-        }
-    }
-
     private val demoStartRunnable = Runnable {
         if (canAnimate() && allowStartupCalibration && demoAllowed &&
-            !demoActive && !calibrationStarted && dynamics.targetRpm == 0f) {
+            !calibrationStarted && dynamics.targetRpm == 0f) {
             runCalibration()
         }
     }
 
     private fun runCalibration() {
-        if (!canAnimate() || !allowStartupCalibration || !demoAllowed || demoActive) return
+        if (!canAnimate() || !allowStartupCalibration || !demoAllowed) return
         calibrationStarted = true
         calibrationAnimator.cancel()
         calibrationAnimator.start()
@@ -247,7 +237,7 @@ class AngularTachoView @JvmOverloads constructor(
     fun renderSweep(rpm: Int) = applyRpm(rpm, trackPeak = false)
 
     private fun applyRpm(rpm: Int, trackPeak: Boolean, minVisualChangeRpm: Float = 0f) {
-        if (rpm > 0 && (demoActive || calibrationAnimator.isRunning)) {
+        if (rpm > 0 && calibrationAnimator.isRunning) {
             dynamics.alignDisplay(rpmDisplay)
         }
         val animate = canAnimate()
@@ -255,12 +245,9 @@ class AngularTachoView @JvmOverloads constructor(
         applyDynamicsFlags()
         if (!animate) cancelPeakDecayWake()
 
-        if (rpm > 0 && (demoAllowed || demoRequested || demoActive || calibrationAnimator.isRunning)) {
+        if (rpm > 0 && (demoAllowed || calibrationAnimator.isRunning)) {
             demoAllowed = false
-            demoRequested = false
             removeCallbacks(demoStartRunnable)
-            removeCallbacks(demoModeRunnable)
-            stopDemoMode()
             calibrationAnimator.cancel()
         }
         frameScheduler.request()
@@ -335,7 +322,7 @@ class AngularTachoView @JvmOverloads constructor(
         paintPeakGlow2.color = peakColor
         updatePeakAlpha()
         rebuildSurfaceShaders()
-        invalidate()
+        if (canRender()) frameScheduler.request()
     }
 
     fun setMinFrameIntervalMs(intervalMs: Long) {
@@ -375,14 +362,12 @@ class AngularTachoView @JvmOverloads constructor(
 
     private fun stopAnimators() {
         removeCallbacks(demoStartRunnable)
-        removeCallbacks(demoModeRunnable)
         cancelPeakDecayWake()
-        stopDemoMode()
         calibrationAnimator.cancel()
     }
 
     private fun snapToDynamicsAfterStop(): Boolean {
-        val hadSyntheticSweep = demoActive || calibrationAnimator.isRunning
+        val hadSyntheticSweep = calibrationAnimator.isRunning
         stopAnimators()
         val snapped = dynamics.snapDisabled()
         if (snapped) applyDynamicsFlags()
@@ -426,9 +411,8 @@ class AngularTachoView @JvmOverloads constructor(
         motionVisible = true
         resetMotionState()
         frameScheduler.request()
-        if (demoAllowed && dynamics.targetRpm == 0f) {
-            if (demoRequested) postDelayed(demoModeRunnable, 2_000L)
-            else if (allowStartupCalibration && !calibrationStarted) postDelayed(demoStartRunnable, 1_200L)
+        if (demoAllowed && dynamics.targetRpm == 0f && allowStartupCalibration && !calibrationStarted) {
+            postDelayed(demoStartRunnable, 1_200L)
         }
         return true
     }
@@ -718,7 +702,7 @@ class AngularTachoView @JvmOverloads constructor(
         if (totalLen <= 0f) return
 
         val animating = canAnimate()
-        if (animating && !calibrationAnimator.isRunning && !demoActive) {
+        if (animating && !calibrationAnimator.isRunning) {
             val nowNs = SystemClock.elapsedRealtimeNanos()
             val nowMs = nowNs / 1_000_000L
             dynamics.stepFrame(nowMs, nowNs)
@@ -726,7 +710,7 @@ class AngularTachoView @JvmOverloads constructor(
             schedulePeakDecayWake(dynamics.peakWakeAtMs, nowMs)
             if (dynamics.needsNextFrame) frameScheduler.request()
         } else if (!animating) {
-            if (motionVisible || demoActive || calibrationAnimator.isRunning || scheduledPeakWakeAtMs != 0L) {
+            if (motionVisible || calibrationAnimator.isRunning || scheduledPeakWakeAtMs != 0L) {
                 motionVisible = false
                 snapToDynamicsAfterStop()
             } else if (dynamics.snapDisabled()) {
@@ -814,33 +798,5 @@ class AngularTachoView @JvmOverloads constructor(
         rpm >= REDLINE_RPM -> if (lightSurface) COLOR_LIGHT_RED else COLOR_RED_SOLID
         rpm >= YELLOW_RPM  -> if (lightSurface) COLOR_LIGHT_YELLOW else COLOR_YELLOW
         else               -> if (lightSurface) COLOR_DARK_BAR else COLOR_WHITE
-    }
-
-    private fun startDemoMode() {
-        demoRequested = true
-        if (!canAnimate() || !demoAllowed || dynamics.targetRpm != 0f || demoActive) return
-        removeCallbacks(demoStartRunnable)
-        calibrationAnimator.cancel()
-        calibrationStarted = true
-        demoActive = true
-        demoAnimator = ValueAnimator.ofFloat(0f, 2500f, 1500f, 4800f, 800f).apply {
-            duration = 6_000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = smoothInterpolator
-            addUpdateListener {
-                if (!canAnimate()) { syncMotionVisibility(); return@addUpdateListener }
-                rpmDisplay = it.animatedValue as Float
-                fillPathDirty = true
-                frameScheduler.request()
-            }
-            start()
-        }
-    }
-
-    private fun stopDemoMode() {
-        if (!demoActive) return
-        demoActive = false
-        demoAnimator?.cancel()
-        demoAnimator = null
     }
 }

@@ -6,7 +6,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.widget.ImageView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.safety.GpsSpeedSnapshot
@@ -261,7 +263,7 @@ internal class HomeTelemetryCoordinator {
             repository = RadarRepository(),
             canonicalizer = RadarCanonicalizer(),
             relevancePolicy = RadarRelevancePolicy(),
-            postToMain = { action -> activity?.runOnUiThread { action() } },
+            postToMain = { action -> activity?.runOnUiThread { if (!detached) action() } },
             wallClockMs = System::currentTimeMillis,
             elapsedClockMs = SystemClock::elapsedRealtime,
             diagnosticGate = RadarRuntimeDiagnosticGate(
@@ -273,7 +275,9 @@ internal class HomeTelemetryCoordinator {
         radarRuntimeController = runtime
         runtime.onPowerChanged(powerAwake && JancarMcuEventMonitor.state.value.powerAwake)
         radarObserver = owner.lifecycleScope.launch(DispatcherProvider.mainImmediate) {
-            runtime.state.collect(::onRadarRuntimeStateChanged)
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                runtime.state.collect(::onRadarRuntimeStateChanged)
+            }
         }
         applyRadarPreference()
     }
@@ -422,13 +426,21 @@ internal class HomeTelemetryCoordinator {
         val observer = radarObserver
         radarObserver = null
         val runtime = radarRuntimeController
-        radarRuntimeController = null
         BestEffortCleanupRunner.run(
             ::expireRadarPosition,
+            { radarRuntimeController = null },
             { observer?.cancel() },
             { runtime?.release() },
-            { runtime?.let { onRadarRuntimeStateChanged(it.state.value) } }
-        )?.let { throw it }
+            {
+                runtime?.let {
+                    if (detached || activity?.isDestroyed == true) {
+                        MapSafetyState.updateRadar(null, it.state.value.status)
+                    } else {
+                        onRadarRuntimeStateChanged(it.state.value)
+                    }
+                }
+            }
+        )?.let { android.util.Log.w("HomeTelemetry", "Could not release radar cleanly", it) }
     }
 
     fun detach() {

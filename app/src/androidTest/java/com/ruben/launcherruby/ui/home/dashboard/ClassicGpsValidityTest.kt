@@ -1,6 +1,5 @@
 package com.ruben.launcherruby.ui.home.dashboard
 
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -76,11 +75,9 @@ class ClassicGpsValidityTest {
             instrumentation.runOnMainSync {
                 view.setBearing(90f)
                 view.setBearing(180f)
-                val animator = field(view, "bearingAnimator") as ValueAnimator
-                assertTrue(animator.isStarted)
+                assertEquals(true, field(view, "bearingAnimActive"))
                 view.setBearing(null)
-                assertFalse(animator.isRunning)
-                assertNull(field(view, "bearingAnimator"))
+                assertEquals(false, field(view, "bearingAnimActive"))
                 assertNull(field(view, "targetBearing"))
                 assertNull(field(view, "renderedBearing"))
             }
@@ -89,7 +86,7 @@ class ClassicGpsValidityTest {
                 assertNull(field(view, "renderedBearing"))
                 view.setBearing(0f)
                 assertEquals(0f, field(view, "renderedBearing"))
-                assertNull("Recovery must not animate from a fictitious heading", field(view, "bearingAnimator"))
+                assertEquals("Recovery must not animate from a fictitious heading", false, field(view, "bearingAnimActive"))
             }
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }

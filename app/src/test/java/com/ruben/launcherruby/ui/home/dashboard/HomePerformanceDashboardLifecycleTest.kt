@@ -379,7 +379,7 @@ class HomePerformanceDashboardLifecycleTest {
         try {
             presentation.bindShell()
             val renderer = AndroidHomePerformanceSafetyRenderer(
-                performanceBinding = { binding },
+                performanceDashboard = { presentation },
                 views = views,
                 cardDashboard = { null },
                 cruisePanel = { null }

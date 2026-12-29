@@ -108,7 +108,11 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private var unitText = HomeTelemetryFormatter.speedUnit(true)
     private var state = ClassicSpeedometerState.from(null)
     private var renderedNeedleFraction = state.needleFraction
-    private var speedAnimator: ValueAnimator? = null
+    private var speedAnimActive = false
+    private var speedAnimStartMs = 0L
+    private var speedAnimDurationMs = 0L
+    private var speedFromFraction = 0f
+    private var speedToFraction = 0f
     private var displayText = state.displayText
     private var centerX = 0f
     private var centerY = 0f
@@ -124,7 +128,10 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     // ── Bearing & Heading State ──────────────────────────────────────────
     private var renderedBearing: Float? = null
     private var targetBearing: Float? = null
-    private var bearingAnimator: ValueAnimator? = null
+    private var bearingAnimActive = false
+    private var bearingAnimStartMs = 0L
+    private var bearingFromDeg = 0f
+    private var bearingToDeg = 0f
 
     init {
         if (isInEditMode) {
@@ -162,10 +169,8 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     private fun canAnimate(): Boolean = canRender() && frameIntervalMs != null && ValueAnimator.areAnimatorsEnabled()
 
     private fun stopMotion() {
-        speedAnimator?.cancel()
-        speedAnimator = null
-        bearingAnimator?.cancel()
-        bearingAnimator = null
+        speedAnimActive = false
+        bearingAnimActive = false
         renderedNeedleFraction = state.needleFraction
         renderedBearing = targetBearing
     }
@@ -201,8 +206,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         if (next == state) return
         updateReadout(next)
         if (!isAttachedToWindow) {
-            speedAnimator?.cancel()
-            speedAnimator = null
+            speedAnimActive = false
             renderedNeedleFraction = next.needleFraction
         } else if (!canAnimate()) {
             stopMotion()
@@ -234,8 +238,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     }
 
     private fun animateNeedleTo(targetFraction: Float, hasData: Boolean) {
-        speedAnimator?.cancel()
-        speedAnimator = null
+        speedAnimActive = false
 
         if (!hasData) {
             renderedNeedleFraction = 0f
@@ -252,21 +255,11 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             return
         }
 
-        speedAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = decision.durationMs
-            interpolator = UiMotionInterpolators.automotive
-            addUpdateListener { animator ->
-                if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
-                val fraction = animator.animatedFraction
-                val next = if (fraction == 1f) decision.toFraction else
-                    decision.fromFraction + (decision.toFraction - decision.fromFraction) * fraction
-                if (next == renderedNeedleFraction ||
-                    (fraction != 1f && abs(next - renderedNeedleFraction) * arcPx < 1f)) return@addUpdateListener
-                renderedNeedleFraction = next
-                frameScheduler.request()
-            }
-            start()
-        }
+        speedFromFraction = decision.fromFraction
+        speedToFraction = decision.toFraction
+        speedAnimDurationMs = decision.durationMs.coerceAtLeast(1L)
+        speedAnimStartMs = android.os.SystemClock.elapsedRealtime()
+        speedAnimActive = true
     }
 
     fun setBearing(bearingDeg: Float?) {
@@ -279,8 +272,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         if (normalizedTarget == null && previousTarget == null && renderedBearing == null) return
         if (normalizedTarget != null && previousTarget != null &&
             abs(ClassicCompassTapeResolver.deltaDegrees(normalizedTarget, previousTarget)) < 0.3f) return
-        bearingAnimator?.cancel()
-        bearingAnimator = null
+        bearingAnimActive = false
         val start = renderedBearing
         targetBearing = normalizedTarget
         if (normalizedTarget == null || start == null || !canAnimate()) {
@@ -296,22 +288,11 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             frameScheduler.request()
             return
         }
-        bearingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280L
-            interpolator = UiMotionInterpolators.automotive
-            addUpdateListener { anim ->
-                if (!canAnimate()) { stopMotion(); frameScheduler.request(); return@addUpdateListener }
-                val fraction = anim.animatedFraction
-                val next = if (fraction == 1f) normalizedTarget else
-                    ClassicCompassTapeResolver.interpolate(start, normalizedTarget, fraction)
-                val current = renderedBearing ?: return@addUpdateListener
-                if (next == current || (fraction != 1f &&
-                    abs(ClassicCompassTapeResolver.deltaDegrees(next, current)) * pxPerDegree < 1f)) return@addUpdateListener
-                renderedBearing = next
-                frameScheduler.request()
-            }
-            start()
-        }
+        bearingFromDeg = start
+        bearingToDeg = normalizedTarget
+        bearingAnimStartMs = android.os.SystemClock.elapsedRealtime()
+        bearingAnimActive = true
+        frameScheduler.request()
     }
 
     private fun updateAccessibilityDescription(state: ClassicSpeedometerState) {
@@ -336,6 +317,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (radius <= 0f) return
+        stepAnimations()
 
         // 1. Subtle Outer Compass Heading Ribbon
         renderedBearing?.let { bearing ->
@@ -363,7 +345,7 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             labelPointIndex += POINTS_PER_LABEL
         }
 
-        // 5. Speed Needle
+        // The text box can reach past the needle base on small screens and large fonts.
         canvas.save()
         canvas.clipOutRect(readoutBounds)
         canvas.rotate(
@@ -372,7 +354,6 @@ class ClassicSpeedometerView @JvmOverloads constructor(
             centerY,
         )
         drawNeedle(canvas)
-        canvas.drawCircle(centerX, centerY, hubRadius, hubPaint)
         canvas.restore()
 
         // 6. Digital Speed ("0") and Unit ("km/h") comfortably below scale labels
@@ -425,15 +406,43 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         compassLabelHalfFov = ClassicCompassTapeResolver.labelHalfFov(radius * .90f,
             centerY - (valueBaseline + digitBounds.top - 4f * density - labelHalfHeight))
         updateReadoutBounds()
-
         rebuildSpeedTicks()
         rebuildSpeedLabels()
         rebuildNeedle()
         rebuildZenithPointer(density)
     }
 
-    private fun drawNeedle(canvas: Canvas) {
-        canvas.drawPath(needlePath, needlePaint)
+    private fun stepAnimations() {
+        if (!speedAnimActive && !bearingAnimActive) return
+        if (!canAnimate()) {
+            stopMotion()
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        var needsMore = false
+        if (speedAnimActive) {
+            val t = ((now - speedAnimStartMs).toFloat() / speedAnimDurationMs).coerceIn(0f, 1f)
+            val eased = UiMotionInterpolators.automotive.getInterpolation(t)
+            renderedNeedleFraction = if (t >= 1f) {
+                speedAnimActive = false
+                speedToFraction
+            } else {
+                needsMore = true
+                speedFromFraction + (speedToFraction - speedFromFraction) * eased
+            }
+        }
+        if (bearingAnimActive) {
+            val t = ((now - bearingAnimStartMs).toFloat() / 280f).coerceIn(0f, 1f)
+            val eased = UiMotionInterpolators.automotive.getInterpolation(t)
+            renderedBearing = if (t >= 1f) {
+                bearingAnimActive = false
+                bearingToDeg
+            } else {
+                needsMore = true
+                ClassicCompassTapeResolver.interpolate(bearingFromDeg, bearingToDeg, eased)
+            }
+        }
+        if (needsMore) frameScheduler.request()
     }
 
     private fun updateReadoutBounds() {
@@ -441,6 +450,10 @@ class ClassicSpeedometerView @JvmOverloads constructor(
         val halfWidth = maxOf(valueTextPaint.measureText(displayText), unitTextPaint.measureText(unitText)) / 2f + margin
         readoutBounds.set(centerX - halfWidth, valueBaseline + valueTextPaint.ascent() - margin,
             centerX + halfWidth, (height - paddingBottom).toFloat())
+    }
+
+    private fun drawNeedle(canvas: Canvas) {
+        canvas.drawPath(needlePath, needlePaint)
     }
 
     private fun drawZenithPointer(canvas: Canvas) {

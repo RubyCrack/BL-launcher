@@ -90,7 +90,7 @@ class SettingsDisplayDelegationContractTest {
         val bind = KotlinSourceContract.methodBody(source, "bind")
         val directBind = KotlinSourceContract.directStatements(bind)
         val companion = KotlinSourceContract.rawLambdaBodyAfter(source, "private companion object")
-        val progressChanged = KotlinSourceContract.methodBody(source, "onProgressChanged")
+        val progressChanged = KotlinSourceContract.lambdaBodyAfter(source, "preview =")
 
         assertOrdered(
             directBind,
@@ -108,11 +108,11 @@ class SettingsDisplayDelegationContractTest {
     }
 
     @Test
-    fun nightWritesOnlyFromExactModeClicksAndSliderStops() {
+    fun nightWritesOnlyFromExactModeClicksAndSliderSaves() {
         val source = nightModeController.readText()
         val bind = KotlinSourceContract.methodBody(source, "bind")
         val renderMode = KotlinSourceContract.lambdaBodyAfter(bind, "fun renderMode")
-        val stopTracking = KotlinSourceContract.methodBody(source, "onStopTrackingTouch")
+        val save = KotlinSourceContract.lambdaBodyAfter(source, "save =")
 
         assertContainsOnce(
             renderMode,
@@ -127,7 +127,8 @@ class SettingsDisplayDelegationContractTest {
             bind,
             "createSeekBarListener(binding.txtNocheFinValor, Prefs.Key.NOCHE_HORA_FIN)"
         )
-        assertContainsOnce(stopTracking, "profilePrefs.putInt(key, seekBar?.progress ?: 0)")
+        assertContainsOnce(source, "SettingsSliderListener(")
+        assertContainsOnce(save, "profilePrefs.putInt(key, progress)")
         assertEquals(1, KotlinSourceContract.occurrences(source, "profilePrefs.putString("))
         assertEquals(1, KotlinSourceContract.occurrences(source, "profilePrefs.putInt("))
         assertEquals(2, KotlinSourceContract.occurrences(source, "profilePrefs.put"))
@@ -183,8 +184,9 @@ class SettingsDisplayDelegationContractTest {
         val controls = KotlinSourceContract.methodBody(source, "configureColorControls")
         val rawPreview = KotlinSourceContract.rawLambdaBodyAfter(source, "fun updatePreview")
         val preview = KotlinSourceContract.code(rawPreview)
-        val progressChanged = KotlinSourceContract.methodBody(controls, "onProgressChanged")
+        val progressChanged = KotlinSourceContract.lambdaBodyAfter(controls, "preview =")
 
+        assertContainsOnce(controls, "SettingsSliderListener(")
         assertEquals(1, KotlinSourceContract.occurrences(preview, "Color.rgb("))
         assertOrdered(
             preview,
@@ -208,7 +210,7 @@ class SettingsDisplayDelegationContractTest {
         val source = ledController.readText()
         val controls = KotlinSourceContract.methodBody(source, "configureColorControls")
         val save = KotlinSourceContract.lambdaBodyAfter(controls, "fun saveAndSynchronize")
-        val stop = KotlinSourceContract.methodBody(controls, "onStopTrackingTouch")
+        val stop = KotlinSourceContract.lambdaBodyAfter(controls, "save =")
         val preset = KotlinSourceContract.rawLambdaBodyAfter(controls, "onSync =")
         val bind = KotlinSourceContract.methodBody(source, "bind")
         val preview = KotlinSourceContract.lambdaBodyAfter(controls, "fun updatePreview")
@@ -248,7 +250,8 @@ class SettingsDisplayDelegationContractTest {
 
         assertOrdered(
             controls,
-            "setOnSeekBarChangeListener(listener)",
+            "setOnSeekBarChangeListener(",
+            "SettingsSliderListener(",
             "profilePrefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)"
         )
         assertOrdered(
@@ -464,11 +467,12 @@ class SettingsDisplayDelegationContractTest {
         assertOrdered(
             bind,
             "val storedLevel = ScreenBrightnessPolicy.normalizedLevel(",
-            "profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, 70)",
+            "profilePrefs.getInt(Prefs.Key.BRILLO_VALOR, Prefs.Default.BRILLO_VALOR)",
             "binding.seekBrillo.progress = ScreenBrightnessPolicy.seekProgress(storedLevel)",
             "binding.txtBrilloValor.text = \"${'$'}storedLevel%\"",
             "binding.seekBrillo.setOnSeekBarChangeListener(",
-            "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\", false)"
+            "SettingsSliderListener(",
+            "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, Prefs.Default.BRILLO_MODO) == \"manual\", false)"
         )
     }
 
@@ -499,17 +503,17 @@ class SettingsDisplayDelegationContractTest {
         assertEquals(0, KotlinSourceContract.occurrences(modeBranches.second, "applyStoredBrightness()"))
         assertContainsOnce(
             bind,
-            "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, \"manual\") == \"manual\", false)"
+            "updateMode(profilePrefs.getString(Prefs.Key.BRILLO_MODO, Prefs.Default.BRILLO_MODO) == \"manual\", false)"
         )
         assertContainsOnce(manualClick, "updateMode(true, true)")
         assertContainsOnce(autoClick, "updateMode(false, true)")
     }
 
     @Test
-    fun brightnessSliderChangeAppliesOnceAndStopPersistsOnce() {
+    fun brightnessSliderSeparatesPreviewFromPersistence() {
         val bind = KotlinSourceContract.methodBody(brightnessController, "bind")
-        val progressChanged = KotlinSourceContract.methodBody(bind, "onProgressChanged")
-        val stopTracking = KotlinSourceContract.methodBody(bind, "onStopTrackingTouch")
+        val progressChanged = KotlinSourceContract.lambdaBodyAfter(bind, "preview =")
+        val save = KotlinSourceContract.lambdaBodyAfter(bind, "save =")
 
         assertContainsOnce(progressChanged, "val level = ScreenBrightnessPolicy.levelFromSeek(progress)")
         assertContainsOnce(progressChanged, "binding.txtBrilloValor.text = \"${'$'}level%\"")
@@ -518,13 +522,8 @@ class SettingsDisplayDelegationContractTest {
             "applyBrightness(ScreenBrightnessPolicy.windowBrightness(level))"
         )
         assertEquals(0, KotlinSourceContract.occurrences(progressChanged, "profilePrefs.put"))
-        assertContainsOnce(stopTracking, "profilePrefs.putInt(")
-        assertContainsOnce(stopTracking, "Prefs.Key.BRILLO_VALOR")
-        assertContainsOnce(
-            stopTracking,
-            "ScreenBrightnessPolicy.levelFromSeek(seekBar?.progress ?: 60)"
-        )
-        assertEquals(0, KotlinSourceContract.occurrences(stopTracking, "applyBrightness("))
+        assertContainsOnce(save, "profilePrefs.putInt(Prefs.Key.BRILLO_VALOR, ScreenBrightnessPolicy.levelFromSeek(progress))")
+        assertEquals(0, KotlinSourceContract.occurrences(save, "applyBrightness("))
     }
 
     @Test

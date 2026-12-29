@@ -18,8 +18,11 @@ import com.ruben.launcherruby.R
 import com.ruben.launcherruby.databinding.TabConnectionsObdBinding
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
+import com.ruben.launcherruby.core.safety.DrivingActionSignals
+import com.ruben.launcherruby.core.safety.DrivingState
 import com.ruben.launcherruby.hardware.canbus.diagnostics.CanBusDiagnosticLogger
 import com.ruben.launcherruby.hardware.obd.*
+import com.ruben.launcherruby.ui.common.DrivingActionGuard
 import com.ruben.launcherruby.utils.JancarMcuEventMonitor
 import com.ruben.launcherruby.utils.McuState
 import kotlinx.coroutines.CancellationException
@@ -49,7 +52,8 @@ internal class SettingsObdController(
     private val styler: SettingsUiStyler,
     private val requestPermissions: (Array<String>) -> Unit,
     private val export: (String) -> Unit,
-    discoveryIoDispatcher: CoroutineDispatcher = DispatcherProvider.io
+    private val discoveryIoDispatcher: CoroutineDispatcher = DispatcherProvider.io,
+    private val drivingActionGuard: DrivingActionGuard = DrivingActionGuard(activity)
 ) {
     private val discovery = ObdDiscovery(activity, discoveryIoDispatcher)
     private val prefs = activity.getSharedPreferences(Prefs.FILE, android.content.Context.MODE_PRIVATE)
@@ -88,37 +92,41 @@ internal class SettingsObdController(
             if (!enabled) disconnect(forgetAdapter = true)
             applyEnabled(view, enabled)
         }
-        view.btnObdC4Fap.setOnClickListener { readFap() }
+        view.btnObdC4Fap.setOnClickListener { drivingActionGuard.runWhenStationary { readFap() } }
         resetC4FapReading(view)
         view.btnObdClassic.setOnClickListener { chooseKind(ObdConnectionKind.CLASSIC) }
         view.btnObdBle.setOnClickListener { chooseKind(ObdConnectionKind.BLE) }
-        view.btnObdSearch.setOnClickListener { search() }
+        view.btnObdSearch.setOnClickListener { drivingActionGuard.runWhenStationary { search() } }
         view.btnObdDisconnect.setOnClickListener { disconnect(forgetAdapter = operation?.isActive != true) }
         view.btnObdBluetoothSettings.setOnClickListener {
-            runCatching { activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                .onFailure {
-                    view.obdStatus.visibility = View.VISIBLE
-                    view.obdStatus.setText(R.string.settings_obd_settings_unavailable)
-                }
+            drivingActionGuard.runWhenStationary {
+                runCatching { activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                    .onFailure {
+                        view.obdStatus.visibility = View.VISIBLE
+                        view.obdStatus.setText(R.string.settings_obd_settings_unavailable)
+                    }
+            }
         }
         view.btnObdExport.setOnClickListener {
-            val live = latestLive
-            val details = compilePidDetails(live, SystemClock.elapsedRealtime())
-            val fap = ObdDashboardTelemetry.live(activity).fap.current()
-            val summary = buildString {
-                if (details.isNotEmpty() || live.stage != ObdLiveStage.UNAVAILABLE || live.failure != null || fap != null) {
-                    appendLine("BL OBD diagnostic utc=${Instant.now()} stage=${live.stage} failure=${live.failure ?: "--"}")
-                    if (details.isNotEmpty()) appendLine(details)
-                    if (fap != null) appendLine("FAP ${activity.formatObdDiagnostic(fap)}")
+            drivingActionGuard.runWhenStationary {
+                val live = latestLive
+                val details = compilePidDetails(live, SystemClock.elapsedRealtime())
+                val fap = ObdDashboardTelemetry.live(activity).fap.current()
+                val summary = buildString {
+                    if (details.isNotEmpty() || live.stage != ObdLiveStage.UNAVAILABLE || live.failure != null || fap != null) {
+                        appendLine("BL OBD diagnostic utc=${Instant.now()} stage=${live.stage} failure=${live.failure ?: "--"}")
+                        if (details.isNotEmpty()) appendLine(details)
+                        if (fap != null) appendLine("FAP ${activity.formatObdDiagnostic(fap)}")
+                    }
                 }
+                export(SettingsObdExportController.joinDiagnostic(trace.snapshot(), summary))
             }
-            export(SettingsObdExportController.joinDiagnostic(trace.snapshot(), summary))
         }
         styleKind(view)
-        applyEnabled(view, obdEnabled())
         return activity.lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             coroutineScope {
                 scope = this
+                applyEnabled(view, obdEnabled())
                 launch {
                     activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         val session = ObdDashboardTelemetry.live(activity)
@@ -282,11 +290,24 @@ internal class SettingsObdController(
                 ObdConnectionKind.BLE -> activity.getString(R.string.settings_obd_transport_ble)
                 null -> null
             }
-            val name = if (parsed == null) null else runCatching {
-                discovery.adapter?.getRemoteDevice(parsed.second)?.name
-            }.getOrNull()?.takeIf(String::isNotBlank)
-            adapterLabel = listOfNotNull(name, transport).joinToString(" · ").ifEmpty { null }
+            adapterLabel = transport
             adapterLabelKey = cacheKey
+            if (parsed != null) {
+                val expectedKey = cacheKey
+                val address = parsed.second
+                scope?.launch {
+                    val name = kotlinx.coroutines.withContext(discoveryIoDispatcher) {
+                        runCatching { discovery.adapter?.getRemoteDevice(address)?.name }.getOrNull()
+                    }?.takeIf(String::isNotBlank) ?: return@launch
+                    if (adapterLabelKey != expectedKey) return@launch
+                    adapterLabel = listOfNotNull(name, transport).joinToString(" · ").ifEmpty { null }
+                    binding?.let { view ->
+                        if (liveActive.value && !preserveStatusUntilLiveChange) {
+                            renderLiveReading(view, latestLive, awake = JancarMcuEventMonitor.state.value.powerAwake)
+                        }
+                    }
+                }
+            }
         }
         return adapterLabel
     }
@@ -404,28 +425,38 @@ internal class SettingsObdController(
             requestPermissions(missing.toTypedArray())
             return
         }
-        val adapter = discovery.adapter
-        if (adapter == null) { view.obdStatus.setText(R.string.settings_obd_unavailable); return }
-        try {
-            if (!adapter.isEnabled) { view.obdStatus.setText(R.string.settings_obd_bluetooth_off); return }
-            if (android.os.Build.VERSION.SDK_INT < 31 &&
-                activity.getSystemService(LocationManager::class.java)?.isLocationEnabled != true) {
-                view.obdStatus.setText(R.string.settings_obd_location_off)
-                return
-            }
-        } catch (_: SecurityException) { view.obdStatus.setText(R.string.settings_obd_permission_help); return }
         val selectedKind = kind
         runOperation(view, allowReverse = true, restoreLiveStatus = false) {
+            val preflightError = kotlinx.coroutines.withContext(discoveryIoDispatcher) {
+                val adapter = discovery.adapter ?: return@withContext R.string.settings_obd_unavailable
+                try {
+                    if (!adapter.isEnabled) return@withContext R.string.settings_obd_bluetooth_off
+                    if (android.os.Build.VERSION.SDK_INT < 31 &&
+                        activity.getSystemService(LocationManager::class.java)?.isLocationEnabled != true) {
+                        return@withContext R.string.settings_obd_location_off
+                    }
+                    null
+                } catch (_: SecurityException) {
+                    R.string.settings_obd_permission_help
+                }
+            }
+            if (preflightError != null) {
+                if (binding === view) view.obdStatus.setText(preflightError)
+                return@runOperation
+            }
             devices.clear()
             view.obdDevices.removeAllViews()
             view.obdEmpty.visibility = android.view.View.VISIBLE
             view.obdStatus.setText(R.string.settings_obd_scanning)
             try {
                 ObdProbe.awaitSessionIdle(timeoutMs = 3_000L)
+                checkStationary()
                 discovery.scan(selectedKind) { device ->
                     if (binding === view && kind == selectedKind) addDevice(view, device)
                 }
                 if (binding === view) view.obdStatus.text = activity.getString(R.string.settings_obd_scan_complete, devices.size)
+            } catch (blocked: ObdDashboardTelemetry.ManualReadBlocked) {
+                throw blocked
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -459,7 +490,9 @@ internal class SettingsObdController(
         row.contentDescription = row.text
         val discoveredKind = kind
         row.setOnClickListener {
-            if (binding === view && kind == discoveredKind) connect(device, discoveredKind)
+            if (binding === view && kind == discoveredKind) {
+                drivingActionGuard.runWhenStationary { connect(device, discoveredKind) }
+            }
         }
         devices[device.address] = row
         view.obdEmpty.visibility = android.view.View.GONE
@@ -572,6 +605,8 @@ internal class SettingsObdController(
                 currentCoroutineContext().ensureActive()
                 if (!publishedProbeResult) publish(C4FapResult.TimedOut)
                 throw timeout
+            } catch (blocked: ObdDashboardTelemetry.ManualReadBlocked) {
+                throw blocked
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -585,13 +620,26 @@ internal class SettingsObdController(
     }
 
     @android.annotation.SuppressLint("MissingPermission")
-    private fun transport(kind: ObdConnectionKind, address: String, trace: ObdTrace): ObdTransport {
-        val adapter = discovery.adapter ?: error("Bluetooth unavailable")
-        val remote = adapter.getRemoteDevice(address)
-        return when (kind) {
-            ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote, adapter)
-            ObdConnectionKind.BLE -> BleObdTransport(activity, remote, trace::event)
+    private suspend fun transport(kind: ObdConnectionKind, address: String, trace: ObdTrace): ObdTransport {
+        val port = kotlinx.coroutines.withContext(discoveryIoDispatcher) {
+            val adapter = discovery.adapter ?: error("Bluetooth unavailable")
+            val remote = adapter.getRemoteDevice(address)
+            when (kind) {
+                ObdConnectionKind.CLASSIC -> ClassicObdTransport(remote, adapter)
+                ObdConnectionKind.BLE -> BleObdTransport(activity, remote, trace::event)
+            }
         }
+        // The probe can wait for the previous ELM session to close before connecting.
+        return object : ObdTransport by port {
+            override suspend fun connect() {
+                checkStationary()
+                port.connect()
+            }
+        }
+    }
+
+    private fun checkStationary() {
+        if (DrivingActionSignals.currentState() == DrivingState.MOVING) throw ObdDashboardTelemetry.ManualReadBlocked()
     }
 
     private fun resetC4FapReading(view: TabConnectionsObdBinding) {
@@ -619,7 +667,9 @@ internal class SettingsObdController(
     ) {
         val power = JancarMcuEventMonitor.state.value
         fun canRun(state: McuState): Boolean =
-            state.powerAwake && state.powerRevision == power.powerRevision && (allowReverse || !state.reverseActive)
+            state.powerAwake && state.powerRevision == power.powerRevision &&
+                (allowReverse || !state.reverseActive) &&
+                DrivingActionSignals.currentState() != DrivingState.MOVING
         if (!canRun(power)) return
         val currentScope = scope ?: return
         operation?.cancel()
@@ -649,6 +699,10 @@ internal class SettingsObdController(
                         ensureActive()
                         block(power.powerRevision)
                     }
+                }
+                catch (_: ObdDashboardTelemetry.ManualReadBlocked) {
+                    showedFailure = true
+                    if (binding === view && isActive) view.obdStatus.text = "Disponible con el vehículo detenido"
                 }
                 catch (failure: ObdWriteTimeoutException) { showedFailure = true; showFailure(view, R.string.settings_obd_send_timeout, failure) }
                 catch (failure: TimeoutCancellationException) { showedFailure = true; showFailure(view, R.string.settings_obd_timeout, failure) }

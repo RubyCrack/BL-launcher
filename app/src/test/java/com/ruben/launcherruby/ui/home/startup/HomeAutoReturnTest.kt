@@ -155,6 +155,101 @@ class HomeAutoReturnTest {
         }
     }
 
+    @Test fun duplicateReadinessDoesNotRestartManualAppTimerOrOverlay() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            Fixture { true }.use { fixture ->
+                ShadowSettings.setCanDrawOverlays(false)
+                fixture.schedule()
+                val original = requireNotNull(fixture.currentReturnJob())
+                fixture.scheduleReturnOnly("test.player")
+                assertSame(original, fixture.currentReturnJob())
+
+                ShadowSettings.setCanDrawOverlays(true)
+                fixture.schedule()
+                fixture.scheduleReturnOnly("test.player")
+                assertEquals(1, fixture.overlayStarts)
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                fixture.scheduleReturnOnly("test.player")
+                fixture.awaitReturn()
+                assertEquals(1, fixture.homeLaunches)
+            }
+        } finally {
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun overlayEndingInSettingsRetiresTheTargetEvenAfterSettingsCloses() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        ShadowSettings.setCanDrawOverlays(true)
+        try {
+            for (event in listOf(AutoResumeOverlayReturnController.Event.RETURN, AutoResumeOverlayReturnController.Event.UNAVAILABLE)) {
+                Fixture { true }.use { fixture ->
+                    fixture.schedule()
+                    fixture.inSettings = true
+                    fixture.send(event)
+                    fixture.inSettings = false
+                    fixture.scheduleReturnOnly("test.player")
+                    assertEquals(1, fixture.overlayStarts)
+                    assertNull(fixture.currentReturnJob())
+                }
+            }
+        } finally {
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun invalidatedStartupTimerCannotBeRearmedByLateReadiness() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.io } returns dispatcher
+        ShadowSettings.setCanDrawOverlays(false)
+        try {
+            Fixture { true }.use { fixture ->
+                fixture.scheduleStartupReturn()
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                fixture.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never")
+                fixture.awaitReturn()
+                assertEquals(0, fixture.homeLaunches)
+                ShadowSettings.setCanDrawOverlays(true)
+                fixture.scheduleReturnOnly("test.player")
+                assertEquals(0, fixture.overlayStarts)
+            }
+        } finally {
+            unmockkObject(DispatcherProvider)
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun manualReturnStillNavigatesHomeAfterStartupPolicyInvalidates() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        mockkObject(DispatcherProvider)
+        every { DispatcherProvider.io } returns dispatcher
+        ShadowSettings.setCanDrawOverlays(true)
+        try {
+            Fixture { true }.use { fixture ->
+                fixture.scheduleStartupReturn()
+                testScheduler.advanceTimeBy(4_500L)
+                testScheduler.runCurrent()
+                fixture.prefs.putString(Prefs.Key.AUTO_LAUNCH_RETURN, "never")
+                fixture.send(AutoResumeOverlayReturnController.Event.MANUAL)
+                fixture.send(AutoResumeOverlayReturnController.Event.RETURN)
+                testScheduler.runCurrent()
+                assertEquals(1, fixture.homeLaunches)
+            }
+        } finally {
+            unmockkObject(DispatcherProvider)
+            ShadowSettings.setCanDrawOverlays(false)
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun overlayResultReceiverUsesWeakReferenceAndClearsListenerOnDestroy() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
@@ -255,6 +350,7 @@ class HomeAutoReturnTest {
     private class Fixture(foreground: () -> Boolean?) : AutoCloseable {
         private var overlay: ResultReceiver? = null
         private var homeForeground = false
+        var inSettings = false
         private val player = ComponentName("test.player", "test.player.MainActivity")
         private val launchablePackages by lazy {
             mockk<PackageManager> {
@@ -295,7 +391,7 @@ class HomeAutoReturnTest {
                 return true
             }
         }
-        private val prefs = ProfilePrefsManager(context)
+        val prefs = ProfilePrefsManager(context)
         private val executedProfiles = HomeAutoLaunchController::class.java
             .getDeclaredField("autoLaunchExecutedProfiles")
             .apply { isAccessible = true }
@@ -307,6 +403,7 @@ class HomeAutoReturnTest {
 
         private val controller = HomeAutoLaunchController(context, prefs, owner.lifecycleScope,
             isActivityUnavailable = { false }, isPackagePlaybackActive = { false },
+            isUserBusyInSettings = { inSettings },
             isLauncherForeground = { homeForeground }, stayedInApp = { _, _ -> foreground() },
             powerState = MutableStateFlow(McuState()))
 

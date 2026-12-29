@@ -29,6 +29,27 @@ class ThermalThrottlePolicyTest {
         assertEquals(ThermalLevel.WARM, level)
     }
 
+    @Test fun alternatingAcrossHotThresholdEntersWarmWithoutEnteringHot() {
+        val policy = ThermalThrottlePolicy()
+        var level = ThermalLevel.NORMAL
+
+        for (temp in listOf(74, 75, 74, 75, 74, 75)) {
+            level = policy.evaluate(temp, level)
+        }
+
+        assertEquals(ThermalLevel.WARM, level)
+    }
+
+    @Test fun enteringWarmPreservesConsecutiveHotReadings() {
+        val policy = ThermalThrottlePolicy()
+        var level = policy.evaluate(70, ThermalLevel.NORMAL)
+        level = policy.evaluate(75, level)
+        level = policy.evaluate(75, level)
+        assertEquals(ThermalLevel.WARM, level)
+
+        assertEquals(ThermalLevel.HOT, policy.evaluate(75, level))
+    }
+
     @Test fun entersHotAfterThreeConsecutiveHotReadings() {
         val policy = ThermalThrottlePolicy()
         var level = ThermalLevel.NORMAL

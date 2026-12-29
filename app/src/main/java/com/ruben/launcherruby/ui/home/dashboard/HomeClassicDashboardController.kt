@@ -60,6 +60,7 @@ class HomeClassicDashboardController(
     private var inKm = true
     private var started = false
     private var resumed = false
+    private var lastWeatherIcon = 0
     private var lastWeatherSourceColor = 0x66FFFFFF
     private var fapReading: C4FapReading? = null
     private var lastFapRender: Pair<C4FapReading?, Boolean>? = null
@@ -614,8 +615,11 @@ class HomeClassicDashboardController(
 
     override fun renderWeather(state: WeatherUiState) {
         weather.txtWeatherTemperature.setTextIfChanged(state.tempStr)
-        weather.imgWeatherIcon.imageTintList = null
-        weather.imgWeatherIcon.setImageResource(state.iconRes)
+        if (lastWeatherIcon != state.iconRes) {
+            weather.imgWeatherIcon.imageTintList = null
+            weather.imgWeatherIcon.setImageResource(state.iconRes)
+            lastWeatherIcon = state.iconRes
+        }
         weather.txtWeatherDescription.setTextIfChanged(state.weatherDesc)
         weather.txtWeatherCity.setTextIfChanged(state.cityName)
         weather.txtWeatherSource.setTextIfChanged(state.sourceLabel)

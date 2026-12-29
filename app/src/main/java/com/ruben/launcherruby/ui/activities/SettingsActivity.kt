@@ -171,15 +171,17 @@ class SettingsActivity : AppCompatActivity() {
     private val obdDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         settingsObdExportController.onDocumentCreated(uri)
     }
-    private val settingsObdExportController: SettingsObdExportController by lazy {
+    private val settingsObdExportControllerDelegate = lazy {
         SettingsObdExportController(this, DispatcherProvider.io) { fileName ->
             obdDocumentLauncher.launch(fileName)
         }
     }
+    private val settingsObdExportController: SettingsObdExportController by settingsObdExportControllerDelegate
     private val settingsObdControllerDelegate = lazy {
         SettingsObdController(this, settingsUiStyler,
             requestPermissions = { obdPermissions.launch(it) },
-            export = settingsObdExportController::export)
+            export = settingsObdExportController::export,
+            drivingActionGuard = drivingActionGuard)
     }
     private val settingsObdController by settingsObdControllerDelegate
 
@@ -408,8 +410,10 @@ class SettingsActivity : AppCompatActivity() {
         outState.putString("nested_tab", currentNestedTab())
         outState.putString("permission_action", permissionCoordinator.pendingAction()?.name)
         outState.putString("ota_export", pendingOtaExport)
-        outState.putString("obd_export", settingsObdExportController.pendingTrace())
-        outState.putBoolean("obd_export_picker_pending", settingsObdExportController.pickerPending())
+        if (settingsObdExportControllerDelegate.isInitialized()) {
+            outState.putString("obd_export", settingsObdExportController.pendingTrace())
+            outState.putBoolean("obd_export_picker_pending", settingsObdExportController.pickerPending())
+        }
         outState.putBoolean("has_spotify_vm", hadSpotifyViewModel || settingsSpotifyControllerDelegate.isInitialized())
     }
 

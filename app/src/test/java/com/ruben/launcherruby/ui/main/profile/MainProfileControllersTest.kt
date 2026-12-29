@@ -140,6 +140,8 @@ class MainProfileControllersTest {
         prefs.edit().clear()
             .putString(Prefs.Key.PERFIL_ACTIVO, ProfilePrefsManager.PROFILE_PAPA)
             .putString(Prefs.Key.FOTO_PAPA, "/nonexistent/deleted_avatar.jpg")
+            .putBoolean(Prefs.Key.FOTO_RUBEN, false)
+            .putInt(Prefs.Key.NOMBRE_PAPA, 123)
             .commit()
 
         val fixture = Robolectric.buildActivity(AdminActivity::class.java).create().start().resume().visible()
@@ -172,9 +174,20 @@ class MainProfileControllersTest {
             controller.bind(binding)
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
+            assertEquals(activity.getString(R.string.nombre_papa_default).uppercase(), binding.txtUserProfileName.text.toString())
             assertNotNull("Fallback drawable must remain visible when file is missing", binding.imgUserPhoto.drawable)
             assertEquals(ColorStateList.valueOf(Color.WHITE), binding.imgUserPhoto.imageTintList)
             assertEquals(28, binding.imgUserPhoto.paddingLeft)
+
+            // Active profile malformed photo type + blank name on RUBEN must fall back cleanly.
+            prefs.edit()
+                .putString(Prefs.Key.PERFIL_ACTIVO, ProfilePrefsManager.PROFILE_RUBEN)
+                .putString(Prefs.Key.NOMBRE_RUBEN, "   ")
+                .commit()
+            controller.bind(binding)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(activity.getString(R.string.nombre_ruben_default).uppercase(), binding.txtUserProfileName.text.toString())
+            assertNotNull(binding.imgUserPhoto.drawable)
             guard.close()
         } finally {
             fixture.pause().stop().destroy()

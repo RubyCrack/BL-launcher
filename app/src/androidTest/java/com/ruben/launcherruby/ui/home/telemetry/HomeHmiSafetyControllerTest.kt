@@ -147,6 +147,39 @@ class HomeHmiSafetyControllerTest {
         }
     }
 
+    @Test fun powerCycleRequiresFreshReadingsForHeatingAndRecovery() {
+        instrumentation.runOnMainSync {
+            runBlocking {
+                for ((initial, temp, target) in listOf(
+                    Triple(ThermalLevel.NORMAL, 72, ThermalLevel.WARM),
+                    Triple(ThermalLevel.HOT, 68, ThermalLevel.NORMAL)
+                )) {
+                    LauncherEventBus.updateThermal(initial, null)
+                    var power = McuState(powerRevision = 1L)
+                    val controller = HomeHmiSafetyController(instrumentation.targetContext,
+                        { _, _, _ -> },
+                        sample = { ThermalZonePolicy.Reading(temp, "cpu", "thermal_zone0") },
+                        powerState = { power })
+                    repeat(2) { controller.checkThermalHealth() }
+                    // The sampler can also miss the entire sleep interval between two checks.
+                    if (initial == ThermalLevel.HOT) {
+                        power = power.copy(powerAwake = false, powerRevision = 2L)
+                        controller.checkThermalHealth()
+                        assertEquals(initial, LauncherEventBus.health.value.thermalLevel)
+                    }
+
+                    power = power.copy(powerAwake = true, powerRevision = 3L)
+                    repeat(2) {
+                        controller.checkThermalHealth()
+                        assertEquals(initial, LauncherEventBus.health.value.thermalLevel)
+                    }
+                    controller.checkThermalHealth()
+                    assertEquals(target, LauncherEventBus.health.value.thermalLevel)
+                }
+            }
+        }
+    }
+
     @Test fun pendingTemperatureFromBeforePowerCycleIsDiscarded() {
         instrumentation.runOnMainSync {
             runBlocking {

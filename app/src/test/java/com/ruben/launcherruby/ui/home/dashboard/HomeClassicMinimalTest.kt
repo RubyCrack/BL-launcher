@@ -295,6 +295,18 @@ class HomeClassicMinimalTest {
             }
     }
 
+    @Test fun weatherKeepsTheSameDrawableUntilConditionsChange() = withController { _, binding, controller ->
+        val weather = WeatherUiState(tempStr = "21°")
+        val icon = binding.classicWeatherCard.imgWeatherIcon
+        controller.renderWeather(weather)
+        val cloudy = requireNotNull(icon.drawable)
+        controller.renderWeather(weather.copy(tempStr = "22°", staleAlpha = 0.6f))
+        org.junit.Assert.assertSame(cloudy, icon.drawable)
+        assertEquals(0.6f, icon.alpha, 0.001f)
+        controller.renderWeather(weather.copy(iconRes = R.drawable.ic_weather_rain))
+        org.junit.Assert.assertNotSame(cloudy, icon.drawable)
+    }
+
     @Test fun lightMinimalWeatherBadgeIsReadableAndVerticalVolumeIgnoresCancel() = withController { context, binding, controller ->
             controller.setMinimal(enabled = true, showObd = false)
             controller.setMinimalSurfaceTone(true)

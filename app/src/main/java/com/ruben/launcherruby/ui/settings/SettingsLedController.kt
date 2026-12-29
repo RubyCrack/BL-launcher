@@ -67,19 +67,13 @@ internal class SettingsLedController(
             ThemeManager.updatePhysicalButtonsColor(activity, color)
         }
 
-        val listener = object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) updatePreview()
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                saveAndSynchronize()
-            }
-        }
-        listOf(binding.seekLedR, binding.seekLedG, binding.seekLedB).forEach {
-            it.setOnSeekBarChangeListener(listener)
+        listOf(binding.seekLedR, binding.seekLedG, binding.seekLedB).forEach { seekBar ->
+            seekBar.setOnSeekBarChangeListener(
+                SettingsSliderListener(
+                    preview = { _, fromUser -> if (fromUser) updatePreview() },
+                    save = { saveAndSynchronize() }
+                )
+            )
         }
 
         val storedColor = profilePrefs.getInt(Prefs.Key.LED_STATIC_COLOR, Color.RED)

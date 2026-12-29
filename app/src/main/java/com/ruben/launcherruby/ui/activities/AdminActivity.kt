@@ -21,6 +21,7 @@ import com.ruben.launcherruby.ui.common.ocultarBarrasSistema
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
+import com.ruben.launcherruby.core.prefs.getSafeString
 import com.ruben.launcherruby.core.prefs.replaceStringsSync
 import com.ruben.launcherruby.core.theme.MotionSettingsManager
 import com.ruben.launcherruby.core.theme.ThemeManager
@@ -206,8 +207,7 @@ class AdminActivity : AppCompatActivity() {
         binding.btnVolver.setOnClickListener { finish() }
     }
 
-    private fun seleccionarPerfilPorDefecto(valor: String) {
-        val perfil = resolverPerfilPorDefecto(valor)
+    private fun seleccionarPerfilPorDefecto(perfil: String) {
         binding.radioPapaDefault.isChecked = perfil == ProfilePrefsManager.PROFILE_PAPA
         binding.radioRubenDefault.isChecked = perfil == ProfilePrefsManager.PROFILE_RUBEN
         binding.radioNoneDefault.isChecked = perfil == ProfilePrefsManager.PROFILE_NONE
@@ -239,15 +239,12 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun cargarDatos() {
-        binding.editNombrePapa.setText(prefs.getString(Prefs.Key.NOMBRE_PAPA, getString(R.string.nombre_papa_default)))
-        binding.editNombreRuben.setText(prefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default)))
-        seleccionarPerfilPorDefecto(
-            prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)
-                ?: Prefs.Default.PERFIL_POR_DEFECTO
-        )
+        binding.editNombrePapa.setText(profilePrefs.getString(Prefs.Key.NOMBRE_PAPA, getString(R.string.nombre_papa_default)))
+        binding.editNombreRuben.setText(profilePrefs.getString(Prefs.Key.NOMBRE_RUBEN, getString(R.string.nombre_ruben_default)))
+        seleccionarPerfilPorDefecto(profilePrefs.defaultProfile)
 
-        showPhoto(ProfilePhotoSlot.PAPA, prefs.getString(Prefs.Key.FOTO_PAPA, null))
-        showPhoto(ProfilePhotoSlot.RUBEN, prefs.getString(Prefs.Key.FOTO_RUBEN, null))
+        showPhoto(ProfilePhotoSlot.PAPA, profilePrefs.getNullableString(Prefs.Key.FOTO_PAPA))
+        showPhoto(ProfilePhotoSlot.RUBEN, profilePrefs.getNullableString(Prefs.Key.FOTO_RUBEN))
     }
 
     private fun cargarLaunchersGuardados() {
@@ -284,7 +281,7 @@ class AdminActivity : AppCompatActivity() {
     }
 
     private fun validarLauncherGuardado(key: String): String {
-        val guardado = prefs.getString(key, packageName) ?: packageName
+        val guardado = prefs.getSafeString(key, packageName)
         if (opcionesLauncher.any { it.second == guardado }) return guardado
 
         return packageName
@@ -349,9 +346,6 @@ class AdminActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.ocultarBarrasSistema()
     }
-
-    private fun resolverPerfilPorDefecto(valor: String?): String =
-        ProfilePrefsManager.normalizeDefaultProfile(valor)
 
     private companion object {
         // Foto de perfil = contenedor de 160dp en activity_admin.xml.

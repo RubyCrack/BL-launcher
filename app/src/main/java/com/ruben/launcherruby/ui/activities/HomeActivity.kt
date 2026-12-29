@@ -167,10 +167,7 @@ class HomeActivity : AppCompatActivity() {
             val action = profileSessionCoordinator.resolveStartup(
                 openedFromDrawer = openedFromDrawer,
                 hasHomeCategory = hasHomeCategory,
-                defaultProfile = prefs.getString(
-                    Prefs.Key.PERFIL_POR_DEFECTO,
-                    Prefs.Default.PERFIL_POR_DEFECTO
-                ).orEmpty()
+                defaultProfile = profilePrefs.defaultProfile
             )
         ) {
             ProfileSessionCoordinator.StartupAction.ShowSelector -> {
@@ -179,9 +176,8 @@ class HomeActivity : AppCompatActivity() {
                 return true
             }
             is ProfileSessionCoordinator.StartupAction.LaunchProfile -> {
-                val configuredPackage = prefs.getString(
-                    MainProfileLaunchPolicy.packagePreferenceKey(action.profile),
-                    null
+                val configuredPackage = profilePrefs.getNullableString(
+                    MainProfileLaunchPolicy.packagePreferenceKey(action.profile)
                 )
                 if (
                     action.profile != profilePrefs.activeProfile ||
@@ -296,6 +292,7 @@ class HomeActivity : AppCompatActivity() {
                     mediaCoordinator.resumeVinylIfBound()
                     mediaCoordinator.resumeArtworkIfBound()
                     mediaCoordinator.syncProgressIfBound(musicManager.state.value)
+                    viewModel.weatherManager.pedirConPrefs()
                     restoreCardFreeformIfReady()
                 }
             },
@@ -435,10 +432,9 @@ class HomeActivity : AppCompatActivity() {
                     val car = viewModel.carManager
                     dashboard.renderVehicleReadings(car.state.value.rangeKm, updateFuel(nowMillis), car.averageConsumption)
                 }
-                override fun shouldUpdateCard(): Boolean = dashboardCoordinator.isCardFreeformActive
+                override fun shouldUpdateCard(): Boolean = dashboardCoordinator.cardDashboard?.isWazeFuelPanelVisible == true
                 override fun updateCard(nowMillis: Long) {
                     val card = dashboardCoordinator.cardDashboard ?: return
-                    if (!card.isWazeFuelPanelVisible) return
                     val car = viewModel.carManager
                     card.renderVehicleReadings(car.state.value.rangeKm, updateFuel(nowMillis), car.averageConsumption)
                 }

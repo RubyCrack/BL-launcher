@@ -102,7 +102,6 @@ class PerformanceThermalBudgetTest {
             assertEquals(80f, field(gauge, "needleValue") as Float, 0f)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
             for (view in listOf(tacho, gauge)) assertFalse((field(view, "calibrationAnimator") as ValueAnimator).isRunning)
-            assertFalse(field(tacho, "demoActive") as Boolean)
             for (view in listOf(tacho, gauge)) thermal(view, ThermalLevel.NORMAL)
             tacho.setRpm(4800); gauge.updateValue(95f)
             tacho.draw(Canvas(bitmap)); gauge.draw(Canvas(bitmap))
@@ -113,8 +112,7 @@ class PerformanceThermalBudgetTest {
 
     @Test fun idleZeroRpmRunsEntranceCalibrationWithoutInfiniteDemoLoop() = withInstruments { tacho, _ ->
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
-        assertFalse(field(tacho, "demoActive") as Boolean)
-        assertNull(field(tacho, "demoAnimator"))
+        assertFalse((field(tacho, "calibrationAnimator") as ValueAnimator).isRunning)
     }
 
     private fun thermal(view: View, level: ThermalLevel) =

@@ -426,7 +426,11 @@ internal object OtaUpdater {
                     .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
                     .build()
                 var response = newCall(request).execute()
-                val restartingPartial = offset > 0L && response.code in listOf(200, 416)
+                val restartingPartial = offset > 0L && when (response.code) {
+                    200, 416 -> true
+                    206 -> response.header("Content-Range") != "bytes $offset-${release.size - 1}/${release.size}"
+                    else -> false
+                }
                 if (restartingPartial) {
                     response.close()
                     offset = 0L
@@ -436,11 +440,6 @@ internal object OtaUpdater {
                 response.use { result ->
                     if (offset > 0L) {
                         require(result.code == 206) { "Descarga HTTP ${result.code}" }
-                        val expectedRange = "bytes $offset-${release.size - 1}/${release.size}"
-                        if (result.header("Content-Range") != expectedRange) {
-                            deleteQuietly(partial)
-                            error("Respuesta Range no válida")
-                        }
                     } else {
                         require(result.code == 200) { "Respuesta de descarga no válida" }
                     }
@@ -626,11 +625,14 @@ internal object OtaUpdater {
         currentCoroutineContext().ensureActive()
         val files = updateDirectory(context).listFiles().orEmpty()
         val retainedPayloads = HashSet<String>()
+        // Validate published metadata first so a corrupt entry can fall back to its temporary copy.
         val releases = files.filter {
-            it.isFile && (it.name.endsWith(".json") ||
-                (it.name.endsWith(".json.tmp") && !File(it.path.removeSuffix(".tmp")).exists()))
-        }.mapNotNull { metadata ->
+            it.isFile && (it.name.endsWith(".json") || it.name.endsWith(".json.tmp"))
+        }.sortedBy { it.name.endsWith(".tmp") }.mapNotNull { metadata ->
             currentCoroutineContext().ensureActive()
+            val published = File(metadata.path.removeSuffix(".tmp"))
+            if (metadata != published && published.exists()) return@mapNotNull null
+            if (!metadata.isFile) return@mapNotNull null
             val release = try {
                 val saved = JSONObject(metadata.readText())
                 OtaReleaseParser.validate(false, saved.optBoolean("prerelease"),
@@ -656,11 +658,13 @@ internal object OtaUpdater {
                 removeCachedRelease(context, release.sha256)
                 null
             } else {
-                if (metadata.name.endsWith(".tmp") &&
-                    !metadata.renameTo(File(metadata.path.removeSuffix(".tmp")))) {
-                    val digest = metadata.name.removeSuffix(".tmp").removeSuffix(".json")
-                    retainedPayloads += listOf(metadata.name, "$digest.json.tmp", "$digest.apk", "$digest.part")
-                    return@mapNotNull null
+                if (metadata != published) {
+                    if (!metadata.renameTo(published)) {
+                        val digest = metadata.name.removeSuffix(".tmp").removeSuffix(".json")
+                        retainedPayloads += listOf(metadata.name, "$digest.json.tmp", "$digest.apk", "$digest.part")
+                        return@mapNotNull null
+                    }
+                    runCatching { syncDirectory(published) }
                 }
                 release
             }

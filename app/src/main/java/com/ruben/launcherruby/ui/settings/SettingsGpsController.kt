@@ -11,7 +11,6 @@ import android.location.LocationManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -252,17 +251,15 @@ class SettingsGpsController(
         binding.seekGpsIntervalo.progress = pasoInicial
         binding.txtGpsIntervaloValor.text = "${segundos}s"
 
-        binding.seekGpsIntervalo.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                binding.txtGpsIntervaloValor.text = "${p + GPS_INTERVALO_MIN_S}s"
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) { /* Intended empty */ }
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                val seg = ((sb?.progress ?: pasoInicial) + GPS_INTERVALO_MIN_S)
-                    .coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
-                profilePrefs.putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L)
-            }
-        })
+        binding.seekGpsIntervalo.setOnSeekBarChangeListener(
+            SettingsSliderListener(
+                preview = { p, _ -> binding.txtGpsIntervaloValor.text = "${p + GPS_INTERVALO_MIN_S}s" },
+                save = { p ->
+                    val seg = (p + GPS_INTERVALO_MIN_S).coerceIn(GPS_INTERVALO_MIN_S, GPS_INTERVALO_MAX_S)
+                    profilePrefs.putLong(Prefs.Key.GPS_INTERVALO_MS, seg * 1000L)
+                }
+            )
+        )
     }
 
     private fun setupCoordinatesEditor(binding: TabDisplayGpsBinding) {

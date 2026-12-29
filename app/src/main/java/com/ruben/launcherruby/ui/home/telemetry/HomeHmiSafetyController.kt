@@ -19,6 +19,7 @@ internal class HomeHmiSafetyController(
 ) {
     private var thermalLevel = LauncherEventBus.health.value.thermalLevel
     private val thermalPolicy = ThermalThrottlePolicy()
+    private var lastSamplePowerRevision: Long? = null
     private var watchdogEnabled = true
     private var generation = 0L
 
@@ -45,6 +46,10 @@ internal class HomeHmiSafetyController(
         if (generation != readGeneration || !currentPower.powerAwake ||
             currentPower.powerRevision != readPower.powerRevision
         ) return
+        if (lastSamplePowerRevision != currentPower.powerRevision) {
+            thermalPolicy.reset()
+            lastSamplePowerRevision = currentPower.powerRevision
+        }
         val tempC = reading?.temperatureC
         ThermalWatchdogDiagnostics.record(
             tempC,

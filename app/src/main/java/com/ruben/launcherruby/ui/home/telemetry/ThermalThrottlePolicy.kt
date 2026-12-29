@@ -8,45 +8,31 @@ internal class ThermalThrottlePolicy(
     private val recoverAtC: Int = 68,
     private val requiredReadings: Int = 3
 ) {
-    private var pendingTarget: ThermalLevel? = null
-    private var pendingReadings = 0
+    private var warmReadings = 0
+    private var hotReadings = 0
+    private var coolReadings = 0
 
     fun evaluate(tempC: Int?, currentLevel: ThermalLevel): ThermalLevel {
-        val target = tempC?.let { transitionTarget(it, currentLevel) }
-        if (target == null) {
+        if (tempC == null) {
             reset()
             return currentLevel
         }
 
-        if (pendingTarget == target) {
-            pendingReadings++
-        } else {
-            pendingTarget = target
-            pendingReadings = 1
+        // A hot sample also counts toward WARM. Entering WARM must preserve the hot streak.
+        warmReadings = if (currentLevel == ThermalLevel.NORMAL && tempC >= warmAtC) warmReadings + 1 else 0
+        hotReadings = if (currentLevel != ThermalLevel.HOT && tempC >= hotAtC) hotReadings + 1 else 0
+        coolReadings = if (currentLevel != ThermalLevel.NORMAL && tempC <= recoverAtC) coolReadings + 1 else 0
+        return when {
+            hotReadings >= requiredReadings -> ThermalLevel.HOT
+            warmReadings >= requiredReadings -> ThermalLevel.WARM
+            coolReadings >= requiredReadings -> ThermalLevel.NORMAL
+            else -> currentLevel
         }
-
-        if (pendingReadings < requiredReadings) return currentLevel
-        reset()
-        return target
     }
 
-    private fun transitionTarget(tempC: Int, currentLevel: ThermalLevel): ThermalLevel? =
-        when (currentLevel) {
-            ThermalLevel.NORMAL -> when {
-                tempC >= hotAtC -> ThermalLevel.HOT
-                tempC >= warmAtC -> ThermalLevel.WARM
-                else -> null
-            }
-            ThermalLevel.WARM -> when {
-                tempC >= hotAtC -> ThermalLevel.HOT
-                tempC <= recoverAtC -> ThermalLevel.NORMAL
-                else -> null
-            }
-            ThermalLevel.HOT -> if (tempC <= recoverAtC) ThermalLevel.NORMAL else null
-        }
-
     fun reset() {
-        pendingTarget = null
-        pendingReadings = 0
+        warmReadings = 0
+        hotReadings = 0
+        coolReadings = 0
     }
 }

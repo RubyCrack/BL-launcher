@@ -13,6 +13,7 @@ import com.ruben.launcherruby.ui.home.startup.overlay.AutoResumeCountdownControl
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.ruben.launcherruby.ui.activities.HomeActivity
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
+import com.ruben.launcherruby.hardware.jancar.bluetooth.JancarBluetoothClient
 import com.ruben.launcherruby.core.prefs.AutoReturnPolicy
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -29,6 +30,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import java.lang.ref.WeakReference
 
 private class OverlayResultReceiver(
@@ -67,6 +71,7 @@ class HomeAutoLaunchController(
     private val stayedInApp: ((String, Long) -> Boolean?)? = null,
     private val isStartupUiReady: () -> Boolean = { true },
     private val powerState: StateFlow<McuState> = JancarMcuEventMonitor.state,
+    private val bluetoothState: StateFlow<JancarBluetoothClient.BtSnapshot> = JancarBluetoothClient.snapshot,
     private val onStartupLaunchSettled: () -> Unit = {}
 ) {
     private var observedPowerState = powerState.value
@@ -123,6 +128,13 @@ class HomeAutoLaunchController(
 
     private val powerObserver = lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
         powerState.collect(::onPowerStateChanged)
+    }
+
+    private val callObserver = lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        bluetoothState.map { it.isCallActive }.distinctUntilChanged().drop(1).collect { active ->
+            if (active) onHomeResumed()
+            else if (isLauncherForeground()) schedulePostStartup()
+        }
     }
 
     fun onStartupFocusChanged(hasFocus: Boolean) {
@@ -220,7 +232,7 @@ class HomeAutoLaunchController(
         val current = powerState.value
         // A conflated OFF/ON must retire old jobs before another delayed action can run.
         return !destroyed && current.powerAwake && current.powerRevision == observedPowerState.powerRevision &&
-            !isActivityUnavailable() && !isUserBusyInSettings()
+            !bluetoothState.value.isCallActive && !isActivityUnavailable() && !isUserBusyInSettings()
     }
 
     private fun autoLaunchEnabled(): Boolean =
@@ -262,6 +274,7 @@ class HomeAutoLaunchController(
     fun destroy() {
         destroyed = true
         powerObserver.cancel()
+        callObserver.cancel()
         onHomeResumed()
         autoReturnHandler.removeCallbacksAndMessages(null)
     }
@@ -270,7 +283,7 @@ class HomeAutoLaunchController(
         if (destroyed) return
         val target = selectionTarget?.takeIf { it.packageName == packageName } ?: return
         if (overlayReturnController.isManual || !hostAvailable()) return
-        if (returnPlan != null && (overlayReturnController.isActive || returnJob?.isActive == true)) return
+        if (overlayReturnController.isActive || returnJob?.isActive == true) return
         cancelPendingReturn()
         val plan = returnPlan
         val startupDelayMs = plan?.let { AutoReturnPolicy.delayMs(it.returnMode) }
@@ -296,12 +309,12 @@ class HomeAutoLaunchController(
         returnJob = lifecycleScope.launch {
             CanBusDiagnosticLogger.log("AUTO_RETURN_SCHEDULE reason=$reason delayMs=$delayMs")
             delay(delayMs)
-            if (plan == null || isCurrent(plan)) returnToHome(target, reason, plan = plan)
+            returnToHome(target, reason, plan = plan)
         }
     }
 
     private suspend fun returnToHome(target: AutoLaunchTarget, reason: String, manual: Boolean = false, plan: Plan? = null) {
-        if (!hostAvailable() || isLauncherForeground()) {
+        if (!hostAvailable() || isLauncherForeground() || (!manual && plan != null && !isCurrent(plan))) {
             clearReturnTarget(target)
             return
         }

@@ -68,7 +68,7 @@ class HomeCardDashboardController(
     val isRecordingCardVisible: Boolean get() = onRecordingClick != null && (!safetyModeActive || isWazeFuelPanelVisible)
     private val defaultMapCardBgColor = binding.mapContainer.cardBackgroundColor
     private val defaultMapCardStrokeWidth = binding.mapContainer.strokeWidth
-    private var cachedRpmText: String? = null
+    private var pendingRpm: TelemetryUiState? = null
     private var cachedRpmBorderColor: Int? = null
     private var weatherState: WeatherUiState? = null
     private var weatherSurfaceAccent: Int? = null
@@ -240,14 +240,15 @@ class HomeCardDashboardController(
 
     override fun renderTelemetry(state: TelemetryUiState, nowMs: Long) {
         if (speedSource.onTelemetry(state.speed)) renderSpeed(speedSource.speedKmh)
-        if (state.rpmText != cachedRpmText) {
-            binding.txtRpmCard.text = state.rpmText
-            cachedRpmText = state.rpmText
-        }
         if (state.rpmBorderColor != cachedRpmBorderColor) {
             binding.rpmWidget.strokeColor = state.rpmBorderColor
             cachedRpmBorderColor = state.rpmBorderColor
         }
+        if (safetyModeActive) pendingRpm = state else renderRpm(state)
+    }
+
+    private fun renderRpm(state: TelemetryUiState) {
+        binding.txtRpmCard.setTextIfChanged(state.rpmText)
         binding.tachoViewCard.setRpm(state.rpm)
     }
 
@@ -257,6 +258,10 @@ class HomeCardDashboardController(
 
     fun setSafetyMode(active: Boolean) {
         safetyModeActive = active
+        if (!active) {
+            pendingRpm?.let(::renderRpm)
+            pendingRpm = null
+        }
         updateTopPanel()
     }
 
@@ -329,7 +334,6 @@ class HomeCardDashboardController(
 
     override fun invalidateTelemetryCache() {
         hasFuelReadings = false
-        cachedRpmText = null
         cachedRpmBorderColor = null
         lastRenderedSpeedInKm = null
         renderSpeed(speedSource.speedKmh)

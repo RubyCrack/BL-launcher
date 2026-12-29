@@ -125,17 +125,52 @@ class HomeNightModeControllerTest {
         assertEquals(listOf(true, false), mapNightStates)
     }
 
+    private fun fix(utc: Long, elapsed: Long) = object : Location("gps") {
+        override fun getTime() = utc
+        override fun getElapsedRealtimeNanos() = elapsed
+    }
+
+    @Test
+    fun nearbyGpsFixRestoresSolarNightAfterColdStartWithFirmwareDate() {
+        currentHour = 23
+        distanceMeters = 10f
+        val controller = controller { if (ClockSanity.isImplausible(it.time)) null else false }
+        controller.setMode("gps")
+        val validTime = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 43_200_000L
+        controller.onLocation(fix(1_528_027_200_000L, 1_000_000_000L))
+        controller.onLocation(fix(validTime, 2_000_000_000L))
+        controller.onLocation(fix(validTime + 1_000L, 3_000_000_000L))
+
+        assertEquals(listOf(true, false), mapNightStates)
+        assertEquals(2, modeAlphas.size)
+    }
+
+    @Test
+    fun nearbyGpsFixWithElapsedRealtimeReplacesZeroElapsedBaselineOnce() {
+        currentHour = 23
+        distanceMeters = 10f
+        val controller = controller()
+        controller.setMode("gps")
+        val validTime = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS + 43_200_000L
+        controller.onLocation(fix(validTime, 0L))
+        controller.onLocation(fix(validTime, 2_000_000_000L))
+        controller.onLocation(fix(validTime + 1_000L, 3_000_000_000L))
+
+        assertEquals(2, locationCopies)
+    }
+
     @Test
     fun locationReevaluatesOnlyAtTenKilometreBoundary() {
         val controller = controller()
         controller.setMode("auto")
         currentHour = 23
 
-        controller.onLocation(Location("first"))
+        val utc = ClockSanity.MIN_PLAUSIBLE_EPOCH_MS
+        controller.onLocation(fix(utc, 1_000_000_000L))
         distanceMeters = 9_999f
-        controller.onLocation(Location("near"))
+        controller.onLocation(fix(utc + 1_000L, 2_000_000_000L))
         distanceMeters = 10_000f
-        controller.onLocation(Location("far"))
+        controller.onLocation(fix(utc + 2_000L, 3_000_000_000L))
 
         assertEquals(2, locationCopies)
         assertEquals(listOf(0.75f, 0.75f), modeAlphas)
@@ -260,7 +295,7 @@ class HomeNightModeControllerTest {
         distanceTo = { _, _ -> distanceMeters },
         copyLocation = {
             locationCopies++
-            Location(it)
+            it
         }
     )
 }

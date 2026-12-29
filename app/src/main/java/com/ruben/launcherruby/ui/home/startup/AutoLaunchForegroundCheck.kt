@@ -39,23 +39,29 @@ internal object AutoLaunchForegroundCheck {
         if (ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) != AppOpsManager.MODE_ALLOWED) return null
         val usage = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val events = usage.queryEvents(sinceEpochMs, now + 1) ?: return null
-        val packages = sequence {
-            val event = UsageEvents.Event()
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) yield(event.packageName)
-            }
-        }
-        permitsContinuation(context.packageName, expectedPackage, packages)
+        permitsContinuation(context.packageName, expectedPackage, events)
     }.getOrNull()
 
-    internal fun permitsContinuation(homePackage: String, expectedPackage: String, packages: Sequence<String>): Boolean {
-        var seenFirstApp = false
-        for (pkg in packages) {
-            if (pkg == homePackage && !seenFirstApp) continue
-            if (pkg != expectedPackage) return false
-            seenFirstApp = true
+    @Suppress("DEPRECATION")
+    internal fun permitsContinuation(homePackage: String, expectedPackage: String, events: UsageEvents): Boolean {
+        var seenTarget = false
+        val activeTargetActivities = HashSet<String>()
+        val event = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            if (!events.getNextEvent(event)) return false
+            when (event.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                    if (event.packageName == homePackage && !seenTarget) continue
+                    if (event.packageName != expectedPackage) return false
+                    seenTarget = true
+                    activeTargetActivities.add(event.className.orEmpty())
+                }
+                UsageEvents.Event.MOVE_TO_BACKGROUND ->
+                    if (event.packageName == expectedPackage) {
+                        activeTargetActivities.remove(event.className.orEmpty())
+                    }
+            }
         }
-        return seenFirstApp
+        return activeTargetActivities.isNotEmpty()
     }
 }

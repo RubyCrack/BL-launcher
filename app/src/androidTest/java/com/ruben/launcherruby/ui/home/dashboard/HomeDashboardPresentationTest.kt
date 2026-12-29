@@ -103,6 +103,7 @@ class HomeDashboardPresentationTest {
         val reading = TelemetryUiState(rpm = 800, rpmText = "800", speed = 0)
         for ((controller, views) in listOf(card to cardViews, performance to performanceViews)) {
             controller.bindShell()
+            controller.onGpsSpeed(0) // Performance displays GPS speed even when CAN is available.
             controller.renderTelemetry(reading, 100L)
             val speed = requireNotNull(views.txtVelocidad)
             val writes = mutableListOf<String>()

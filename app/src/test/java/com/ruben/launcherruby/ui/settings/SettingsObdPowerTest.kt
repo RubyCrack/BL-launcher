@@ -313,6 +313,43 @@ class SettingsObdPowerTest {
         }
     }
 
+    @Test fun drivingBlocksSearchFapBluetoothSettingsAndExport() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
+        val prefs = activity.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).commit()
+        ObdDashboardTelemetry.remember(prefs, ObdConnectionKind.BLE, TEST_ADDRESS)
+        var exports = 0
+        var permissionRequests = 0
+        val controller = SettingsObdController(
+            activity, mockk(relaxed = true),
+            requestPermissions = { permissionRequests++ },
+            export = { exports++ }
+        )
+        val view = TabConnectionsObdBinding.inflate(LayoutInflater.from(RuntimeEnvironment.getApplication()))
+        val signals = com.ruben.launcherruby.core.safety.DrivingActionSignals
+        val vehicleField = signals::class.java.getDeclaredField("vehicle").apply { isAccessible = true }
+        val originalVehicle = vehicleField.get(signals)
+        try {
+            controller.bind(view)
+            signals.updateVehicle(40, android.os.SystemClock.elapsedRealtime())
+            view.btnObdSearch.performClick()
+            view.btnObdC4Fap.performClick()
+            view.btnObdBluetoothSettings.performClick()
+            view.btnObdExport.performClick()
+            runCurrent()
+            assertEquals(0, permissionRequests)
+            assertEquals(0, exports)
+            assertNull(org.robolectric.Shadows.shadowOf(activity).nextStartedActivity)
+        } finally {
+            controller.pause()
+            vehicleField.set(signals, originalVehicle)
+            ObdDashboardTelemetry.forget(prefs)
+            prefs.edit().remove(Prefs.Key.OBD_ENABLED).apply()
+            Dispatchers.resetMain()
+        }
+    }
+
     private companion object {
         const val TEST_ADDRESS = "00:11:22:33:44:55"
     }

@@ -175,6 +175,20 @@ class SettingsObdLayoutContractTest {
             view.btnObdExport.performClick()
             assertEquals(priorSnapshot, exported)
             assertFalse(exported.contains("BLE scan error"))
+
+            mockkObject(ObdProbe)
+            try {
+                coEvery { ObdProbe.awaitSessionIdle(any()) } coAnswers {
+                    com.ruben.launcherruby.core.safety.DrivingActionSignals.updateVehicle(40, android.os.SystemClock.elapsedRealtime())
+                }
+                view.btnObdSearch.performClick()
+                runCurrent()
+                assertTrue(scanner.scanCallbacks.isEmpty())
+                assertEquals(View.GONE, view.obdProgress.visibility)
+                assertTrue(view.obdStatus.text.contains("vehículo detenido"))
+            } finally {
+                unmockkObject(ObdProbe)
+            }
         } finally {
             runAll(
                 { controller?.pause() },
@@ -451,6 +465,7 @@ class SettingsObdLayoutContractTest {
             org.robolectric.Shadows.shadowOf(activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
             val bluetooth = activity.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
             org.robolectric.Shadows.shadowOf(bluetooth).setEnabled(true)
+            org.robolectric.Shadows.shadowOf(bluetooth.getRemoteDevice("00:11:22:33:44:55")).setName("VLink test")
             val location = activity.getSystemService(android.location.LocationManager::class.java)
             org.robolectric.Shadows.shadowOf(location).setLocationEnabled(true)
             sp.edit().putBoolean(Prefs.Key.OBD_ENABLED, true).apply()
@@ -488,6 +503,7 @@ class SettingsObdLayoutContractTest {
             view.btnObdExport.performClick()
             assertTrue(exported.contains(summary))
             assertEquals(1, collectors)
+            assertTrue(view.obdStatus.text.contains("VLink test"))
             assertTrue(view.obdStatus.text.contains(activity.getString(R.string.settings_obd_transport_ble)))
             assertTrue(view.obdStatus.text.endsWith(activity.getString(R.string.settings_obd_live_unavailable)))
             assertEquals(View.GONE, view.obdLiveReading.visibility)

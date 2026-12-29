@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
                     val action = profileSessionCoordinator.resolveStartup(
                         openedFromDrawer = esAperturaDesdeCajon(intent),
                         hasHomeCategory = tieneHome,
-                        defaultProfile = perfilPorDefecto()
+                        defaultProfile = profilePrefs.defaultProfile
                     )
                 ) {
                     ProfileSessionCoordinator.StartupAction.ShowSelector -> inflarUI()
@@ -307,7 +307,7 @@ class MainActivity : AppCompatActivity() {
             cancelarAutoLaunchCountdown()
             return
         }
-        val perfilPredeterminado = perfilPorDefecto()
+        val perfilPredeterminado = profilePrefs.defaultProfile
         if (perfilPredeterminado == ProfilePrefsManager.PROFILE_NONE) {
             cancelarAutoLaunchCountdown()
             return
@@ -369,11 +369,6 @@ class MainActivity : AppCompatActivity() {
         if (canLaunch) ejecutarLanzamiento(perfil)
     }
 
-    private fun perfilPorDefecto(): String =
-        ProfilePrefsManager.normalizeDefaultProfile(
-            prefs.getString(Prefs.Key.PERFIL_POR_DEFECTO, Prefs.Default.PERFIL_POR_DEFECTO)
-        )
-
     private fun beginProfileSelection(
         selectedView: View,
         hiddenView: View,
@@ -429,9 +424,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun profileDisplayName(profile: String): String = when (profile) {
-        ProfilePrefsManager.PROFILE_PAPA -> prefs.getString(Prefs.Key.NOMBRE_PAPA, null)
+        ProfilePrefsManager.PROFILE_PAPA -> profilePrefs.getNullableString(Prefs.Key.NOMBRE_PAPA)
             ?.takeIf { it.isNotBlank() } ?: getString(R.string.nombre_papa_default)
-        ProfilePrefsManager.PROFILE_RUBEN -> prefs.getString(Prefs.Key.NOMBRE_RUBEN, null)
+        ProfilePrefsManager.PROFILE_RUBEN -> profilePrefs.getNullableString(Prefs.Key.NOMBRE_RUBEN)
             ?.takeIf { it.isNotBlank() } ?: getString(R.string.nombre_ruben_default)
         else -> profile
     }
@@ -440,12 +435,12 @@ class MainActivity : AppCompatActivity() {
         binding.txtNombrePapa.text = profileDisplayName(ProfilePrefsManager.PROFILE_PAPA)
         binding.txtNombreRuben.text = profileDisplayName(ProfilePrefsManager.PROFILE_RUBEN)
         cargarFotoLocal(
-            prefs.getString(Prefs.Key.FOTO_PAPA, null),
+            profilePrefs.getNullableString(Prefs.Key.FOTO_PAPA),
             binding.imgPerfilPapa,
             ProfilePhotoSlot.PAPA
         )
         cargarFotoLocal(
-            prefs.getString(Prefs.Key.FOTO_RUBEN, null),
+            profilePrefs.getNullableString(Prefs.Key.FOTO_RUBEN),
             binding.imgPerfilRuben,
             ProfilePhotoSlot.RUBEN
         )

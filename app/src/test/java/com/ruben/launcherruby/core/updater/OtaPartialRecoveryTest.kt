@@ -312,7 +312,7 @@ class OtaPartialRecoveryTest {
 
     @Test fun unsuccessfulRangeResetKeepsThePartialUntilReplacementBytesArrive() = runTest {
         val saved = bytes.copyOf(25000)
-        for ((firstStatus, emptyReplacement) in listOf(200 to false, 416 to false, 416 to true)) {
+        for ((firstStatus, emptyReplacement) in listOf(200 to false, 206 to false, 206 to true, 416 to false, 416 to true)) {
             val partial = File(cache, "${release.sha256}.part").apply { writeBytes(saved) }
             val ranges = mutableListOf<String?>()
             setClient(originalClient.newBuilder().addInterceptor { chain ->
@@ -320,6 +320,11 @@ class OtaPartialRecoveryTest {
                 if (ranges.size == 2 && !emptyReplacement) throw java.io.IOException("offline")
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                     .code(if (ranges.size == 1) firstStatus else 200).message("fixture")
+                    .apply {
+                        if (ranges.size == 1 && firstStatus == 206 && !emptyReplacement) {
+                            header("Content-Range", "bytes 0-99999/100000")
+                        }
+                    }
                     .body(ByteArray(0).toResponseBody()).build()
             }.build())
             state.value = OtaState(OtaState.Phase.PAUSED, release = release)
@@ -447,6 +452,44 @@ class OtaPartialRecoveryTest {
         assertEquals(25, result.progress)
         assertTrue(result.message.contains("offline"))
         assertArrayEquals(saved, partial.readBytes())
+    }
+
+    @Test fun brokenMetadataFallsBackToValidTemporaryBeforeExpiringThePayload() = runBlocking {
+        saveMetadata()
+        val metadata = File(cache, "${release.sha256}.json")
+        val temporary = metadata.copyTo(File(cache, "${release.sha256}.json.tmp"))
+        metadata.writeText("{")
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes.copyOf(25000)) }
+        val old = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(2)
+        assertTrue(temporary.setLastModified(old))
+        assertTrue(partial.setLastModified(old))
+        rejectNetwork()
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertEquals(release, state.value.release)
+        assertEquals(25, state.value.progress)
+        assertArrayEquals(bytes.copyOf(25000), partial.readBytes())
+        assertTrue(metadata.isFile)
+        assertFalse(temporary.exists())
+        assertNull(OtaUpdater.verifiedApk(context))
+    }
+
+    @Test fun validPublishedMetadataIsPreservedOverStaleTemporaryCopy() = runBlocking {
+        saveMetadata()
+        val metadata = File(cache, "${release.sha256}.json")
+        val publishedContent = metadata.readText()
+        val temporary = File(cache, "${release.sha256}.json.tmp").apply { writeText("{\"tag\":\"stale\"}") }
+        val partial = File(cache, "${release.sha256}.part").apply { writeBytes(bytes.copyOf(25000)) }
+        rejectNetwork()
+
+        OtaUpdater.restoreVerifiedApk(context)
+
+        assertEquals(publishedContent, metadata.readText())
+        assertTrue(temporary.exists())
+        assertEquals(OtaState.Phase.PAUSED, state.value.phase)
+        assertArrayEquals(bytes.copyOf(25000), partial.readBytes())
     }
 
     @Test fun incompletePayloadRestoresPausedOfflineWithoutBecomingInstallable() = runBlocking {
