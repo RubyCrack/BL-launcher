@@ -76,3 +76,12 @@ versionCode: 65
 - **Pendiente en hardware real:** Validación en radio Android 9 física (`1024×600` / `800×480 hdpi`, PowerVR GE8300, `fontScale=1.3`, contraste al sol, ACC/audio real y ELM327/BLE en coche).
 
 </details>
+
+## Mejoras adicionales del 29 de diciembre
+
+- Dashboard Classic, Card y Performance reducen actualizaciones de elementos ocultos y recuperan los valores al mostrarlos. Se corrigió el recorte de la aguja sobre la velocidad digital.
+- Bluetooth y servicios OEM recuperan los callbacks tras el reposo. CANBUS caduca las señales de carrocería individualmente.
+- OBD protege las operaciones manuales durante la conducción y conserva el control del transporte compartido.
+- Las métricas de frames activan sus listeners bajo demanda. Los diagnósticos acotan las operaciones de almacenamiento y protegen las exportaciones USB.
+- Se reforzaron las recuperaciones de GPS, clima, radares, perfiles y actualización OTA, así como la gestión térmica y de recursos de música.
+- Verificación de desarrollo con 3.753 pruebas unitarias y 152 pruebas Android 9 seleccionadas. Pendiente medir fluidez y reconexión en la radio física.
