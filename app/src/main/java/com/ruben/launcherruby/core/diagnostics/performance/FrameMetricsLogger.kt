@@ -84,6 +84,7 @@ object FrameMetricsLogger {
             true
         }
         if (started) {
+            PerfProbe.syncFrameListeners()
             com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
             com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         }
@@ -108,6 +109,7 @@ object FrameMetricsLogger {
             return
         }
         val (id, durationMs, sections) = snapshot
+        PerfProbe.syncFrameListeners()
         com.ruben.launcherruby.core.diagnostics.recording.DiagnosticRecordingState.refresh()
         val app = context.applicationContext
         try {

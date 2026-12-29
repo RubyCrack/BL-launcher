@@ -92,7 +92,12 @@ internal class StartupMapTrace {
 
     private val phases = EnumMap<StartupMapPhase, Long>(StartupMapPhase::class.java)
     private val samples = ArrayList<StartupMapSample>(MAX_SAMPLES)
+    @Volatile private var capturingFast = false
     private var state = StartupMapTraceState.WAITING
+        set(value) {
+            field = value
+            capturingFast = value == StartupMapTraceState.CAPTURING || value == StartupMapTraceState.STABILIZING
+        }
     private var currentPhase = StartupMapPhase.DEFERRED
     private var startedAtMs: Long? = null
     private var stabilizationDeadlineMs: Long? = null
@@ -206,8 +211,7 @@ internal class StartupMapTrace {
     fun shouldReadPss(nowMs: Long): Boolean =
         captureActive() && (lastPssAttemptAtMs?.let { nowMs - it >= PSS_SAMPLE_MS } != false)
 
-    @Synchronized
-    fun isCapturing(): Boolean = captureActive()
+    fun isCapturing(): Boolean = capturingFast
 
     @Synchronized
     fun advanceTime(nowMs: Long): Boolean {

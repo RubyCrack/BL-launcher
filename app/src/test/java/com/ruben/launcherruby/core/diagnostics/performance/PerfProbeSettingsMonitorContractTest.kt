@@ -46,10 +46,11 @@ class PerfProbeSettingsMonitorContractTest {
 
         PerfProbe.attachFrames(activity, "Settings")
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-        assertEquals("PerfProbe must attach a single FrameMetrics listener", 1, listeners.size)
-        val listener = listeners.single()
+        assertEquals("PerfProbe must not attach a FrameMetrics listener when idle", 0, listeners.size)
 
         val first = PerfProbe.startSettingsResourceMonitoring(60f)
+        assertEquals("PerfProbe must attach a single FrameMetrics listener once monitoring starts", 1, listeners.size)
+        val listener = listeners.single()
         var second = first
         try {
             listener.onFrameMetricsAvailable(window, metrics, 0)

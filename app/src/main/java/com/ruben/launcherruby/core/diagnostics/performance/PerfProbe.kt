@@ -10,7 +10,6 @@ import com.ruben.launcherruby.core.diagnostics.recording.MapWorkDiagnostics
 import android.os.Build
 import android.os.Debug
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.FrameMetrics
@@ -78,11 +77,15 @@ object PerfProbe {
     private const val PERF_DIR = "perf_logs"
     private val FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
 
-    // ── shared frame thread (quit when no Activity is attached and idle) ──
-    private val frameLock = Any()
-    private val attachedWindows = ArrayList<java.lang.ref.WeakReference<Window>>()
-    private var frameThread: HandlerThread? = null
-    private var frameHandler: Handler? = null
+    private const val STARTUP_FRAMES_LIMIT_MS = 10_000L
+    private val firstHomeFrame = AtomicBoolean()
+    private val frameHost = PerfFrameListenerHost(::wantsFrames, ::recordFrame) { window, label ->
+        if (label == HOME_ACTIVITY_LABEL && startupFrameCaptureState.active) {
+            window.decorView.doOnPreDraw {
+                startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
+            }
+        }
+    }
     private var startedActivities = 0
     private val sessionLock = Any()
     private val exportExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -101,7 +104,7 @@ object PerfProbe {
     @Volatile private var completedFrameCounts = PerformanceFrameDiagnostics.Counts()
     @Volatile private var startupMapFrameOver33 = 0L
     @Volatile private var startupMapFrameOver100 = 0L
-    private val startupFrameCaptureState = StartupFrameCaptureState()
+    private val startupFrameCaptureState = StartupFrameCaptureState(initiallyActive = false)
 
     @Volatile private var currentActivity: String = "?"
     @Volatile private var processEntryClassified = false
@@ -151,10 +154,13 @@ object PerfProbe {
     val isActive: Boolean get() = active
 
     fun startSettingsResourceMonitoring(refreshRateHz: Float): Long =
-        settingsFrameLoadMonitor.start(PerformanceReportPolicy.frameBudgetNanos(refreshRateHz))
+        settingsFrameLoadMonitor.start(PerformanceReportPolicy.frameBudgetNanos(refreshRateHz)).also {
+            syncFrameListeners()
+        }
 
     fun stopSettingsResourceMonitoring(session: Long) {
         settingsFrameLoadMonitor.stop(session)
+        syncFrameListeners()
     }
 
     fun settingsResourceFrameStats(): SectionStats? = settingsFrameLoadMonitor.snapshot()
@@ -200,6 +206,15 @@ object PerfProbe {
         if (!ENABLED) return
         val now = SystemClock.elapsedRealtimeNanos()
         if (startupTimeline.record(milestone, now)) {
+            if (milestone == StartupMilestone.HOME_STARTED) {
+                startupFrameCaptureState.start()
+                Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (startupFrameCaptureState.active) {
+                        startupFrameCaptureState.expire()
+                        syncFrameListeners()
+                    }
+                }, STARTUP_FRAMES_LIMIT_MS)
+            }
             mark("startup.${milestone.reportName}")
             requestStartupFrameStopIfSettled()
         }
@@ -224,7 +239,7 @@ object PerfProbe {
         phase: StartupMapPhase,
         failureClass: String? = null
     ) {
-        if (!ENABLED) return
+        if (!ENABLED || (!com.ruben.launcherruby.BuildConfig.DEBUG && !active)) return
         val nowMs = SystemClock.elapsedRealtime()
         if (!startupMapTrace.recordPhase(phase, nowMs, failureClass)) return
         mark("Home.map.phase.${phase.name.lowercase(Locale.US)}")
@@ -292,8 +307,9 @@ object PerfProbe {
      */
     fun attachFrames(activity: Activity, label: String) {
         if (!ENABLED) return
-        if ((activity as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED) return
-        if (synchronized(frameLock) { containsWindowLocked(activity.window) }) return
+        val owner = activity as? LifecycleOwner ?: return
+        if (owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        if (!frameHost.attach(activity.window, label)) return
         val cold = !processEntryClassified
         processEntryClassified = true
         mark("$label.onCreate [${if (cold) "COLD" else "WARM"} ${launchPath(activity)}]")
@@ -303,60 +319,14 @@ object PerfProbe {
         decor.post { hwAccelerated = decor.isHardwareAccelerated }
         decor.doOnPreDraw { mark("$label.firstFrame") }
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            if (label == HOME_ACTIVITY_LABEL) {
-                decor.doOnPreDraw {
-                    startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
-                }
-            }
-            return
-        }
-
-        val window = activity.window
-        val owner = activity as? LifecycleOwner ?: return
-        val handler = synchronized(frameLock) {
-            if (containsWindowLocked(window)) return
-            ensureFrameThreadLocked()
-            frameHandler?.also {
-                attachedWindows.add(java.lang.ref.WeakReference(window))
-            }
-        }
-        if (handler == null) {
-            if (label == HOME_ACTIVITY_LABEL) {
-                decor.doOnPreDraw {
-                    startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
-                }
-            }
-            return
-        }
-
-        val firstHomeFrame = AtomicBoolean(false)
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, droppedReports ->
-            if (label == HOME_ACTIVITY_LABEL && firstHomeFrame.compareAndSet(false, true)) {
-                startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED)
-            }
-            recordFrame(metrics, label, droppedReports)
-        }
-        val listenerAttached = runCatching {
-            window.addOnFrameMetricsAvailableListener(listener, handler)
-        }.isSuccess
-
-        if (!listenerAttached) {
-            synchronized(frameLock) {
-                if (removeWindowLocked(window)) {
-                    maybeQuitFrameThreadLocked()
-                }
-            }
-            if (label == HOME_ACTIVITY_LABEL) {
-                decor.doOnPreDraw {
-                    startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED_ESTIMATED)
-                }
-            }
-            return
-        }
-
-        observeLifecycle(owner, label, window, listener)
+        observeLifecycle(owner, label, activity.window)
     }
+
+    private fun wantsFrames(label: String): Boolean =
+        active || FrameMetricsLogger.activeFrames != null || startupMapTrace.isCapturing() ||
+            settingsFrameLoadMonitor.isActive || (label == HOME_ACTIVITY_LABEL && startupFrameCaptureState.active)
+
+    internal fun syncFrameListeners() = frameHost.sync()
 
     private fun recordFrame(metrics: FrameMetrics, activityLabel: String, droppedReports: Int) {
         val isHomeFrame = activityLabel == HOME_ACTIVITY_LABEL
@@ -366,6 +336,10 @@ object PerfProbe {
         val section = if (isHomeFrame) FrameMetricsLogger.section else if (activityLabel == "Settings") "settings" else "other"
         val startupFrameNanos = startupFrameCaptureState.recordFrame(isHomeFrame) {
             metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        }
+        if (startupFrameNanos != null) {
+            if (firstHomeFrame.compareAndSet(false, true)) startupMilestone(StartupMilestone.FIRST_FRAME_PRESENTED)
+            if (!startupFrameCaptureState.active) syncFrameListeners()
         }
         val perfActive = diagnostics != null
         val fpsActive = fpsDiagnostics != null
@@ -414,14 +388,11 @@ object PerfProbe {
 
     }
 
-    private fun observeLifecycle(
-        owner: LifecycleOwner, label: String, window: Window,
-        listener: Window.OnFrameMetricsAvailableListener
-    ) {
+    private fun observeLifecycle(owner: LifecycleOwner, label: String, window: Window) {
         // Lambda SAM (S6516) con auto-referencia vía var para poder auto-eliminarse en ON_DESTROY.
         var observer: LifecycleEventObserver? = null
         observer = LifecycleEventObserver { source, event ->
-            handleLifecycleEvent(label, event, window, listener) {
+            handleLifecycleEvent(label, event, window) {
                 observer?.let { source.lifecycle.removeObserver(it) }
             }
         }
@@ -429,11 +400,10 @@ object PerfProbe {
     }
 
     private fun handleLifecycleEvent(
-        label: String, event: Lifecycle.Event, window: Window,
-        listener: Window.OnFrameMetricsAvailableListener, removeSelf: () -> Unit
+        label: String, event: Lifecycle.Event, window: Window, removeSelf: () -> Unit
     ) {
         when (event) {
-            Lifecycle.Event.ON_START -> synchronized(frameLock) {
+            Lifecycle.Event.ON_START -> {
                 startedActivities++; currentActivity = label
             }
             Lifecycle.Event.ON_RESUME -> {
@@ -442,19 +412,13 @@ object PerfProbe {
             }
             Lifecycle.Event.ON_PAUSE -> if (active) mark("$label.ON_PAUSE")
             Lifecycle.Event.ON_STOP -> {
-                synchronized(frameLock) {
-                    startedActivities = (startedActivities - 1).coerceAtLeast(0)
-                    if (startedActivities <= 0) currentActivity = "BACKGROUND"
-                }
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (startedActivities == 0) currentActivity = "BACKGROUND"
                 if (active) mark("$label.ON_STOP")
             }
             Lifecycle.Event.ON_DESTROY -> {
-                runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
                 removeSelf()
-                synchronized(frameLock) {
-                    removeWindowLocked(window)
-                    maybeQuitFrameThreadLocked()
-                }
+                frameHost.detach(window)
             }
             else -> {}
         }
@@ -522,6 +486,7 @@ object PerfProbe {
             true
         }
         if (started) {
+            syncFrameListeners()
             if (session.mode != DiagnosticSessionContext.Mode.COMBINED) {
                 com.ruben.launcherruby.core.diagnostics.recording.CombinedDiagnosticRecording.clearCompletedResult()
             }
@@ -556,7 +521,8 @@ object PerfProbe {
             val samplerToStop = sampler
             samplerToStop?.shutdown()
             sampler = null
-            synchronized(frameLock) { maybeQuitFrameThreadLocked() }
+            if (!com.ruben.launcherruby.BuildConfig.DEBUG && startupMapTrace.isCapturing()) cancelStartupMapTrace()
+            syncFrameListeners()
             val durationMs = ((SystemClock.elapsedRealtimeNanos() - sessionStartNanos) / 1_000_000L)
                 .coerceAtLeast(0L)
 
@@ -687,53 +653,17 @@ object PerfProbe {
 
     // ───────────────────────────── internals ─────────────────────────────────
 
-    private fun ensureFrameThreadLocked() {
-        if (frameThread != null) return
-        val thread = HandlerThread("perfprobe-frames").apply { start() }
-        frameThread = thread
-        frameHandler = Handler(thread.looper)
-    }
-
-    private fun pruneWindowsLocked() {
-        attachedWindows.removeAll { it.get() == null }
-    }
-
-    private fun containsWindowLocked(window: Window): Boolean {
-        pruneWindowsLocked()
-        return attachedWindows.any { it.get() === window }
-    }
-
-    private fun removeWindowLocked(window: Window): Boolean {
-        var removed = false
-        val iterator = attachedWindows.iterator()
-        while (iterator.hasNext()) {
-            val current = iterator.next().get()
-            if (current == null || current === window) {
-                iterator.remove()
-                if (current === window) removed = true
-            }
-        }
-        return removed
-    }
-
-    private fun maybeQuitFrameThreadLocked() {
-        pruneWindowsLocked()
-        if (attachedWindows.isEmpty() && !active) {
-            frameThread?.quitSafely()
-            frameThread = null
-            frameHandler = null
-        }
-    }
-
     private fun startStartupMapSampler() {
-        synchronized(startupMapSamplerLock) {
-            if (startupMapSampler != null || !startupMapTrace.isCapturing()) return
+        val started = synchronized(startupMapSamplerLock) {
+            if (startupMapSampler != null || !startupMapTrace.isCapturing()) return@synchronized false
             val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
                 Thread(runnable, "startup-map-sampler").apply { isDaemon = true }
             }
             startupMapSampler = executor
             executor.schedule({ runStartupMapSample(executor) }, 0L, TimeUnit.MILLISECONDS)
+            true
         }
+        if (started) syncFrameListeners()
     }
 
     private fun runStartupMapSample(executor: ScheduledExecutorService) {
@@ -784,12 +714,14 @@ object PerfProbe {
     }
 
     private fun stopStartupMapSampler(expected: ScheduledExecutorService? = null) {
-        synchronized(startupMapSamplerLock) {
-            val current = startupMapSampler ?: return
-            if (expected != null && current !== expected) return
+        val stopped = synchronized(startupMapSamplerLock) {
+            val current = startupMapSampler ?: return@synchronized false
+            if (expected != null && current !== expected) return@synchronized false
             startupMapSampler = null
             current.shutdownNow()
+            true
         }
+        if (stopped) syncFrameListeners()
     }
 
     private fun launchPath(activity: Activity): String {

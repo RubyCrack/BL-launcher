@@ -3,6 +3,7 @@ package com.ruben.launcherruby.core.diagnostics.performance
 import android.Manifest
 import android.app.Application
 import android.os.Looper
+import android.view.FrameMetrics
 import android.view.View
 import android.view.Window
 import androidx.activity.ComponentActivity
@@ -72,13 +73,59 @@ class PerfAndFrameMetricsHardeningTest {
 
         PerfProbe.attachFrames(activity, "Home")
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        assertEquals("Idle attachFrames must not register a listener when diagnostics are off", 0, listeners.size)
+        val app = RuntimeEnvironment.getApplication()
+        FrameMetricsLogger.start(app)
         try {
             PerfProbe.attachFrames(activity, "Home")
             assertEquals("Repeated attachFrames on same Window must not stack listeners", 1, listeners.size)
         } finally {
+            val finished = CountDownLatch(1)
+            FrameMetricsLogger.stop(app) { finished.countDown() }
             lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            awaitExport(finished)
         }
         assertEquals(1, removed.size)
+    }
+
+    @Test
+    fun startupFramesStopAfterSettlingAndOldListenersCannotFeedLaterSessions() {
+        val activity = mockk<ComponentActivity>(relaxed = true)
+        val lifecycle = LifecycleRegistry.createUnsafe(activity)
+        val window = mockk<Window>(relaxed = true)
+        val listeners = mutableListOf<Window.OnFrameMetricsAvailableListener>()
+        val removed = mutableListOf<Window.OnFrameMetricsAvailableListener>()
+        val decor = View(RuntimeEnvironment.getApplication())
+        every { activity.lifecycle } returns lifecycle
+        every { activity.window } returns window
+        every { activity.intent } returns null
+        every { window.decorView } returns decor
+        every { window.addOnFrameMetricsAvailableListener(capture(listeners), any()) } just Runs
+        every { window.removeOnFrameMetricsAvailableListener(capture(removed)) } just Runs
+        val metrics = mockk<FrameMetrics>(relaxed = true)
+        every { metrics.getMetric(FrameMetrics.TOTAL_DURATION) } returns 20_000_000L
+
+        PerfProbe.startupMilestone(StartupMilestone.HOME_STARTED)
+        PerfProbe.attachFrames(activity, "Home")
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        PerfProbe.startupMilestone(StartupMilestone.POST_FRAME_WORK_READY)
+        PerfProbe.startupMilestone(StartupMilestone.DEFERRED_CLIENTS_READY)
+        val startup = listeners.single()
+        startup.onFrameMetricsAvailable(window, metrics, 0)
+        assertEquals(listOf(startup), removed)
+        assertTrue(PerfProbe.startupTimelineLines().contains("firstFrameSource=exact"))
+
+        val session = PerfProbe.startSettingsResourceMonitoring(60f)
+        try {
+            startup.onFrameMetricsAvailable(window, metrics, 0)
+            listeners.last().onFrameMetricsAvailable(window, metrics, 0)
+            assertEquals(1L, PerfProbe.settingsResourceFrameStats()?.frameCount)
+            assertTrue(PerfProbe.startupFrameSummaryLines().single().startsWith("total=1 "))
+        } finally {
+            PerfProbe.stopSettingsResourceMonitoring(session)
+            lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        }
+        assertEquals(listeners, removed)
     }
 
     @Test
@@ -104,12 +151,7 @@ class PerfAndFrameMetricsHardeningTest {
             latch.countDown()
         }
 
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (latch.count > 0 && System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            latch.await(25, TimeUnit.MILLISECONDS)
-        }
-        assertEquals("FrameMetricsLogger export callback timed out", 0L, latch.count)
+        awaitExport(latch)
         assertTrue("FrameMetricsLogger export must succeed even when local dir has newer timestamps", saved.get())
         assertFalse(FrameMetricsLogger.isExporting)
     }
@@ -145,14 +187,22 @@ class PerfAndFrameMetricsHardeningTest {
             assertFalse("start() must be rejected while export is in progress", FrameMetricsLogger.isActive)
         } finally {
             releaseExport.countDown()
-            val deadline = System.currentTimeMillis() + 5_000L
-            while (exportFinished.count > 0 && System.currentTimeMillis() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                exportFinished.await(25, TimeUnit.MILLISECONDS)
+            try {
+                awaitExport(exportFinished)
+                assertFalse(FrameMetricsLogger.isExporting)
+            } finally {
+                unmockkObject(DiagnosticLogStorage)
             }
-            assertFalse(FrameMetricsLogger.isExporting)
-            unmockkObject(DiagnosticLogStorage)
         }
+    }
+
+    private fun awaitExport(latch: CountDownLatch) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (latch.count > 0 && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            latch.await(25, TimeUnit.MILLISECONDS)
+        }
+        assertEquals("FrameMetricsLogger export callback timed out", 0L, latch.count)
     }
 
     @Test
@@ -169,12 +219,7 @@ class PerfAndFrameMetricsHardeningTest {
                 result = saved
                 latch.countDown()
             }
-            val deadline = System.currentTimeMillis() + 5_000L
-            while (latch.count > 0 && System.currentTimeMillis() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                latch.await(25, TimeUnit.MILLISECONDS)
-            }
-            assertEquals("FrameMetricsLogger export failure callback timed out", 0L, latch.count)
+            awaitExport(latch)
             assertEquals(false, result)
             assertFalse(FrameMetricsLogger.isExporting)
         } finally {

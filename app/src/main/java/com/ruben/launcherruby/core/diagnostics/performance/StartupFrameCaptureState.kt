@@ -8,9 +8,10 @@ internal data class StartupFrameCaptureSnapshot(
     val markFrameOver33: Long = summary.over33
 }
 
-internal class StartupFrameCaptureState {
+internal class StartupFrameCaptureState(initiallyActive: Boolean = true) {
     private val lock = Any()
-    private var active = true
+    @Volatile var active = initiallyActive
+        private set
     private var stopRequested = false
     private var total = 0L
     private var over16 = 0L
@@ -18,15 +19,20 @@ internal class StartupFrameCaptureState {
     private var over100 = 0L
     private var worstNanos = 0L
 
+    fun start() = synchronized(lock) { active = true }
+
+    fun expire() = synchronized(lock) { active = false }
+
     fun requestStop() {
         synchronized(lock) {
             if (active) stopRequested = true
         }
     }
 
-    fun recordFrame(isHomeFrame: Boolean, frameNanos: () -> Long): Long? =
-        synchronized(lock) {
-            if (!isHomeFrame || !active) return@synchronized null
+    fun recordFrame(isHomeFrame: Boolean, frameNanos: () -> Long): Long? {
+        if (!isHomeFrame || !active) return null
+        return synchronized(lock) {
+            if (!active) return@synchronized null
 
             val nanos = frameNanos()
             total++
@@ -37,6 +43,7 @@ internal class StartupFrameCaptureState {
             if (stopRequested) active = false
             nanos
         }
+    }
 
     fun snapshot(): StartupFrameCaptureSnapshot =
         synchronized(lock) {
