@@ -40,26 +40,6 @@ class NotificationReceiverLifecycleContractTest {
     }
 
     @Test
-    fun listenerConnectionBuildsSnapshotFromActiveNotificationsBeforePublishingConnected() {
-        val connected = source.substringAfter("override fun onListenerConnected()")
-            .substringBefore("override fun onListenerDisconnected()")
-
-        assertTrue(connected.contains("activeNotifications.orEmpty()"))
-        assertTrue(connected.contains("listenerState.connect"))
-        assertTrue(connected.contains("listenerLease = lease"))
-        assertTrue(
-            connected.contains(
-                "navigationCoordinator.onNotificationsInitialized("
-            )
-        )
-        assertTrue(
-            connected.indexOf("listenerState.connect") <
-                connected.indexOf("navigationCoordinator.onNotificationsInitialized")
-        )
-        assertTrue(connected.contains("NavigationNotificationRouter.isSupportedPackage"))
-    }
-
-    @Test
     fun listenerDisconnectionRequestsExactComponentRebindAfterCleanup() {
         val disconnected = source.substringAfter("override fun onListenerDisconnected()")
             .substringBefore("override fun onNotificationPosted")
@@ -288,7 +268,7 @@ class NotificationReceiverLifecycleContractTest {
         val onPowerChanged = source.substringAfter("fun onPowerChanged(awake: Boolean)")
             .substringBefore("override fun onListenerConnected()")
         assertTrue(onPowerChanged.contains("synchronized(navigationStateLock)"))
-        assertTrue(onPowerChanged.contains("resetNavigationForPowerOff()"))
+        assertTrue(onPowerChanged.contains("resetNotificationSession()"))
         assertTrue(onPowerChanged.contains("NavigationState.clear()"))
         assertTrue(onPowerChanged.contains("resyncActiveNavigationNotifications()"))
 

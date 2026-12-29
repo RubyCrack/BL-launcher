@@ -7,20 +7,21 @@ import java.util.concurrent.atomic.AtomicReference
 
 class NotificationListenerSnapshot(
     val connected: Boolean,
-    activePackages: Set<String>
+    activePackages: Set<String>,
+    val inventoryReady: Boolean = connected
 ) {
     val activePackages: Set<String> =
         Collections.unmodifiableSet(LinkedHashSet(activePackages))
 
     override fun equals(other: Any?): Boolean =
         other is NotificationListenerSnapshot &&
-            connected == other.connected &&
+            connected == other.connected && inventoryReady == other.inventoryReady &&
             activePackages == other.activePackages
 
-    override fun hashCode(): Int = 31 * connected.hashCode() + activePackages.hashCode()
+    override fun hashCode(): Int = 31 * (31 * connected.hashCode() + inventoryReady.hashCode()) + activePackages.hashCode()
 
     override fun toString(): String =
-        "NotificationListenerSnapshot(connected=$connected, activePackages=$activePackages)"
+        "NotificationListenerSnapshot(connected=$connected, inventoryReady=$inventoryReady, activePackages=$activePackages)"
 }
 
 internal class NotificationListenerLease
@@ -34,15 +35,18 @@ internal class NotificationListenerState {
 
     fun snapshot(): NotificationListenerSnapshot = snapshotReference.get()
 
-    fun connect(activeNotifications: Map<String, String>): NotificationListenerLease = synchronized(lock) {
+    fun connect(activeNotifications: Map<String, String>? = null): NotificationListenerLease = synchronized(lock) {
         val lease = NotificationListenerLease()
         currentLease = lease
-        packagesByNotificationKey.clear()
-        activeNotifications.forEach { (key, packageName) ->
-            putNotification(key, packageName)
-        }
-        publish(connected = true)
+        replace(lease, activeNotifications)
         lease
+    }
+
+    fun replace(lease: NotificationListenerLease, packages: Map<String, String>?) = synchronized(lock) {
+        if (currentLease !== lease) return@synchronized
+        packagesByNotificationKey.clear()
+        packages?.forEach { (key, packageName) -> putNotification(key, packageName) }
+        publish(connected = true, inventoryReady = packages != null)
     }
 
     fun isCurrent(lease: NotificationListenerLease): Boolean = synchronized(lock) {
@@ -88,10 +92,11 @@ internal class NotificationListenerState {
         return false
     }
 
-    private fun publish(connected: Boolean) {
+    private fun publish(connected: Boolean, inventoryReady: Boolean = connected && snapshot().inventoryReady) {
         snapshotReference.set(
             NotificationListenerSnapshot(
                 connected = connected,
+                inventoryReady = inventoryReady,
                 activePackages = if (connected) packagesByNotificationKey.values.toSet() else emptySet()
             )
         )

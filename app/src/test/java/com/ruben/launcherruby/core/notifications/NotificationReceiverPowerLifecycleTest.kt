@@ -9,9 +9,13 @@ import android.os.Process
 import android.service.notification.StatusBarNotification
 import com.ruben.launcherruby.features.maps.navigation.NavigationNotificationRouter
 import com.ruben.launcherruby.features.maps.navigation.NavigationState
+import com.ruben.launcherruby.ui.home.memory.AndroidHomeMemoryOptimizationBackend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -75,10 +79,13 @@ class NotificationReceiverPowerLifecycleTest {
     }
 
     @Test
-    fun powerOnAndScreenOnResyncActiveNavigationNotificationsSafely() {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun powerOnAndScreenOnResyncActiveNavigationNotificationsSafely() = runTest {
         val active = mapsNotification(id = 2, title = "500 m", text = "Gira a la derecha en Calle Mayor")
         var currentNotifications: Array<StatusBarNotification> = arrayOf(active)
-        val receiver = createConnectedReceiver { currentNotifications }
+        val receiver = createConnectedReceiver { currentNotifications }.also {
+            it.snapshotDispatcher = UnconfinedTestDispatcher(testScheduler)
+        }
         assertTrue(NavigationState.state.value.active)
         assertEquals(NavigationState.Maneuver.TURN_RIGHT, NavigationState.state.value.maneuver)
 
@@ -91,7 +98,9 @@ class NotificationReceiverPowerLifecycleTest {
         assertEquals("500 m", NavigationState.state.value.distance)
 
         // If SecurityException occurs reading activeNotifications, wake resync does not crash.
-        val receiverWithSecurityFailure = createConnectedReceiver { throw SecurityException("not bound") }
+        val receiverWithSecurityFailure = createConnectedReceiver { throw SecurityException("not bound") }.also {
+            it.snapshotDispatcher = UnconfinedTestDispatcher(testScheduler)
+        }
         NavigationState.publish(
             NavigationState.State(
                 active = true,
@@ -101,6 +110,7 @@ class NotificationReceiverPowerLifecycleTest {
             )
         )
         NotificationReceiver.onPowerChanged(true)
+        advanceUntilIdle()
         assertTrue(NavigationState.state.value.active)
 
         // Screen-on also resyncs when no expiry is pending (e.g. notification dismissed during sleep).
@@ -111,11 +121,64 @@ class NotificationReceiverPowerLifecycleTest {
         assertFalse(NavigationState.state.value.active)
     }
 
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun failedInitialSnapshotDoesNotAuthorizeMemoryCleanup() = runTest {
+        val receiver = createConnectedReceiver { throw SecurityException("not bound") }.also {
+            it.snapshotDispatcher = UnconfinedTestDispatcher(testScheduler)
+        }
+        advanceUntilIdle()
+        receiver.onNotificationPosted(mapsNotification(1, "300 m", "Sigue recto"))
+        assertTrue(NavigationState.state.value.active)
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
+        val backend = AndroidHomeMemoryOptimizationBackend(RuntimeEnvironment.getApplication())
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { backend.activeNotificationPackages() }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun failedScreenRefreshInvalidatesInventoryUntilACompleteRead() = runTest {
+        val active = mapsNotification(1, "300 m", "Sigue recto")
+        val receiver = createConnectedReceiver { arrayOf(active) }.also {
+            it.snapshotDispatcher = UnconfinedTestDispatcher(testScheduler)
+        }
+        assertTrue(NotificationReceiver.notificationSnapshot().inventoryReady)
+        receiver.activeNotificationsProvider = { null }
+        screenOn()
+        advanceUntilIdle()
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
+        assertTrue(NavigationState.state.value.active)
+        receiver.activeNotificationsProvider = { emptyArray() }
+        screenOn()
+        advanceUntilIdle()
+        assertTrue(NotificationReceiver.notificationSnapshot().inventoryReady)
+        assertFalse(NavigationState.state.value.active)
+    }
+
+    @Test
+    fun wakeReplacesStalePackagesAndMergesLiveChangesDuringRead() {
+        val stale = mapsNotification(1, null, "", pkg = "old.app")
+        val removed = mapsNotification(2, null, "", pkg = "removed.app")
+        val posted = mapsNotification(3, null, "", pkg = "posted.app")
+        val active = mapsNotification(4, null, "", pkg = "active.app")
+        val receiver = createConnectedReceiver { arrayOf(stale) }
+        NotificationReceiver.onPowerChanged(false)
+        receiver.activeNotificationsProvider = {
+            receiver.onNotificationRemoved(removed)
+            receiver.onNotificationPosted(posted)
+            arrayOf(active, removed)
+        }
+        NotificationReceiver.onPowerChanged(true)
+        assertEquals(setOf("active.app", "posted.app"), NotificationReceiver.notificationSnapshot().activePackages)
+    }
+
     private fun createConnectedReceiver(
         provider: () -> Array<StatusBarNotification>? = { emptyArray() }
     ): NotificationReceiver {
         activeReceiver?.onDestroy()
         val receiver = Robolectric.setupService(NotificationReceiver::class.java)
+        receiver.snapshotDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        receiver.snapshotRead = { it() }
         receiver.activeNotificationsProvider = provider
         receiver.onListenerConnected()
         activeReceiver = receiver
@@ -162,19 +225,24 @@ class NotificationReceiverPowerLifecycleTest {
     }
 
     @Test
-    fun callbacksDuringWakeResyncOverrideSnapshotAndKeepOtherCandidates() {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun callbacksDuringWakeResyncOverrideSnapshotAndKeepOtherCandidates() = runTest {
         val old = mapsNotification(id = 1, title = "500 m", text = "Gira a la derecha")
         val updated = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         val fallback = mapsNotification(id = 2, title = "800 m", text = "Sigue recto")
-        lateinit var receiver: NotificationReceiver
-        receiver = createConnectedReceiver()
+        val receiver = createConnectedReceiver()
         NotificationReceiver.onPowerChanged(false)
+        val distances = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            NavigationState.state.collect { if (it.active) distances.add(it.distance) }
+        }
         receiver.activeNotificationsProvider = {
             receiver.onNotificationPosted(updated)
             arrayOf(old, fallback)
         }
 
         NotificationReceiver.onPowerChanged(true)
+        assertEquals(listOf("200 m"), distances)
         assertEquals("200 m", NavigationState.state.value.distance)
         receiver.onNotificationRemoved(updated)
         assertEquals("800 m", NavigationState.state.value.distance)
@@ -247,8 +315,7 @@ class NotificationReceiverPowerLifecycleTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         val fallback = mapsNotification(id = 2, title = "800 m", text = "Sigue recto")
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
-        receiver.retryRead = { it() }
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             receiver.activeNotificationsProvider = { arrayOf(fallback, live) }
@@ -257,7 +324,7 @@ class NotificationReceiverPowerLifecycleTest {
         }
 
         NotificationReceiver.onPowerChanged(true)
-        assertEquals("200 m", NavigationState.state.value.distance)
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
         runCurrent()
         assertEquals("200 m", NavigationState.state.value.distance)
         receiver.onNotificationRemoved(live)
@@ -270,8 +337,8 @@ class NotificationReceiverPowerLifecycleTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         var reads = 0
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
-        receiver.retryRead = { it() }
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.snapshotRead = { read -> if (reads == 0) read() else awaitCancellation() }
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             reads++
@@ -280,6 +347,8 @@ class NotificationReceiverPowerLifecycleTest {
         }
 
         NotificationReceiver.onPowerChanged(true)
+        runCurrent()
+        assertEquals("200 m", NavigationState.state.value.distance)
         NotificationReceiver.onPowerChanged(false)
         runCurrent()
         assertEquals(1, reads)
@@ -292,8 +361,8 @@ class NotificationReceiverPowerLifecycleTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         var reads = 0
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
-        receiver.retryRead = { it() }
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.snapshotRead = { read -> if (reads == 0) read() else awaitCancellation() }
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             reads++
@@ -302,6 +371,8 @@ class NotificationReceiverPowerLifecycleTest {
         }
 
         NotificationReceiver.onPowerChanged(true)
+        runCurrent()
+        assertEquals("200 m", NavigationState.state.value.distance)
         receiver.onListenerDisconnected()
         runCurrent()
         assertEquals(1, reads)
@@ -314,10 +385,16 @@ class NotificationReceiverPowerLifecycleTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         var retryStarted = false
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
-        receiver.retryRead = {
-            retryStarted = true
-            awaitCancellation()
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
+        var first = true
+        receiver.snapshotRead = { read ->
+            if (first) {
+                first = false
+                read()
+            } else {
+                retryStarted = true
+                awaitCancellation()
+            }
         }
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
@@ -332,7 +409,9 @@ class NotificationReceiverPowerLifecycleTest {
         NotificationReceiver.onPowerChanged(false)
         runCurrent()
         assertFalse(NavigationState.state.value.active)
+        receiver.snapshotRead = { it() }
         NotificationReceiver.onPowerChanged(true)
+        runCurrent()
         assertEquals("200 m", NavigationState.state.value.distance)
     }
 
@@ -342,9 +421,9 @@ class NotificationReceiverPowerLifecycleTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         val fallback = mapsNotification(id = 2, title = "800 m", text = "Sigue recto")
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
         var attempts = 0
-        receiver.retryRead = { read -> if (++attempts < 3) null else read() }
+        receiver.snapshotRead = { read -> if (attempts++ in 1..2) null else read() }
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             receiver.activeNotificationsProvider = { arrayOf(fallback, live) }
@@ -354,13 +433,13 @@ class NotificationReceiverPowerLifecycleTest {
 
         NotificationReceiver.onPowerChanged(true)
         runCurrent()
-        assertEquals(1, attempts)
+        assertEquals(2, attempts)
         advanceTimeBy(1_000)
         runCurrent()
-        assertEquals(2, attempts)
+        assertEquals(3, attempts)
         advanceTimeBy(2_000)
         runCurrent()
-        assertEquals(3, attempts)
+        assertEquals(4, attempts)
         receiver.onNotificationRemoved(live)
         assertEquals("800 m", NavigationState.state.value.distance)
     }
@@ -370,9 +449,9 @@ class NotificationReceiverPowerLifecycleTest {
     fun sleepCancelsRecoveryBackoff() = runTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
         var attempts = 0
-        receiver.retryRead = { attempts++; null }
+        receiver.snapshotRead = { read -> if (attempts++ == 0) read() else null }
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             repeat(NAVIGATION_RESYNC_MAX_EVENTS + 1) { receiver.onNotificationPosted(live) }
@@ -384,18 +463,18 @@ class NotificationReceiverPowerLifecycleTest {
         NotificationReceiver.onPowerChanged(false)
         advanceTimeBy(10_000)
         runCurrent()
-        assertEquals(1, attempts)
+        assertEquals(2, attempts)
         assertFalse(NavigationState.state.value.active)
     }
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun recoveryStopsAfterThreeFailures() = runTest {
+    fun recoveryStopsAfterThreeRetries() = runTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
         var attempts = 0
-        receiver.retryRead = { attempts++; null }
+        receiver.snapshotRead = { read -> if (attempts++ == 0) read() else null }
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             repeat(NAVIGATION_RESYNC_MAX_EVENTS + 1) { receiver.onNotificationPosted(live) }
@@ -404,79 +483,64 @@ class NotificationReceiverPowerLifecycleTest {
 
         NotificationReceiver.onPowerChanged(true)
         advanceUntilIdle()
-        assertEquals(3, attempts)
+        assertEquals(4, attempts)
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
         assertEquals("200 m", NavigationState.state.value.distance)
     }
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun overflowDuringLastBusyAttemptStartsNewRecovery() = runTest {
+    fun newWakeDuringBackoffStartsFreshRecoveryAndCancelsOldRetry() = runTest {
         val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
         val fallback = mapsNotification(id = 2, title = "800 m", text = "Sigue recto")
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
         var attempts = 0
-        receiver.retryRead = { if (++attempts < 3) null else arrayOf(fallback, live) }
-        NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
-            repeat(NAVIGATION_RESYNC_MAX_EVENTS + 1) { receiver.onNotificationPosted(live) }
-            arrayOf(live)
+            when (++attempts) {
+                1, 2, 3 -> null
+                4 -> {
+                    repeat(NAVIGATION_RESYNC_MAX_EVENTS + 1) { receiver.onNotificationPosted(live) }
+                    arrayOf(fallback)
+                }
+                else -> arrayOf(fallback, live)
+            }
         }
+        NotificationReceiver.onPowerChanged(false)
+        NotificationReceiver.onPowerChanged(true)
+        advanceTimeBy(1_001)
+        assertEquals(3, attempts)
         NotificationReceiver.onPowerChanged(true)
         runCurrent()
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertEquals(2, attempts)
-
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val finished = CountDownLatch(1)
-        receiver.activeNotificationsProvider = {
-            started.countDown()
-            check(release.await(5, TimeUnit.SECONDS))
-            repeat(NAVIGATION_RESYNC_MAX_EVENTS + 1) { receiver.onNotificationPosted(live) }
-            arrayOf(fallback)
-        }
-        val reader = Thread {
-            try { NotificationReceiver.onPowerChanged(true) } finally { finished.countDown() }
-        }
-        reader.start()
-        try {
-            assertTrue(started.await(5, TimeUnit.SECONDS))
-            receiver.retryBusyObserver = {
-                release.countDown()
-                check(finished.await(5, TimeUnit.SECONDS))
-            }
-            advanceTimeBy(2_000)
-            runCurrent()
-            assertEquals(3, attempts)
-            receiver.onNotificationRemoved(live)
-            assertEquals("800 m", NavigationState.state.value.distance)
-        } finally {
-            release.countDown()
-            reader.join(5_000)
-        }
+        assertEquals(5, attempts)
+        receiver.onNotificationRemoved(live)
+        assertEquals("800 m", NavigationState.state.value.distance)
+        advanceUntilIdle()
+        assertEquals(5, attempts)
     }
 
     @Test
-    fun overflowRetryReadsOffMainThread() {
-        val live = mapsNotification(id = 1, title = "200 m", text = "Gira a la izquierda")
-        val retried = CountDownLatch(1)
-        val onMainThread = AtomicBoolean(true)
-        val receiver = createConnectedReceiver()
+    fun connectionWakeAndRetryReadOffMainThread() {
+        val connected = CountDownLatch(1)
+        val awakened = CountDownLatch(2)
+        val onMainThread = AtomicBoolean(false)
+        val receiver = Robolectric.setupService(NotificationReceiver::class.java)
+        activeReceiver = receiver
+        receiver.activeNotificationsProvider = {
+            if (Thread.currentThread() === Looper.getMainLooper().thread) onMainThread.set(true)
+            connected.countDown()
+            emptyArray()
+        }
+        receiver.onListenerConnected()
+        assertTrue(connected.await(5, TimeUnit.SECONDS))
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
-            receiver.activeNotificationsProvider = {
-                onMainThread.set(Thread.currentThread() === Looper.getMainLooper().thread)
-                retried.countDown()
-                arrayOf(live)
-            }
-            repeat(NAVIGATION_RESYNC_MAX_EVENTS + 1) { receiver.onNotificationPosted(live) }
-            arrayOf(live)
+            if (Thread.currentThread() === Looper.getMainLooper().thread) onMainThread.set(true)
+            awakened.countDown()
+            if (awakened.count > 0) null else emptyArray()
         }
-
         NotificationReceiver.onPowerChanged(true)
-        assertTrue(retried.await(5, TimeUnit.SECONDS))
+        assertTrue(awakened.await(5, TimeUnit.SECONDS))
         assertFalse(onMainThread.get())
     }
 
@@ -504,61 +568,70 @@ class NotificationReceiverPowerLifecycleTest {
     fun failedResyncReadDoesNotWedgeSubsequentResyncs() = runTest {
         val active = mapsNotification(id = 1, title = "300 m", text = "Gira a la izquierda")
         val receiver = createConnectedReceiver()
-        receiver.retryDispatcher = StandardTestDispatcher(testScheduler)
-        receiver.retryRead = { it() }
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
         var attempts = 0
         NotificationReceiver.onPowerChanged(false)
         receiver.activeNotificationsProvider = {
             attempts++
-            if (attempts == 1) throw IllegalStateException("transient binder failure")
+            if (attempts <= 4) throw IllegalStateException("transient binder failure")
             arrayOf(active)
         }
 
         NotificationReceiver.onPowerChanged(true)
-        NotificationReceiver.onPowerChanged(false)
+        advanceUntilIdle()
+        assertEquals(4, attempts)
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
+
         NotificationReceiver.onPowerChanged(true)
+        // Wake again after sleep or screen-on so a new resync runs cleanly.
+        screenOn()
         runCurrent()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        assertEquals(2, attempts)
+        assertEquals(5, attempts)
         assertEquals("300 m", NavigationState.state.value.distance)
+        assertTrue(NotificationReceiver.notificationSnapshot().inventoryReady)
+    }
 
-        val engine = NavigationResyncEngine(Any())
-        var engineAttempts = 0
-        try {
-            try {
-                engine.runResync(
-                    canProceed = { true },
-                    readSnapshot = {
-                        engineAttempts++
-                        if (engineAttempts == 1) throw IllegalStateException("direct failure")
-                        arrayOf(active)
-                    },
-                    retryDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
-                    retryBusyObserver = {},
-                    retryRead = { it() },
-                    applySnapshot = { _, _ -> }
-                )
-            } catch (_: IllegalStateException) {
-                // Expected uncaught snapshot exception on first runResync.
-            }
-            var applied = 0
-            engine.runResync(
-                canProceed = { true },
-                readSnapshot = {
-                    engineAttempts++
-                    arrayOf(active)
-                },
-                retryDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
-                retryBusyObserver = {},
-                retryRead = { it() },
-                applySnapshot = { _, _ -> applied++ }
-            )
-            assertEquals(2, engineAttempts)
-            assertEquals(1, applied)
-        } finally {
-            engine.destroy()
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun malformedGraceWindowSurvivesScreenOnResyncAndWakeRestoresInventory() = runTest {
+        val valid = mapsNotification(id = 1, title = "300 m", text = "Sigue recto")
+        val malformed = mapsNotification(id = 1, title = null, text = "Sigue recto")
+        val receiver = createConnectedReceiver { arrayOf(valid) }.also {
+            it.snapshotDispatcher = UnconfinedTestDispatcher(testScheduler)
         }
+        assertTrue(NavigationState.state.value.active)
+        receiver.onNotificationPosted(malformed)
+        assertTrue(NavigationState.state.value.active)
+
+        receiver.activeNotificationsProvider = { arrayOf(malformed) }
+        screenOn()
+        advanceUntilIdle()
+        assertTrue("Active malformed grace window must survive screen-on resync", NavigationState.state.value.active)
+
+        NotificationReceiver.onPowerChanged(false)
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
+        receiver.activeNotificationsProvider = { arrayOf(valid) }
+        NotificationReceiver.onPowerChanged(true)
+        advanceUntilIdle()
+        assertTrue("Wake must restore inventoryReady even if grace expiry is reconciled", NotificationReceiver.notificationSnapshot().inventoryReady)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun reconnectDiscardsQueuedReadAndRetriesNullBeforePublishingEmptyInventory() = runTest {
+        val receiver = createConnectedReceiver()
+        receiver.snapshotDispatcher = StandardTestDispatcher(testScheduler)
+        var reads = 0
+        receiver.activeNotificationsProvider = { if (++reads == 1) null else emptyArray() }
+        receiver.onListenerConnected()
+        receiver.onListenerConnected()
+        assertFalse(NotificationReceiver.notificationSnapshot().inventoryReady)
+        runCurrent()
+        assertEquals(2, reads)
+        assertTrue(NotificationReceiver.notificationSnapshot().inventoryReady)
+        assertTrue(NotificationReceiver.notificationSnapshot().activePackages.isEmpty())
     }
 
     private fun screenOn() {

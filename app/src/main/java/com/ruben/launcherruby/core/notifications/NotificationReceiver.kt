@@ -47,14 +47,13 @@ class NotificationReceiver : NotificationListenerService() {
             )
         }
     }
+    @Volatile
     internal var activeNotificationsProvider: (() -> Array<StatusBarNotification>?)? = null
     private var listenerLease: NotificationListenerLease? = null
     private val resyncEngine = NavigationResyncEngine(navigationStateLock)
-    internal var retryDispatcher: CoroutineDispatcher = Dispatchers.IO
-    internal var retryBusyObserver: (() -> Unit)? = null
-    internal var retryRead: suspend (() -> Array<StatusBarNotification>?) -> Array<StatusBarNotification>? = { read ->
-        resyncEngine.defaultRetryRead(read)
-    }
+    internal var snapshotDispatcher: CoroutineDispatcher = Dispatchers.IO
+    internal var snapshotRead: suspend (() -> Array<StatusBarNotification>?) -> Array<StatusBarNotification>? =
+        resyncEngine::read
 
     @Volatile
     private var destroying = false
@@ -63,7 +62,8 @@ class NotificationReceiver : NotificationListenerService() {
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SCREEN_ON) return
-            if (!reconcileNavigationExpiryOnScreenOn()) {
+            val reconciled = reconcileNavigationExpiryOnScreenOn()
+            if (!reconciled || !listenerState.snapshot().inventoryReady) {
                 resyncActiveNavigationNotifications()
             }
         }
@@ -95,15 +95,14 @@ class NotificationReceiver : NotificationListenerService() {
             synchronized(navigationStateLock) {
                 powerAwake = awake
                 if (!awake) {
-                    activeReceiver?.get()?.resetNavigationForPowerOff()
+                    activeReceiver?.get()?.resetNotificationSession()
                     NavigationState.clear()
                     return
                 }
             }
             activeReceiver?.get()?.let { receiver ->
-                if (!receiver.reconcileNavigationExpiryOnScreenOn()) {
-                    receiver.resyncActiveNavigationNotifications()
-                }
+                receiver.reconcileNavigationExpiryOnScreenOn()
+                receiver.resyncActiveNavigationNotifications()
             }
         }
     }
@@ -111,28 +110,15 @@ class NotificationReceiver : NotificationListenerService() {
     override fun onListenerConnected() {
         if (destroying) return
         super.onListenerConnected()
-        val active = runCatching {
-            activeNotificationsProvider?.invoke() ?: activeNotifications.orEmpty()
-        }.getOrElse { emptyArray() }
         synchronized(navigationStateLock) {
             if (destroying) return
+            resetNotificationSession()
+            NavigationState.clear()
             activeReceiver = WeakReference(this)
-            val lease = listenerState.connect(active.associate { notification ->
-                notification.key to notification.packageName
-            })
-            listenerLease = lease
-            if (powerAwake) {
-                applyNavigationDecision(
-                    lease,
-                    navigationCoordinator.onNotificationsInitialized(
-                        active.filter { notification ->
-                            NavigationNotificationRouter.isSupportedPackage(notification.packageName)
-                        }.map(::toNavigationPayload)
-                    )
-                )
-            }
+            listenerLease = listenerState.connect()
             registerScreenOnReceiver()
         }
+        resyncActiveNavigationNotifications()
     }
 
     override fun onListenerDisconnected() {
@@ -146,10 +132,14 @@ class NotificationReceiver : NotificationListenerService() {
         synchronized(navigationStateLock) {
             val lease = listenerLease ?: return
             if (!listenerState.onNotificationPosted(lease, sbn.key, sbn.packageName)) return
-            if (!powerAwake || !NavigationNotificationRouter.isSupportedPackage(sbn.packageName)) return
+            if (!powerAwake) return
+            if (!NavigationNotificationRouter.isSupportedPackage(sbn.packageName)) {
+                resyncEngine.record(sbn.key, sbn.packageName, null)
+                return
+            }
             val nowMs = SystemClock.elapsedRealtime()
             val payload = toNavigationPayload(sbn)
-            resyncEngine.record(NavigationResyncEngine.Event(sbn.key, payload, nowMs))
+            resyncEngine.record(sbn.key, sbn.packageName, NavigationResyncEngine.Event(sbn.key, payload, nowMs))
             processNavigationNotification(payload, lease, nowMs)
         }
     }
@@ -160,9 +150,9 @@ class NotificationReceiver : NotificationListenerService() {
             val lease = listenerLease ?: return
             if (!listenerState.onNotificationRemoved(lease, sbn.key)) return
             if (!powerAwake) return
-            if (NavigationNotificationRouter.isSupportedPackage(sbn.packageName)) {
-                resyncEngine.record(NavigationResyncEngine.Event(sbn.key, null, 0L))
-            }
+            val navigation = NavigationNotificationRouter.isSupportedPackage(sbn.packageName)
+            resyncEngine.record(sbn.key, null, if (navigation) NavigationResyncEngine.Event(sbn.key, null, 0L) else null)
+            if (!navigation) return
             applyNavigationDecision(lease, navigationCoordinator.onNotificationRemoved(sbn.key))
         }
     }
@@ -181,7 +171,7 @@ class NotificationReceiver : NotificationListenerService() {
             unregisterScreenOnReceiver()
             navigationParseDiagnosticGate.reset()
             navigationCoordinator.clear()
-            resyncEngine.cancelRetry()
+            resyncEngine.cancelResync()
             if (activeReceiver?.get() === this) {
                 activeReceiver = null
             }
@@ -286,13 +276,15 @@ class NotificationReceiver : NotificationListenerService() {
     private fun registerScreenOnReceiver() {
         if (screenOnReceiverRegistered) return
         val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(screenOnReceiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(screenOnReceiver, filter)
-        }
-        screenOnReceiverRegistered = true
+        val registered = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenOnReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(screenOnReceiver, filter)
+            }
+        }.isSuccess
+        if (registered) screenOnReceiverRegistered = true
     }
 
     private fun unregisterScreenOnReceiver() {
@@ -311,8 +303,9 @@ class NotificationReceiver : NotificationListenerService() {
         }
     }
 
-    private fun resetNavigationForPowerOff() {
-        resyncEngine.cancelRetry()
+    private fun resetNotificationSession() {
+        listenerLease?.let { listenerState.replace(it, null) }
+        resyncEngine.cancelResync()
         cancelNavigationExpiry()
         navigationParseDiagnosticGate.reset()
         navigationCoordinator.clear()
@@ -324,27 +317,40 @@ class NotificationReceiver : NotificationListenerService() {
         } ?: return
         resyncEngine.runResync(
             canProceed = { powerAwake && !destroying && listenerLease === lease && listenerState.isCurrent(lease) },
-            readSnapshot = { runCatching { activeNotificationsProvider?.invoke() ?: activeNotifications }.getOrNull() },
-            retryDispatcher = retryDispatcher,
-            retryBusyObserver = { retryBusyObserver?.invoke() },
-            retryRead = retryRead,
-            applySnapshot = { active, events ->
-                applyNavigationDecision(
-                    lease,
-                    navigationCoordinator.onNotificationsResynced(
-                        active.filter { notification ->
-                            NavigationNotificationRouter.isSupportedPackage(notification.packageName)
-                        }.map(::toNavigationPayload)
-                    )
+            dispatcher = snapshotDispatcher,
+            readSnapshot = {
+                snapshotRead {
+                    runCatching {
+                        val provider = activeNotificationsProvider
+                        if (provider != null) provider() else activeNotifications
+                    }.onFailure { if (it is Error) throw it }.getOrNull()
+                }
+            },
+            onReadFailed = { listenerState.replace(lease, null) },
+            applySnapshot = { active, session ->
+                val packages = active.associateTo(mutableMapOf()) { it.key to it.packageName }
+                for ((key, name) in session.packages) {
+                    if (name == null) packages.remove(key) else packages[key] = name
+                }
+                listenerState.replace(lease, packages)
+                var decision = navigationCoordinator.onNotificationsResynced(
+                    active.filter { NavigationNotificationRouter.isSupportedPackage(it.packageName) }
+                        .map(::toNavigationPayload)
                 )
-                // Reapply callbacks delivered while the snapshot was being read.
-                for (event in events) {
-                    if (event.payload != null) {
-                        processNavigationNotification(event.payload, lease, event.atMs)
+                // Publish only the final decision so a stale snapshot cannot flash over live guidance.
+                for (event in session.events) {
+                    val next = if (event.payload != null) {
+                        navigationCoordinator.onNotificationUpdated(event.payload, event.atMs)
                     } else {
-                        applyNavigationDecision(lease, navigationCoordinator.onNotificationRemoved(event.key))
+                        navigationCoordinator.onNotificationRemoved(event.key)
+                    }
+                    if (next.update != NavigationNotificationUpdate.Ignore) {
+                        decision = next
+                    } else if (next.expiresAtMs != null) {
+                        decision = next.copy(update = decision.update)
                     }
                 }
+                applyNavigationDecision(lease, decision)
             }
         )
     }

@@ -56,6 +56,18 @@ class NavigationNotificationCoordinator {
         for (key in candidatesByKey.keys) {
             snapshot.remove(key)?.let { snapshot[key] = it }
         }
+        val activeGraceOwner = ownerKey?.takeIf { graceDeadlineMs != null }
+        if (
+            snapshot.isEmpty() &&
+            activeGraceOwner != null &&
+            payloads.any {
+                it.key == activeGraceOwner &&
+                    NavigationNotificationRouter.parseResult(it) is NavigationParseResult.Malformed
+            }
+        ) {
+            candidatesByKey.clear()
+            return ignore()
+        }
         candidatesByKey.clear()
         candidatesByKey.putAll(snapshot)
 
