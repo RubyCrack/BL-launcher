@@ -74,4 +74,56 @@ class ThemeManagerLedTest {
             )
         }
     }
+
+    @Test
+    fun updatePhysicalButtonsColorSerializesAndCoalescesToLatestColor() {
+        val resolver = mockk<ContentResolver>()
+        val context = mockk<android.content.Context> {
+            every { applicationContext } returns this
+            every { contentResolver } returns resolver
+        }
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxConcurrent = java.util.concurrent.atomic.AtomicInteger(0)
+        val writtenValues = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val done = java.util.concurrent.CountDownLatch(1)
+
+        every {
+            resolver.update(
+                ThemeManager.JANCAR_SETTINGS_URI,
+                any(),
+                "name=?",
+                arrayOf(ThemeManager.JANCAR_LED_KEY)
+            )
+        } answers {
+            val current = inFlight.incrementAndGet()
+            maxConcurrent.updateAndGet { maxOf(it, current) }
+            try {
+                val values = secondArg<ContentValues>()
+                val v = values.getAsString("value")
+                writtenValues += v
+                if (writtenValues.size == 1) {
+                    firstEntered.countDown()
+                    check(releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                } else if (v == ThemeManager.encodeJancarLedLight(Color.BLUE).toString()) {
+                    done.countDown()
+                }
+                1
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+
+        ThemeManager.updatePhysicalButtonsColor(context, Color.RED)
+        assertTrue(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        ThemeManager.updatePhysicalButtonsColor(context, Color.GREEN)
+        ThemeManager.updatePhysicalButtonsColor(context, Color.BLUE)
+        releaseFirst.countDown()
+
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(1, maxConcurrent.get())
+        assertEquals(ThemeManager.encodeJancarLedLight(Color.BLUE).toString(), writtenValues.last())
+        assertTrue("Intermediate GREEN should be coalesced away", writtenValues.size <= 2)
+    }
 }

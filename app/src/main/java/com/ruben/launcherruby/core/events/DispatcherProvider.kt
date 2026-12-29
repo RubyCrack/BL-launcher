@@ -31,4 +31,5 @@ object DispatcherProvider {
     val oemRadioIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val oemBluetoothIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     val oemSystemIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    val oemSettingsIpc: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 }

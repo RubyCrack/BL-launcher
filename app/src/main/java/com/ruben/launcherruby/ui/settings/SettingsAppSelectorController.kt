@@ -1,7 +1,5 @@
 package com.ruben.launcherruby.ui.settings
 
-import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
-
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.StringRes
@@ -10,13 +8,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.Lifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
-import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.databinding.TabFeaturesAutomationBinding
 import com.ruben.launcherruby.databinding.TabFeaturesGeneralBinding
-import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
-import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
+import com.ruben.launcherruby.ui.common.AppSelectionDialog
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.apps.AppIconCache
 import com.ruben.launcherruby.core.prefs.Prefs
@@ -281,23 +275,17 @@ class SettingsAppSelectorController(
         includeEmpty: Boolean = false,
         onSelect: (String, String) -> Unit
     ) {
-        val dialogBinding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
         activeDialog?.dismiss()
-        val dialog = LauncherDialogBuilder(activity).setView(dialogBinding.root).create()
         val options = if (includeEmpty) listOf(STR_NO_SELECTION to "") + apps else apps
-        AppSelectionDialogStyler.apply(dialogBinding)
-        dialogBinding.dialogHeader.txtTitle.text = title
-        dialogBinding.rvAppList.layoutManager = LinearLayoutManager(activity)
-        dialogBinding.rvAppList.adapter = AppSelectionAdapter(options) { label, packageName ->
-            onSelect(label, packageName)
-            dialog.dismiss()
-        }
         // FIX-AUDIT-4: rastrear el diálogo modal para cerrarlo en onDestroy
         // (evita WindowLeaked si la Activity muere/recrea con el selector abierto).
-        dialog.onAppSelectionDismissed(dialogBinding) { if (activeDialog === dialog) activeDialog = null }
-        activeDialog = dialog
-        dialog.show()
-        AppSelectionDialogStyler.prepareWindow(dialog.window)
+        activeDialog = AppSelectionDialog.show(
+            activity = activity,
+            title = title,
+            options = options,
+            onSelect = onSelect,
+            onDismiss = { dismissed -> if (activeDialog === dismissed) activeDialog = null }
+        )
     }
 
     private fun cancelIconJobs(vararg viewIds: Int) {

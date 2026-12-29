@@ -1,25 +1,18 @@
 package com.ruben.launcherruby.ui.home
 
-import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
-
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.util.Log
-import android.view.Gravity
-import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.ruben.launcherruby.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
-import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
 import com.ruben.launcherruby.ui.common.AlertUtils
-import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
-import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
+import com.ruben.launcherruby.ui.common.AppSelectionDialog
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.hardware.apps.AppRegistryManager
 import com.ruben.launcherruby.hardware.apps.JancarAppCatalog
@@ -81,7 +74,9 @@ class HomeAppFallbackController(
                     }
                     return@launch
                 }
-                if (activity.isDestroyed || activity.isFinishing) return@launch
+                if (activity.isDestroyed || activity.isFinishing ||
+                    !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) return@launch
 
                 showSelector(title, apps) { packageName ->
                     saveSelection(packageName)
@@ -121,26 +116,14 @@ class HomeAppFallbackController(
     ) {
         // Cerrar cualquier selector previo antes de abrir otro (defensa extra ante reentradas).
         activeDialog?.dismiss()
-        val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
-        val dialog = LauncherDialogBuilder(activity) { shown ->
-            freeformSelectorWidth()?.let { width ->
-                shown.window?.apply {
-                    setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-                    setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-                }
-            }
-        }.setView(binding.root).create()
-        AppSelectionDialogStyler.apply(binding)
-        binding.dialogHeader.txtTitle.text = title
-        binding.rvAppList.layoutManager = LinearLayoutManager(activity)
-        binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
-            onSelect(packageName)
-            dialog.dismiss()
-        }
-        dialog.onAppSelectionDismissed(binding) { if (activeDialog === dialog) activeDialog = null }
-        activeDialog = dialog
-        dialog.show()
-        AppSelectionDialogStyler.prepareWindow(dialog.window)
+        activeDialog = AppSelectionDialog.show(
+            activity = activity,
+            title = title,
+            options = apps,
+            freeformWidth = freeformSelectorWidth(),
+            onSelect = { _, packageName -> onSelect(packageName) },
+            onDismiss = { dismissed -> if (activeDialog === dismissed) activeDialog = null }
+        )
     }
 
     private companion object {

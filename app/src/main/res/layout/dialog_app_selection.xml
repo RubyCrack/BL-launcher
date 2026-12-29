@@ -7,9 +7,6 @@
     app:strokeColor="@color/dialog_outline" app:strokeWidth="1dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical">
-        <com.ruben.launcherruby.ui.views.AnimatedGradientView
-            android:id="@+id/dialogAnimatedBackground"
-            android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
         <include android:id="@+id/dialogHeader" layout="@layout/dialog_launcher_header" />
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvAppList"
             android:layout_width="match_parent" android:layout_height="320dp"

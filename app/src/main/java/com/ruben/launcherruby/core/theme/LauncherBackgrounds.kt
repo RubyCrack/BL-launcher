@@ -100,6 +100,12 @@ object LauncherBackgrounds {
         cachedWallpaper = null
     }
 
+    /** Drops only the cached bitmap reference under memory pressure without recycling displayed views. */
+    @MainThread
+    fun trimCache() {
+        cachedWallpaper = null
+    }
+
     @MainThread
     internal fun cancelWallpaper(img: ImageView) {
         val request = img.getTag(R.id.wallpaper_request) as? Request ?: return

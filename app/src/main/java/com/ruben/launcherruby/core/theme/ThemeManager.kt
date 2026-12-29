@@ -13,6 +13,7 @@ import androidx.annotation.MainThread
 import com.ruben.launcherruby.ui.views.AnimatedGradientView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import com.ruben.launcherruby.core.prefs.Prefs
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -36,9 +37,22 @@ object ThemeManager {
     private const val COLOR_MIN = 0
     private const val COLOR_MAX = 255
 
-    // Scope de nivel de objeto — vive mientras vive el proceso del launcher.
-    // SupervisorJob: un fallo en un broadcast de LED no cancela el scope entero.
-    private val ioScope = CoroutineScope(SupervisorJob() + DispatcherProvider.telemetry)
+    // Single-lane OEM settings IPC scope so a slow/wedged Jancar settings provider cannot starve system or telemetry calls.
+    private data class LedWriteRequest(val resolver: android.content.ContentResolver, val color: Int)
+    private val ledScope = CoroutineScope(SupervisorJob() + DispatcherProvider.oemSettingsIpc)
+    private val ledRequests = Channel<LedWriteRequest>(Channel.CONFLATED)
+    private val ledWorker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ledScope.launch {
+            for ((resolver, color) in ledRequests) {
+                val written = runCatching {
+                    writeJancarPanelLight(resolver, color)
+                }.getOrDefault(false)
+                if (Log.isLoggable(TAG, Log.DEBUG)) {
+                    Log.d(TAG, "LED color ${if (written) "enviado" else "no aplicado"}: %08X".format(encodeJancarLedLight(color)))
+                }
+            }
+        }
+    }
 
     private val themes = mapOf(
         "Light"          to ThemeColors(0xFFE0E5EC.toInt(), 0xFFFFFFFF.toInt(), 0xFF2962FF.toInt()),
@@ -243,18 +257,12 @@ object ThemeManager {
      * Actualiza el color de los LEDs físicos del head unit.
      *
      * Requiere applicationContext para evitar retener Activity.
-     * Es seguro llamar desde cualquier hilo — la coroutine corre en ioScope.
+     * Coalesce latest-wins en un único carril IPC OEM para preservar orden sin saturar Binder.
      */
     fun updatePhysicalButtonsColor(context: android.content.Context, color: Int) {
-        val appContext = context.applicationContext
-        ioScope.launch {
-            val written = runCatching {
-                writeJancarPanelLight(appContext.contentResolver, color)
-            }.getOrDefault(false)
-            if (Log.isLoggable(TAG, Log.DEBUG)) {
-                Log.d(TAG, "LED color ${if (written) "enviado" else "no aplicado"}: %08X".format(encodeJancarLedLight(color)))
-            }
-        }
+        ledWorker
+        val resolver = (context.applicationContext ?: context).contentResolver
+        ledRequests.trySend(LedWriteRequest(resolver, color))
     }
 
     /**

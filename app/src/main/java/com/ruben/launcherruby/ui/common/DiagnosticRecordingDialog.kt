@@ -336,10 +336,9 @@ internal object DiagnosticRecordingDialog {
         return !activity.isFinishing && !activity.isDestroyed
     }
 
-    private fun showTracked(context: Context, builder: AlertDialog.Builder): AlertDialog {
+    private fun showTracked(context: Context, builder: AlertDialog.Builder): AlertDialog? {
         activeDialog?.get()?.takeIf { it.isShowing }?.dismiss()
         val dialog = builder.create()
-        activeDialog = WeakReference(dialog)
         val owner = context.findLifecycleOwner()
         val observer = if (owner != null) {
             object : DefaultLifecycleObserver {
@@ -350,13 +349,27 @@ internal object DiagnosticRecordingDialog {
                 override fun onDestroy(owner: LifecycleOwner) {
                     if (dialog.isShowing) dialog.dismiss()
                 }
-            }.also { owner.lifecycle.addObserver(it) }
+            }
         } else null
         dialog.setOnDismissListener {
             if (owner != null && observer != null) owner.lifecycle.removeObserver(observer)
             if (activeDialog?.get() === dialog) activeDialog = null
         }
-        dialog.show()
+        return showCreatedDialog(dialog, owner, observer)
+    }
+
+    internal fun showCreatedDialog(
+        dialog: AlertDialog,
+        owner: LifecycleOwner?,
+        observer: DefaultLifecycleObserver?
+    ): AlertDialog? {
+        try {
+            dialog.show()
+        } catch (_: android.view.WindowManager.BadTokenException) {
+            return null
+        }
+        activeDialog = WeakReference(dialog)
+        if (owner != null && observer != null) owner.lifecycle.addObserver(observer)
         return dialog
     }
 

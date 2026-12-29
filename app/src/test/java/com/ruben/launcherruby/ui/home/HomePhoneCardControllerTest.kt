@@ -338,6 +338,70 @@ class HomePhoneCardControllerTest {
         }
     }
 
+    @Test fun pauseStopsMotionButKeepsRenderingIncomingCallsAndHangup() {
+        val phone = io.mockk.mockk<android.view.View>(relaxed = true)
+        val music = io.mockk.mockk<android.view.View>(relaxed = true)
+        var phoneVis = android.view.View.GONE
+        var musicVis = android.view.View.VISIBLE
+        io.mockk.every { phone.visibility } answers { phoneVis }
+        io.mockk.every { phone.visibility = any() } answers { phoneVis = firstArg() }
+        io.mockk.every { music.visibility } answers { musicVis }
+        io.mockk.every { music.visibility = any() } answers { musicVis = firstArg() }
+        val states = MutableStateFlow(hidden())
+        val requests = mutableListOf<Boolean>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val controller = HomePhoneCardController(
+            phoneWidgetProvider = { phone }, musicWidgetProvider = { music }, animatedBgProvider = { null },
+            statusProvider = { null }, primaryProvider = { null }, secondaryProvider = { null },
+            themeNameProvider = { null }, motionAmbientProvider = { true },
+            thermalLevelProvider = { ThermalLevel.NORMAL }, motionSuppressedBySpeedProvider = { false },
+            callStates = { states }, setBackgroundAnimation = { requests += it }
+        )
+        try {
+            controller.start(scope)
+            controller.onResume()
+            controller.onPause()
+            assertFalse(requests.last())
+
+            states.value = active()
+            assertEquals(android.view.View.VISIBLE, phoneVis)
+            assertEquals(android.view.View.GONE, musicVis)
+            assertFalse(requests.last())
+
+            states.value = hidden()
+            assertEquals(android.view.View.GONE, phoneVis)
+            assertEquals(android.view.View.VISIBLE, musicVis)
+
+            states.value = active()
+            controller.onResume()
+            assertTrue(requests.last())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun refreshVisibilityFollowsLastStateAndIsNoOpAfterDestroy() {
+        val phone = io.mockk.mockk<android.view.View>(relaxed = true)
+        val music = io.mockk.mockk<android.view.View>(relaxed = true)
+        var musicVis = android.view.View.GONE
+        io.mockk.every { phone.visibility } returns android.view.View.VISIBLE
+        io.mockk.every { music.visibility } answers { musicVis }
+        io.mockk.every { music.visibility = any() } answers { musicVis = firstArg() }
+        var visibilityNotifications = 0
+        val controller = HomePhoneCardController(
+            phoneWidgetProvider = { phone }, musicWidgetProvider = { music }, animatedBgProvider = { null },
+            statusProvider = { null }, primaryProvider = { null }, secondaryProvider = { null },
+            themeNameProvider = { null }, motionAmbientProvider = { false },
+            thermalLevelProvider = { ThermalLevel.NORMAL }, motionSuppressedBySpeedProvider = { false },
+            onVisibilityChanged = { visibilityNotifications++ }
+        )
+        controller.refreshVisibility()
+        assertEquals(android.view.View.VISIBLE, musicVis)
+        assertEquals(1, visibilityNotifications)
+
+        controller.onDestroy()
+        controller.refreshVisibility()
+        assertEquals(1, visibilityNotifications)
+    }
+
     private class Fixture(
         source: (() -> Flow<CallCardState>)? = null,
         host: () -> Boolean = { true },

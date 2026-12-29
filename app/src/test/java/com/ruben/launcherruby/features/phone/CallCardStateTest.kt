@@ -90,4 +90,10 @@ class CallCardStateTest {
         assertEquals(true, CallCardState.from(1, "", "").visible)
         assertEquals(true, CallCardState.from(4, "", "").visible)
     }
+
+    @Test fun incoming_cuandoNombreEsIgualAlNumero_noDuplicaSecundario() {
+        val state = CallCardState.from(status = 1, number = "+34600111222", name = " +34600111222 ")
+        assertEquals("+34600111222", state.primary)
+        assertEquals("", state.secondary)
+    }
 }

@@ -2,8 +2,6 @@ package com.ruben.launcherruby.ui.legal
 
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.view.LayoutInflater
 import android.widget.Button
 import androidx.appcompat.app.AlertDialog
@@ -45,7 +43,13 @@ class LegalNoticeController(private val activity: AppCompatActivity) {
             visibility = android.view.View.VISIBLE
         }
         content.findViewById<android.widget.ImageView>(R.id.imgIcon).setImageResource(R.drawable.ic_legal_shield)
-        val current = LauncherDialogBuilder(activity)
+        val current = LauncherDialogBuilder(activity, transparentWindow = true) { shown ->
+            val metrics = activity.resources.displayMetrics
+            shown.window?.setLayout(
+                (metrics.widthPixels * 0.88f).toInt().coerceAtMost((720 * metrics.density).toInt()),
+                (metrics.heightPixels * 0.88f).toInt().coerceAtMost((600 * metrics.density).toInt())
+            )
+        }
             .setView(content)
             .create()
         current.setCancelable(prefs == null)
@@ -60,14 +64,10 @@ class LegalNoticeController(private val activity: AppCompatActivity) {
                 current.dismiss()
             }
         }
-        current.show()
-        val metrics = activity.resources.displayMetrics
-        current.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(
-                (metrics.widthPixels * 0.88f).toInt().coerceAtMost((720 * metrics.density).toInt()),
-                (metrics.heightPixels * 0.88f).toInt().coerceAtMost((600 * metrics.density).toInt())
-            )
+        try {
+            current.show()
+        } catch (_: android.view.WindowManager.BadTokenException) {
+            if (dialog === current) dialog = null
         }
     }
 

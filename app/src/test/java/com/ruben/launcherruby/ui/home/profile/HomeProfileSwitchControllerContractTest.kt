@@ -97,4 +97,38 @@ class HomeProfileSwitchControllerContractTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         }
     }
+
+    @Test
+    fun closeCancelsInFlightSwitchProfile() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        var switched = 0
+        mockkObject(DispatcherProvider)
+        mockkObject(DrivingActionSignals)
+        try {
+            every { DispatcherProvider.main } returns dispatcher
+            every { DispatcherProvider.storage } returns dispatcher
+            every { DrivingActionSignals.currentState() } returns DrivingState.STOPPED
+
+            val controller = HomeProfileSwitchController(
+                activity,
+                ProfilePrefsManager(activity),
+                scope,
+                onProfileSwitched = { switched++ }
+            )
+            controller.toggleProfile()
+            controller.close()
+            advanceUntilIdle()
+
+            assertTrue(switched == 0)
+        } finally {
+            unmockkObject(DrivingActionSignals)
+            unmockkObject(DispatcherProvider)
+            scope.cancel()
+            Dispatchers.resetMain()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+    }
 }

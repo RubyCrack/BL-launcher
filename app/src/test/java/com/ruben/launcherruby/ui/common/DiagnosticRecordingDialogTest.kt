@@ -114,4 +114,28 @@ class DiagnosticRecordingDialogTest {
             controller.pause().stop().destroy()
         }
     }
+
+    @Test
+    fun badTokenExceptionOnShowDoesNotCrashOrLeakLifecycleObserver() {
+        val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val activity = controller.get().apply { setTheme(R.style.Theme_LauncherRuby) }
+        controller.setup()
+        var observerPaused = false
+        try {
+            val badDialog = io.mockk.mockk<AlertDialog>(relaxed = true) {
+                every { show() } throws android.view.WindowManager.BadTokenException("detached")
+            }
+            val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onPause(owner: androidx.lifecycle.LifecycleOwner) {
+                    observerPaused = true
+                }
+            }
+            val shown = DiagnosticRecordingDialog.showCreatedDialog(badDialog, activity, observer)
+            assertEquals(null, shown)
+            controller.pause()
+            assertFalse("Observer must not be added when dialog.show() throws BadTokenException", observerPaused)
+        } finally {
+            controller.stop().destroy()
+        }
+    }
 }

@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -36,6 +35,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
     private var dismissTask: Runnable? = null
     private var pendingStartupAlert: PendingStartupAlert? = null
     private var pendingStartupExpiryTask: Runnable? = null
+    private var installed = false
 
     private data class PendingStartupAlert(
         val message: String,
@@ -44,6 +44,8 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
     )
 
     fun install(application: Application) {
+        if (installed) return
+        installed = true
         application.registerActivityLifecycleCallbacks(this)
     }
 
@@ -98,7 +100,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
             .alpha(1f)
             .translationY(0f)
             .setDuration(ENTER_DURATION_MS)
-            .setInterpolator(DecelerateInterpolator())
+            .setInterpolator(UiMotionInterpolators.decelerate)
             .start()
         scheduleDismiss()
         return true
@@ -195,7 +197,7 @@ object InAppAlertManager : Application.ActivityLifecycleCallbacks {
             .alpha(0f)
             .translationY(-view.context.dp(24).toFloat())
             .setDuration(EXIT_DURATION_MS)
-            .setInterpolator(DecelerateInterpolator())
+            .setInterpolator(UiMotionInterpolators.decelerate)
             .withEndAction {
                 if (exitingBanner === view) exitingBanner = null
                 (view.parent as? ViewGroup)?.removeView(view)

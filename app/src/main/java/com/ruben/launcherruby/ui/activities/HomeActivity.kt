@@ -817,7 +817,11 @@ class HomeActivity : AppCompatActivity() {
             mediaCoordinator.vinylController.onPause()
             dashboardCoordinator.themeMotionController.onPause()
         }
-        dashboardCoordinator.phoneCardController.stop()
+        if (keepVisibleCardMusic) {
+            dashboardCoordinator.phoneCardController.onPause()
+        } else {
+            dashboardCoordinator.phoneCardController.stop()
+        }
         dashboardCoordinator.activeDashboard?.pause()
         if (!keepVisibleCardMusic) mediaCoordinator.albumArtController.onPause()
     }

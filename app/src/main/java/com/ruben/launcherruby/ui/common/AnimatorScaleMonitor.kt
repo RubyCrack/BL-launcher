@@ -30,11 +30,16 @@ internal object AnimatorScaleMonitor {
         if (!listeners.add(listener)) return
         if (observedResolver == null) {
             val resolver = context.applicationContext?.contentResolver ?: context.contentResolver
-            resolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
-                false,
-                observer
-            )
+            try {
+                resolver.registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                    false,
+                    observer
+                )
+            } catch (t: Throwable) {
+                listeners.remove(listener)
+                throw t
+            }
             observedResolver = resolver
         }
     }

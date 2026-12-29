@@ -101,6 +101,12 @@ class HomePhoneCardController(
         onMotionPolicyChanged()
     }
 
+    fun onPause() {
+        if (destroyed) return
+        resumed = false
+        setBackgroundAnimation(false)
+    }
+
     fun stop() {
         if (destroyed) return
         resumed = false
@@ -135,6 +141,7 @@ class HomePhoneCardController(
     }
 
     fun refreshVisibility() {
+        if (destroyed) return
         val musicChanged = updateMusicVisibility(phoneWidgetProvider())
         onVisibilityChanged()
         if (musicChanged) onMusicVisibilityChanged()

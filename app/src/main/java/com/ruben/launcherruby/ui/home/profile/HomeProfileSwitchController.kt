@@ -5,7 +5,6 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.view.View
 import android.widget.ImageView
-import android.widget.Toast
 import java.lang.ref.WeakReference
 import com.ruben.launcherruby.R
 import com.ruben.launcherruby.core.events.DispatcherProvider
@@ -31,6 +30,8 @@ internal class HomeProfileSwitchController(
     private val onProfileSwitched: () -> Unit = { activity.recreate() }
 ) {
     private var switchInProgress = false
+    private var closed = false
+    private var switchJob: Job? = null
     private var avatarJob: Job? = null
     private var currentButtonRef: WeakReference<ImageView>? = null
     private var fallbackScaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -46,6 +47,7 @@ internal class HomeProfileSwitchController(
     }
 
     fun renderAvatar(button: ImageView) {
+        if (closed) return
         avatarJob?.cancel()
         avatarJob = null
         currentButtonRef = WeakReference(button)
@@ -109,6 +111,9 @@ internal class HomeProfileSwitchController(
     }
 
     fun close() {
+        closed = true
+        switchJob?.cancel()
+        switchJob = null
         avatarJob?.cancel()
         avatarJob = null
         currentButtonRef = null
@@ -117,9 +122,9 @@ internal class HomeProfileSwitchController(
     }
 
     private fun switchProfile() {
-        if (switchInProgress) return
+        if (closed || switchInProgress) return
         switchInProgress = true
-        scope.launch(DispatcherProvider.main) {
+        switchJob = scope.launch(DispatcherProvider.main) {
             try {
                 val currentProfile = profilePrefs.activeProfile
                 val nextProfile = HomeProfileSwitchPolicy.nextProfile(currentProfile)
@@ -139,7 +144,7 @@ internal class HomeProfileSwitchController(
                 val saved = withContext(DispatcherProvider.storage) {
                     profilePrefs.setActiveProfileAndSession(nextProfile, BootSessionPolicy.leerBootIdActual())
                 }
-                if (activity.isFinishing || activity.isDestroyed) return@launch
+                if (closed || activity.isFinishing || activity.isDestroyed) return@launch
                 if (!saved) {
                     AlertUtils.show(activity, activity.getString(R.string.error_guardar_perfil))
                     return@launch
@@ -152,6 +157,7 @@ internal class HomeProfileSwitchController(
 
                 onProfileSwitched()
             } finally {
+                switchJob = null
                 switchInProgress = false
             }
         }

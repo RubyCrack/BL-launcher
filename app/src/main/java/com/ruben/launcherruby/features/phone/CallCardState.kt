@@ -58,7 +58,7 @@ data class CallCardState(
             val cleanName = name.trim()
             val cleanNumber = number.trim()
             val primary = cleanName.ifEmpty { cleanNumber }.ifEmpty { "Número desconocido" }
-            val secondary = if (cleanName.isNotEmpty()) cleanNumber else ""
+            val secondary = if (cleanName.isNotEmpty() && cleanName != cleanNumber) cleanNumber else ""
             return CallCardState(mode, primary, secondary)
         }
     }

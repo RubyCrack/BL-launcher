@@ -2,7 +2,9 @@ package com.ruben.launcherruby.ui.common
 
 import android.content.Context
 import android.content.DialogInterface
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Button
@@ -15,6 +17,7 @@ import com.ruben.launcherruby.R
 /** Shared privacy-dialog presentation; AlertDialog still owns choices, callbacks and dismissal. */
 class LauncherDialogBuilder(
     context: Context,
+    private val transparentWindow: Boolean = false,
     private val afterShow: (AlertDialog) -> Unit = {}
 ) : AlertDialog.Builder(context, R.style.ThemeOverlay_BL_Dialog) {
     private var heading: CharSequence? = null
@@ -36,7 +39,11 @@ class LauncherDialogBuilder(
             dialog.setOnShowListener {
                 val metrics = context.resources.displayMetrics
                 dialog.window?.apply {
-                    setBackgroundDrawableResource(R.drawable.bg_legal_notice_dialog)
+                    if (transparentWindow) {
+                        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                    } else {
+                        setBackgroundDrawableResource(R.drawable.bg_legal_notice_dialog)
+                    }
                     setLayout((metrics.widthPixels * 0.88f).toInt().coerceAtMost((720 * metrics.density).toInt()),
                         attributes.height)
                 }

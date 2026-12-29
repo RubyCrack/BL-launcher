@@ -165,8 +165,8 @@ class PermissionSettingsRouteRegressionTest {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             row.layout(0, 0, row.measuredWidth, row.measuredHeight)
             val title = row.getChildAt(0)
-            assertEquals(row.width - row.paddingStart - row.paddingEnd, title.width)
-            assertTrue(binding.btnDefaultLauncher.top >= binding.estadoDefaultLauncher.bottom)
+            assertTrue(binding.estadoDefaultLauncher.left >= title.right)
+            assertTrue(binding.btnDefaultLauncher.left >= binding.estadoDefaultLauncher.right)
 
             binding.btnDefaultLauncher.performClick()
             assertEquals(listOf(Settings.ACTION_HOME_SETTINGS), host.attempts)

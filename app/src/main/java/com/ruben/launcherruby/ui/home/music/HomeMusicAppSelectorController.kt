@@ -1,24 +1,16 @@
 package com.ruben.launcherruby.ui.home.music
 
-import com.ruben.launcherruby.ui.common.LauncherDialogBuilder
-
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.util.Log
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleCoroutineScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.ruben.launcherruby.R
-import com.ruben.launcherruby.ui.adapters.AppSelectionAdapter
-import com.ruben.launcherruby.databinding.DialogAppSelectionBinding
-import com.ruben.launcherruby.ui.common.AppSelectionDialogStyler
-import com.ruben.launcherruby.ui.common.onAppSelectionDismissed
+import com.ruben.launcherruby.ui.common.AppSelectionDialog
 import com.ruben.launcherruby.core.events.DispatcherProvider
 import com.ruben.launcherruby.features.music.MusicManager
 import com.ruben.launcherruby.core.prefs.ProfilePrefsManager
@@ -95,28 +87,14 @@ class HomeMusicAppSelectorController @JvmOverloads constructor(
     }
 
     private fun showDialog(apps: List<Pair<String, String>>) {
-        val binding = DialogAppSelectionBinding.inflate(activity.layoutInflater)
-        val dialog = LauncherDialogBuilder(activity) { shown ->
-            freeformSelectorWidth()?.let { width ->
-                shown.window?.apply {
-                    setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-                    setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-                }
-            }
-        }.setView(binding.root).create()
-        selectorDialog = dialog
-        AppSelectionDialogStyler.apply(binding)
-        binding.dialogHeader.txtTitle.text = activity.getString(R.string.music_select_app)
-        binding.rvAppList.layoutManager = LinearLayoutManager(activity)
-        binding.rvAppList.adapter = AppSelectionAdapter(apps) { _, packageName ->
-            musicManager.abrirAppManualmente(packageName)
-            dialog.dismiss()
-        }
-        dialog.onAppSelectionDismissed(binding) {
-            if (selectorDialog === dialog) selectorDialog = null
-        }
-        dialog.show()
-        AppSelectionDialogStyler.prepareWindow(dialog.window)
+        selectorDialog = AppSelectionDialog.show(
+            activity = activity,
+            title = activity.getString(R.string.music_select_app),
+            options = apps,
+            freeformWidth = freeformSelectorWidth(),
+            onSelect = { _, packageName -> musicManager.abrirAppManualmente(packageName) },
+            onDismiss = { dismissed -> if (selectorDialog === dismissed) selectorDialog = null }
+        )
     }
 
     private fun getMusicApps(activePackage: String?): List<Pair<String, String>> {

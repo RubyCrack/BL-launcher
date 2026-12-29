@@ -84,4 +84,49 @@ class LauncherBackgroundsTest {
             }
         }
     }
+
+    @Test
+    fun trimCacheDropsStaticCacheWithoutRecyclingDisplayedBitmapOrChangingKey() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefix = "lb-trim-${UUID.randomUUID()}-"
+        val dir = File(app.cacheDir, prefix).apply { mkdirs() }
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int) =
+                app.getSharedPreferences(prefix + name, mode)
+        }
+        val prefs = ProfilePrefsManager(context)
+        val view = ImageView(app)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        LauncherBackgrounds.invalidateWallpaperCache()
+        try {
+            val imgFile = File(dir, "wall.png")
+            val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+            try { imgFile.outputStream().use { assertTrue(bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+            finally { bmp.recycle() }
+
+            prefs.putString(Prefs.Key.WALLPAPER_PATH, imgFile.path)
+            LauncherBackgrounds.renderWallpaper(scope, view, prefs) { true }
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (System.nanoTime() < deadline && view.drawable !is BitmapDrawable) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            val displayedBitmap = (view.drawable as BitmapDrawable).bitmap
+            val keyBefore = LauncherBackgrounds.wallpaperKey(prefs)
+
+            LauncherBackgrounds.trimCache()
+
+            assertEquals(keyBefore, LauncherBackgrounds.wallpaperKey(prefs))
+            assertTrue("Live displayed bitmap must stay unrecycled", !displayedBitmap.isRecycled)
+            assertTrue("Cached render must return false after trimCache", !LauncherBackgrounds.renderCachedWallpaper(ImageView(app), prefs))
+        } finally {
+            scope.cancel()
+            LauncherBackgrounds.invalidateWallpaperCache()
+            dir.deleteRecursively()
+            listOf(Prefs.FILE, "${Prefs.FILE}_profile_papa", "${Prefs.FILE}_profile_ruben").forEach {
+                app.deleteSharedPreferences(prefix + it)
+            }
+        }
+    }
 }
